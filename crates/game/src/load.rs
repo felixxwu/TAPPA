@@ -200,16 +200,9 @@ impl Game {
             let o = v.transform.origin;
             return ([o.x as f64, o.z as f64], [0.0, 0.0]);
         }
-        let car = self.car.vehicle.transform.origin;
-        let o = self.view().map_or(car, |v| v.transform.origin);
-        let v = match self.spectate_pose() {
-            Some(_) => self.systems.spectate.as_ref().and_then(|id| self.systems.remote.get(id)).map_or([0.0; 3], |t| t.velocity()),
-            None => {
-                let v = self.car.vehicle.linear_velocity;
-                [v.x, v.y, v.z]
-            }
-        };
-        ([o.x as f64, o.z as f64], [v[0] as f64, v[2] as f64])
+        let car = self.shown_car().body;
+        let o = self.view().map_or(car.transform.origin, |v| v.transform.origin);
+        ([o.x as f64, o.z as f64], [car.velocity.x as f64, car.velocity.z as f64])
     }
 
     pub(crate) fn stream_world(&mut self) {

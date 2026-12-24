@@ -31,7 +31,7 @@ const RUN_ROUTE: &str = "\0run";
 impl Nav {
     pub fn update(&mut self, game: &Game, dt: f32) {
         self.t += dt;
-        let o = game.car.vehicle.transform.origin;
+        let o = game.shown_car().body.transform.origin;
         let p = [o.x, o.z];
         if let Some(st) = game.run_active().then(|| game.systems.run.as_ref().and_then(|r| r.stage.as_ref())).flatten() {
             let key = format!("{RUN_ROUTE}{:?}", st.line.first());

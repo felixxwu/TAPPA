@@ -17,6 +17,7 @@ const OFFSET_DRIFT: f64 = 0.02;
 const OFFSET_CATCH_UP: f64 = 0.1;
 const TOP_SPEED_MPS: f64 = 150.0;
 const MOVED_SLACK_M: f64 = 5.0;
+const VELOCITY_SPAN_S: f64 = 0.1;
 
 #[derive(Clone, Debug, Default)]
 pub struct Track {
@@ -127,18 +128,9 @@ impl Track {
         Some(if moved.dot(tail) > 0.0 { -speed } else { speed })
     }
 
-    pub fn velocity(&self) -> [f32; 3] {
-        let n = self.poses.len();
-        if n < 2 {
-            return [0.0; 3];
-        }
-        let (t0, a) = &self.poses[n - 2];
-        let (t1, b) = &self.poses[n - 1];
-        let dt = (t1 - t0) as f32;
-        if dt <= 0.0 {
-            return [0.0; 3];
-        }
-        [0, 1, 2].map(|j| (b.pos[j] - a.pos[j]) / dt)
+    pub fn velocity(&self, now: f64) -> [f32; 3] {
+        let Some((before, here)) = self.at(now - VELOCITY_SPAN_S).zip(self.at(now)) else { return [0.0; 3] };
+        [0, 1, 2].map(|j| (here.pos[j] - before.pos[j]) / VELOCITY_SPAN_S as f32)
     }
 }
 
@@ -268,11 +260,11 @@ mod tests {
     #[test]
     fn velocity_follows_the_last_two_poses() {
         let mut t = Track::with_fixed_delay(DELAY);
-        assert_eq!(t.velocity(), [0.0; 3]);
+        assert_eq!(t.velocity(0.0), [0.0; 3]);
         t.push(timed(pose(0.0, ID), 0.0), 0.0);
         t.push(timed(pose(50.0, ID), 0.5), 0.5);
         t.push(timed(pose(52.0, ID), 1.0), 1.0);
-        assert!((t.velocity()[0] - 4.0).abs() < 1e-4);
+        assert!((t.velocity(1.0 + DELAY)[0] - 4.0).abs() < 1e-3);
     }
 
     #[test]
@@ -283,9 +275,10 @@ mod tests {
         let sent_s = 1.0;
         t.push(timed(pose(-300.0, ID), sent_s), 1.0 + sent_s);
         for k in 0..12 {
-            assert_eq!(t.at(2.0 + k as f64 / 60.0).unwrap().pos[0], -300.0, "drawn on the way there");
+            let now = 2.0 + k as f64 / 60.0;
+            assert_eq!(t.at(now).unwrap().pos[0], -300.0, "drawn on the way there");
+            assert_eq!(t.velocity(now), [0.0; 3]);
         }
-        assert_eq!(t.velocity(), [0.0; 3]);
         assert!((t.delay_s() - delay_s).abs() < 0.01, "the link is as fast as it was");
     }
 

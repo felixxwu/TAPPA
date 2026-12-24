@@ -13,6 +13,7 @@ pub const IMPACT_FLASH_MAX: f32 = 0.6;
 pub const IMPACT_FLASH_DECAY: f32 = 2.0;
 pub const GAUGE_SAT: f32 = 0.55;
 pub const GAUGE_VAL: f32 = 0.60;
+const MPH_PER_MPS: f32 = 2.236_936;
 pub const HP_HUE_FULL: f32 = 0.33;
 pub const BOOST_HUE: f32 = 0.58;
 pub const NITROUS_HUE: f32 = 0.70;
@@ -125,29 +126,25 @@ impl Hud {
 
     pub fn update_health(&mut self, game: &Game, dt: f32) {
         let (enabled, low) = (game.config.bool("hud_hp_enabled"), game.config.f64("hud_low_hp_warn_frac") as f32);
-        if let Some(watched) = game.spectate_pose() {
-            self.update_damage(None, enabled, low, dt);
-            if enabled {
-                self.show_hp(watched.hp.clamp(0.0, 1.0), low, dt);
-            }
-            return;
+        let car = game.shown_car();
+        self.update_damage(car.damage, enabled, low, dt);
+        if enabled && car.damage.is_none() {
+            self.show_hp(car.health, low, dt);
         }
-        let (dm, dc) = (&game.car.damage, &game.car.dcfg);
-        let own = Damage { hp: dm.hp as f32, max_hp: dm.max_hp as f32, impact_loss_total: dm.impact_loss_total as f32, thermal: dm.thermal, cooling_broken: dm.cooling_broken, temp_fraction: dm.temp_fraction(dc) as f32, overheating: dm.is_overheating(dc) };
-        self.update_damage(Some(own), enabled, low, dt);
     }
 
-    pub fn update_revs(&mut self, game: &Game) {
-        let e = &game.car.drivetrain.engine;
-        let own_redline = e.config.redline_rpm as f32;
-        let (rpm, redline, gear) = match game.spectate_pose() {
-            Some(watched) => (watched.rpm, if watched.redline > 0.0 { watched.redline } else { own_redline }, watched.gear),
-            None => (e.rpm() as f32, own_redline, e.gear),
-        };
-        self.dial.rpm = rpm;
-        self.dial.redline_rpm = redline;
-        self.dial.scale_rpm = scale_for(redline);
-        self.dial.gear_text = gear_text(gear);
+    pub fn update_gauges(&mut self, game: &Game) {
+        let car = game.shown_car();
+        let d = &mut self.dial;
+        d.speed_mph = car.speed_mps * MPH_PER_MPS;
+        d.rpm = car.rpm;
+        d.redline_rpm = car.redline_rpm;
+        d.scale_rpm = scale_for(car.redline_rpm);
+        d.gear_text = gear_text(car.gear);
+        d.boost = car.boost.unwrap_or(-1.0);
+        d.nitrous = car.nitrous.unwrap_or(-1.0);
+        d.nitrous_on = car.body.nitrous_delivering;
+        d.abs = car.abs;
     }
 
     fn show_hp(&mut self, frac: f32, low_hp_warn_frac: f32, dt: f32) {

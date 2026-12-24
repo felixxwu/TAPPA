@@ -187,7 +187,7 @@ fn car_arrow_dir(fwd: V) -> V {
 }
 
 fn car_of(game: &Game) -> (V, V) {
-    let t = &game.car.vehicle.transform;
+    let t = game.shown_car().body.transform;
     ([t.origin.x, t.origin.z], [-t.basis.column(2).x, -t.basis.column(2).z])
 }
 
@@ -230,7 +230,7 @@ impl LiveHud {
     }
 
     fn paint_minimap_image(&mut self, game: &Game, screen: V) {
-        let (pos, fwd) = game.spectate_ground().unwrap_or_else(|| car_of(game));
+        let (pos, fwd) = car_of(game);
         let look = game.view().map(|v| v.transform.basis.column(2)).map(|z| [-z.x, -z.z]).filter(|l| l[0].hypot(l[1]) > 0.1).unwrap_or(fwd);
         let d = minimap::home_rect(screen, self.cfg.size_frac, HUD_GAP)[2];
         let to = self.nav.to.clone();

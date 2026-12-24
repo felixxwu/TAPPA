@@ -27,7 +27,7 @@ them together with the minimap, as one band, so the two always stay level
 (`game::touch::bottom_band_lift`). `paint_hud` writes plain fields on it each frame; a
 **negative** reading means "not shown".
 
-| Reading | Drawn as | Source in `paint_hud` |
+| Reading | Drawn as | Source (`Game::own_car`) |
 |---------|----------|--------------------|
 | `rpm`, `scale_rpm`, `redline_rpm` | 270° scale, needle, red zone | `engine.rpm()`; `dial::scale_for(redline_rpm)` (the next whole thousand at least 1000 rpm past the redline); the engine config's `redline_rpm` |
 | `gear_text` | big digit in the centre | `hud::gear_text(engine.gear)`: `R`, `N` or the number |
@@ -38,8 +38,10 @@ them together with the minimap, as one band, so the two always stay level
 | `nitrous`, `nitrous_on` | ring of 10 violet pips round the gear; lit pips grow while firing | `engine.nitrous_fraction()`, `engine.nitrous_delivering`; `-1` unless `has_nitrous()` |
 | `abs` | small ABS icon (ringed dot between two brackets, the standard dashboard symbol) at the dial's lower right: amber while any wheel's ABS is releasing, dark otherwise; hidden when `abs_enabled` is off | `Drivetrain::abs_light()` (`None` without ABS) |
 
-While spectating another player (`Game::spectate_pose`), rpm, redline (so the scale and red zone
-too, `Hud::update_revs`), gear, speed and HP come from that player's pose and boost / nitrous / ABS light are hidden. The rim's colour and low-health pulse
+The HUD reads the car on screen only through `Game::shown_car`, never `game.car`
+(`the_hud_reads_the_shown_car_never_the_players_own` in `crates/game/tests/spectate.rs`).
+While spectating another player, rpm, redline (so the scale and red zone
+too, `Hud::update_gauges`), gear, speed and HP come from that player's pose and boost / nitrous / ABS light are hidden. The rim's colour and low-health pulse
 follow the watched HP, and your own car's heat glow, **HOT** and cooling text are hidden
 (`Hud::update_health`). The pace ghost target and the
 watched player's target delta are drawn on that player's stage clock.

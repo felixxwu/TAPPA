@@ -301,8 +301,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `grip_text`: One grip cell's text; `fraction` is not clamped (over 1 means sliding) and negative means no reading.
 - `from_hsv`: HSV to RGBA.
 - `Damage`: The car's damage readings this frame; `None` for a car with no damage model.
-- `update_health`: Feeds the health and heat gauges from the player's car, or from the watched player's pose while spectating; a pose carries no heat, so those readouts go blank.
-- `update_revs`: Feeds the rev counter from the player's car, or from the watched player's pose while spectating; a pose from an older build has no redline, so the player's own is used.
+- `update_health`: Feeds the health and heat gauges from `Game::shown_car`; a watched player's pose carries no heat, so those readouts go blank.
+- `update_gauges`: Feeds the rest of the dial from `Game::shown_car`; a reading it lacks is drawn as absent (-1).
 - `update_damage`: Drives the dial's health rim, impact flash and heat gauge off the damage model.
 
 ## `crates/game/src/hud/live.rs`
@@ -1216,11 +1216,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `spectate_hud`: The top label and the wait's countdown while spectating.
 - `lobby_wait_hud`: For a player still driving once someone else has finished: how long is left before the stage ends for everyone.
 - `pace_at`: The ghost line's pace at a point: the nearest leg the car is heading along, so a hairpin reads the leg being driven (any leg when none faces that way).
-- `spectate_ground`: The watched player's car on the ground: where it is and the way it faces, for the minimap.
-- `spectate_crowd_pose`: The watched player's car as the crowds see it. It keeps this player's car id, the body the ragdolls must not touch; the watched car has none.
+- `shown_car`: The car the screen is about: the watched player's while spectating, otherwise the player's own, which is also what a stage replay shows. The camera, HUD, minimap, crowds and streamed ground all read it. `None` in `ShownCar` is a reading the other player doesn't send.
+- `watched_car`: A pose from an older build has no redline, so the player's own is used.
 - `lobby_now`: The lobby's clock in seconds; it only has to agree with itself. ponytail: game ticks, so it stops while paused; swap for a host clock if the wait must run behind a menu.
 - `spectate_pose`: Where the watched player is now, smoothed between their messages the same way their ghost car is drawn.
-- `spectate_target`: Measured across a tenth of a second of the smoothed path, so the camera reads no jolt where one message hands over to the next.
 
 ## `crates/game/src/world_systems/run/garage.rs`
 
@@ -1355,6 +1354,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world_systems/run/remote.rs`
 
+- `velocity`: Measured across a tenth of a second of the smoothed path (`VELOCITY_SPAN_S`), so the camera reads no jolt where one message hands over to the next.
 - `was_moved`: Further than any car drives between two messages (`TOP_SPEED_MPS`, well above the fastest car, plus `MOVED_SLACK_M`), so the car was put there: a reset to the last checkpoint or to the road.
 - `times_moved`: How often that happened, so the spectator camera can start afresh behind the car.
 - `at`: Flip one quaternion when they point apart so the car turns the short way.

@@ -92,7 +92,7 @@ step** (before the decimation), so fast cars still topple the crowd on contact.
 (centre m, radius m, count) into `GroupDef`s. Every `CHECK_S` (0.5 s of ticks)
 `Spectators::refresh` brings a group alive within `level_spectator_spawn_m` of its centre
 and drops it past `level_spectator_despawn_m` (`wants_alive`, with hysteresis). While another player in a lobby is
-watched, all of this follows that player's car (`Game::spectate_crowd_pose`): crowds stand along their road, flee and
+watched, all of this follows that player's car (`Game::shown_car`): crowds stand along their road, flee and
 are knocked over by it. Each machine works this out for itself, so two people may see different spectators fall. The seed
 comes from the group index, so a respawn looks identical. A group whose placement finds no
 spot is kept as an empty entry until the car leaves, so it isn't retried every check.

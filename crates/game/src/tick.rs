@@ -1,6 +1,6 @@
 //! `Game::tick`: the call list of one physics tick, in the fixed order replays depend on.
 
-use crate::camera::{LookInput, Mode, Target, View};
+use crate::camera::{LookInput, Mode, View};
 use crate::trace::{self, ActHost};
 use crate::world_systems::run::game::roam::ROAM_MIN_HP;
 use crate::Game;
@@ -130,12 +130,12 @@ impl Game {
     }
 
     fn step_spectators(&mut self) {
-        let watched = if self.replaying() { None } else { self.spectate_crowd_pose() };
-        let pose = watched.unwrap_or_else(|| crate::spectators::CarPose::of(&self.car, self.half_length, self.half_width));
+        let car = self.shown_car();
+        let pose = crate::spectators::CarPose::at(self.car.id, &car.body.transform, car.body.velocity, car.body.half_length, self.half_width);
         let (Some(s), Some(streamer)) = (self.spectators.as_mut(), self.streamer.as_ref()) else { return };
         s.set_weather(&self.systems.shown);
         let knocks = s.tick(TICK_DT, &pose, &self.config, &streamer.terrain.bake, &mut self.world);
-        if watched.is_some() {
+        if car.watched {
             return;
         }
         self.systems.knocked += knocks;
@@ -167,15 +167,8 @@ impl Game {
 
     pub(crate) fn step_chase_camera(&mut self) {
         let stick = self.free_look_stick();
+        let target = self.own_car().body;
         let (Some(chase), Some(cameras)) = (self.chase.as_mut(), self.cameras.as_ref()) else { return };
-        let car = &self.car;
-        let target = Target {
-            transform: car.vehicle.transform,
-            velocity: car.vehicle.linear_velocity,
-            half_length: self.half_length,
-            nitrous_delivering: car.drivetrain.engine.nitrous_delivering,
-            wheelspin_excess: Some(car.drivetrain.drive_wheelspin_excess()),
-        };
         chase.follow(None);
         chase.tick(&target, LookInput { stick, current: cameras.mode() == Mode::Chase }, TICK_DT);
     }

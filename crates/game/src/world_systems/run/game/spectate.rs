@@ -2,13 +2,28 @@
 
 use super::super::lobby::Pose;
 use crate::camera::{LookInput, Target, View};
-use crate::spectators::CarPose;
+use crate::hud::hud::Damage;
 use crate::Game;
 use gdcompat::{Transform3D, Vec3};
 
+#[derive(Clone, Copy, Debug)]
+pub struct ShownCar {
+    pub body: Target,
+    pub watched: bool,
+    pub speed_mps: f32,
+    pub rpm: f32,
+    pub redline_rpm: f32,
+    pub gear: i32,
+    pub health: f32,
+    pub damage: Option<Damage>,
+    pub boost: Option<f32>,
+    pub nitrous: Option<f32>,
+    pub abs: Option<bool>,
+}
+
 impl Game {
     pub(crate) fn spectate_view(&self) -> Option<View> {
-        self.spectate_target()?;
+        self.spectate_pose()?;
         let chase = self.chase.as_ref()?;
         Some(View { transform: chase.transform, fov: chase.fov })
     }
@@ -26,7 +41,7 @@ impl Game {
 
     pub fn spectate_tick(&mut self) -> bool {
         self.spectate_follow_on();
-        let Some(target) = self.spectate_target() else { return false };
+        let Some(target) = self.watched_car().map(|c| c.body) else { return false };
         let look = LookInput { stick: self.free_look_stick(), current: true };
         let Some(chase) = self.chase.as_mut() else { return false };
         let times_moved = |id: &str| self.systems.remote.get(id).map_or(0, |t| t.times_moved);
@@ -60,14 +75,66 @@ impl Game {
         Some(format!("A player finished · {} left", clock(left)))
     }
 
-    pub fn spectate_ground(&self) -> Option<([f32; 2], [f32; 2])> {
-        let t = self.spectate_target()?.transform;
-        Some(([t.origin.x, t.origin.z], [-t.basis.column(2).x, -t.basis.column(2).z]))
+    pub fn shown_car(&self) -> ShownCar {
+        self.watched_car().filter(|_| !self.replaying()).unwrap_or_else(|| self.own_car())
     }
 
-    pub(crate) fn spectate_crowd_pose(&self) -> Option<CarPose> {
-        let t = self.spectate_target()?;
-        Some(CarPose::at(self.car.id, &t.transform, t.velocity, t.half_length, self.half_width))
+    pub(crate) fn own_car(&self) -> ShownCar {
+        let (drivetrain, damage, dcfg) = (&self.car.drivetrain, &self.car.damage, &self.car.dcfg);
+        let (engine, velocity) = (&drivetrain.engine, self.car.vehicle.linear_velocity);
+        ShownCar {
+            body: Target {
+                transform: self.car.vehicle.transform,
+                velocity,
+                half_length: self.half_length,
+                nitrous_delivering: engine.nitrous_delivering,
+                wheelspin_excess: Some(drivetrain.drive_wheelspin_excess()),
+            },
+            watched: false,
+            speed_mps: velocity.length(),
+            rpm: engine.rpm() as f32,
+            redline_rpm: engine.config.redline_rpm as f32,
+            gear: engine.gear,
+            health: damage.health_fraction() as f32,
+            damage: Some(Damage {
+                hp: damage.hp as f32,
+                max_hp: damage.max_hp as f32,
+                impact_loss_total: damage.impact_loss_total as f32,
+                thermal: damage.thermal,
+                cooling_broken: damage.cooling_broken,
+                temp_fraction: damage.temp_fraction(dcfg) as f32,
+                overheating: damage.is_overheating(dcfg),
+            }),
+            boost: engine.config.has_forced_induction().then(|| engine.boost_reading().clamp(0.0, 1.0) as f32),
+            nitrous: engine.config.has_nitrous().then(|| engine.nitrous_fraction().clamp(0.0, 1.0) as f32),
+            abs: drivetrain.abs_light(),
+        }
+    }
+
+    fn watched_car(&self) -> Option<ShownCar> {
+        let pose = self.spectate_pose()?;
+        let track = self.systems.remote.get(self.systems.spectate.as_ref()?);
+        let [x, y, z] = pose.pos;
+        let [vx, vy, vz] = track.map_or([0.0; 3], |t| t.velocity(self.systems.net_now));
+        Some(ShownCar {
+            body: Target {
+                transform: Transform3D::new(physics::vehicle::basis_from_quat(pose.rot), Vec3::new(x, y, z)),
+                velocity: Vec3::new(vx, vy, vz),
+                half_length: self.run_car_half_length(&pose.car),
+                nitrous_delivering: false,
+                wheelspin_excess: None,
+            },
+            watched: true,
+            speed_mps: pose.speed,
+            rpm: pose.rpm,
+            redline_rpm: if pose.redline > 0.0 { pose.redline } else { self.car.drivetrain.engine.config.redline_rpm as f32 },
+            gear: pose.gear,
+            health: pose.hp.clamp(0.0, 1.0),
+            damage: None,
+            boost: None,
+            nitrous: None,
+            abs: None,
+        })
     }
 
     pub(crate) fn lobby_now(&self) -> f64 {
@@ -89,20 +156,6 @@ impl Game {
         let id = self.systems.spectate.as_ref()?;
         self.systems.lobby.as_ref()?;
         self.systems.remote.get(id).and_then(|t| t.at(self.systems.net_now)).or_else(|| self.systems.lobby.as_ref()?.poses().into_iter().find(|p| &p.id == id).cloned())
-    }
-
-    fn spectate_target(&self) -> Option<Target> {
-        let id = self.systems.spectate.as_ref()?;
-        let pose = self.spectate_pose()?;
-        let before = self.systems.remote.get(id).and_then(|t| t.at(self.systems.net_now - 0.1));
-        let v = before.map_or([0.0; 3], |b| [0, 1, 2].map(|i| (pose.pos[i] - b.pos[i]) / 0.1));
-        Some(Target {
-            transform: Transform3D::new(physics::vehicle::basis_from_quat(pose.rot), Vec3::new(pose.pos[0], pose.pos[1], pose.pos[2])),
-            velocity: Vec3::new(v[0], v[1], v[2]),
-            half_length: self.run_car_half_length(&pose.car),
-            nitrous_delivering: false,
-            wheelspin_excess: None,
-        })
     }
 }
 

@@ -116,19 +116,49 @@ fn the_rev_counter_is_marked_for_the_watched_cars_engine() {
     let own = g.car.drivetrain.engine.config.redline_rpm as f32;
     let watched = own + 3000.0;
     let mut hud = Hud::default();
-    hud.update_revs(&g);
+    hud.update_gauges(&g);
     assert_eq!((hud.dial.redline_rpm, hud.dial.scale_rpm), (own, scale_for(own)));
     g.systems.lobby = Some(lobby());
     g.systems.spectate = Some("b".into());
     g.systems.remote.entry("b".into()).or_default().push(Pose { rpm: watched - 100.0, redline: watched, gear: 3, ..friend("b", 4.0, 40.0) }, 10.0);
     g.systems.net_now = 10.0;
-    hud.update_revs(&g);
+    hud.update_gauges(&g);
     assert_eq!((hud.dial.rpm, hud.dial.gear_text.as_str()), (watched - 100.0, "3"));
     assert_eq!((hud.dial.redline_rpm, hud.dial.scale_rpm), (watched, scale_for(watched)));
     g.systems.remote.insert("b".into(), Default::default());
     g.systems.remote.get_mut("b").unwrap().push(Pose { rpm: 2000.0, ..friend("b", 4.0, 40.0) }, 10.0);
-    hud.update_revs(&g);
+    hud.update_gauges(&g);
     assert_eq!(hud.dial.redline_rpm, own, "a player on an older build sends no redline");
+}
+
+#[test]
+fn everything_about_the_shown_car_comes_from_the_watched_player() {
+    let Some(mut g) = game() else { return };
+    let own = g.shown_car();
+    assert!(!own.watched && own.damage.is_some());
+    assert_eq!((own.body.transform, own.gear), (g.car.vehicle.transform, g.car.drivetrain.engine.gear));
+
+    g.systems.lobby = Some(lobby());
+    g.systems.spectate = Some("b".into());
+    g.systems.net_now = 10.2;
+    let track = g.systems.remote.entry("b".into()).or_default();
+    for (t, x) in [(4.0, 40.0), (4.1, 42.0), (4.2, 44.0)] {
+        track.push(Pose { speed: 20.0, rpm: 5000.0, redline: 9000.0, gear: 4, hp: 0.25, ..friend("b", t, x) }, t + 6.0);
+    }
+    let car = g.shown_car();
+    assert!(car.watched && car.body.transform.origin.x >= 40.0);
+    assert!(car.body.velocity.x > 0.0, "it is moving, though the player's own car is parked");
+    assert_eq!((car.speed_mps, car.rpm, car.redline_rpm, car.gear, car.health), (20.0, 5000.0, 9000.0, 4, 0.25));
+    assert!(car.damage.is_none() && car.boost.is_none() && car.nitrous.is_none() && car.abs.is_none(), "not sent, so never the parked car's");
+}
+
+#[test]
+fn the_hud_reads_the_shown_car_never_the_players_own() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/hud");
+    let reads_own = |p: &std::path::Path| std::fs::read_to_string(p).unwrap().contains("game.car.");
+    let files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+    let wrong: Vec<_> = files.iter().filter(|p| reads_own(p)).collect();
+    assert!(!files.is_empty() && wrong.is_empty(), "use Game::shown_car, which is the watched player's car while spectating: {wrong:?}");
 }
 
 fn paced_run(g: &mut Game, phase: Phase, elapsed_s: f64) {

@@ -16,17 +16,7 @@ impl Shell {
     pub(super) fn paint_hud(&mut self, game: &Game, screen: [f32; 2], dt: f32, seconds: f32) {
         let e = &game.car.drivetrain.engine;
         self.hud.update_health(game, dt);
-        self.hud.update_revs(game);
-        let d = &mut self.hud.dial;
-        d.speed_mph = game.car.vehicle.linear_velocity.length() * 2.236_936;
-        d.boost = if e.config.has_forced_induction() { e.boost_reading().clamp(0.0, 1.0) as f32 } else { -1.0 };
-        d.nitrous = if e.config.has_nitrous() { e.nitrous_fraction().clamp(0.0, 1.0) as f32 } else { -1.0 };
-        d.nitrous_on = e.nitrous_delivering;
-        d.abs = game.car.drivetrain.abs_light();
-        if let Some(p) = game.spectate_pose() {
-            d.speed_mph = p.speed * 2.236_936;
-            (d.boost, d.nitrous, d.nitrous_on, d.abs) = (-1.0, -1.0, false, None);
-        }
+        self.hud.update_gauges(game);
         let covered = self.menus.is_open() || self.photo.is_some() || self.live.as_ref().is_some_and(|l| l.page.open);
         self.touch.configure(game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY)), screen, e.config.has_nitrous() && !e.config.nitrous_unlimited, game::touch::Params::from_config(&game.config));
         if covered {
