@@ -236,10 +236,12 @@ impl ChaseCamera {
         }
         if look.stick != 0.0 {
             self.look_by(-look.stick * self.params.look_stick_speed * dt);
+        } else if self.look_pointer.is_some() {
+            self.look_idle = 0.0;
         } else {
             self.look_idle += dt;
         }
-        if moving && self.look_pointer.is_none() && self.look_idle > self.params.look_hold {
+        if moving && self.look_idle > self.params.look_hold {
             let w = 1.0 - (-self.params.look_return * dt).exp();
             self.look_yaw += (0.0 - self.look_yaw) * w;
         }
@@ -442,6 +444,29 @@ mod tests {
         let yaw = c.look_yaw();
         c.touch_drag(2, 10.0, true);
         assert_eq!(c.look_yaw(), yaw);
+    }
+
+    #[test]
+    fn a_view_held_still_by_a_finger_stays_a_moment_after_the_finger_lifts() {
+        let mut c = cam();
+        let look = LookInput { stick: 0.0, current: true };
+        let moving = car(Vec3::new(0.0, 0.0, -10.0));
+        let dt = c.params.look_hold / 10.0;
+        c.touch_pressed(1, false, true);
+        c.touch_drag(1, 100.0, true);
+        let held = c.look_yaw();
+        for _ in 0..30 {
+            c.tick(&moving, look, dt);
+        }
+        c.touch_released(1, true);
+        for _ in 0..9 {
+            c.tick(&moving, look, dt);
+        }
+        assert_eq!(c.look_yaw(), held, "the wait counts from the finger lifting");
+        for _ in 0..3 {
+            c.tick(&moving, look, dt);
+        }
+        assert!(c.look_yaw().abs() < held.abs());
     }
 
     #[test]

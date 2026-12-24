@@ -139,8 +139,8 @@ see [mobile-controls.md](mobile-controls.md)), or the right stick (`chase_look_s
 second). Sensitivities: `chase_look_mouse_sensitivity`, `chase_look_touch_sensitivity`.
 
 The swivel is added to the follow direction (yaw only), so the camera keeps following the car's travel
-from that side. With no look input for `chase_look_hold_s`, no finger on a look drag and the car moving,
-it eases back to 0 at `chase_look_return_rate`. While another mode is active, look input
+from that side. With no look input for `chase_look_hold_s` and the car moving (a finger on a look drag
+counts as input even while still, so the wait starts when it lifts), it eases back to 0 at `chase_look_return_rate`. While another mode is active, look input
 is ignored and the swivel is held at 0. While a menu or photo mode is up, mouse, touch and stick
 (`Game::free_look_stick`) are ignored, even in a lobby,
 where the world keeps moving. Spectating always shows the chase camera, so looking round works there
