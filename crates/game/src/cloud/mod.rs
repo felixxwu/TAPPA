@@ -351,8 +351,8 @@ impl Core {
         }
         if self.auth.uid() != deleting {
             self.m.borrow_mut().document_deleted = false;
-            self.cancel_account_deletion();
             self.sync.reset_for_account();
+            self.cancel_account_deletion();
             return Out::fail("That code is for a different account. Nothing was deleted.");
         }
         self.finish_account_deletion().await
@@ -366,7 +366,7 @@ impl Core {
             m.document_deleted
         };
         if !deleted {
-            self.sync.st.borrow_mut().enabled = true;
+            self.sync.restart();
         }
         self.events.borrow_mut().push(Event::StateChanged);
     }

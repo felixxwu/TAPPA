@@ -204,12 +204,13 @@ Settings → Account → **Delete account** (a confirm first), in `Core::start_a
 2. **Re-authenticate if needed.** `accounts:delete` refuses an old sign-in. When `signed_in_at` is
    older than `RECENT_SIGN_IN_SEC`, the game emails a fresh link (always to the landing page, so the
    code comes back here) and shows a code field. That sign-in neither pulls nor pushes; a code for a
-   different account aborts without deleting anything.
+   different account aborts without deleting anything, and that account then syncs as after any sign-in.
 3. **Delete the document** (`Sync::delete_document`; a 404 counts as done).
 4. **`accounts:delete`** (`Auth::delete_account`).
 5. **Sign out**, clearing `auth.json`.
 
-A failure before step 3 cancels and turns sync back on. A failure at step 4 leaves sync off until
+A failure before the document is gone cancels, turns sync back on and checks the cloud at once
+(`Sync::restart`), so progress made while it was off is uploaded. A failure at step 4 leaves sync off until
 restart, so pushing can't bring the document back. Cancel on the code form cancels. The local
 profile is never touched.
 

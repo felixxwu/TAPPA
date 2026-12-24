@@ -191,6 +191,13 @@ impl Sync {
         self.wait_for_round_trips().await;
     }
 
+    pub fn restart(&self) {
+        let now = self.clock.get();
+        let mut st = self.st.borrow_mut();
+        st.enabled = true;
+        st.retry_due.get_or_insert(now);
+    }
+
     pub async fn delete_document(&self) -> Out {
         if !self.auth.is_signed_in() {
             return Out::fail("Not signed in.");

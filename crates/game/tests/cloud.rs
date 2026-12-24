@@ -53,7 +53,7 @@ impl Server {
                 return reply(400, json!({"error": {"message": "INVALID_OOB_CODE"}}));
             }
             let email = b["email"].as_str().unwrap().to_string();
-            let uid = format!("uid-{email}");
+            let uid = if b["oobCode"] == "other" { "uid-other".to_string() } else { format!("uid-{email}") };
             if !self.users.contains(&uid) {
                 self.users.push(uid.clone());
             }
@@ -610,6 +610,37 @@ fn a_code_for_another_account_deletes_nothing() {
     let wrong = d.cloud.confirm_account_deletion("bad");
     assert!(!d.finish(wrong).ok);
     assert!(!server.borrow().docs.is_empty());
+}
+
+#[test]
+fn a_deletion_code_for_another_account_starts_syncing_that_account() {
+    let (server, mut d) = setup();
+    d.sign_in("a@b.co");
+    d.run(600.0);
+    let op = d.cloud.start_account_deletion();
+    d.finish(op);
+    let wrong = d.cloud.confirm_account_deletion("other");
+    assert!(d.finish(wrong).error.contains("different account"));
+    d.run(3.0);
+    assert_eq!(server.borrow().docs.len(), 2);
+}
+
+#[test]
+fn progress_made_while_a_deletion_waits_for_its_link_uploads_once_it_is_cancelled() {
+    let (server, mut d) = setup();
+    d.sign_in("a@b.co");
+    d.run(600.0);
+    let op = d.cloud.start_account_deletion();
+    assert!(d.finish(op).needs_link);
+    d.earn(2);
+    d.run(20.0);
+    let before = d.revision();
+    d.cloud.cancel_account_deletion();
+    d.run(3.0);
+    assert!(d.revision() > before);
+    let uid = server.borrow().docs.keys().next().unwrap().clone();
+    assert_eq!(remote_profile(&server, &uid)["cars"], d.profile.doc["cars"]);
+    assert!(!d.profile.has_unsynced());
 }
 
 #[test]

@@ -153,6 +153,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `is_own_unanswered_upload`: The cloud copy is one this device sent without ever reading the reply (the game closed, or the connection dropped), so it is no news and no conflict. `remember_upload` writes a hash of the upload to disk before sending, because the game may be closed before the reply.
 - `flush`: The last chance to upload (app closing); true when a pull should start now.
 - `stop`: Turns sync off and waits out any round trip already under way.
+- `restart`: Undoes `stop` and checks the cloud on the next tick, because changes made while sync was off asked for no upload. A retry already waiting keeps its later time.
 - `push_wipe`: Uploads a freshly wiped profile above whatever revision the cloud holds now, discarding any waiting conflict. A lower revision would be ignored by devices further ahead, which would later upload the old progress again.
 - `apply_remote`: Replaces the local profile with the cloud's copy, optionally backing the old one up first.
 
