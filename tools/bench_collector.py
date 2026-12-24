@@ -7,12 +7,15 @@ from here, and a replay benchmark run (?replay=1) POSTs its results JSON back to
 the results directory as `<utc-timestamp>-<label>.json` and its headline printed
 to the terminal, so Claude can read build/bench-results/*.json and iterate.
 
-    python3 tools/bench_collector.py <web_dir> <port> <results_dir> [cert.pem]
+    python3 tools/bench_collector.py <web_dir> <port> <results_dir> [cert.pem] [--stop-with-parent]
 
 If a cert file (containing both the certificate and its private key) is given,
 the server runs over HTTPS. WebGPU and threaded WebAssembly need a
 "secure context", which a plain-HTTP LAN IP is not — so serving the build to a
 phone over the LAN requires HTTPS (see web_start.sh).
+
+With --stop-with-parent the server stops when its stdin closes, so a script that
+holds the other end of that pipe never leaves it running, however the script ends.
 """
 import html
 import re
@@ -22,12 +25,15 @@ import os
 import socketserver
 import ssl
 import sys
+import threading
 import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
-WEB_DIR, PORT, RESULTS_DIR = sys.argv[1], int(sys.argv[2]), Path(sys.argv[3])
-CERT = sys.argv[4] if len(sys.argv) > 4 else ""
+STOP_WITH_PARENT = "--stop-with-parent" in sys.argv
+ARGS = [a for a in sys.argv[1:] if a != "--stop-with-parent"]
+WEB_DIR, PORT, RESULTS_DIR = ARGS[0], int(ARGS[1]), Path(ARGS[2])
+CERT = ARGS[3] if len(ARGS) > 3 else ""
 
 # Reload token for the dev iterate-on-phone loop: the page (export head_include)
 # polls GET /reload-token and reloads when it changes. The token embeds this
@@ -205,6 +211,14 @@ class Server(socketserver.ThreadingTCPServer):
     # The default of 5 waiting connections resets the rest, which a page loading many files sees as "Failed to fetch".
     request_queue_size = 128
 
+
+def _stop_when_stdin_closes():
+    sys.stdin.buffer.read()
+    os._exit(0)
+
+
+if STOP_WITH_PARENT:
+    threading.Thread(target=_stop_when_stdin_closes, daemon=True).start()
 
 with Server(("0.0.0.0", PORT), Handler) as httpd:
     if CERT:

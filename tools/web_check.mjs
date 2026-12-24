@@ -118,7 +118,7 @@ async function runWholeGame(page) {
 }
 
 setTimeout(() => { console.log(JSON.stringify({ ok: false, detail: 'hard timeout' })); process.exit(1); }, 240000).unref();
-const server = spawn('python3', ['tools/bench_collector.py', 'build/viewer', String(port), wholeGame ? `${SHOTS}/reports` : 'build/bench-results'], { stdio: 'ignore' });
+const server = spawn('python3', ['tools/bench_collector.py', 'build/viewer', String(port), wholeGame ? `${SHOTS}/reports` : 'build/bench-results', '--stop-with-parent'], { stdio: ['pipe', 'ignore', 'ignore'] });
 server.on('error', (e) => console.error(`[server] ${e.message}`));
 let result = { ok: false, detail: 'did not finish' };
 let exitCode = 1;

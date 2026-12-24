@@ -38,7 +38,7 @@
   commits each finished job on its own, never pushes, and logs each run in `plan/repo-health.tsv`.
 - `node tools/web_check.mjs play` (menus, start a stage, drive, take a photo, save on leaving) and `... replay` run the built web game
   (`tools/build_viewer_web.sh`) in headless Chromium on the real GPU. They fail on any page error and save
-  screenshots to `build/web-check/`.
+  screenshots to `build/web-check/`. However a check ends, its server and browser stop with it.
 - Browser-lab logic that is still JavaScript has node checks in `tools/tests/`
   (`node tools/tests/<name>.js`).
 - The car splat tools have Python checks there too (`python3 tools/tests/car_splat_<name>.py`; needs

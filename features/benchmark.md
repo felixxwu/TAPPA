@@ -66,7 +66,7 @@ edit code → ./web_start.sh → open http://localhost:8080/?replay=1&full=1 →
 → build/rust-web/bench/*.json → analyse → repeat
 ```
 
-- **The collector.** `tools/bench_collector.py` serves the web build **and** accepts
+- **The collector.** `tools/bench_collector.py` (`--stop-with-parent` ends it when its stdin closes) serves the web build **and** accepts
   `POST /bench`, writing each report to `<results>/<utc>-<label>.json` (`web_start.sh`
   passes `build/rust-web/bench`) and printing a one-line headline. With a cert file as its
   fourth argument it serves HTTPS, which a phone on the LAN needs (WebGPU and threaded
