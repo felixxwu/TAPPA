@@ -167,7 +167,7 @@ sheet). Never hand-edit the PNGs.
 - Pick the picture for the choice the player is making: Race is a chequered flag, Garage a
   roller-door garage, Repair a spanner.
 
-A card names its icon with `Entry::icon` at the call site (`run/game.rs`, `pages/run.rs`,
+A card names its icon with `Entry::icon` at the call site (`run/game/run_pages.rs`, `pages/run.rs`,
 `pages/wreck.rs`); upgrade cards take it from `parts.json`'s `icon` (the part id when
 absent) through `fitting::part_icon`, which gives drivetrain conversions `drive_rwd` /
 `drive_awd` / `drive_fwd`. Every name must be in `CARD_ICONS` (`pages/common.rs`), or it

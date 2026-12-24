@@ -1141,10 +1141,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `tick_run`: One game tick of the run: clock, progress, and the end of a stage.
 - `tick_run`: Shown like a stunt's pay, though it is paid with the stage at the finish.
 - `run_settle`: A stage's end, alone or once the lobby has settled it: pay, or the failed / over screen; a cleared stage also saves the tape's HP keyframes into `Run::hp_history` for the damage report.
-- `run_page`: The current screen's model; `None` while a stage is on.
-- `run_page`: Only a rally still to be won stands out.
-- `run_page`: The way out is on the left, going ahead on the right.
-- `run_page`: A won car turns the victory screen into its prize: the car pops in above the run's totals.
 - `run_key`: A card on a run screen was pressed.
 - `run_key`: A card is only taken once its figures are confirmed.
 - `run_leave`: From a finished run back to the main screen.
@@ -1205,6 +1201,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `roam_levels`: The levels part `id` steps through: a system is always there (1 to the top), a part or conversion is off or on.
 - `roam_step_part`: One step up or down, wrapping at the ends.
 - `roam_page`: The free-roam screens' models; `None` while driving.
+
+## `crates/game/src/world_systems/run/game/run_pages.rs`
+
+- `run_page`: The current screen's model; `None` while a stage is on. Each screen has its own function.
+- `opponents_page`: Only a rally still to be won stands out.
+- `draft_page`: The way out is on the left, going ahead on the right.
+- `over_page`: A won car turns the victory screen into its prize: the car pops in above the run's totals.
 
 ## `crates/game/src/world_systems/run/game/spectate.rs`
 

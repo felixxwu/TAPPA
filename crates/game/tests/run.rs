@@ -228,6 +228,21 @@ fn winning_a_run_hands_over_the_opponents_car_once_and_losing_doesnt() {
 }
 
 #[test]
+fn the_garage_shows_the_owned_cars_the_money_and_how_many_are_left_to_win() {
+    let Some(mut g) = game() else { return };
+    let car = new_player(&mut g);
+    g.profile.money = 1234;
+    g.run_key("garage");
+    let page = g.run_page().unwrap();
+    assert_eq!(page.header, ["£1,234"]);
+    assert_eq!(page.entries[page.selected].key, format!("car:{car}"));
+    let left = g.catalogue.cars.len() - g.profile.cars.len();
+    let last = page.entries.last().unwrap();
+    assert_eq!((last.title.as_str(), last.greyed), (format!("{left} to win").as_str(), true));
+    assert_eq!(page.back_key.as_deref(), Some("back"));
+}
+
+#[test]
 fn a_car_holds_three_parts_one_of_each_type_and_keeps_them_to_itself() {
     let Some(mut g) = game() else { return };
     let (a, b) = (g.catalogue_ids()[0].clone(), g.catalogue_ids()[1].clone());
