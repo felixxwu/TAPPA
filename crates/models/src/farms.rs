@@ -563,11 +563,10 @@ fn building(m: &mut Builder, kind: &str, seed: u32, detail: u8) {
             }
         }
         "Chicken coop" => {
-            m.tint = Some([0.9, 0.85, 0.75]);
             let mut hut = Builder::default();
+            hut.tint = Some([0.9, 0.85, 0.75]);
             gabled(&mut hut, Gable { ox: 0.0, w: 2.4, d: 1.8, h: 1.1, rise: 0.6, over: 0.15, wall: "clad", gable: "clad" });
             m.append(hut, 0.0, 0.4, -0.5, 0.0);
-            m.tint = None;
             if fine {
                 for sx in [-1.0, 1.0] {
                     for sz in [-1.0, 1.0] {
@@ -581,10 +580,9 @@ fn building(m: &mut Builder, kind: &str, seed: u32, detail: u8) {
         }
         "Pig sty" => {
             let mut hut = Builder::default();
-            m.tint = Some([0.85, 0.8, 0.75]);
+            hut.tint = Some([0.85, 0.8, 0.75]);
             gabled(&mut hut, Gable { ox: 0.0, w: 3.0, d: 2.0, h: 1.3, rise: 0.7, over: 0.2, wall: "stone", gable: "stone" });
             m.append(hut, 0.0, 0.0, -1.5, 0.0);
-            m.tint = None;
             let (hx, hz) = (l / 2.0 - 0.3, w / 2.0 - 0.3);
             for (i, (x, z, sx, sz)) in [(0.0, hz, 6.0, 0.25), (-hx, 0.0, 0.25, 4.0), (hx, 0.0, 0.25, 4.0)].into_iter().enumerate() {
                 if i == 0 || fine {
@@ -758,6 +756,15 @@ mod tests {
             let (lo, hi) = bounds(&build_building(kind, 1, 0).unwrap());
             assert!(lo[0] > (-l / 2.0 - 1.0) as f32 && hi[0] < (l / 2.0 + 1.0) as f32, "{kind} x {lo:?} {hi:?}");
             assert!(lo[2] > (-w / 2.0 - 1.0) as f32 && hi[2] < (w / 2.0 + 1.0) as f32, "{kind} z {lo:?} {hi:?}");
+        }
+    }
+
+    #[test]
+    fn a_painted_hut_keeps_its_warm_colour() {
+        for (kind, above) in [("Chicken coop", 0.4), ("Pig sty", 0.95)] {
+            let m = build_building(kind, 1, 2).unwrap();
+            let hut: Vec<&[f32]> = m.pos.chunks(3).zip(m.col.chunks(3)).filter(|(p, _)| p[1] > above).map(|(_, c)| c).collect();
+            assert!(!hut.is_empty() && hut.iter().all(|c| c[0] > c[2] + 0.01), "{kind} is drawn in plain white: {hut:?}");
         }
     }
 
