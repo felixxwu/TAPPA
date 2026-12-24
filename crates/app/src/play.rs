@@ -150,6 +150,12 @@ mod replay_tests {
     }
 
     #[test]
+    fn a_failed_save_is_announced_as_failed_with_its_reason() {
+        assert_eq!(notice("Sent", "Not sent", Ok("here".into())), ("Sent", "here".to_string()));
+        assert_eq!(notice("Sent", "Not sent", Err("HTTP 404".into())), ("Not sent", "HTTP 404".to_string()));
+    }
+
+    #[test]
     fn a_line_with_a_bad_number_fails_the_load_and_names_the_line() {
         let path = std::env::temp_dir().join(format!("replay-bad-{}.txt", std::process::id()));
         std::fs::write(&path, "1 0.5 0 0 0 0 0 0 0 0 0\n0 oops 0 0 0 0 0 0 0 0 0\n").unwrap();
@@ -494,7 +500,7 @@ struct Player {
     last_ms: f64,
     start_ms: f64,
     snapshot: bool,
-    photo_rx: Option<Receiver<Result<String, String>>>,
+    saved_rx: Option<Receiver<Notice>>,
     keyboard_up: bool,
     pub persist: Persist,
 }
@@ -539,6 +545,18 @@ fn follow_bindings(controls: &Input, ev: &DeviceEvent) -> Option<DeviceEvent> {
         Some((_, code, button)) if !is_default(code, button) => Some(DeviceEvent::Key { code: code.into(), pressed: true }),
         None if shell_keys.into_iter().any(|(_, code, button)| is_default(code, button)) => None,
         _ => Some(ev.clone()),
+    }
+}
+
+type Notice = (&'static str, String);
+
+fn notice(done: &'static str, failed: &'static str, result: Result<String, String>) -> Notice {
+    match result {
+        Ok(detail) => (done, detail),
+        Err(e) => {
+            platform::warn(&format!("{failed}: {e}"));
+            (failed, e)
+        }
     }
 }
 
@@ -609,7 +627,7 @@ async fn setup(window: Arc<Window>, paths: Paths, cam: Option<String>, car: Opti
     let mut shell = shell?;
     shell.attach_surface(&gpu, format);
     shell.begin_loading();
-    let mut sound = Sound::open().ok();
+    let mut sound = Sound::open().map_err(|e| platform::warn(&format!("no sound: {e}"))).ok();
     if let Some(s) = &mut sound {
         s.load_music(&paths.assets).await;
     }
@@ -677,7 +695,7 @@ impl Player {
             last_ms: 0.0,
             start_ms: 0.0,
             snapshot: false,
-            photo_rx: None,
+            saved_rx: None,
             keyboard_up: false,
             persist,
         }
@@ -952,12 +970,12 @@ impl Player {
 
     #[cfg(target_arch = "wasm32")]
     fn save_snapshot(&mut self) {
-        let (Some(p), Some(g)) = (&self.play, &mut self.gfx) else { return };
+        let (Some(p), Some(g)) = (&self.play, &self.gfx) else { return };
         let state = g.world.capture(&p.game, ((platform::now_ms() - self.start_ms) / 1000.0) as f32).to_string();
-        wasm_bindgen_futures::spawn_local(async move {
-            let _ = platform::post("/state", state).await;
-        });
-        g.shell.banner.show("State sent", "?state=state.json");
+        self.saved_rx = Some(later(async move {
+            let sent = platform::post("/state", state).await;
+            notice("State sent", "State not sent", sent.map(|()| "?state=state.json".into()))
+        }));
     }
 
     fn save_photo(&mut self) {
@@ -965,20 +983,17 @@ impl Player {
         let (width, height) = g.shell.window;
         let look = render::bloom::Look::from_config(&config::Config::defaults());
         let pixels = render::present::picture(&g.gpu, g.world.renderer.color_view(), g.world.size, (width, height), look);
-        self.photo_rx = Some(later(async move { platform::pictures::save(&crate::shot::encode_png(width, height, &pixels.await)) }));
+        self.saved_rx = Some(later(async move {
+            let saved = platform::pictures::save(&crate::shot::encode_png(width, height, &pixels.await));
+            notice("Photo saved", "Photo failed", saved)
+        }));
     }
 
-    fn report_photo(&mut self) {
-        let Some(saved) = self.photo_rx.as_ref().and_then(|rx| rx.try_recv().ok()) else { return };
-        self.photo_rx = None;
+    fn report_saved(&mut self) {
+        let Some((title, detail)) = self.saved_rx.as_ref().and_then(|rx| rx.try_recv().ok()) else { return };
+        self.saved_rx = None;
         let Some(g) = &mut self.gfx else { return };
-        match saved {
-            Ok(place) => g.shell.banner.show("Photo saved", &place),
-            Err(e) => {
-                platform::warn(&format!("photo failed: {e}"));
-                g.shell.banner.show("Photo failed", &e);
-            }
-        }
+        g.shell.banner.show(title, &detail);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1666,7 +1681,7 @@ impl App for Player {
         if gfx_shot(&mut self.gfx) {
             self.save_photo();
         }
-        self.report_photo();
+        self.report_saved();
         self.frame_no += 1;
         if self.opts.frames > 0 && self.frame_no >= self.opts.frames {
             self.finish();

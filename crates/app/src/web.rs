@@ -90,7 +90,9 @@ pub async fn run_replay(assets: String, levels: String, label: String, until: u3
     let mut device = viewer::device_info(&gpu, true);
     device["sim"] = "game".into();
     let report = perf.report(&label, &platform::iso_now(), device).to_string();
-    let _ = platform::post("/bench", report.clone()).await;
+    if let Err(e) = platform::post("/bench", report.clone()).await {
+        platform::warn(&format!("benchmark report not sent: {e}"));
+    }
     Ok(report)
 }
 

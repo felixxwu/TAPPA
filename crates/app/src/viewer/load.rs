@@ -129,7 +129,10 @@ pub async fn load_car_on(paths: &Paths, car: Option<&str>, bake: Option<Arc<leve
         sheets.push(decode_texture(&sheet_source(kind), raw)?);
     }
     let car = load_car(a, car_id, &scene_bytes).await?;
-    let level_json: Option<Value> = json.ok().and_then(|j| serde_json::from_slice(&j).ok());
+    let level_json: Option<Value> = json
+        .and_then(|j| serde_json::from_slice(&j).map_err(|e| format!("{LEVEL}.json: {e}")))
+        .map_err(|e| platform::warn(&format!("level drawn without its crowd, parked cars and plots: {e}")))
+        .ok();
     let mut props = level_json.as_ref().map(|j| build_props(j, &level)).unwrap_or_default();
     props.crowd = spectator_meshes(&buildings);
     props.arrow = arrow_mesh();

@@ -112,8 +112,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `touch`: Routes one finger: on a control it drives that control, anywhere else it looks around, and it stays with whichever took it until it lifts.
 - `drive_input`: A wheel steers on its own: the keys and sticks would add to its angle.
 - `lift_loading_when_settled`: The world streams in behind the loading page, which stays up until the ground and its cover stop arriving.
-- `save_snapshot`: F9 on web: sends the frame's state to the dev server, which serves it back as `state.json`.
-- `save_photo`: Photo mode's shot: the last frame, at the window's size, as a PNG through `platform::pictures::save`. The browser hands the pixels over a few frames later, so `report_photo` shows the banner when the save is done.
+- `save_snapshot`: F9 on web: sends the frame's state to the dev server, which serves it back as `state.json`. The banner waits for the server's answer, so it says "State not sent" where there is no such server.
+- `save_photo`: Photo mode's shot: the last frame, at the window's size, as a PNG through `platform::pictures::save`. The browser hands the pixels over a few frames later, so `report_saved` shows the banner when the save is done.
 - `save_snapshot`: F9: writes `snapshots/<unix seconds>/` with the car's physics state, the recent inputs and a screenshot, for debugging.
 - `touch_mode`: Touch controls show while the player is using touch, and give way to keyboard or pad (and drop any held finger).
 - `recreate_surface`: Android takes the window's native surface away while the app is in the background, so a resume needs a fresh wgpu surface on it.
