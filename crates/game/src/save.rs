@@ -46,7 +46,7 @@ impl Store for MemStore {
 pub fn default_profile() -> Doc {
     let Value::Object(m) = json!({
         "schema_version": SCHEMA_VERSION, "created_utc": "", "updated_utc": "", "next_instance_id": 1,
-        KEY_CARS: [], KEY_WORLD: {}, "settings": {}, "cloud_revision": 0, "cloud_uid": "", "cloud_upload_utc": "", "unsynced": false, "used_teleport_anywhere": false,
+        KEY_CARS: [], KEY_WORLD: {}, "settings": {}, "cloud_revision": 0, "cloud_uid": "", "cloud_upload_hash": null, "unsynced": false, "used_teleport_anywhere": false,
     }) else {
         unreachable!()
     };

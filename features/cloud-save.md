@@ -93,7 +93,7 @@ One document per user: `users/{uid}`.
 | `profile` | string | The profile JSON (settings cut to the progress keys) |
 | `schema_version` | integer | `save::SCHEMA_VERSION` at write time |
 | `revision` | integer | +1 per successful push |
-| `updated_utc` | string | For display, and for a device to recognise its own upload; never used for ordering |
+| `updated_utc` | string | For display only |
 | `device` | string | `web` or the OS name (`Config::device_tag`), for the conflict prompt |
 
 The profile is **one opaque blob**, so a download goes through the same `migrate` + `sanitise` as a
@@ -111,11 +111,12 @@ Device clocks disagree, so ordering uses the first two of these profile fields (
   `cloud_uid` is the signed-in account (`Sync::agreed_revision`), else 0.
 - **`unsynced`**: does this device hold changes the cloud has not accepted? **Persisted**, so
   offline progress still reads as unsynced after a relaunch.
-- **`cloud_upload_utc`**: the `updated_utc` of the last upload this device sent, written to disk before
+- **`cloud_upload_hash`**: a hash of the last `profile` text this device sent, written to disk before
   sending. An upload can land while its reply is lost (the game closes, or the connection drops), which
-  leaves `cloud_revision` one behind. When the cloud copy carries this stamp and this device's tag,
+  leaves `cloud_revision` one behind. When the cloud copy's text has this hash,
   `Sync::pull` takes its revision as agreed first, so the player isn't asked to choose between two
-  copies of their own save.
+  copies of their own save. It is the content, not the time and device tag, because two browsers share
+  a tag and can upload in the same second by their own clocks.
 
 `Profile::save(true)` sets `unsynced`; `mark_synced` clears it and writes at once. `save(false)`
 (every `set_setting`) writes without touching it.
@@ -166,6 +167,8 @@ A replaced profile raises `Event::ProfileReplaced` and bumps `Profile::replaceme
 - **Pull** happens at boot (`Cloud::boot`, after `Auth::restore`; nothing waits for it), at sign-in,
   on "Sync now", and when the app comes back (`Cloud::resume` on `Lifecycle::Resumed` / `Shown`). A pull
   first waits out any upload in flight, so it never compares against this device's half-landed write.
+- A reply that arrives after the player signed out or changed account never touches the new account's save:
+  `Sync::still_syncing` drops a check, and an upload is noted under the account it was sent for.
 - **Nothing syncs while playing back recorded input** (`--play --inputs=file`): `Cloud::set_suspended`
   in `crates/app/src/play.rs`.
 - Failures (network, 429, 5xx) back off from `BACKOFF_START_SEC` (2 s) doubling to `BACKOFF_MAX_SEC`

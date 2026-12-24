@@ -6,7 +6,7 @@ use super::net::{json_headers, yield_now, Clock, Rest};
 use super::{Event, Events, Out};
 use crate::profile::Profile;
 use crate::save::{iso_utc, Doc, Store, KEY_CARS, SCHEMA_VERSION};
-use gdcompat::Rng;
+use gdcompat::{fnv1a32, Rng};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -57,7 +57,6 @@ pub struct State {
     remote_refused: bool,
     busy: bool,
     pulling: bool,
-    changes: u64,
     pub conflict: Option<Remote>,
     rng: Rng,
 }
@@ -106,13 +105,17 @@ fn parse_profile(blob: &str) -> Option<Doc> {
 
 impl Sync {
     pub fn new(profile: Rc<RefCell<Profile>>, auth: Rc<Auth>, rest: Rc<Rest>, store: Rc<dyn Store>, cfg: Rc<Config>, clock: Clock, events: Events) -> Sync {
-        let st = State { status: Status::Idle, status_message: String::new(), last_sync_utc: String::new(), pending: false, blocked_by_conflict: false, enabled: true, suspended: false, debounce_due: None, retry_due: None, backoff: BACKOFF_START_SEC, remote_refused: false, busy: false, pulling: false, changes: 0, conflict: None, rng: gdcompat::streams::make_stream(0, "cloud_sync", 0) };
+        let st = State { status: Status::Idle, status_message: String::new(), last_sync_utc: String::new(), pending: false, blocked_by_conflict: false, enabled: true, suspended: false, debounce_due: None, retry_due: None, backoff: BACKOFF_START_SEC, remote_refused: false, busy: false, pulling: false, conflict: None, rng: gdcompat::streams::make_stream(0, "cloud_sync", 0) };
         Sync { st: RefCell::new(st), profile, auth, rest, store, cfg, clock, events }
     }
 
     pub fn can_sync(&self) -> bool {
         let st = self.st.borrow();
         st.enabled && !st.suspended && self.auth.is_signed_in()
+    }
+
+    fn still_syncing(&self, uid: &str) -> bool {
+        self.can_sync() && self.auth.uid() == uid
     }
 
     pub fn request_push(&self) {
@@ -122,7 +125,6 @@ impl Sync {
         let now = self.clock.get();
         let mut st = self.st.borrow_mut();
         st.pending = true;
-        st.changes += 1;
         st.debounce_due.get_or_insert(now + PUSH_DEBOUNCE_SEC);
     }
 
@@ -231,8 +233,9 @@ impl Sync {
         if !fresh.ok {
             return self.fail_from_auth(fresh);
         }
-        let r = self.rest.request_json("GET", &self.cfg.user_doc(&self.auth.uid()), json_headers(&self.auth.id_token()), None).await;
-        if !self.can_sync() {
+        let uid = self.auth.uid();
+        let r = self.rest.request_json("GET", &self.cfg.user_doc(&uid), json_headers(&self.auth.id_token()), None).await;
+        if !self.still_syncing(&uid) {
             return Out::state(false, "offline", "Not syncing now.");
         }
         let wiped_meanwhile = self.profile.borrow().replacements != replacements;
@@ -260,13 +263,13 @@ impl Sync {
         }
         self.st.borrow_mut().remote_refused = false;
         if remote.schema_version < SCHEMA_VERSION {
-            self.adopt_bookkeeping(remote.revision);
+            self.adopt_bookkeeping(&uid, remote.revision);
             self.st.borrow_mut().pending = true;
             let replaced = self.push(true).await;
             return Out { state: "obsolete".into(), ..replaced };
         }
         if self.is_own_unanswered_upload(&remote) {
-            self.adopt_bookkeeping(remote.revision);
+            self.adopt_bookkeeping(&uid, remote.revision);
         }
         let agreed = self.agreed_revision();
         let local_moved = self.profile.borrow().has_unsynced();
@@ -312,23 +315,20 @@ impl Sync {
         Out::state(false, state, message)
     }
 
-    fn adopt_bookkeeping(&self, revision: i64) {
-        let uid = self.auth.uid();
+    fn adopt_bookkeeping(&self, uid: &str, revision: i64) {
         let mut p = self.profile.borrow_mut();
         p.doc.insert("cloud_revision".into(), json!(revision));
         p.doc.insert("cloud_uid".into(), json!(uid));
     }
 
-    fn remember_upload(&self, stamp: &str) {
+    fn remember_upload(&self, blob: &str) {
         let mut p = self.profile.borrow_mut();
-        p.doc.insert("cloud_upload_utc".into(), json!(stamp));
+        p.doc.insert("cloud_upload_hash".into(), json!(fnv1a32(blob)));
         p.save_now(&*self.store);
     }
 
     fn is_own_unanswered_upload(&self, remote: &Remote) -> bool {
-        let p = self.profile.borrow();
-        let uploaded = p.doc.get("cloud_upload_utc").and_then(Value::as_str).unwrap_or("");
-        !uploaded.is_empty() && uploaded == remote.updated_utc && remote.device == self.cfg.device_tag()
+        self.profile.borrow().doc.get("cloud_upload_hash").and_then(Value::as_u64) == Some(fnv1a32(&remote.profile) as u64)
     }
 
     fn raise_conflict(&self, remote: Remote) -> Out {
@@ -366,32 +366,32 @@ impl Sync {
 
     async fn push_inner(&self) -> Out {
         self.set_status(Status::Working, "Saving to cloud…");
+        let uid = self.auth.uid();
         let fresh = self.auth.ensure_fresh_token().await;
         if !fresh.ok {
             return self.fail_from_auth(fresh);
         }
-        if !self.can_sync() {
+        if !self.still_syncing(&uid) {
             return Out::fail("Not syncing now.");
         }
-        let uid = self.auth.uid();
         let revision = self.agreed_revision() + 1;
         let stamp = iso_utc(self.clock.get());
-        let changes_uploaded = self.st.borrow().changes;
-        let (mut blob, progress) = { let p = self.profile.borrow(); (p.doc.clone(), p.progress_settings()) };
+        let (mut blob, progress, changes_uploaded) = { let p = self.profile.borrow(); (p.doc.clone(), p.progress_settings(), p.changes) };
         blob.insert("unsynced".into(), json!(false));
         blob.insert("cloud_revision".into(), json!(revision));
         blob.insert("cloud_uid".into(), json!(uid));
-        blob.insert("cloud_upload_utc".into(), json!(""));
+        blob.insert("cloud_upload_hash".into(), Value::Null);
         blob.insert("settings".into(), Value::Object(progress));
-        let payload = to_document(&Value::Object(blob).to_string(), SCHEMA_VERSION, revision, &stamp, &self.cfg.device_tag());
+        let blob = Value::Object(blob).to_string();
+        let payload = to_document(&blob, SCHEMA_VERSION, revision, &stamp, &self.cfg.device_tag());
         let url = format!("{}{}", self.cfg.user_doc(&uid), update_mask(&DOC_FIELDS));
-        self.remember_upload(&stamp);
+        self.remember_upload(&blob);
         let r = self.rest.request_json("PATCH", &url, json_headers(&self.auth.id_token()), Some(payload.to_string())).await;
         if !r.ok {
             return self.fail_from_response(r.status, r.network, &r.error);
         }
-        self.adopt_bookkeeping(revision);
-        let caught_up = self.st.borrow().changes == changes_uploaded;
+        self.adopt_bookkeeping(&uid, revision);
+        let caught_up = self.profile.borrow().changes == changes_uploaded;
         if caught_up {
             self.profile.borrow_mut().mark_synced(&*self.store);
             self.st.borrow_mut().pending = false;
@@ -422,12 +422,13 @@ impl Sync {
             st.pending = true;
         }
         self.set_status(Status::Working, "Saving to cloud…");
+        let uid = self.auth.uid();
         let fresh = self.auth.ensure_fresh_token().await;
         if !fresh.ok {
             return self.fail_from_auth(fresh);
         }
-        let r = self.rest.request_json("GET", &self.cfg.user_doc(&self.auth.uid()), json_headers(&self.auth.id_token()), None).await;
-        if !self.can_sync() {
+        let r = self.rest.request_json("GET", &self.cfg.user_doc(&uid), json_headers(&self.auth.id_token()), None).await;
+        if !self.still_syncing(&uid) {
             return Out::fail("Not syncing now.");
         }
         if !r.ok && r.status != 404 {
@@ -435,7 +436,7 @@ impl Sync {
         }
         let cloud_revision = int_field(&fields_of(&r.json), "revision");
         if cloud_revision > self.agreed_revision() {
-            self.adopt_bookkeeping(cloud_revision);
+            self.adopt_bookkeeping(&uid, cloud_revision);
         }
         self.push(true).await
     }
@@ -457,11 +458,15 @@ impl Sync {
 
     pub async fn resolve_keep_local(&self) -> Out {
         let Some(conflict) = self.st.borrow().conflict.clone() else { return Out::fail("No conflict to resolve.") };
+        let uid = self.auth.uid();
         let fresh = self.auth.ensure_fresh_token().await;
         if !fresh.ok {
             return self.unresolved(self.fail_from_auth(fresh));
         }
-        let r = self.rest.request_json("GET", &self.cfg.user_doc(&self.auth.uid()), json_headers(&self.auth.id_token()), None).await;
+        let r = self.rest.request_json("GET", &self.cfg.user_doc(&uid), json_headers(&self.auth.id_token()), None).await;
+        if !self.still_syncing(&uid) {
+            return Out::fail("Not syncing now.");
+        }
         if !r.ok && r.status != 404 {
             return self.unresolved(self.fail_from_response(r.status, r.network, &r.error));
         }
@@ -483,7 +488,7 @@ impl Sync {
         if let Some(overwritten) = parse_profile(&conflict.profile) {
             self.profile.borrow().write_conflict_backup(&*self.store, Some(&overwritten));
         }
-        self.adopt_bookkeeping(conflict.revision);
+        self.adopt_bookkeeping(&uid, conflict.revision);
         {
             let mut st = self.st.borrow_mut();
             st.conflict = None;

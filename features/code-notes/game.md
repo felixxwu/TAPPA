@@ -150,7 +150,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `due`: True when a background sync should start now: the debounce timer fired with something to upload, or a retry timer fired (a retry runs with nothing to upload too, to look for a newer cloud copy).
 - `conflict`: The cloud copy the player still has to choose about. The account page reads it from here, so the choice stays open until it is made.
 - `unresolved`: "Keep this device" failed; without a connection, sync is let go again so the next check asks the player once more.
-- `is_own_unanswered_upload`: The cloud copy is one this device sent without ever reading the reply (the game closed, or the connection dropped), so it is no news and no conflict. `remember_upload` writes the stamp to disk before sending, because the game may be closed before the reply.
+- `is_own_unanswered_upload`: The cloud copy is one this device sent without ever reading the reply (the game closed, or the connection dropped), so it is no news and no conflict. `remember_upload` writes a hash of the upload to disk before sending, because the game may be closed before the reply.
 - `flush`: The last chance to upload (app closing); true when a pull should start now.
 - `stop`: Turns sync off and waits out any round trip already under way.
 - `push_wipe`: Uploads a freshly wiped profile above whatever revision the cloud holds now, discarding any waiting conflict. A lower revision would be ignored by devices further ahead, which would later upload the old progress again.

@@ -17,6 +17,7 @@ struct Server {
     offline: bool,
     refuse_refresh: bool,
     hold_replies: bool,
+    hold_upload_replies: bool,
     lose_upload_replies: bool,
     log: Vec<(String, String, Option<Value>)>,
 }
@@ -35,7 +36,8 @@ impl Transport for Fake {
         let out = if s.offline { Err("down".to_string()) } else { s.route(&req, body) };
         let mut out = Some(out);
         let server = self.0.clone();
-        Box::new(move || if server.borrow().hold_replies { None } else { out.take() })
+        let upload = req.method == "PATCH";
+        Box::new(move || if server.borrow().hold_replies || (upload && server.borrow().hold_upload_replies) { None } else { out.take() })
     }
 }
 
@@ -391,6 +393,82 @@ fn another_device_playing_on_after_a_lost_reply_is_still_a_conflict() {
     a.run(90.0);
     assert!(a.cloud.has_conflict());
     assert_eq!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().len(), 3);
+}
+
+fn cloud_stamp(server: &Rc<RefCell<Server>>, uid: &str) -> String {
+    server.borrow().docs[uid]["fields"]["updated_utc"]["stringValue"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn another_device_uploading_in_the_same_second_by_its_own_clock_is_still_a_conflict() {
+    let (server, mut a) = setup();
+    a.sign_in("a@b.co");
+    a.earn(2);
+    a.now = 2000.0;
+    a.run(9.0);
+    let sent = cloud_stamp(&server, "uid-a@b.co");
+    let mut b = Device::new(&server, Config::new(false, "linux", false));
+    b.sign_in("a@b.co");
+    b.earn(3);
+    b.now = 1999.95;
+    b.run(9.0);
+    assert_eq!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().len(), 5);
+    assert_eq!(cloud_stamp(&server, "uid-a@b.co"), sent, "both clocks showed the same second");
+    a.earn(1);
+    a.run(9.0);
+    assert!(a.cloud.has_conflict());
+    assert_eq!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().len(), 5);
+}
+
+#[test]
+fn progress_made_after_signing_out_of_an_unanswered_upload_is_uploaded_at_the_next_sign_in() {
+    let (server, mut d) = setup();
+    d.sign_in("a@b.co");
+    d.earn(2);
+    d.profile.flush_and_sync(&*d.store);
+    server.borrow_mut().hold_upload_replies = true;
+    d.run(0.5);
+    assert_eq!(server.borrow().log.last().unwrap().0, "PATCH");
+    d.cloud.sign_out();
+    d.earn(1);
+    d.run(0.5);
+    server.borrow_mut().hold_upload_replies = false;
+    d.run(0.5);
+    assert!(d.profile.has_unsynced());
+    d.sign_in("a@b.co");
+    assert!(!d.cloud.has_conflict());
+    assert_eq!(cars(&d), 3);
+    assert_eq!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn a_check_queued_behind_a_sign_in_does_not_give_one_account_the_others_save() {
+    let (server, mut other) = setup();
+    other.sign_in("b@b.co");
+    other.earn(5);
+    other.run(12.0);
+    let mut d = Device::new(&server, Config::new(false, "linux", false));
+    d.sign_in("a@b.co");
+    for _ in 0..3 {
+        d.earn(1);
+        d.run(12.0);
+    }
+    let sent = d.cloud.send_sign_in_link("b@b.co");
+    assert!(d.finish(sent).ok);
+    let mut elsewhere = Device::new(&server, Config::new(false, "linux", false));
+    elsewhere.sign_in("a@b.co");
+    elsewhere.earn(1);
+    elsewhere.run(12.0);
+    server.borrow_mut().hold_replies = true;
+    d.cloud.open_link("https://tappa.felixwu.me/sign-in?oobCode=abc123");
+    d.cloud.resume();
+    d.run(0.5);
+    server.borrow_mut().hold_replies = false;
+    d.run(5.0);
+    assert_eq!(cars(&d), 5, "the save of the account now signed in");
+    d.earn(1);
+    d.run(12.0);
+    assert_eq!(remote_profile(&server, "uid-b@b.co")["cars"].as_array().unwrap().len(), 6);
 }
 
 #[test]

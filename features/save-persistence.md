@@ -39,7 +39,7 @@ Tests use `save::MemStore`.
   but writes neither.
 - `settings`: a flat `{key: value}` bag, read and written with `Profile::get_setting` /
   `set_setting` / `erase_setting`. Settings are never uploaded to the cloud.
-- `cloud_revision`, `cloud_uid`, `cloud_upload_utc`, `unsynced`: cloud bookkeeping. `unsynced` is persisted on purpose,
+- `cloud_revision`, `cloud_uid`, `cloud_upload_hash`, `unsynced`: cloud bookkeeping. `unsynced` is persisted on purpose,
   so offline progress still reads as unsynced after a relaunch.
 - `used_teleport_anywhere`: declared, but nothing reads or sets it.
 
