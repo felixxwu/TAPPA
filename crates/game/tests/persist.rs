@@ -85,26 +85,19 @@ fn stand(g: &Game) -> (f32, f32, f32) {
 }
 
 #[test]
-fn the_selected_car_and_parked_pose_come_back_after_a_restart() {
-    let (Some(mut a), Some(mut b)) = (game(), game()) else { return };
+fn the_selected_car_comes_back_after_a_restart() {
+    let Some(mut a) = game() else { return };
     let store = Rc::new(MemStore::default());
     let mut p = persist(&store);
     p.start(&mut a, "");
     a.config.set("level_car_id", config::Value::Str("car_x".into())).unwrap();
-    a.place_car_at(60.0, -40.0, 1.2);
     p.frame(&mut a, 10.0);
     p.flush(&mut a, 12.0);
 
     let saved: Value = serde_json::from_str(&store.get("profile.json").unwrap()).unwrap();
     assert_eq!(saved["settings"]["level_car"]["model_id"], "car_x");
-    assert_eq!(saved["settings"]["level_pose"]["level"], "res://tools/levels/hafren_5km.json");
-
-    let mut q = persist(&store);
-    assert_eq!(q.saved_car().as_deref(), Some("car_x"));
-    q.start(&mut b, "");
-    q.place_saved(&mut b);
-    let (x, z, yaw) = stand(&b);
-    assert!((x - 60.0).abs() < 0.5 && (z + 40.0).abs() < 0.5 && (yaw - 1.2).abs() < 0.05, "{x} {z} {yaw}");
+    assert!(saved["settings"].get("level_pose").is_none(), "the parked spot is no longer saved");
+    assert_eq!(persist(&store).saved_car().as_deref(), Some("car_x"));
 }
 
 #[test]
@@ -123,30 +116,32 @@ fn a_car_named_at_launch_is_driven_instead_of_the_saved_one() {
 }
 
 #[test]
-fn a_missing_or_invalid_pose_leaves_the_car_at_the_normal_spawn() {
-    let Some(base) = game() else { return };
-    let spawn = stand(&base);
-    let poses = [
-        None,
-        Some(json!("junk")),
-        Some(json!({"level": "res://other.json", "x": 5.0, "z": 5.0, "yaw": 0.0})),
-        Some(json!({"level": "res://tools/levels/hafren_5km.json", "x": "left", "z": 5.0})),
-    ];
-    for pose in poses {
+fn an_old_save_with_a_parked_spot_still_loads_and_the_spot_is_ignored() {
+    let spots = [json!({"level": "res://tools/levels/hafren_5km.json", "x": 60.0, "z": -40.0, "yaw": 1.2}), json!("junk")];
+    for spot in spots {
         let mut g = game().unwrap();
+        let spawn = stand(&g);
         let store = Rc::new(MemStore::default());
-        let mut settings = json!({});
-        if let Some(v) = pose {
-            settings["level_pose"] = v;
-        }
-        store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": settings}).to_string()).unwrap();
-        let q = persist(&store);
-        assert_eq!(q.saved_car(), None);
-        let mut q = q;
-        q.start(&mut g, "");
-        q.place_saved(&mut g);
+        store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": {"level_money": 321, "level_pose": spot}}).to_string()).unwrap();
+        persist(&store).start(&mut g, "");
+        g.run_menu_boot();
+        assert_eq!(g.profile.money, 321);
         assert_eq!(stand(&g), spawn);
     }
+}
+
+#[test]
+fn a_free_roam_spot_from_another_level_leaves_the_car_where_it_stands() {
+    let mut g = game().unwrap();
+    let spawn = stand(&g);
+    let model = game::fitting::car_id(&g);
+    let store = Rc::new(MemStore::default());
+    let roam = json!({"active": true, "level": "res://other.json", "owned": {"model_id": model}, "x": 60.0, "z": -40.0, "yaw": 1.2});
+    store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": {"roam_saved": roam}}).to_string()).unwrap();
+    persist(&store).start(&mut g, "");
+    g.run_menu_boot();
+    assert!(g.roaming());
+    assert_eq!(stand(&g), spawn);
 }
 
 #[test]

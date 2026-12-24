@@ -12,10 +12,9 @@ use std::rc::Rc;
 const MONEY: &str = "level_money";
 const CARS: &str = "level_cars";
 const CAR: &str = "level_car";
-const POSE: &str = "level_pose";
 const RALLY: &str = "level_rally";
-const RETIRED: [&str; 4] = ["level_parts", "level_deliveries_done", "level_delivery", "level_map_seen"];
-const POSE_EVERY_S: f64 = 5.0;
+const RETIRED: [&str; 5] = ["level_pose", "level_parts", "level_deliveries_done", "level_delivery", "level_map_seen"];
+const ROAM_SAVE_EVERY_S: f64 = 5.0;
 
 type Progress = (i64, Vec<Value>, Value);
 
@@ -25,7 +24,7 @@ pub struct Persist {
     pub events: Vec<Event>,
     written: Progress,
     seen_replacements: u64,
-    pose_at: f64,
+    roam_saved_at: f64,
     pub wiped: bool,
     pub reboot: bool,
     booted: bool,
@@ -55,22 +54,6 @@ fn car_value(g: &Game) -> Value {
 
 fn progress(g: &Game) -> Progress {
     (g.profile.money, g.profile.cars.clone(), car_value(g))
-}
-
-fn pose_value(g: &Game) -> Value {
-    let t = &g.car.vehicle.transform;
-    let (o, z) = (t.origin, t.basis.column(2));
-    let level = g.config.get("level_path").and_then(config::Value::as_str).unwrap_or("");
-    json!({"level": level, "x": o.x, "z": o.z, "yaw": z.x.atan2(z.z)})
-}
-
-fn saved_pose(v: Option<&Value>, level: &str) -> Option<(f64, f64, f32)> {
-    let v = v?.as_object()?;
-    if v.get("level")?.as_str()? != level {
-        return None;
-    }
-    let n = |k: &str| v.get(k).and_then(Value::as_f64).filter(|x| x.is_finite());
-    Some((n("x")?, n("z")?, n("yaw").unwrap_or(0.0) as f32))
 }
 
 pub fn saved_volumes(game: &Game) -> (f64, f64) {
@@ -137,7 +120,7 @@ pub fn start_guest(game: &mut Game) {
 impl Persist {
     pub fn new(store: Rc<dyn Store>, transport: Rc<dyn Transport>, cfg: Config) -> Persist {
         let cloud = Cloud::new(transport, store.clone(), cfg);
-        Persist { store, cloud, events: Vec::new(), written: (0, Vec::new(), Value::Null), seen_replacements: 0, pose_at: 0.0, wiped: false, reboot: false, booted: false }
+        Persist { store, cloud, events: Vec::new(), written: (0, Vec::new(), Value::Null), seen_replacements: 0, roam_saved_at: 0.0, wiped: false, reboot: false, booted: false }
     }
 
     pub fn start(&mut self, game: &mut Game, page_query: &str) {
@@ -168,15 +151,6 @@ impl Persist {
         self.saved_car().filter(|id| known(id)).or_else(|| Some(default.to_string()).filter(|d| known(d)))
     }
 
-    pub fn place_saved(&self, game: &mut Game) {
-        let level = game.config.get("level_path").and_then(config::Value::as_str).unwrap_or("").to_string();
-        if let Some((x, z, yaw)) = saved_pose(game.profile.get_setting(POSE), &level) {
-            game.place_car_at(x, z, yaw);
-        } else {
-            game.respawn_at_spawn();
-        }
-    }
-
     pub fn frame(&mut self, game: &mut Game, now: f64) {
         if progress(game) != self.written {
             self.record(game, now);
@@ -185,9 +159,9 @@ impl Persist {
             game.profile.set_setting(RALLY, json!(game.rally), now);
         }
         let fitted_changed = game.roaming() && game.profile.get_setting(ROAM_KEY).is_none_or(|s| s["owned"] != game.profile.owned);
-        if fitted_changed || now - self.pose_at >= POSE_EVERY_S {
+        if fitted_changed || now - self.roam_saved_at >= ROAM_SAVE_EVERY_S {
+            self.roam_saved_at = now;
             game.roam_save();
-            self.record_pose(game, now);
         }
         game.profile.tick_save(&*self.store, now);
         self.cloud.tick(&mut game.profile, now);
@@ -206,13 +180,12 @@ impl Persist {
     pub fn flush(&mut self, game: &mut Game, now: f64) {
         game.flush_driving();
         self.record(game, now);
-        self.record_pose(game, now);
         game.roam_save();
         game.profile.flush_and_sync(&*self.store);
     }
 
     pub fn new_game(&mut self, game: &mut Game) -> crate::cloud::net::Op<crate::cloud::Out> {
-        for k in RETIRED.into_iter().chain(PROGRESS_SETTINGS).chain([POSE, ROAM_KEY]) {
+        for k in RETIRED.into_iter().chain(PROGRESS_SETTINGS).chain([ROAM_KEY]) {
             game.profile.erase_setting(k, 0.0);
         }
         game.profile.reset_new_game(&*self.store);
@@ -235,14 +208,6 @@ impl Persist {
 
     pub fn open_link(&mut self, url: &str) {
         self.cloud.open_link(url);
-    }
-
-    fn record_pose(&mut self, game: &mut Game, now: f64) {
-        self.pose_at = now;
-        let pose = pose_value(game);
-        if game.profile.get_setting(POSE) != Some(&pose) {
-            game.profile.set_setting(POSE, pose, now);
-        }
     }
 
     fn record(&mut self, game: &mut Game, now: f64) {

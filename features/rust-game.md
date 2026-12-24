@@ -71,11 +71,9 @@ still load.
 `persist.rs` (`Persist`) is the glue the playing game uses: `start(&mut Game, page_query)`
 loads the save and applies progress, `frame(&mut Game, now)` writes changes (debounced) and
 ticks `Cloud`, `flush` on close/pause/hidden, `open_link(url)` for an app link. Settings keys:
-`level_money`, `level_cars`, `level_car` (the owned record of the driven car), `level_pose`
-(`{level, x, z, yaw}`, written at most every 5 s and on `flush`, only when it changed) and
+`level_money`, `level_cars`, `level_car` (the owned record of the driven car) and
 `level_rally`; `RETIRED` keys are erased by a new game. `Persist::saved_car` /
-`starting_car` choose the car before the `Game` exists; `Persist::place_saved` puts the car
-at the saved pose via `Game::place_car_at` when its `level` matches `level_path`.
+`starting_car` choose the car before the `Game` exists.
 
 `cloud/`: `Cloud::new(Rc<dyn Transport>, Rc<dyn Store>, Config)`, the app implementing
 `Transport` over `platform::http` (`app/src/link.rs`: `HttpTransport`, `PlatformStore`).

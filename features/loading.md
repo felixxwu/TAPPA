@@ -17,7 +17,7 @@ Related: [level-streamer.md](level-streamer.md) (the tile streaming),
 | Boot | `setup` | opens the GPU, loads the start car and the shell (fonts, UI) in parallel, then `Shell::begin_loading` puts the cover up |
 | Fetch | `game_loop::load_game` (started on the second frame) | reads the level bake, the level JSON, the buildings bake, the stage recording and the spectator models together (`platform::load_many`) |
 | Build | `Game::load` (`crates/game/src/load.rs`) | builds the level, car and streamer around the spawn pose |
-| Start | `start_play` | attaches audio, restores the saved profile and pose (`persist.place_saved`), then `World::settle_game` draws until the renderer has nothing pending |
+| Start | `start_play` | attaches audio, `World::settle_game` draws until the renderer has nothing pending, then `Persist::start_in` restores the saved profile |
 | Settle | `lift_loading_when_settled` | waits until no streaming job, streamer queue or ground-cover change has happened for `SETTLED_FRAMES` frames in a row, then `Shell::end_loading` drops the cover |
 
 `Shell::reboot` (after "new game" wipes the save, or the account page asks to reload) closes the menus and puts the cover back

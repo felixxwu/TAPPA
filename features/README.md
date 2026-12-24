@@ -54,7 +54,7 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | [forced-induction.md](forced-induction.md) | Turbocharger (inertia-based shaft sim, boost, lag/anti-lag) + supercharger (rpm-linear belt drive, rpm-scaled drag) — stock or fitted as parts |
 | [nitrous.md](nitrous.md) | Held-button torque multiplier with a per-stage tank — engine delivery/drain, the violet HUD gauge, the NOS input on keys, pad and touch, and the hiss synth layer |
 | [loot.md](loot.md) | **Parts** — a car's record to its config (`fitting.rs`), fitting rules, and stunt pay |
-| [world-session.md](world-session.md) | `Persist` and `Profile`: the saved world (starter car, pose, rally) and what happens at boot |
+| [world-session.md](world-session.md) | `Persist` and `Profile`: the saved world (starter car, rally) and what happens at boot |
 | [hud.md](hud.md) | `crates/game/src/hud/` — speed / gear / rpm, the health / boost / nitrous / temperature gauges, and the debug readouts (H) |
 | [loading.md](loading.md) | How the game loads the level behind the loading cover, and what the cover shows |
 | [trees.md](trees.md) | The level's trees and bushes; `tools/tree_lab.html` procedural tree playground; `tools/groundcover_lab.html` opaque grass-tuft playground |

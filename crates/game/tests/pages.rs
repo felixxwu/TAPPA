@@ -5,7 +5,7 @@ use game::pages::confirm::{self, Action, ConfirmSpec};
 use game::pages::loading::{self, Loading};
 use game::pages::pause::{self, Pause, PauseEffect, PauseInput, PauseModel};
 use game::pages::settings::{Settings, SettingsPage};
-use game::pages::{registry, title};
+use game::pages::registry;
 use ui::layout::Rect;
 use ui::nav::{verify_pages, Action as Nav, Nav as N, Outcome};
 use ui::{FontMetrics, Tree};
@@ -162,13 +162,6 @@ fn a_tip_never_repeats_the_last() {
     for last in loading::TIPS {
         assert_ne!(loading::random_tip(last, &mut |_| 0), last);
     }
-}
-
-#[test]
-fn boot_sends_the_web_queries_to_the_benchmarks_and_else_the_world() {
-    assert_eq!(title::boot(true, "?replay=1", true), title::Boot::Replay);
-    assert_eq!(title::boot(true, "?vtf=1", true), title::Boot::VtfProbe);
-    assert_eq!(title::boot(false, "?replay=1", false), title::Boot::World { new_world: true });
 }
 
 fn settings_page(which: SettingsPage) -> Option<(Tree, game::pages::common::Page, usize)> {

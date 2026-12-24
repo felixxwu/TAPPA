@@ -1,7 +1,7 @@
 # Menus
 
-The game boots straight into the world (`crates/game/src/pages/title.rs` → `boot`; the web
-`?replay=1` / `?vtf=1` queries start the benchmarks instead). Between runs the player is on
+The game boots straight into the world (`viewer --play`; on the web `web/game/index.html` calls `run_game`,
+unless the query asks for `?replay=1`, `?state=` or `?check=`). Between runs the player is on
 the run's main screen (Race, Garage, Multiplayer, Free roam, Stats, Settings, Quit game);
 those run screens are described in [rally-runs.md](rally-runs.md). This page covers the menu
 machinery they share, the pause menu, popups and text input. The navigation framework is

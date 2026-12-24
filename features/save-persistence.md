@@ -6,7 +6,7 @@
 `crates/platform/src/storage.rs` (`Storage`, `save_dir`), `crates/app/src/link.rs` (`PlatformStore`).
 
 **Tests:** `crates/game/tests/save.rs` (fallbacks, newer and older files, backfill, roster pruning,
-the `.bak`, also when it does not fit, the new-game reset), `crates/game/tests/persist.rs` (progress, car and pose surviving a
+the `.bak`, also when it does not fit, the new-game reset), `crates/game/tests/persist.rs` (progress, car and free roam surviving a
 restart, the wipe, the warning when saving fails, a Godot-written save being picked up), `crates/platform/src/lifecycle.rs`
 (`going_away_events_flush`).
 
@@ -58,23 +58,21 @@ multiplayer guest's in `guest_auth.json`), never uploaded ([cloud-save.md](cloud
 | `level_money` | `Profile::money` |
 | `level_cars` | `Profile::cars`, the owned car ids |
 | `level_car` | `Profile::owned`, the driven car's record (`model_id`, `parts`, `tuning`; see [upgrade-catalogue.md](upgrade-catalogue.md)) |
-| `level_pose` | where the car was parked (`level`, `x`, `z`, `yaw`), written every `POSE_EVERY_S` |
-| `roam_saved` | free roam's car, parts, engine swap and spot (`owned`, `level`, `x`, `z`, `yaw`, `active`); `Game::roam_save`, device-local like `level_pose` |
+| `roam_saved` | free roam's car, parts, engine swap and spot (`owned`, `level`, `x`, `z`, `yaw`, `active`); `Game::roam_save`, every `ROAM_SAVE_EVERY_S` while roaming; stays on the device |
 | `car_tuning` | each car's Tune sliders, `{car id: tuning}` (`fitting::TUNING_KEY`; see [tuning.md](tuning.md)) |
 | `run_saved` | a run left with "Save & quit" (`saved::SAVED_KEY`) |
 | `level_rally` | the rally shown |
 | `STATS_KEY`, `GARAGE_KEY` | run stats and bought parts (`crates/game/src/world_systems/run/`) |
 
 `Persist::frame` writes money, cars and the driven car when they differ from what it last wrote
-(`record`), the pose every few seconds, and the rally when it changes. `Persist::start` loads the
+(`record`), free roam every few seconds, and the rally when it changes. `Persist::start` loads the
 profile and applies those keys to the game (`apply`): a saved car whose model is still in the
-catalogue becomes the driven car and is fitted. `place_saved` puts the car back at its pose if it was
-saved on the same level, else at the spawn. A new player gets the starter car (`give_starter_car`).
+catalogue becomes the driven car and is fitted. A new player gets the starter car (`give_starter_car`).
 A save for the car already being driven keeps its damage; a save for another car starts it whole.
 
 `apply` also fills `car_tuning` from the records in `level_car`, `roam_saved` and `run_saved` for cars
 that have no entry yet, because saves from before that key kept tuning only there.
-`Persist::new_game` erases every `PROGRESS_SETTINGS` key, the pose, `roam_saved` and the `RETIRED` keys
+`Persist::new_game` erases every `PROGRESS_SETTINGS` key, `roam_saved` and the `RETIRED` keys
 (left by older versions) and resets the profile.
 
 ## API (`Profile`)

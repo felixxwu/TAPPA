@@ -25,10 +25,8 @@ Once the level is loaded, `start_play` calls `Persist::start_in`. It runs `Persi
 `start_in` then switches to the car named with `--car=` if the save put another one back. The game saves
 it as the driven car, so the next launch without `--car=` opens in it too.
 
-`Persist::place_saved` puts the car where it was saved (the `level_pose` setting, only if saved on the
-same `level_path`), else on the level's spawn; an `--inputs=` replay skips this. The main screen then
-takes over: `Game::run_menu_boot` strips the car's parts and `run_scenic` moves it to a random rally's
-start or finish, so the saved pose shows only on a level without rallies. A player who left during free
+The main screen then takes over: `Game::run_menu_boot` strips the car's parts and `run_scenic` moves it
+to a random rally's start or finish, so where the car stood last time is not saved. A player who left during free
 roam goes back into it, in the car and at the spot kept in the `roam_saved` setting
 (`roam_resume_on_boot`), even over `--car=`.
 
@@ -37,7 +35,7 @@ roam goes back into it, in the car and at the spot kept in the `roam_saved` sett
 The settings page's Wipe (`pages/settings.rs`), once confirmed (`pages/confirm.rs`, "Wipe
 everything"), queues `Cmd::Wipe` (`pages/menus.rs` `popup_key`), which `pages/account.rs` runs as
 `Persist::new_game`: it
-erases the progress settings (`PROGRESS_SETTINGS` in `profile.rs`, the pose, the free-roam save and the
+erases the progress settings (`PROGRESS_SETTINGS` in `profile.rs`, the free-roam save and the
 retired keys in `RETIRED`), resets the profile to `save::default_profile` keeping only `cloud_revision`,
 `cloud_uid` and `settings` (`Profile::reset_new_game`), restores `level_start_money` and the authored
 `level_car_id`, gives the starter car, respawns at the spawn and publishes the wipe to the cloud

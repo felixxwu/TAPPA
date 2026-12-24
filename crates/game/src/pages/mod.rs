@@ -16,7 +16,6 @@ pub mod roadmap;
 pub mod run;
 pub mod settings;
 pub mod tune;
-pub mod title;
 pub mod wreck;
 
 use ui::nav::PageDef;
