@@ -197,6 +197,27 @@ fn the_camera_is_behind_the_next_watched_car_at_once() {
 }
 
 #[test]
+fn the_camera_keeps_its_distance_from_the_tail_of_a_longer_or_shorter_watched_car() {
+    use config::Value::{Float, List, Map, Str};
+    use game::camera::{CameraManager, ChaseCamera, ChaseParams};
+    let Some(mut g) = game() else { return };
+    let sized = |id: &str, length: f64| Map(vec![("id".into(), Str(id.into())), ("body".into(), List(vec![Float(1.8), Float(0.5), Float(length)]))]);
+    g.catalogue.cars = vec![sized("short", 3.0), sized("long", 7.0)];
+    g.chase = Some(ChaseCamera::new(ChaseParams::from_config(&g.config, 9.8)));
+    g.cameras = Some(CameraManager::new(&g.config, None));
+    g.systems.lobby = Some(lobby());
+    g.systems.net_now = 10.0;
+    let mut distance = |id: &str, car: &str| {
+        g.systems.remote.entry(id.into()).or_default().push(Pose { car: car.into(), ..friend(id, 4.0, 40.0) }, 10.0);
+        g.systems.spectate = Some(id.into());
+        g.spectate_tick();
+        (g.view().unwrap().transform.origin - gdcompat::Vec3::new(40.0, 0.0, 0.0)).length()
+    };
+    let (short, long) = (distance("b", "short"), distance("c", "long"));
+    assert!((long - short - 2.0).abs() < 1e-3, "half the 4 m difference in length: {short} then {long}");
+}
+
+#[test]
 fn while_spectating_the_target_ghost_runs_on_the_watched_players_clock() {
     let Some(mut g) = game() else { return };
     paced_run(&mut g, Phase::Over(Reason::Wrecked), 1.0);

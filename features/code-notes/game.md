@@ -1213,7 +1213,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `lobby_now`: The lobby's clock in seconds; it only has to agree with itself. ponytail: game ticks, so it stops while paused; swap for a host clock if the wait must run behind a menu.
 - `spectate_pose`: Where the watched player is now, smoothed between their messages the same way their ghost car is drawn.
 - `spectate_target`: Measured across a tenth of a second of the smoothed path, so the camera reads no jolt where one message hands over to the next.
-- `half_length`: ponytail: the player's own car length; read the watched car's row if very different cars look wrong.
 
 ## `crates/game/src/world_systems/run/garage.rs`
 

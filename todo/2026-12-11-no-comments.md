@@ -28,5 +28,5 @@ After stripping a crate, check every changed file still opens with a complete on
 - `net/signaller.rs` `send` and `next_message`: a failed signal write or poll is dropped, not retried at once; the guest's connect timeout reports a write that never landed. Add retries if handshakes fail on flaky networks.
 - `game` `tick_stunts`: the car counts as a circle, so a tree off a corner reads a little far; use the hull if that shows.
 - `game` `lobby_now`: the lobby clock is game ticks, so it stops while paused; swap for a host clock if the wait must run behind a menu.
-- `game` `half_length` (spectating): uses the player's own car length; read the watched car's row if very different cars look wrong.
+- Done: `game` `half_length` (spectating) reads the watched car's length from its catalogue row.
 - `models` `clip` (earcut): only the second filter-and-retry pass is kept; add the last-resort passes (cure self-intersections, split) if an outline ever needs them.

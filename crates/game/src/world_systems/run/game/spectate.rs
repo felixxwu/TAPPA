@@ -92,7 +92,7 @@ impl Game {
         Some(Target {
             transform: Transform3D::new(physics::vehicle::basis_from_quat(pose.rot), Vec3::new(pose.pos[0], pose.pos[1], pose.pos[2])),
             velocity: Vec3::new(v[0], v[1], v[2]),
-            half_length: self.half_length,
+            half_length: self.run_car_half_length(&pose.car),
             nitrous_delivering: false,
             wheelspin_excess: None,
         })

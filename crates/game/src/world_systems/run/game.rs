@@ -1415,7 +1415,9 @@ impl Game {
     }
 
     fn run_car_half_length(&self, car: &str) -> f32 {
-        fitting::field(&self.catalogue, &self.authored, &self.config, &fitting::record(car, &[])).map_or(self.half_length, |f| crate::load::hull_half(&f.setup.body, 2))
+        let row = config::Catalogue::by_id(&self.catalogue.cars, car);
+        let length = row.and_then(|r| r.get("body")?.as_list()?.get(2)?.as_f64());
+        length.map_or(self.half_length, |l| (l * 0.5) as f32)
     }
 
     fn behind_ghost(&self, ghost: [f32; 2], dir: [f32; 2], car: &str) -> [f32; 2] {
