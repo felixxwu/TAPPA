@@ -399,6 +399,23 @@ fn a_cleared_stage_opens_the_damage_report_and_repair_skips_the_draft() {
 }
 
 #[test]
+fn the_damage_report_counts_the_upgrades_the_draft_will_offer() {
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    game::fitting::switch_to(&mut g, &car);
+    cleared_run(&mut g, &car);
+    g.run_key("continue");
+    let promised = |g: &Game| g.run_page().unwrap().entries.into_iter().find(|e| e.key == "damage:upgrade").unwrap().desc;
+    let before = promised(&g);
+    g.run_key("damage:upgrade");
+    let dealt = g.run_page().unwrap().entries.len();
+    assert!(dealt > 0);
+    assert_eq!(before, format!("Pick 1 of {dealt} upgrades"));
+    g.run_key("back");
+    assert_eq!(promised(&g), before, "coming back from the draft says the same");
+}
+
+#[test]
 fn repairing_with_health_above_half_asks_before_skipping_the_upgrade() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();

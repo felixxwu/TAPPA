@@ -637,6 +637,17 @@ impl Game {
         fitting::systems(&self.catalogue).into_iter().chain(kit).filter(|k| run.level(k) < fitting::max_level(&self.catalogue, k, run.params.level_max)).collect()
     }
 
+    fn upgrades_to_offer(&self, run: &Run) -> usize {
+        if run.phase == Phase::Draft {
+            return run.offer.iter().filter(|k| *k != REPAIR).count();
+        }
+        let pool = self.run_pool(run);
+        match self.systems.lobby.as_ref().and_then(|l| l.draft_cards(run.k)) {
+            Some(cards) => run.shared_draft(&cards, &pool).len(),
+            None => pool.len().min(run.params.cards),
+        }
+    }
+
     pub(crate) fn tick_run(&mut self) {
         if matches!(self.systems.run_screen, Screen::Roadmap | Screen::Ready) {
             return;
@@ -888,7 +899,7 @@ impl Game {
                 let grading = crate::pages::damage::Grading::from_config(&self.config);
                 page.damage = Some(crate::pages::damage::DamageReport::new(run.k + 1, run.hp_history.clone(), &self.car.damage, &grading));
                 page.strip = Some(strip(run, run.k + 1, None));
-                page.entries = damage_choices(run, &self.car.damage);
+                page.entries = damage_choices(run, &self.car.damage, self.upgrades_to_offer(run));
                 page.selected = 1;
                 if self.systems.repair_confirm {
                     page.confirm = Some(ConfirmSpec { title: "Repair?".into(), body: "Repairing skips your upgrade for this stage.".into(), stats: Vec::new(), actions: vec![Action::new("Cancel", "run:cancel"), Action::new("Repair", "damage:repair")], default_index: 0, back_index: 0 });
@@ -1527,7 +1538,7 @@ fn strip(run: &Run, done: usize, current: Option<usize>) -> Strip {
     Strip { stages: run.params.stages, done, current }
 }
 
-pub fn damage_choices(run: &Run, damage: &physics::damage::Damage) -> Vec<Entry> {
+fn damage_choices(run: &Run, damage: &physics::damage::Damage, upgrades: usize) -> Vec<Entry> {
     let percent = (damage.hp / damage.max_hp.max(1e-9) * 100.0).round() as i64;
     let mut gain = format!("Health {percent}% -> 100%");
     if damage.cooling_broken {
@@ -1535,7 +1546,7 @@ pub fn damage_choices(run: &Run, damage: &physics::damage::Damage) -> Vec<Entry>
     }
     let mut repair = Entry::new("damage:repair", "Repair").icon("repair").desc(&gain);
     repair.note = "No upgrade this stage".into();
-    let mut upgrade = Entry::new("damage:upgrade", "Upgrade car").icon("engine_swap").desc(&format!("Pick 1 of {} upgrades", run.offer.iter().filter(|k| *k != REPAIR).count()));
+    let mut upgrade = Entry::new("damage:upgrade", "Upgrade car").icon("engine_swap").desc(&format!("Pick 1 of {upgrades} upgrades"));
     upgrade.note = format!("Start stage {} on {percent}% health", run.k + 2);
     vec![repair, upgrade]
 }

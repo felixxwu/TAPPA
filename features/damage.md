@@ -242,7 +242,8 @@ paints two panels. The top bar and the stage strip are the shared frame's:
 
 Under them, in place of a bottom bar, are two equal cards (`common::choice_card`, filled by `run/game.rs` `damage_choices`):
 **Repair** on the left and **Upgrade car** on the right, which is focused on open. Each says what you gain in green and what
-it costs in gold; the radiator is only named when it is broken.
+it costs in gold; the radiator is only named when it is broken. The cards are dealt only when the draft opens, so the
+upgrade count is worked out ahead of that (`Game::upgrades_to_offer`).
 
 **Repair** (`Damage::repair`, engine cooled) advances straight to the next stage, skipping the draft;
 when the car is above 50% HP a confirm modal reminds the player that repairing means no upgrade this
