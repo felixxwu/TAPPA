@@ -118,10 +118,20 @@ mod tests {
 
     #[test]
     fn the_firestore_rules_accept_every_code_the_game_makes() {
-        let (first, last) = (ALPHABET[0], ALPHABET[ALPHABET.len() - 1]);
-        assert!(ALPHABET.iter().copied().eq(first..=last));
-        let wanted = format!("code.matches('^[{}-{}]{{{}}}$')", first as char, last as char, new_code(0).len());
-        assert!(include_str!("../../../firestore.rules").contains(&wanted), "firestore.rules must have {wanted}");
+        const DIGITS_IN_CODES_FROM_OLD_BUILDS: &[u8] = b"23456789";
+        let rules = include_str!("../../../firestore.rules");
+        let (_, rest) = rules.split_once("code.matches('^[").expect("firestore.rules checks the room code");
+        let (class, rest) = rest.split_once(']').unwrap();
+        assert!(rest.starts_with(&format!("{{{}}}$')", new_code(0).len())), "wrong code length in firestore.rules");
+        let accepts = |c: u8| {
+            class.as_bytes().chunks(3).any(|range| match range {
+                [from, b'-', to] => (*from..=*to).contains(&c),
+                _ => panic!("[{class}] in firestore.rules must be made of ranges like A-Z"),
+            })
+        };
+        for c in ALPHABET.iter().chain(DIGITS_IN_CODES_FROM_OLD_BUILDS) {
+            assert!(accepts(*c), "firestore.rules refuses {} in a room code", *c as char);
+        }
     }
 
     #[test]

@@ -32,7 +32,7 @@ service cloud.firestore {
     match /rooms/{code} {
       allow create: if request.auth != null
         && request.resource.data.host_uid == request.auth.uid
-        && code.matches('^[A-Z]{4}$');
+        && code.matches('^[A-Z2-9]{4}$');
       allow read: if request.auth != null;
       allow update, delete: if request.auth != null && resource.data.host_uid == request.auth.uid;
 
