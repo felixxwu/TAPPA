@@ -62,7 +62,7 @@ python3 tools/car_splat/car_space.py <splat.ply> <work>/colmap/sparse/0 --length
 python3 tools/car_splat/crop_splat.py <splat.ply> <work>/car_space.json -o <work>/cropped.ply [--hubs x1 y1 x2 y2 x3 y3 x4 y4]
 ```
 
-`--hubs` takes the four tyre centres in car space; they are measured from the car if omitted, and it stops if a corner has no low splats. Splat properties are looked up by name, because Brush writes them in alphabetical order (`f_rest_1`, `f_rest_10`, …). Never subsample at random: about 200k splats pans smoothly.
+`--hubs` takes the four tyre centres in car space; they are measured from the car if omitted, and it stops if a corner has no low splats. Splats up to about 10 cm apart count as one car (`MAX_GAP_IN_CAR`), close to what `car_space.py` joins: at 5 cm the A6's 7000-step splat lost its rear right wheel and the crop stopped. Splat properties are looked up by name, because Brush writes them in alphabetical order (`f_rest_1`, `f_rest_10`, …). Never subsample at random: about 200k splats pans smoothly.
 
 **Modelling scene.** `model_scene.py` builds `<work>/model.blend` from the cropped splat: a locked splat at identity, an empty `Body` collection, and a `Guides` outline of the car's length and width. With `--wheelbase`, `--track` and `--wheel-radius` (all three or none) it also adds `Arch_FL`, `Arch_FR`, `Arch_RL` and `Arch_RR` circles, one per hub, in the YZ plane at the tyre centre with radius the tyre radius + 35 mm, 24 segments. It adds no cameras or photo backgrounds.
 

@@ -13,6 +13,7 @@ C3 = [-0.5900435899266435, 2.890611442640554, -0.4570457994644658, 0.37317633259
       -0.4570457994644658, 1.445305721320277, -0.5900435899266435]
 SH_BANDS = {1: slice(0, 3), 2: slice(3, 8), 3: slice(8, 15)}
 DISC_Z = (-0.03, 0.02)
+MAX_GAP_IN_CAR = 0.1
 
 
 def sh_band(v, l):
@@ -132,7 +133,7 @@ def main():
     cars = np.flatnonzero(car_sel)
     if not len(cars):
         raise ValueError('no solid splats above the ground; check that car_space.json belongs to this splat')
-    car = cars[largest_component(xyz[cars], 0.05)]
+    car = cars[largest_component(xyz[cars], MAX_GAP_IN_CAR)]
     C = xyz[car]
     lo = np.percentile(C, 0.5, axis=0)
     hi = np.percentile(C, 99.5, axis=0)

@@ -95,6 +95,32 @@ class Arguments(unittest.TestCase):
         with mock.patch.object(sys, 'argv', argv), self.assertRaises(SystemExit):
             cr.main()
 
+
+class Crop(unittest.TestCase):
+    def test_keeps_the_ground_under_a_wheel_that_stands_apart_from_a_sparse_body(self):
+        rng = np.random.default_rng(7)
+        body = rng.uniform([-0.7, -2, 0.4], [0.7, 2, 1.4], (40000, 3))
+        wheels = [rng.uniform([x, y - 0.3, 0.1], [x + 0.1, y + 0.3, 0.6], (2000, 3))
+                  for x, y in ((-0.8, 1.3), (0.7, 1.3), (-0.8, -1.3), (0.79, -1.3))]
+        ground = np.array([[0.85, -1.3, 0.0], [0.0, 0.0, 0.0]])
+        xyz = np.vstack([body, *wheels, ground])
+        props = ['x', 'y', 'z', 'opacity', 'rot_0', 'rot_1', 'rot_2', 'rot_3', 'scale_0', 'scale_1', 'scale_2']
+        rest = np.tile([4.0, 1, 0, 0, 0, -5, -5, -5], (len(xyz), 1))
+        header = 'ply\nformat binary_little_endian 1.0\nelement vertex 0\n' + ''.join(
+            f'property float {p}\n' for p in props) + 'end_header\n'
+
+        with tempfile.TemporaryDirectory() as work:
+            splat, space, out = (os.path.join(work, n) for n in ('scan.ply', 'car_space.json', 'cropped.ply'))
+            car_space.write_ply(splat, header.encode(), np.column_stack([xyz, rest]))
+            with open(space, 'w') as f:
+                json.dump({'colmap_to_car': np.eye(4).reshape(-1).tolist()}, f)
+            with mock.patch.object(sys, 'argv', ['crop_splat.py', splat, space, '-o', out]), contextlib.redirect_stdout(io.StringIO()):
+                cr.main()
+            kept = car_space.read_ply(out)[2][:, :3]
+
+        np.testing.assert_allclose(kept[kept[:, 2] < 0.05], ground[:1], atol=1e-6)
+
+
 class AxleFinder(unittest.TestCase):
     def test_finds_both_axles_among_noise(self):
         rng = np.random.default_rng(5)
