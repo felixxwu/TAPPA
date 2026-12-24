@@ -494,7 +494,7 @@ impl Rig {
                 out.slab(diff - Vec3::Z * 0.13, diff + Vec3::Z * 0.13, [0.24, 0.19], Vec3::Y, FRAME);
                 sides.iter().for_each(|s| s.half_shaft(out, diff));
             }
-            self.driveline(out, diff, (pair[0].spin + pair[1].spin) * 0.5);
+            self.driveline(out, hub.z, diff, (pair[0].spin + pair[1].spin) * 0.5);
         }
     }
 
@@ -509,8 +509,8 @@ impl Rig {
         mid
     }
 
-    fn driveline(&self, out: &mut Skin, diff: Vec3, spin: f32) {
-        let gap = diff.z - self.spec.engine_z;
+    fn driveline(&self, out: &mut Skin, rest_z: f32, diff: Vec3, spin: f32) {
+        let gap = rest_z - self.spec.engine_z;
         let (toward, engine) = (gap.signum(), self.spec.engine_z);
         if gap.abs() < TRANSAXLE_REACH_M {
             out.slab(diff + Vec3::Y * 0.02, v(0.0, diff.y + 0.06, engine), [0.3, 0.2], Vec3::Y, FRAME);
@@ -572,6 +572,20 @@ mod tests {
                     assert_eq!(skin.indices, rest.indices, "{kind:?}");
                     assert!(skin.points.iter().all(|p| p.pos.is_finite() && (p.normal.length() - 1.0).abs() < 0.02), "{kind:?}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_rig_posed_on_another_cars_wheelbase_keeps_its_triangles() {
+        for kind in KINDS {
+            let rig = rig(spec(kind, kind, [true; 2]));
+            let rest = rig.build(&corners([0.0; 4], 0.0));
+            for dz in [-2.0, -1.0, 1.0, 2.0] {
+                let at = corners([0.0; 4], 0.0).map(|pair| pair.map(|c| Corner { hub: c.hub + Vec3::Z * dz, mount_moved: Vec3::Z * dz, ..c }));
+                let skin = rig.build(&at);
+                assert_eq!(skin.points.len(), rest.points.len(), "{kind:?} moved {dz}");
+                assert_eq!(skin.indices, rest.indices, "{kind:?} moved {dz}");
             }
         }
     }

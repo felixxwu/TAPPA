@@ -25,7 +25,7 @@ A new type is a `Kind`, its name in `Kind::parse`, and a method on `Side`.
 
 ## How it moves
 
-`Rig::build` makes the whole mesh again from the four wheel poses. The triangle list never changes, only the points, so `Car::upload` rewrites one range of the car's vertex buffer, and only when a wheel has moved. Parts between body and wheel simply stretch; only damper sleeves keep their length. `Rig::settle` first leans both wheels of a solid axle with the axle, the same tilt physics uses.
+`Rig::build` makes the whole mesh again from the four wheel poses. The triangle list never changes, only the points (so anything that picks which parts exist, such as propshaft or transaxle, uses the resting hubs and never the pose: right after a car swap the old mesh can be posed on the new car's wheelbase), so `Car::upload` rewrites one range of the car's vertex buffer, and only when a wheel has moved. Parts between body and wheel simply stretch; only damper sleeves keep their length. `Rig::settle` first leans both wheels of a solid axle with the axle, the same tilt physics uses.
 
 `Rig::new` measures the body's underside round each axle (`Underside`), so inner mounts stay above the floor and springs stop under the bodywork. When a corner is crushed, its mounts move by the same amount as its wheel.
 
