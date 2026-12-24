@@ -285,3 +285,4 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `hub`: A point on the upright: `inboard` metres in from the tyre's inner face. It steers and leans but doesn't spin.
 - `twin_i_beam`: Each beam pivots past the car's middle, and the two are offset along the car so they cross without touching.
 - `Side::spring`: One colour for a car's springs and calipers.
+- `half_shaft`: `Skin::tube` turns about its own direction, which points left on the left side, so the spin is mirrored there to match the wheel.

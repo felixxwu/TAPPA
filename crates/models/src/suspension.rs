@@ -421,7 +421,7 @@ impl Side<'_> {
     }
 
     fn half_shaft(&self, out: &mut Skin, diff: Vec3) {
-        let (a, b, spin) = (diff + Vec3::X * self.side * 0.11, self.hub(0.04, 0.0, 0.0), self.corner.spin);
+        let (a, b, spin) = (diff + Vec3::X * self.side * 0.11, self.hub(0.04, 0.0, 0.0), self.corner.spin * self.side);
         out.tube(a, b, [0.018; 2], 5, spin, SHAFT);
         out.tube(a, a.lerp(b, 0.26), [0.05, 0.02], 7, spin, RUBBER);
         out.tube(a.lerp(b, 0.78), b, [0.02, 0.048], 7, spin, RUBBER);
@@ -643,6 +643,19 @@ mod tests {
                 }
                 assert!(reached >= HUB.z - 0.15, "{kind:?} at {travel}: the driveline stops at {reached}");
             }
+        }
+    }
+
+    #[test]
+    fn both_half_shafts_turn_the_same_way_as_their_wheels() {
+        let rig = rig(spec(Kind::Macpherson, Kind::MultiLink, [true; 2]));
+        let still = corners([0.0; 4], 0.0);
+        let turned = still.map(|pair| pair.map(|c| Corner { spin: 0.1, ..c }));
+        let (a, b) = (rig.build(&still), rig.build(&turned));
+        for hub in still.iter().flatten().map(|c| c.hub) {
+            let on_shaft = |p: &Point| p.pos.x * hub.x.signum() > 0.1 && p.pos.z * hub.z > 0.0;
+            let turn: f32 = a.points.iter().zip(&b.points).filter(|(p, _)| on_shaft(p)).map(|(p, q)| (p.pos - hub).cross(q.pos - p.pos).x).sum();
+            assert!(turn > 1e-4, "the shaft at {hub} turns {turn} about x, its wheel the other way");
         }
     }
 
