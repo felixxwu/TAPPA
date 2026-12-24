@@ -352,7 +352,13 @@ pub fn on_route(line: &[V], i: usize, p: V) -> bool {
 pub fn dir_on_passed(line: &[V], progress: usize, p: V) -> Option<V> {
     let passed = &line[..progress.min(line.len().saturating_sub(1))];
     let i = (0..passed.len()).min_by(|&a, &b| dist(line[a], p).total_cmp(&dist(line[b], p)))?;
-    (dist(line[i], p) <= REJOIN_M).then(|| unit(line[i], line[i + 1]))
+    let at = line[i];
+    if dist(at, p) > REJOIN_M {
+        return None;
+    }
+    let far = |q: &V| dist(at, *q) >= MIN_EXIT_M;
+    let ahead = line[i..].iter().copied().find(far).map(|q| unit(at, q));
+    ahead.or_else(|| line[..i].iter().rev().copied().find(far).map(|q| unit(q, at)))
 }
 
 const REJOIN_M: f32 = 7.0;
@@ -531,6 +537,14 @@ mod tests {
         let line: Vec<V> = (0..200).map(|i| [i as f32 * 2.0, 0.0]).collect();
         assert_eq!(progress(&line, 10, 20, [300.0, 3.0]), 150);
         assert_eq!(progress(&line, 10, 20, [300.0, 50.0]), 10 + line[10..=30].iter().enumerate().min_by(|a, b| dist(*a.1, [300.0, 50.0]).total_cmp(&dist(*b.1, [300.0, 50.0]))).unwrap().0, "far off the route it stays in its window");
+    }
+
+    #[test]
+    fn the_way_along_the_route_holds_where_a_junction_bunches_its_samples() {
+        let line: Vec<V> = [0.0, 2.0, 4.0, 6.0, 7.1, 6.0, 6.0, 7.0, 9.0, 11.0, 13.0].map(|x| [x, 0.0]).to_vec();
+        for p in &line {
+            assert_eq!(dir_on_passed(&line, line.len(), *p), Some([1.0, 0.0]), "at {p:?}");
+        }
     }
 
     #[test]
