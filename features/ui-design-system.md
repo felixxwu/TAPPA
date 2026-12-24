@@ -115,6 +115,8 @@ only the darkening. The cost on a phone has not been measured.
 
 - **Top bar** (`TOP_BAR_H`): the title on the left with short notes after it. The money and fullscreen boxes sit centred
   in it on the right (`hud::chrome::menu_corner`), under any popup, which also blocks them; the notes keep clear of them (`Tree::corner`).
+- **Slider** (`slider_row`): the words at its ends and its value have set widths, so every slider on a page lines up. A slider with a
+  middle fills outwards from it in whole blocks (`DrawList::slider`).
 - **Strip** (`Kind::Strip`, `STRIP_H`): the run's stages as numbered blocks, on the screens between stages.
 - **Content** in tagged panels (`tagged_panel`) or rows (`Rows`, `scroll_list`).
 - **Bottom bar** (`BOTTOM_BAR_H`): `< Back` and anything else that leaves on the left, the way on at the far right.

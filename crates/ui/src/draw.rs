@@ -33,6 +33,7 @@ impl Default for DrawList {
 
 const CHECKER: f32 = -5.0;
 const DOTTED: f32 = -6.0;
+const BLOCK_GAP: f32 = 4.0;
 const HATCH: f32 = -7.0;
 const DOT: f32 = 2.0;
 const EDGE_W: f32 = 6.0;
@@ -53,7 +54,11 @@ impl DrawList {
     }
 
     pub fn blocks(&mut self, r: Rect, pitch: f32, color: Color) {
-        self.push(r, [DOTTED, pitch, pitch - 4.0, r.x], color);
+        self.blocks_from(r, r.x, pitch, color);
+    }
+
+    fn blocks_from(&mut self, r: Rect, start: f32, pitch: f32, color: Color) {
+        self.push(r, [DOTTED, pitch, pitch - BLOCK_GAP, start], color);
     }
 
     pub fn chevrons(&mut self, x: f32, y: f32, n: usize, live: bool, color: Color) {
@@ -124,10 +129,11 @@ impl DrawList {
         let color = if lit { theme::GREEN } else { theme::MUTED };
         let pitch = (r.w / 50.0).round().max(6.0);
         let track = Rect::new(r.x, (r.y + r.h * 0.5 - 8.0).round(), r.w, 16.0);
-        self.blocks(track, pitch, theme::LINE);
         let (from, at) = (if min < 0.0 { t(0.0) } else { 0.0 }, t(value));
+        let first = if min < 0.0 { (r.x + r.w * from + BLOCK_GAP * 0.5).round().rem_euclid(pitch) - pitch } else { r.x };
+        self.blocks_from(track, first, pitch, theme::LINE);
         let (a, b) = (r.x + r.w * from.min(at), r.x + r.w * from.max(at));
-        self.clipped(Rect::new(a, track.y, b - a, track.h), |d| d.blocks(track, pitch, color));
+        self.clipped(Rect::new(a, track.y, b - a, track.h), |d| d.blocks_from(track, first, pitch, color));
         for i in 0..=10 {
             let h = if i % 5 == 0 { 8.0 } else { 4.0 };
             let middle = min < 0.0 && i == 5;

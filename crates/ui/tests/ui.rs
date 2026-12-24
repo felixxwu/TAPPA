@@ -389,6 +389,28 @@ fn accept_activates_the_focused_button_but_not_a_disabled_one() {
 }
 
 #[test]
+fn a_two_way_slider_fills_in_whole_blocks_from_its_middle() {
+    for w in [240.0, 637.0, 800.0] {
+        for value in [-0.6, 0.6] {
+            let mut t = Tree::new();
+            let root = page(&mut t);
+            t.add(Some(root), Kind::Slider { value, min: -1.0, max: 1.0, step: 0.0, editable: true });
+            t.full_rect(t.n(root).children[0]);
+            t.layout(root, Rect::new(0.0, 0.0, w, 40.0), &font());
+            let mut out = DrawList::default();
+            paint(&t, root, &font(), &mut out);
+            let blocks: Vec<_> = out.quads.iter().filter(|q| q.uv[0] == -6.0).collect();
+            let [track, fill] = blocks[..] else { panic!("a track and its fill") };
+            let [_, pitch, on, origin] = fill.uv;
+            assert_eq!(track.uv, fill.uv, "both follow the same blocks");
+            let middle = if value > 0.0 { fill.rect[0] } else { fill.rect[0] + fill.rect[2] };
+            let into = (middle - origin).rem_euclid(pitch);
+            assert!(into >= on || into == 0.0, "width {w}, value {value}: the fill starts {into} px into a block {on} px wide");
+        }
+    }
+}
+
+#[test]
 fn left_right_on_a_slider_adjusts_it_and_up_down_leave_it() {
     let mut t = Tree::new();
     let root = page(&mut t);

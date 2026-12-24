@@ -523,8 +523,9 @@ const ROW_SIDE_PAD: f32 = 24.0;
 pub const ROW_PAD: f32 = 8.0;
 const ROW_STACK_BELOW: f32 = 640.0;
 const SLIDER_NAME_W: f32 = 250.0;
-const SLIDER_VALUE_W: f32 = 64.0;
-const SLIDER_MIN_W: f32 = 64.0;
+const SLIDER_END_W: f32 = 78.0;
+const SLIDER_VALUE_W: f32 = 70.0;
+const SLIDER_MIN_W: f32 = 60.0;
 
 pub fn row_panel(tree: &mut Tree, parent: NodeId) -> NodeId {
     let panel = tree.add(Some(parent), Kind::Panel);
@@ -584,17 +585,23 @@ pub fn slider_row(tree: &mut Tree, parent: NodeId, name: &str, value: f32, min: 
     tree.m(label).v_align = Align::Center;
     let right = tree.add(Some(line), Kind::HBox { sep: 8.0 });
     tree.m(right).h_expand = true;
-    let side = |tree: &mut Tree, text: &str| {
+    let side = |tree: &mut Tree, text: &str, near_right: bool| {
         if !text.is_empty() {
-            let l = tree.label(right, text, Role::Muted);
+            let room = tree.add(Some(right), Kind::HBox { sep: 0.0 });
+            tree.m(room).min[0] = SLIDER_END_W;
+            if near_right {
+                let space = tree.add(Some(room), Kind::Control);
+                tree.m(space).h_expand = true;
+            }
+            let l = tree.label(room, text, Role::Muted);
             tree.m(l).v_align = Align::Center;
         }
     };
-    side(tree, ends.0);
+    side(tree, ends.0, true);
     let s = tree.add(Some(right), Kind::Slider { value: value.clamp(min, max), min, max, step, editable: true });
     tree.m(s).min = [SLIDER_MIN_W, 38.0];
     tree.m(s).h_expand = true;
-    side(tree, ends.1);
+    side(tree, ends.1, false);
     let v = tree.label(right, shown, Role::Ink);
     tree.m(v).min[0] = SLIDER_VALUE_W;
     tree.m(v).v_align = Align::Center;

@@ -2414,3 +2414,20 @@ fn an_unselected_card_dims_what_it_holds_but_stays_a_solid_panel() {
     page.set_row_x(&mut tree, x);
     assert_eq!(seen(&tree), [(1.0, dim), (1.0, 1.0)], "the dimming follows the row");
 }
+
+#[test]
+fn every_slider_on_a_page_starts_and_ends_at_the_same_place() {
+    use game::pages::tune::Split;
+    use ui::layout::Kind;
+    let Some(font) = font() else { return };
+    for w in [400.0, 960.0, 1280.0] {
+        let mut tree = Tree::new();
+        let page = game::pages::tune::build(&mut tree, [0.2, -0.3, 0.0, 0.1], Split::Open(0.4));
+        for _ in 0..4 {
+            tree.layout(page.root, Rect::new(0.0, 0.0, w, 720.0), &font);
+        }
+        let spans: Vec<_> = tree.nodes.iter().filter(|n| matches!(n.kind, Kind::Slider { .. })).map(|n| (n.rect.x, n.rect.w)).collect();
+        assert_eq!(spans.len(), 4);
+        assert!(spans.iter().all(|s| *s == spans[0]), "{w} wide: {spans:?}");
+    }
+}
