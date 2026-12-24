@@ -968,7 +968,7 @@ impl Game {
                 let mut header = vec![match run.phase {
                     Phase::Over(Reason::Wrecked) => "Wrecked".to_string(),
                     Phase::Over(Reason::OutOfTime) => format!("Out of time: the stage ends {} s after the first finish", super::lobby::WAIT_S),
-                    _ => format!("Too slow: {}   Target {}", time_text(run.total_s()), time_text(run.target_s)),
+                    _ => format!("Too slow by {:.2} s: {}   Target {}", (run.total_s() - run.target_s).max(0.01), time_text(run.total_s()), time_text(run.target_s)),
                 }];
                 if run.lost_to_penalty() {
                     header.push(format!("You beat the target on the clock, but the {:.2} s cut penalty lost the stage", run.penalty_s));

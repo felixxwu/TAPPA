@@ -1467,6 +1467,22 @@ fn a_time_that_rounds_up_to_a_whole_minute_reads_as_the_next_minute() {
 }
 
 #[test]
+fn a_stage_lost_by_less_than_the_shown_tenth_still_says_by_how_much() {
+    let Some(mut g) = game() else { return };
+    drive_stage(&mut g, 120);
+    let mut header = |over_s: f64| {
+        let run = g.systems.run.as_mut().unwrap();
+        run.phase = Phase::Over(game::world_systems::run::Reason::TooSlow);
+        (run.elapsed_s, run.penalty_s, run.target_s) = (48.2 + over_s, 0.0, 48.2);
+        g.systems.run_screen = Screen::Failed;
+        g.run_page().unwrap().header[0].clone()
+    };
+    assert_eq!(header(0.04), "Too slow by 0.04 s: 0:48.2   Target 0:48.2");
+    assert_eq!(header(0.001), "Too slow by 0.01 s: 0:48.2   Target 0:48.2", "a lost stage is never lost by nothing");
+    assert_eq!(header(3.0), "Too slow by 3.00 s: 0:51.2   Target 0:48.2");
+}
+
+#[test]
 fn a_retried_stage_replays_the_attempt_that_cleared_it() {
     let Some(mut g) = game() else { return };
     drive_stage(&mut g, 90);
