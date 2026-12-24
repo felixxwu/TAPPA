@@ -469,6 +469,7 @@ struct Player {
     was_split: bool,
     primary_dev: Option<seats::Device>,
     seat_rx: Option<(seats::Device, Receiver<Result<seats::SeatParts, String>>)>,
+    seat_files: Option<platform::SharedLoads>,
     preview_failed: Vec<String>,
     gfx: Option<Gfx>,
     play: Option<Play>,
@@ -664,6 +665,7 @@ impl Player {
             was_split: false,
             primary_dev: None,
             seat_rx: None,
+            seat_files: None,
             preview_failed: vec![],
             gfx: None,
             play: None,
@@ -749,7 +751,7 @@ impl Player {
             self.primary_dev = Some(dev);
             return true;
         }
-        platform::share_loads();
+        self.seat_files.get_or_insert_with(platform::share_loads);
         let car = play.game.config.get("level_car_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
         self.seat_rx = Some((dev, seats::load_parts(self.opts.paths.clone(), self.opts.files.clone(), car, play.game.shared.clone())));
         true
@@ -763,6 +765,7 @@ impl Player {
         let mut changed = false;
         if !host {
             self.seat_rx = None;
+            self.seat_files = None;
             if !self.seats.is_empty() || self.primary_dev.is_some() {
                 self.seats.clear();
                 self.primary_dev = None;

@@ -131,8 +131,18 @@ async fn retrying<T, F: std::future::Future<Output = Result<T, FetchError>>>(fet
 
 static SHARED_LOADS: std::sync::Mutex<Option<std::collections::HashMap<String, std::sync::Arc<Vec<u8>>>>> = std::sync::Mutex::new(None);
 
-pub fn share_loads() {
-    SHARED_LOADS.lock().unwrap().get_or_insert_with(Default::default);
+#[must_use]
+pub struct SharedLoads(());
+
+pub fn share_loads() -> SharedLoads {
+    *SHARED_LOADS.lock().unwrap() = Some(Default::default());
+    SharedLoads(())
+}
+
+impl Drop for SharedLoads {
+    fn drop(&mut self) {
+        *SHARED_LOADS.lock().unwrap() = None;
+    }
 }
 
 pub async fn load_many(paths: &[String]) -> Vec<Result<Vec<u8>, String>> {
@@ -333,15 +343,17 @@ mod share_tests {
     }
 
     #[test]
-    fn a_shared_load_survives_the_file_going_away_and_unshared_loads_do_not() {
+    fn a_shared_load_survives_the_file_going_away_until_sharing_ends() {
         let path = std::env::temp_dir().join(format!("tappa_share_{}.bin", std::process::id()));
         std::fs::write(&path, b"abc").unwrap();
         let p = vec![path.to_string_lossy().to_string()];
-        share_loads();
+        let sharing = share_loads();
         assert_eq!(block_on(load_many(&p))[0].as_ref().unwrap(), b"abc");
         std::fs::remove_file(&path).unwrap();
         assert_eq!(block_on(load_many(&p))[0].as_ref().unwrap(), b"abc");
         assert!(block_on(load_many(&["definitely/missing/file.bin".to_string()]))[0].is_err());
+        drop(sharing);
+        assert!(block_on(load_many(&p))[0].is_err());
     }
 }
 
