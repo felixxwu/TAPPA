@@ -15,6 +15,8 @@ const BUSY_MS: f64 = 20_000.0;
 const FAST_MS: f64 = 500.0;
 const SLOW_MS: f64 = 2_000.0;
 const CREATE_TRIES: u32 = 5;
+const RESEND_WAIT_MS: u64 = 500;
+const RESEND_FOR_MS: f64 = 10_000.0;
 
 #[derive(Default, Debug)]
 pub struct Shared {
@@ -114,6 +116,7 @@ pub struct FirestoreSignaller {
     seq: i64,
     last_signal_ms: f64,
     next_poll_ms: f64,
+    poll_failing: bool,
 }
 
 impl FirestoreSignaller {
@@ -131,6 +134,7 @@ impl FirestoreSignaller {
             seq: 0,
             last_signal_ms: platform::now_ms(),
             next_poll_ms: 0.0,
+            poll_failing: false,
         }
     }
 
@@ -161,8 +165,20 @@ impl Signaller for FirestoreSignaller {
         self.seq += 1;
         self.last_signal_ms = platform::now_ms();
         let s = Signal { doc_path: String::new(), from: self.me.to_string(), to: receiver.to_string(), author: self.uid.clone(), kind: kind.into(), payload, seq: self.seq };
-        let _ = http("POST", &format!("{}/signals", self.room_url()), &self.token, Some(room::signal_doc(&s, platform::unix_s()))).await;
-        Ok(())
+        let url = format!("{}/signals?documentId={}-{}", self.room_url(), s.from, s.seq);
+        let doc = room::signal_doc(&s, platform::unix_s());
+        loop {
+            let (refused, problem) = match http("POST", &url, &self.token, Some(doc.clone())).await {
+                Ok((200..=299 | 409, _)) => return Ok(()),
+                Ok((status, _)) => ((400..=499).contains(&status) && status != 429, format!("status {status}")),
+                Err(e) => (false, e.to_string()),
+            };
+            if refused || platform::now_ms() - self.last_signal_ms > RESEND_FOR_MS {
+                eprintln!("lobby: could not send {} to {}: {problem}", s.kind, s.to);
+                return Ok(());
+            }
+            Delay::new(Duration::from_millis(RESEND_WAIT_MS)).await;
+        }
     }
 
     async fn next_message(&mut self) -> Result<PeerEvent, SignalingError> {
@@ -181,7 +197,17 @@ impl Signaller for FirestoreSignaller {
             if !poll {
                 continue;
             }
-            let Ok((200..=299, reply)) = http("POST", &format!("{}:runQuery", self.room_url()), &self.token, Some(room::signals_query(&self.me.to_string()))).await else { continue };
+            let reply = match http("POST", &format!("{}:runQuery", self.room_url()), &self.token, Some(room::signals_query(&self.me.to_string()))).await {
+                Ok((200..=299, reply)) => reply,
+                failed => {
+                    if !self.poll_failing {
+                        eprintln!("lobby: could not check for messages, still trying: {:?}", failed.map(|(status, _)| status));
+                    }
+                    self.poll_failing = true;
+                    continue;
+                }
+            };
+            self.poll_failing = false;
             let names = self.take_batch(room::query_docs(&reply));
             if !names.is_empty() {
                 self.last_signal_ms = platform::now_ms();
@@ -308,5 +334,32 @@ mod tests {
         let id = new_peer("uid");
         assert_eq!(parse_peer(&id.to_string()), Some(id));
         assert_ne!(new_peer("uid-a"), new_peer("uid-b"));
+    }
+
+    fn paths_sent(first_replies: &'static [&'static str]) -> Vec<String> {
+        let (address, requests) = crate::tests::fake_firestore(first_replies);
+        let mut s = signaller();
+        s.cfg.firestore_emulator = Some(address);
+        s.code = "K7Q2".into();
+        for text in ["first", "second"] {
+            let request = PeerRequest::Signal { receiver: new_peer("uid-b"), data: PeerSignal::Offer(text.into()) };
+            futures::executor::block_on(s.send(request)).expect("an error here would end the whole lobby");
+        }
+        let sent = requests.lock().unwrap();
+        sent.iter().map(|r| r.path.clone()).collect()
+    }
+
+    #[test]
+    fn a_signal_the_server_failed_to_store_is_sent_again_under_the_same_name() {
+        let paths = paths_sent(&["503 Service Unavailable", "429 Too Many Requests", "200 OK"]);
+        assert_eq!(paths.len(), 4);
+        assert!(paths[0].contains("/signals?documentId="), "{}", paths[0]);
+        assert_eq!((&paths[1], &paths[2]), (&paths[0], &paths[0]));
+        assert_ne!(paths[3], paths[0]);
+    }
+
+    #[test]
+    fn a_signal_the_server_refuses_or_already_has_is_sent_once() {
+        assert_eq!(paths_sent(&["403 Forbidden", "409 Conflict"]).len(), 2);
     }
 }

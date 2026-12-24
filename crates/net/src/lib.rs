@@ -182,14 +182,21 @@ fn open_patch(room_url: &str, open: bool) -> (String, serde_json::Value) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::time::Duration;
 
-    type Requests = Arc<Mutex<Vec<(String, String)>>>;
+    pub(crate) struct Request {
+        pub method: String,
+        pub path: String,
+        pub token: String,
+    }
 
-    fn fake_firestore() -> (String, Requests) {
+    pub(crate) type Requests = Arc<Mutex<Vec<Request>>>;
+
+    pub(crate) fn fake_firestore(first_replies: &'static [&'static str]) -> (String, Requests) {
+        let mut first_replies = first_replies.iter().copied();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap().to_string();
         let requests = Requests::default();
@@ -197,11 +204,12 @@ mod tests {
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let mut reader = BufReader::new(stream.unwrap());
-                let (mut method, mut token, mut length) = (String::new(), String::new(), 0);
+                let (mut method, mut path, mut token, mut length) = (String::new(), String::new(), String::new(), 0);
                 let mut line = String::new();
                 while reader.read_line(&mut line).unwrap_or(0) > 2 {
                     if method.is_empty() {
-                        method = line.split(' ').next().unwrap().into();
+                        let mut words = line.split(' ').map(String::from);
+                        (method, path) = (words.next().unwrap(), words.next().unwrap());
                     } else if let Some((name, value)) = line.split_once(':') {
                         match name.to_ascii_lowercase().as_str() {
                             "authorization" => token = value.trim().trim_start_matches("Bearer ").into(),
@@ -212,8 +220,9 @@ mod tests {
                     line.clear();
                 }
                 let _ = reader.read_exact(&mut vec![0; length]);
-                log.lock().unwrap().push((method, token));
-                let _ = reader.get_mut().write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]");
+                log.lock().unwrap().push(Request { method, path, token });
+                let status = first_replies.next().unwrap_or("200 OK");
+                let _ = write!(reader.get_mut(), "HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]");
             }
         });
         (address, requests)
@@ -229,12 +238,12 @@ mod tests {
 
     #[test]
     fn a_host_polls_and_deletes_its_room_with_the_refreshed_token() {
-        let (address, requests) = fake_firestore();
+        let (address, requests) = fake_firestore(&[]);
         let mut cfg = game::cloud::codec::Config::new(false, "linux", false);
         cfg.firestore_emulator = Some(address);
         let mut net = Net::host(FireAuth { cfg, token: Token::new("old"), uid: "uid-a".into() });
         wait_for("the room is ready", || net.poll().iter().any(|e| matches!(e, NetEvent::Ready { .. })));
-        let sent = |method: &str, token: &str| requests.lock().unwrap().contains(&(method.into(), token.into()));
+        let sent = |method: &str, token: &str| requests.lock().unwrap().iter().any(|r| r.method == method && r.token == token);
         assert!(sent("POST", "old"));
         net.set_token("new".into());
         wait_for("a poll with the new token", || sent("POST", "new"));
