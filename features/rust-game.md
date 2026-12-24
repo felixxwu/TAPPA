@@ -14,6 +14,13 @@ audio and browser dependencies.
 Tests: `cargo test --release -p game -p ui -p config` ([testing.md](testing.md)). Level
 tests need `tools/levels/hafren_5km.bake.bin` and skip without it.
 
+## Reporting problems
+
+A browser drops stderr, so code that runs in the web game reports a problem with `platform::warn` (stderr natively,
+`console.warn` on web), not `eprintln!`. `game` can't depend on `platform`, so it calls `log::warn`
+(`crates/game/src/log.rs`); the web entry point (`crates/app/src/web.rs`) points that at `platform::warn` with
+`game::log::send_warnings_to`. Never log tokens, emails or save contents.
+
 ## input
 
 `crates/game/src/input/`. No platform dependency, so device names cross the boundary as strings.

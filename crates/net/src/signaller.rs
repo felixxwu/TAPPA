@@ -174,7 +174,7 @@ impl Signaller for FirestoreSignaller {
                 Err(e) => (false, e.to_string()),
             };
             if refused || platform::now_ms() - self.last_signal_ms > RESEND_FOR_MS {
-                eprintln!("lobby: could not send {} to {}: {problem}", s.kind, s.to);
+                platform::warn(&format!("lobby: could not send {} to {}: {problem}", s.kind, s.to));
                 return Ok(());
             }
             Delay::new(Duration::from_millis(RESEND_WAIT_MS)).await;
@@ -201,7 +201,7 @@ impl Signaller for FirestoreSignaller {
                 Ok((200..=299, reply)) => reply,
                 failed => {
                     if !self.poll_failing {
-                        eprintln!("lobby: could not check for messages, still trying: {:?}", failed.map(|(status, _)| status));
+                        platform::warn(&format!("lobby: could not check for messages, still trying: {:?}", failed.map(|(status, _)| status)));
                     }
                     self.poll_failing = true;
                     continue;

@@ -52,6 +52,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `load`: On web a download that drops, or that a busy or failing server turns away (408, 429, 5xx), is asked for again after each of `RETRY_WAITS_MS`, so one lost request doesn't leave a car or a sound out of the game. Any other status, such as 404, fails at once, because some files are optional. Native builds read the disk, where asking again wouldn't help.
 - `load_many`: Loads every path at once (on web all fetches are in flight together, started in list order) and returns the results in the same order.
 - `join2`: Runs two futures together so their fetches overlap; both results come back once both finish.
+- `warn`: Reports a problem the game carries on from: stderr natively, `console.warn` on web, where stderr goes nowhere. Code that runs in the web game uses this, never `eprintln!`, and never passes it tokens, emails or save contents.
 - `signal_ready`: Tells the web page the game has drawn its first frame, so it can drop its loading screen (calls `window.__gameReady`); does nothing natively or when the page has no such hook.
 - `next_frame`: Resolves on the next screen refresh on web; natively frames aren't paced, so it returns at once.
 - `unix_s`: Wall-clock seconds since 1970, for things that carry on while the game is closed.

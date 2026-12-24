@@ -160,7 +160,7 @@ impl Sound {
         self.decoding.retain(|(id, job)| match job.try_take() {
             None => true,
             Some(Err(e)) => {
-                eprintln!("track decode: {e}");
+                platform::warn(&format!("track decode: {e}"));
                 false
             }
             Some(Ok(done)) => {

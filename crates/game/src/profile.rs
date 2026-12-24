@@ -54,7 +54,7 @@ impl Profile {
     pub fn save(&mut self, sync: bool, now: f64) {
         for k in self.undeclared_keys() {
             if self.reported_keys.insert(k.clone()) {
-                eprintln!("Save: profile key '{k}' is written but not declared in default_profile()");
+                crate::log::warn(&format!("Save: profile key '{k}' is written but not declared in default_profile()"));
             }
         }
         if sync {
@@ -79,7 +79,7 @@ impl Profile {
         }
         self.save_due = None;
         if let Err(e) = save::write_profile(store, &self.key, &self.doc) {
-            eprintln!("Save: could not write the profile: {e}");
+            crate::log::warn(&format!("Save: could not write the profile: {e}"));
         }
     }
 

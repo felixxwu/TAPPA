@@ -530,7 +530,7 @@ impl Game {
         }
         run.spent = spent;
         let Some(stage) = found.or(fallback) else {
-            eprintln!("rally run: no {target} m stage found in {START_TRIES} tries");
+            crate::log::warn(&format!("rally run: no {target} m stage found in {START_TRIES} tries"));
             return false;
         };
         run.spent.extend(stage::road_of(&g, &stage.ids));

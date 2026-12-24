@@ -18,6 +18,7 @@ pub mod streamer;
 pub mod touch;
 pub mod trace;
 pub mod trees;
+pub mod log;
 pub mod log_piles;
 pub mod pages;
 pub mod persist;

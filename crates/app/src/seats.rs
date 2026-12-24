@@ -252,7 +252,7 @@ pub fn sync_car(game: &mut Game, world: &mut World, car_id: &mut String, car_rx:
         match done {
             Ok((src, setup)) if id == want => {
                 if let Err(e) = world.set_car_source(src) {
-                    eprintln!("car {id}: {e}");
+                    platform::warn(&format!("car {id}: {e}"));
                 }
                 if let Some(setup) = setup {
                     game.swap_car(&setup);
@@ -261,7 +261,7 @@ pub fn sync_car(game: &mut Game, world: &mut World, car_id: &mut String, car_rx:
             }
             Ok(_) => {}
             Err(e) => {
-                eprintln!("car {id}: {e}");
+                platform::warn(&format!("car {id}: {e}"));
                 if car_of(&id) == car_of(car_id) {
                     *car_id = id;
                 } else if id == want {
@@ -290,7 +290,7 @@ pub fn sync_ghost(game: &Game, world: &mut World, ghost_id: &mut String, ghost_r
         let id = id.clone();
         *ghost_rx = None;
         if let Err(e) = done.and_then(|src| world.set_ghost_source(Some(&src))) {
-            eprintln!("ghost car {id}: {e}");
+            platform::warn(&format!("ghost car {id}: {e}"));
             let _ = world.set_ghost_source(None);
         }
         *ghost_id = id;
@@ -307,7 +307,7 @@ pub fn sync_previews(gpu: &Gpu, shell: &mut Shell, preview_rx: &mut SourceLoad, 
         let id = id.clone();
         *preview_rx = None;
         if let Err(e) = done.and_then(|src| shell.add_preview(gpu, &id, &src)) {
-            eprintln!("car preview {id}: {e}");
+            platform::warn(&format!("car preview {id}: {e}"));
             failed.push(id);
         }
     } else if let Some(id) = shell.missing_previews().into_iter().find(|id| !failed.contains(id)) {
@@ -332,7 +332,7 @@ pub fn pump_streaming(game: &mut Game, jobs: &mut Vec<Job<(JobId, Chunk)>>) {
             false
         }
         Some(Err(e)) => {
-            eprintln!("terrain chunk: {e}");
+            platform::warn(&format!("terrain chunk: {e}"));
             false
         }
         None => true,

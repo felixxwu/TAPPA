@@ -22,6 +22,7 @@ fn start() {
     if !DONE.swap(true, Ordering::SeqCst) {
         unsafe { __wasm_call_ctors() }
         std::panic::set_hook(Box::new(|info| console_error(&info.to_string())));
+        game::log::send_warnings_to(platform::warn);
     }
 }
 

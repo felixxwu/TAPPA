@@ -141,8 +141,8 @@ async fn park_yard(root: &str, scene_bytes: &[u8], level_json: &Value, buildings
                 atlases.push(atlas);
                 models.insert(id, (atlases.len() - 1, tris));
             }
-            Ok(_) => eprintln!("yard car {id}: no geometry"),
-            Err(e) => eprintln!("yard car {id}: {e}"),
+            Ok(_) => platform::warn(&format!("yard car {id}: no geometry")),
+            Err(e) => platform::warn(&format!("yard car {id}: {e}")),
         }
     }
     let cars = game::yard::park_stock(level_json, buildings, &sizes, &|x, z| bake.height(x, z));

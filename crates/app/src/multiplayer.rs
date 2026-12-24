@@ -200,7 +200,7 @@ impl Mp {
                 return;
             }
             if let Err(e) = done.and_then(|src| world.set_player_ghost_source(&id, Some(&src))) {
-                eprintln!("player car {id} ({model}): {e}");
+                platform::warn(&format!("player car {id} ({model}): {e}"));
             }
             self.shown.insert(id, model);
             return;

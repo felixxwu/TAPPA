@@ -224,7 +224,7 @@ impl Auth {
         }
         let body = json!({"uid": s.uid, "refresh_token": s.refresh_token, "email": s.email, "pending_email": s.pending_email});
         if let Err(e) = self.store.set(self.key, &body.to_string()) {
-            eprintln!("AuthService: the session will not survive a restart: {e}");
+            crate::log::warn(&format!("AuthService: the session will not survive a restart: {e}"));
         }
     }
 }

@@ -665,7 +665,7 @@ impl Player {
                         changed = true;
                     }
                 }
-                Err(e) => eprintln!("local player: {e}"),
+                Err(e) => platform::warn(&format!("local player: {e}")),
             }
         }
         let slots = self.primary_dev.iter().map(slot_label).chain(self.seats.iter().map(|s| slot_label(&s.device))).collect();
@@ -1566,7 +1566,7 @@ fn saved_wheel() -> game::input::wheel::WheelConfig {
     use game::input::wheel::{WheelConfig, WHEEL_FILE};
     let Some(text) = Storage::new(platform::storage::save_dir()).get(WHEEL_FILE) else { return WheelConfig::default() };
     WheelConfig::from_json(&text).unwrap_or_else(|| {
-        eprintln!("{WHEEL_FILE} in the save folder does not parse, so the wheel is not set up: run viewer --setup-wheel to set it up again");
+        platform::warn(&format!("{WHEEL_FILE} in the save folder does not parse, so the wheel is not set up: run viewer --setup-wheel to set it up again"));
         WheelConfig::default()
     })
 }

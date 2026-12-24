@@ -209,6 +209,16 @@ pub fn now_ms() -> f64 {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub fn warn(message: &str) {
+    eprintln!("{message}");
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn warn(message: &str) {
+    web_sys::console::warn_1(&message.into());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn signal_ready() {}
 
 #[cfg(target_arch = "wasm32")]
