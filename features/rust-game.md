@@ -131,7 +131,7 @@ photo mode are in `shell/` (below).
 Physics side: `physics/src/statics.rs` builds `StaticBody`s (`building`, `shop`,
 `log_pile`, `edge_wall`, `obstacle_parts`); `physics/src/contacts.rs` fills
 `Car::snapshot`'s `last_contacts` when `record_contacts` is on. Game side:
-`world.rs` `scenery(bake, level, buildings_bin)` collects everything solid except trees,
+`world.rs` `scenery(bake, level, buildings)` collects everything solid except trees,
 fences and bushes; `log_piles.rs` reads the level's `logPiles`; `trees.rs` is the felling
 animation (`Felled::knock_down` / `step`, `fall_angle`, `topple_axis`; the collision box is
 removed by `physics::Trees::fell`); `crowd.rs` is a spectator group's steering
@@ -140,7 +140,7 @@ removed by `physics::Trees::fell`); `crowd.rs` is a spectator group's steering
 - `spectators.rs`: `Spectators::tick` (refresh every 0.5 s with spawn/despawn distances,
   `step_group`, knocks to `Ragdolls::spawn` with `knock_launch`, `soft_drag` per knock,
   ragdolls retired behind the car), `figures(ground)` and `fallen(gw)` for the renderer.
-  `Models::from_bin` reads the capsule size and foot offsets from the spectator entries of
+  `Models::from_buildings` reads the capsule size and foot offsets from the spectator entries of
   the level's `.buildings.bin` (`SharedLevel::build` in `load.rs`). See
   [spectators.md](spectators.md).
 

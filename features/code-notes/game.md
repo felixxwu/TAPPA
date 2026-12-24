@@ -797,7 +797,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `on_road`: They may stand on the road (a road closed to the car behind tape).
 - `Models`: The baked figures, one per `kind: "spectator"` entry of the buildings bin: how far each one's feet sit above its origin, and the ragdoll capsule that fits the largest.
 - `from_aabbs`: From each figure's mesh bounds `[x, y, z, size x, size y, z]` in node order.
-- `from_bin`: From the buildings bin's spectator entries, in file order; an error when there are none.
+- `from_buildings`: From the buildings bin's spectator entries, in file order; an error when there are none.
 - `CarPose`: Where a car is, as the crowds see it at the start of a tick.
 - `spine_half_m`: Half the car's length less half its width, so a circle of the car's half width run along the spine touches the bumpers.
 - `Body`: A knocked-over member: its ragdoll body in the physics world.
@@ -950,7 +950,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/world.rs`
 
 - `building_footprints`: The outline of every baked building, farm part and shop, for the minimap, the ground's ambient occlusion and the crowds' `footprint_points`. A shop with a bad box is left out here; `scenery` refuses to load it.
-- `scenery`: Everything solid that isn't trees, fences or bushes, in a fixed order (buildings and shops, then piles, then the edge wall). `buildings_bin` is the level's `.buildings.bin`.
+- `scenery`: Everything solid that isn't trees, fences or bushes, in a fixed order (buildings and shops, then piles, then the edge wall). `buildings` is the level's parsed `.buildings.bin`; `SharedLevel::on_bake` parses it once for everything that reads it.
 - `scenery`: crops have no collider
 - `rally_lines`: Where each end of rally `name` (the level JSON's `rallies`) stands and which baked variant it draws: `(seed, x, z, yaw)`, start then finish. Empty for an unknown name or no variants.
 - `rally_names`: The names of the level JSON's `rallies`, in order.

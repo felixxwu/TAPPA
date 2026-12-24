@@ -1,5 +1,6 @@
 //! The level's roadside crowds: which groups exist near the car, where their members stand, who is knocked into a ragdoll.
 use crate::crowd::{self, cell_key, point_grid, CarSpine, Group, Params, PointGrid, RoadCells, V2};
+use assets::buildings::Building;
 use config::Config;
 use gdcompat::streams::hash01;
 use gdcompat::{smoothstep, Rng, Transform3D, Vec3};
@@ -41,9 +42,9 @@ impl Models {
         m
     }
 
-    pub fn from_bin(buildings_bin: &[u8]) -> Result<Models, String> {
+    pub fn from_buildings(buildings: &[Building]) -> Result<Models, String> {
         let mut boxes = Vec::new();
-        for b in assets::buildings::parse_bin(buildings_bin)? {
+        for b in buildings {
             if b.head["kind"] == "spectator" {
                 let v: Vec<f32> = b.head["box"].as_array().ok_or("spectator has no box")?.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect();
                 boxes.push(<[f32; 6]>::try_from(v).map_err(|_| "spectator box isn't six numbers")?);
@@ -605,8 +606,8 @@ mod tests {
             spectator([-0.25, -0.1, -0.25, 0.5, 1.9, 0.5]),
             spectator([-0.2, -0.2, -0.2, 0.4, 1.5, 0.4]),
         ]);
-        assert!(Models::from_bin(&bin_of(&[(serde_json::json!({"kind": "shop"}), 9)])).is_err());
-        let m = Models::from_bin(&bytes).unwrap();
+        assert!(Models::from_buildings(&assets::buildings::parse_bin(&bin_of(&[(serde_json::json!({"kind": "shop"}), 9)])).unwrap()).is_err());
+        let m = Models::from_buildings(&assets::buildings::parse_bin(&bytes).unwrap()).unwrap();
         assert_eq!(m.foot.len(), 2);
         assert!((m.foot[0] - 0.1).abs() < 1e-6 && (m.foot[1] - 0.2).abs() < 1e-6, "{:?}", m.foot);
         assert!((m.height - 1.9).abs() < 1e-6);

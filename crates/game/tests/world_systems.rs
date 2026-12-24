@@ -174,7 +174,7 @@ fn shop_labels_come_from_shop_entries_only() {
     let list = serde_json::to_vec(&json!([head("shop"), head("start_line"), head("shop")])).unwrap();
     let mut bin = (list.len() as u32).to_le_bytes().to_vec();
     bin.extend(list);
-    let l = game::world::shop_labels(&|_, _| 10.0, &bin).unwrap();
+    let l = game::world::shop_labels(&|_, _| 10.0, &assets::buildings::parse_bin(&bin).unwrap()).unwrap();
     assert_eq!(l.len(), 2, "start lines are not shops");
     assert_eq!(l[0].text, "OPEN");
     assert!((l[0].pos[0] - 4.0).abs() < 1e-5 && (l[0].pos[1] - 13.0).abs() < 1e-5 && (l[0].pos[2] - 6.0).abs() < 1e-5);

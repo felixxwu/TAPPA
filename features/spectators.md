@@ -44,7 +44,7 @@ with car speed**: launch speed is `speed × spectator_knock_speed_factor` (clamp
 spectator gently. Ragdolls are on their own layer (`1 << 4`, `RagdollSpec::new`) and collide only with layer 1
 (terrain and trees); `GameWorld::ragdolls_ignore(car)` keeps them from ever touching the
 car. Once the car is `spectator_despawn_behind_m` past a ragdoll, it is removed
-(`age_ragdolls`). The capsule's size comes from the figure bounds in the buildings bin (`Models::from_bin`).
+(`age_ragdolls`). The capsule's size comes from the figure bounds in the buildings bin (`Models::from_buildings`).
 
 ### Steering (boids on the XZ plane)
 
@@ -144,7 +144,7 @@ overlay row is "spectators".
 
 `models::spectators::figures()` makes 40 limbless people (flat normals, `COLOR_0` vertex colours, feet at y = 0, facing +Z, real metres). The first 20 are random (seeds 1..20) and the last 20 carry umbrellas (seeds 21..40, pose `umbrella`). `bake_buildings` writes each one into the level's `.buildings.bin` as a `kind: "spectator"` entry, with its bounds as `box`. Re-bake the level after changing them: `cargo run -p models --release --bin bake_buildings -- tools/levels/hafren_5km.json`.
 
-`SharedLevel::build` (`load.rs`) reads those boxes through `Models::from_bin` (`crates/game/src/spectators.rs`) for each figure's foot offset and the ragdoll capsule, and `Spectators::new` takes them. The model count comes from the file, so the viewer sizes its rows from the loaded models, not from a constant. The spectator entries are skipped everywhere a building is read (`world::scenery`, `assets::buildings::footprints`, the viewer's ground AO and building layout); `viewer/load.rs` `spectator_meshes` builds the render meshes from them.
+`SharedLevel::build` (`load.rs`) reads those boxes through `Models::from_buildings` (`crates/game/src/spectators.rs`) for each figure's foot offset and the ragdoll capsule, and `Spectators::new` takes them. The model count comes from the file, so the viewer sizes its rows from the loaded models, not from a constant. The spectator entries are skipped everywhere a building is read (`world::scenery`, `assets::buildings::footprints`, the viewer's ground AO and building layout); `viewer/load.rs` `spectator_meshes` builds the render meshes from them.
 
 Which half a crowd draws from is the weather: `assign_models` (in
 `crates/game/src/spectators.rs`) picks within the first half, or within the umbrella

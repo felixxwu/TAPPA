@@ -57,11 +57,12 @@ impl SharedLevel {
         let mut json: Value = serde_json::from_slice(level).map_err(|e| format!("level: {e}"))?;
         let cover = Arc::new(decode_cover(&json).map_err(|e| format!("level ground cover: {e}"))?);
         assets::level_json::drop_packed(&mut json);
-        let scenery = crate::world::scenery(&bake, &json, buildings)?;
-        let shop_labels = crate::world::shop_labels(&|x, z| bake.height(x, z), buildings)?;
-        let building_footprints = crate::world::building_footprints(&assets::buildings::parse_bin(buildings)?);
+        let buildings = assets::buildings::parse_bin(buildings)?;
+        let scenery = crate::world::scenery(&bake, &json, &buildings)?;
+        let shop_labels = crate::world::shop_labels(&|x, z| bake.height(x, z), &buildings)?;
+        let building_footprints = crate::world::building_footprints(&buildings);
         let footprints = crate::spectators::footprint_points(&building_footprints);
-        let spectator_models = crate::spectators::Models::from_bin(buildings)?;
+        let spectator_models = crate::spectators::Models::from_buildings(&buildings)?;
         Ok(SharedLevel { bake, json: Arc::new(json), cover, scenery, shop_labels, footprints, building_footprints, spectator_models, chunks: Default::default(), stale_bake, bake_key })
     }
 }

@@ -26,10 +26,10 @@ pub fn building_footprints(buildings: &[Building]) -> Vec<level::Footprint> {
     out
 }
 
-pub fn scenery(bake: &Bake, level: &Value, buildings_bin: &[u8]) -> Result<Vec<StaticBody>, String> {
+pub fn scenery(bake: &Bake, level: &Value, buildings: &[Building]) -> Result<Vec<StaticBody>, String> {
     let height = |x: f64, z: f64| bake.height(x, z);
     let mut out = Vec::new();
-    for b in assets::buildings::parse_bin(buildings_bin)? {
+    for b in buildings {
         let h = &b.head;
         let f = |k: &str| h[k].as_f64().ok_or_else(|| format!("building has no {k}"));
         match h["kind"].as_str().unwrap_or("") {
@@ -106,9 +106,9 @@ pub fn line_seeds() -> Vec<i64> {
     start_lines::SEEDS.iter().map(|&s| s as i64).collect()
 }
 
-pub fn shop_labels(height: &dyn Fn(f64, f64) -> f64, buildings_bin: &[u8]) -> Result<Vec<crate::world_systems::rallies::Label>, String> {
+pub fn shop_labels(height: &dyn Fn(f64, f64) -> f64, buildings: &[Building]) -> Result<Vec<crate::world_systems::rallies::Label>, String> {
     let mut out = Vec::new();
-    for b in assets::buildings::parse_bin(buildings_bin)? {
+    for b in buildings {
         if b.head["kind"].as_str() == Some("shop") {
             let f = |k: &str| b.head[k].as_f64().ok_or_else(|| format!("shop has no {k}"));
             let (x, z) = (f("x")?, f("z")?);
