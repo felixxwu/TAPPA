@@ -427,6 +427,40 @@ fn the_tree_the_car_hits_is_the_one_that_falls() {
     assert_eq!(sim.car.felled_trees, [2]);
 }
 
+fn first_felling_between_two_trees(heights: [f32; 2], speed: f32) -> (Vec<u32>, f32) {
+    let tree = |x: f32, height: f32| [1.0, 0.0, 0.0, x, 0.0, height, 0.0, 0.0, 0.0, 0.0, 1.0, -8.0];
+    let reach = baseline_car().body[0] * 0.5;
+    let xf = [tree(-reach, heights[0]), tree(reach, heights[1])].concat();
+    let params = TreeParams { radius: 0.5, height: 6.0, min_hitbox_height: 2.0, full_height: 16.0, collision_m: 50.0 };
+    let mut trees = Trees::new(xf, vec![0, 2], 1, 100.0, params);
+    let mut sim = Sim::new(&baseline_car(), |_| {}).unwrap();
+    trees.update(&mut sim.gw, 0.0, 0.0);
+    sim.set_velocity([0.0, 0.0, -speed]);
+    for _ in 0..120 {
+        sim.car.tick(&mut sim.gw, &CarInput::default(), None, Some(&mut trees), None);
+        if !sim.car.felled_trees.is_empty() {
+            return (sim.car.felled_trees.clone(), -sim.car.vehicle.linear_velocity.z);
+        }
+    }
+    panic!("the car never felled a tree");
+}
+
+#[test]
+fn two_trees_hit_at_once_fall_together() {
+    let (mut felled, _) = first_felling_between_two_trees([3.0, 3.0], 20.0);
+    felled.sort_unstable();
+    assert_eq!(felled, [0, 1]);
+}
+
+#[test]
+fn a_tree_too_big_to_fell_stops_the_car_whatever_falls_beside_it() {
+    for heights in [[3.0, 16.0], [16.0, 3.0]] {
+        let (felled, speed) = first_felling_between_two_trees(heights, 6.0);
+        assert_eq!(felled.len(), 1, "{heights:?}");
+        assert!(speed < 2.0, "{heights:?}: driven on into the standing tree at {speed}");
+    }
+}
+
 #[test]
 fn a_gentle_drive_costs_no_hp() {
     let mut sim = sim!(baseline_car());

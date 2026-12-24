@@ -341,7 +341,7 @@ impl Car {
         let (body_lo, body_hi) = (corner(f32::min), corner(f32::max));
         let hull = raised_floor(&hull, setup["wheels"].as_array().map_or(&[][..], Vec::as_slice), config["hull_floor_clearance_m"].as_f64().unwrap_or(0.0) as f32);
         let shape = Shape::convex_hull(&hull, crate::static_world::margin(extent(&hull))).with_center_of_mass(arr(com));
-        let id = gw.add_dynamic(&shape, pos, rot, BodySpec { mass, ..BodySpec::default() }, DynamicRules { angular_damp: ANGULAR_DAMP, ..DynamicRules::default() });
+        let id = gw.add_dynamic(&shape, pos, rot, BodySpec { mass, reports_contacts: true, ..BodySpec::default() }, DynamicRules { angular_damp: ANGULAR_DAMP, ..DynamicRules::default() });
 
         let wheels = setup["wheels"].as_array().unwrap();
         let ratio = config["damping_ratio"].as_f64().unwrap_or(0.0);

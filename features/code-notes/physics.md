@@ -132,6 +132,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `for_game`: Set up like Godot 4.6.3's `JoltSpace3D`, which the car's handling was tuned in: its default simulation settings, no Jolt gravity.
 - `add_body_ex`: Layers and masks are Godot's collision bits; `mass <= 0` keeps the shape's own mass.
 - `set_mass_from`: Gives dynamic body `id` the mass and inertia of `shape` scaled to `mass`, while it keeps colliding with its own shape.
+- `reports_contacts`: Every box touched gets its own contact. Without it Jolt merges contacts that push the same way into one that names only the first box, so of two trees hit at once the car would see one. The car sets it.
 - `set_body_state`: `pos` is the body origin (Godot's `global_position`), not its centre of mass.
 - `ragdolls_ignore`: Ragdoll bodies (layer `1 << 4`) pass through `id`.
 - `add_force_at`: `offset` is relative to the body origin, as in Godot's `apply_force(force, position)`.
