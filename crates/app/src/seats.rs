@@ -7,6 +7,7 @@ use crate::shell::Shell;
 use crate::viewer::{self, Inputs, Paths, World};
 use game::input::actions::Input;
 use game::input::remap::{bindings_from_json, Remap, SETTING_KEY as BINDINGS_KEY};
+use game::input::wheel::Wheel;
 use game::input::{ACCELERATE, BRAKE_REVERSE, CYCLE_CAMERA, HANDBRAKE, LOOK_LEFT, LOOK_RIGHT, NITROUS, PAUSE, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
 use game::tick::TickInput;
 use game::Game;
@@ -55,6 +56,17 @@ pub fn join_request(ev: &DeviceEvent, active: bool, claimed: impl Fn(Device) -> 
         _ => return None,
     };
     active.then_some((dev, !claimed(dev) && can_add))
+}
+
+pub fn first_player_hears(ev: &DeviceEvent, first: Option<Device>, guest: impl Fn(Device) -> bool, wheel: &Wheel) -> bool {
+    let (Some(mine), Some(from)) = (first, Device::of(ev)) else { return true };
+    if mine == from {
+        return true;
+    }
+    match (mine, ev) {
+        (Device::Pad(pad), DeviceEvent::PadRawAxis { code, .. } | DeviceEvent::PadRawButton { code, .. }) => !guest(from) && wheel.has_separate_part(pad, code),
+        _ => false,
+    }
 }
 
 pub type CarLoad = Option<(String, Receiver<Result<(CarSource, Option<config::CarSetup>), String>>)>;
@@ -560,5 +572,48 @@ mod tests {
         assert_eq!(join_request(&enter, true, |_| false, true), Some((Device::Keyboard, true)));
         assert_eq!(join_request(&enter, true, |_| true, true), Some((Device::Keyboard, false)));
         assert_eq!(join_request(&enter, true, |_| false, false), Some((Device::Keyboard, false)));
+    }
+
+    fn wheel_with_separate_pedals() -> Wheel {
+        use game::input::wheel::{ButtonBind, PedalCal, SteerCal, WheelButton, WheelConfig};
+        let pedal = |code: &str| Some(PedalCal { code: code.into(), released: -1.0, pressed: 1.0 });
+        let mut wheel = Wheel::new(WheelConfig {
+            steer: Some(SteerCal { code: "Axis(0)@046d:c24f".into(), left: -1.0, centre: 0.0, right: 1.0 }),
+            throttle: pedal("Axis(1)@30b7:1001"),
+            brake: pedal("Axis(2)@046d:c24f"),
+            buttons: vec![ButtonBind { button: WheelButton::Handbrake, code: "gp:1@30b7:1001".into() }],
+            ..WheelConfig::default()
+        });
+        wheel.feed_from(4, "Axis(0)@046d:c24f", 0.0);
+        wheel
+    }
+
+    #[test]
+    fn a_wheel_and_its_separate_pedals_are_one_players_controls() {
+        let wheel = wheel_with_separate_pedals();
+        let axis = |pad, code: &str| DeviceEvent::PadRawAxis { pad, code: code.into(), value: 1.0 };
+        let hears = |ev: &DeviceEvent, first| first_player_hears(ev, Some(first), |d| d == Device::Pad(2), &wheel);
+        let throttle = axis(5, "Axis(1)@30b7:1001");
+        assert!(hears(&axis(4, "Axis(0)@046d:c24f"), Device::Pad(4)));
+        assert!(hears(&throttle, Device::Pad(4)), "the pedals are on their own USB device");
+        assert!(hears(&DeviceEvent::PadRawButton { pad: 5, code: "gp:1@30b7:1001".into(), pressed: true }, Device::Pad(4)));
+        assert!(!hears(&throttle, Device::Pad(0)), "the first player holds a gamepad, not the wheel");
+        assert!(!hears(&throttle, Device::Keyboard));
+    }
+
+    #[test]
+    fn another_players_controller_never_reaches_the_first_players_wheel() {
+        let wheel = wheel_with_separate_pedals();
+        let axis = |pad, code: &str| DeviceEvent::PadRawAxis { pad, code: code.into(), value: 1.0 };
+        let hears = |ev: &DeviceEvent, wheel: &Wheel| first_player_hears(ev, Some(Device::Pad(4)), |d| d == Device::Pad(2), wheel);
+        assert!(!hears(&axis(2, "Axis(1)@045e:028e"), &wheel), "a gamepad's stick");
+        assert!(!hears(&axis(2, "Axis(1)@30b7:1001"), &wheel), "a device another player joined with");
+        assert!(!hears(&axis(6, "Axis(0)@046d:c24f"), &wheel), "a second wheel of the same model");
+        assert!(!hears(&axis(6, "Axis(2)@046d:c24f"), &wheel), "that wheel's own pedals");
+        assert!(!hears(&DeviceEvent::PadButton { pad: 5, button: PadButton::South, pressed: true }, &wheel));
+        let mut old = wheel_with_separate_pedals();
+        old.config.throttle.as_mut().unwrap().code = "Axis(1)".into();
+        assert!(!hears(&axis(6, "Axis(1)@045e:028e"), &old), "a calibration without device names cannot tell pedals from a gamepad");
+        assert!(first_player_hears(&axis(2, "Axis(1)"), None, |_| false, &old), "nobody has joined yet");
     }
 }

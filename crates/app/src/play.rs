@@ -1320,10 +1320,8 @@ impl App for Player {
         if self.claim_seat(&ev) {
             return;
         }
-        if let (Some(mine), Some(from)) = (self.primary_dev, seats::Device::of(&ev)) {
-            if mine != from {
-                return;
-            }
+        if !seats::first_player_hears(&ev, self.primary_dev, |d| self.seats.iter().any(|s| s.device == d), &self.wheel) {
+            return;
         }
         if let DeviceEvent::PadRawButton { pad, code, pressed } = &ev {
             if let (Some(g), Some(p)) = (&mut self.gfx, &mut self.play) {
@@ -1334,7 +1332,8 @@ impl App for Player {
             }
             self.wheel.feed_from(*pad, code, if *pressed { 1.0 } else { 0.0 });
             if let Some(button) = self.wheel.button_for(code, *pressed).and_then(pad_button_of).filter(|_| !self.opts.wheel_script) {
-                self.input(DeviceEvent::PadButton { pad: *pad, button, pressed: *pressed });
+                let pad = if let Some(seats::Device::Pad(first)) = self.primary_dev { first } else { *pad };
+                self.input(DeviceEvent::PadButton { pad, button, pressed: *pressed });
             }
             return;
         }

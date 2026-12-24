@@ -29,6 +29,8 @@ Every controller numbers its axes and buttons the same way (a gamepad's stick an
 
 When a device is unplugged (`DeviceEvent::PadConnected { connected: false }`, which `Gamepads::poll` also sends when the DirectInput reader loses its wheel), `Wheel::unplugged` drops the readings that came from it: the pedals read released and the keyboard and pad steer again. Separate pedals on another device keep working. Test: `unplugging_a_device_drops_its_readings_and_leaves_the_others`.
 
+In split screen the first player's game listens only to the device they joined with. If that is the wheel, it also takes the calibrated pedals, handbrake and buttons that sit on another USB device (`seats::first_player_hears` in `crates/app/src/seats.rs`, `Wheel::has_separate_part`). It never takes a device another player joined with, or a second wheel of the same model. The codes must carry device ids: with a `wheel.json` saved before December 24 2026, separate pedals stay ignored in split screen until the set-up is run again. Tests: `a_wheel_and_its_separate_pedals_are_one_players_controls`, `another_players_controller_never_reaches_…` (`seats.rs`). Not tried on hardware.
+
 The post-stage replay (`crates/game/src/stage_replay.rs`) records `Car::direct_steering` per frame (`Frame::direct_steering`) and replays with it, so a wheel run's replay steers as the drive did.
 
 Not done: a calibration menu page with keyboard/pad navigation (the wizard is console-only), wheel buttons/paddles/clutch, a setting to turn direct steering on without a wheel, web (the Gamepad API route).
