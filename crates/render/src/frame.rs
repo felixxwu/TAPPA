@@ -141,7 +141,7 @@ impl Renderer {
 
     pub fn with_config(device: &wgpu::Device, queue: &wgpu::Queue, assets: &Assets, cfg: Config) -> Result<Renderer, String> {
         let (batches, vertices, indices) = Batches::build(assets, cfg.gl)?;
-        let buffers = Buffers::new(device, assets, &batches, &vertices, &indices, cfg.max_instances, cfg.gl)?;
+        let buffers = Buffers::new(device, queue, assets, &batches, &vertices, &indices, cfg.max_instances, cfg.gl)?;
         let gl = cfg.gl;
         let capacity = buffers.capacity;
         let textures = assets.textures.iter().map(|t| upload_rgba8(device, queue, t)).collect::<Result<Vec<_>, _>>()?;

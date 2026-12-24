@@ -135,6 +135,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `SlotPool`: Free slots of one terrain level of detail; streaming a chunk in takes one, out gives it back.
 - `buffer`: The chunk slots as a storage buffer; a placeholder in the GL path, which reads `texture` instead.
 - `bytes`: Bytes of all the slots together.
+- `filled`: Uploads straight from the caller's bytes. `create_buffer_init` would hold another copy of them in the wasm heap, which never shrinks again.
 - `gl_instances`: GL path only: the frame's visible instances, one run per batch (`gl::Culled`), read as vertex attributes. `instances`, `visible` and `args` are placeholders there.
 
 ## `crates/render/src/crumple.rs`

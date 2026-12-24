@@ -92,7 +92,7 @@ pub struct Coarse {
 impl Batches {
     pub fn build(assets: &Assets, bake_base: bool) -> Result<(Batches, Vec<Vertex>, Vec<u32>), String> {
         let mut out = Batches::default();
-        let mut vertices = Vec::new();
+        let mut vertices = Vec::with_capacity(assets.meshes.iter().map(|m| m.vertices.len()).sum());
         let mut indices = Vec::new();
         for (i, m) in assets.meshes.iter().enumerate() {
             if m.lods.is_empty() || m.lods.len() > 256 {

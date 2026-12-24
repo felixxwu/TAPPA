@@ -3,7 +3,6 @@
 use crate::batches::{Assets, Batches, Vertex};
 use crate::cull::Instance;
 use bytemuck::cast_slice;
-use wgpu::util::DeviceExt;
 
 const MAX_BINDING: u64 = 128 << 20;
 
@@ -54,10 +53,11 @@ pub struct Buffers {
     pub capacity: u32,
 }
 
-fn init(device: &wgpu::Device, label: &str, bytes: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
-    let mut padded = bytes.to_vec();
-    padded.resize(bytes.len().next_multiple_of(16).max(64), 0);
-    device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: &padded, usage })
+fn filled(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, bytes: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
+    let buffer = empty(device, label, bytes.len() as u64, usage | wgpu::BufferUsages::COPY_DST);
+    queue.write_buffer(&buffer, 0, bytes);
+    queue.submit([]);
+    buffer
 }
 
 fn empty(device: &wgpu::Device, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
@@ -67,6 +67,7 @@ fn empty(device: &wgpu::Device, label: &str, size: u64, usage: wgpu::BufferUsage
 impl Buffers {
     pub fn new(
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         assets: &Assets,
         batches: &Batches,
         vertices: &[Vertex],
@@ -108,7 +109,7 @@ impl Buffers {
             camera: empty(device, "camera", 192, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST),
             instances: empty(device, "instances", instance_bytes, storage | wgpu::BufferUsages::COPY_DST),
             visible: empty(device, "visible", visible_bytes, storage),
-            bases: init(device, "visible bases", cast_slice(&bases), storage),
+            bases: filled(device, queue, "visible bases", cast_slice(&bases), storage),
             gl_instances: empty(
                 device,
                 "gl instances",
@@ -121,9 +122,9 @@ impl Buffers {
                 args_bytes,
                 if gl { storage } else { storage | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC },
             ),
-            base: init(device, "batch_base", cast_slice(&base), wgpu::BufferUsages::UNIFORM),
-            vertices: init(device, "vertices", cast_slice(vertices), vertex_usage | wgpu::BufferUsages::COPY_DST),
-            indices: init(device, "indices", cast_slice(indices), wgpu::BufferUsages::INDEX),
+            base: filled(device, queue, "batch_base", cast_slice(&base), wgpu::BufferUsages::UNIFORM),
+            vertices: filled(device, queue, "vertices", cast_slice(vertices), vertex_usage),
+            indices: filled(device, queue, "indices", cast_slice(indices), wgpu::BufferUsages::INDEX),
             terrain,
             capacity,
         })
