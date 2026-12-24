@@ -251,7 +251,10 @@ impl Persist {
         if let Some(c) = p.get_setting(CARS).and_then(Value::as_array) {
             p.cars = c.clone();
         }
-        let saved = p.get_setting(CAR).filter(|c| c["model_id"].as_str().is_some_and(|m| game.catalogue.cars.iter().any(|s| s.get("id").and_then(config::Value::as_str) == Some(m)))).cloned();
+        if game.roaming() || game.systems.run.is_some() {
+            crate::fitting::take_kept_tuning(game);
+        }
+        let saved = game.profile.get_setting(CAR).filter(|c| c["model_id"].as_str().is_some_and(|m| game.catalogue.cars.iter().any(|s| s.get("id").and_then(config::Value::as_str) == Some(m)))).cloned();
         if let Some(car) = saved {
             let id = car["model_id"].as_str().unwrap_or("").to_string();
             if game.roaming() {

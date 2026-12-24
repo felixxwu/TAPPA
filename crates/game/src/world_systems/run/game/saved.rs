@@ -109,7 +109,11 @@ impl Game {
         }
         let Some(run) = self.systems.run.as_ref().filter(|r| r.phase == Phase::Draft) else { return };
         let saved = SavedRun::of(run, &self.profile.owned, &self.car.damage);
+        let another = self.saved_run().is_some_and(|old| old.seed != saved.seed);
         let Ok(value) = serde_json::to_value(saved) else { return };
+        if another {
+            self.discard_saved_run();
+        }
         self.profile.set_setting(SAVED_KEY, value, 0.0);
         self.systems.run_confirm = None;
         self.run_restore_car();

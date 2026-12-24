@@ -438,10 +438,15 @@ fn a_centre_deadzone_saved_while_it_had_a_slider_no_longer_numbs_the_wheel() {
 }
 
 fn cloud_save_arrives(p: &mut Persist, g: &mut Game, car: &str, now: f64) {
+    cloud_settings_arrive(p, g, &[("level_car", json!({"model_id": car, "tuning": {}, "parts": []})), ("level_cars", json!([car]))], now);
+}
+
+fn cloud_settings_arrive(p: &mut Persist, g: &mut Game, settings: &[(&str, Value)], now: f64) {
     p.frame(g, now);
     let mut incoming = g.profile.doc.clone();
-    incoming["settings"]["level_car"] = json!({"model_id": car, "tuning": {}, "parts": []});
-    incoming["settings"]["level_cars"] = json!([car]);
+    for (key, value) in settings {
+        incoming["settings"][key] = value.clone();
+    }
     assert!(g.profile.adopt_profile(&incoming));
     p.frame(g, now + 1.0);
 }
@@ -535,6 +540,60 @@ fn a_run_can_be_saved_and_continued_after_a_cloud_save_without_its_car_arrives()
     }
     assert_eq!(g.systems.run.as_ref().map(|r| r.car.clone()), Some(ids[0].clone()));
     assert_eq!((game::fitting::car_id(&g), &g.profile.owned), (ids[0].clone(), &fitted));
+}
+
+#[test]
+fn saving_a_run_counts_the_other_run_a_cloud_save_brought_but_not_an_older_copy_of_itself() {
+    use game::world_systems::run::game::{saved::SavedRun, Screen};
+    use game::world_systems::run::{Params, Phase, Run};
+    for (seed, counted) in [(2, (3, 700)), (1, (0, 0))] {
+        let mut g = game().unwrap();
+        let mut p = persist(&Rc::new(MemStore::default()));
+        p.start(&mut g, "");
+        let ids: Vec<String> = g.catalogue.cars.iter().take(2).filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).collect();
+        let drafting = |seed: u64| {
+            let mut run = Run::new(&ids[0], &ids[1], 1.0, seed, Params::from_config(&g.config));
+            run.phase = Phase::Draft;
+            run.offer = vec!["turbo".into()];
+            run
+        };
+        let mut other = drafting(seed);
+        (other.k, other.earned) = (2, 700);
+        let other = serde_json::to_value(SavedRun::of(&other, &g.profile.owned, &g.car.damage)).unwrap();
+        g.systems.run = Some(drafting(1));
+        g.systems.run_screen = Screen::Draft;
+
+        cloud_settings_arrive(&mut p, &mut g, &[("run_saved", other)], 10.0);
+        let before = g.run_stats();
+        g.run_key("save_quit");
+        let after = g.run_stats();
+        assert_eq!((after.stages - before.stages, after.earned - before.earned), counted, "seed {seed}");
+        assert_eq!(g.saved_run().map(|s| (s.seed, s.k)), Some((1, 0)));
+    }
+}
+
+#[test]
+fn sliders_set_on_another_device_survive_moving_one_here_in_free_roam_or_a_run() {
+    use game::world_systems::run::{Params, Run};
+    for roaming in [true, false] {
+        let mut g = game().unwrap();
+        let mut p = persist(&Rc::new(MemStore::default()));
+        p.start(&mut g, "");
+        let car = game::fitting::car_id(&g);
+        game::fitting::switch_to(&mut g, &car);
+        game::fitting::set_tuning(&mut g, "brake_bias", 0.25);
+        if roaming {
+            g.systems.roam = Some(car.clone());
+        } else {
+            g.systems.run = Some(Run::new(&car, &car, 1.0, 1, Params::from_config(&g.config)));
+        }
+        cloud_settings_arrive(&mut p, &mut g, &[("car_tuning", json!({&car: {"brake_bias": -0.5}}))], 10.0);
+        assert_eq!(g.profile.owned["tuning"]["brake_bias"], -0.5);
+
+        game::fitting::set_tuning(&mut g, "aero_balance", 0.5);
+        let kept = &g.profile.get_setting("car_tuning").unwrap()[&car];
+        assert_eq!((&kept["brake_bias"], &kept["aero_balance"]), (&json!(-0.5), &json!(0.5)), "roaming: {roaming}");
+    }
 }
 
 #[test]
