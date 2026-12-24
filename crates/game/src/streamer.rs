@@ -1,6 +1,5 @@
-//! Keeps the ground built around the car: runs the terrain planner each tick, hands its build jobs out as `Work` for any thread, and keeps the finished meshes, collision and edge wall.
+//! Keeps the ground built around the car: runs the terrain planner each tick, hands its build jobs out as `Work` for any thread, and keeps the finished meshes and collision.
 
-use physics::statics::{self, StaticBody};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use terrain::planner::{Change, Coord, JobId, PlanSettings, Planner, Rush};
@@ -25,15 +24,13 @@ pub struct Streamer {
     pub bodies: HashMap<Coord, TileCollision>,
     pub holes: BTreeMap<Coord, i64>,
     pub horizon_cut: BTreeMap<Coord, Vec<u8>>,
-    pub edge_wall: StaticBody,
     inflight: HashSet<JobId>,
     stale: HashSet<JobId>,
 }
 
 impl Streamer {
     pub fn new(terrain: Arc<Terrain>, settings: PlanSettings) -> Streamer {
-        let edge_wall = statics::edge_wall(terrain.bake.raw.size as f32);
-        Streamer { planner: Planner::new(settings), terrain, chunks: HashMap::new(), bodies: HashMap::new(), holes: BTreeMap::new(), horizon_cut: BTreeMap::new(), edge_wall, inflight: HashSet::new(), stale: HashSet::new() }
+        Streamer { planner: Planner::new(settings), terrain, chunks: HashMap::new(), bodies: HashMap::new(), holes: BTreeMap::new(), horizon_cut: BTreeMap::new(), inflight: HashSet::new(), stale: HashSet::new() }
     }
 
     pub fn tick(&mut self, here: [f64; 2], vel: [f64; 2], dt: f64, now_us: i64, max: usize) -> Vec<Work> {

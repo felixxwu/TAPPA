@@ -55,6 +55,29 @@ fn the_scenery_has_one_solid_per_building_farm_part_and_shop_plus_the_log_piles_
     assert!(len(&level, "shops") == 0 || !labels.is_empty(), "shops carry sign text");
 }
 
+#[test]
+fn the_edge_wall_stands_on_the_ground_all_the_way_round_the_level() {
+    let Some(f) = files() else { return };
+    let level: Value = serde_json::from_slice(&f.level).unwrap();
+    let bake = Bake::new(LevelBake::load(&f.bake).unwrap());
+    let scenery = game::world::scenery(&bake, &level, &f.buildings).unwrap();
+    let wall = scenery.iter().find(|b| b.kind == physics::statics::Kind::EdgeWall).unwrap();
+    let mut gw = physics::world::GameWorld::new();
+    gw.add_static(&physics::Shape::compound_boxes(&wall.boxes), [0.0; 3], 1, 1);
+    let half = bake.raw.size / 2.0;
+    let steps = 500;
+    for i in 1..steps {
+        let along = (i as f64 / steps as f64 * 2.0 - 1.0) * half;
+        for (side, out) in [([half, along], [1.0, 0.0]), ([-half, along], [-1.0, 0.0]), ([along, half], [0.0, 1.0]), ([along, -half], [0.0, -1.0])] {
+            let ground = bake.height(side[0], side[1]);
+            for above in [0.5, 50.0] {
+                let at = |d: f64| [(side[0] + out[0] * d) as f32, (ground + above) as f32, (side[1] + out[1] * d) as f32];
+                assert!(gw.world.cast_ray(at(-2.0), at(2.0), 1, None).is_some(), "a car {above} m above the ground at {side:?} (height {ground:.1}) drives off the level");
+            }
+        }
+    }
+}
+
 fn load() -> Option<Game> {
     load_with_setup().map(|g| g.0)
 }

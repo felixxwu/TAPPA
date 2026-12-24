@@ -5,7 +5,8 @@ use crate::{BoxPart, Shape};
 use props::LogPile;
 
 pub const WALL_THICKNESS_M: f32 = 10.0;
-pub const WALL_HEIGHT_M: f32 = 400.0;
+pub const WALL_ABOVE_GROUND_M: f32 = 100.0;
+pub const WALL_BELOW_GROUND_M: f32 = 10.0;
 const IDENT: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,15 +105,16 @@ fn quat_from_columns(c: [[f32; 3]; 3]) -> [f32; 4] {
     [q[0] / l, q[1] / l, q[2] / l, q[3] / l]
 }
 
-pub fn edge_wall(size: f32) -> StaticBody {
+pub fn edge_wall(size: f32, lowest_ground: f32, highest_ground: f32) -> StaticBody {
     let half = size * 0.5;
+    let (foot, top) = (lowest_ground - WALL_BELOW_GROUND_M, highest_ground + WALL_ABOVE_GROUND_M);
     let boxes = (0..4)
         .map(|side| {
             let dir = rotated([1.0, 0.0], side as f32 * std::f32::consts::PI * 0.5);
-            let full = [WALL_THICKNESS_M, WALL_HEIGHT_M, size + 2.0 * WALL_THICKNESS_M];
+            let full = [WALL_THICKNESS_M, top - foot, size + 2.0 * WALL_THICKNESS_M];
             let dims = if side % 2 == 0 { full } else { [full[2], full[1], full[0]] };
             let reach = half + WALL_THICKNESS_M * 0.5;
-            let center = [dir[0] * reach, WALL_HEIGHT_M * 0.5 - 50.0, dir[1] * reach];
+            let center = [dir[0] * reach, (foot + top) * 0.5, dir[1] * reach];
             part([dims[0] / 2.0, dims[1] / 2.0, dims[2] / 2.0], center, IDENT, side)
         })
         .collect();
@@ -187,11 +189,12 @@ mod tests {
 
     #[test]
     fn the_edge_wall_closes_all_four_sides() {
-        let w = edge_wall(1000.0);
+        let w = edge_wall(1000.0, -300.0, 500.0);
         assert_eq!(w.boxes.len(), 4);
         for b in &w.boxes {
             let reach = b.center[0].abs().max(b.center[2].abs());
             assert!((reach - 505.0).abs() < 1e-3);
+            assert!(b.center[1] - b.half[1] < -300.0 && b.center[1] + b.half[1] > 500.0, "{b:?}");
         }
     }
 

@@ -47,8 +47,17 @@ pub fn scenery(bake: &Bake, level: &Value, buildings_bin: &[u8]) -> Result<Vec<S
         }
     }
     out.extend(crate::log_piles::bodies(bake, level));
-    out.push(statics::edge_wall(bake.raw.size as f32));
+    out.push(edge_wall(bake));
     Ok(out)
+}
+
+fn edge_wall(bake: &Bake) -> StaticBody {
+    let last = bake.raw.n - 1;
+    let (low, high) = (0..=last)
+        .flat_map(|i| [(i, 0), (i, last), (0, i), (last, i)])
+        .map(|(ix, iz)| bake.grid_height(ix, iz) as f32)
+        .fold((f32::MAX, f32::MIN), |(low, high), h| (low.min(h), high.max(h)));
+    statics::edge_wall(bake.raw.size as f32, low, high)
 }
 
 pub fn rally_lines(level: &Value, name: &str, seeds: &[i64]) -> Vec<(i64, f64, f64, f64)> {

@@ -11,7 +11,7 @@ The Hafren level's ground is streamed around the car in three layers:
   keeps a priority-sorted job queue. Pure state.
 - **`game::streamer::Streamer`** (`crates/game/src/streamer.rs`) runs the planner, hands
   jobs out as `Work` for any thread, and keeps the finished meshes (`chunks`), collision
-  (`bodies`), hole masks (`holes`), horizon cuts (`horizon_cut`) and the level's edge wall.
+  (`bodies`), hole masks (`holes`) and horizon cuts (`horizon_cut`).
 
 `Game::stream_world_at` (`crates/game/src/load.rs`) drives it every tick and turns
 `Streamer::bodies` into height-map static bodies in the physics world. The car reads the

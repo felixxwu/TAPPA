@@ -194,7 +194,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `shop`: A shop's box: `bx` is the baked `[x0, x1, z0, z1, height]` in the shop's own frame, turned by `yaw` about its origin on the ground.
 - `parked_car`: A for-sale car's box on a shop yard: `half` extents about `center`, turned `yaw` about y.
 - `log_pile`: The solid box round a `props::LogPile`, which decides the size and place.
-- `edge_wall`: The four slabs round the level, `size` metres on a side and centred on the origin.
+- `edge_wall`: The four slabs round the level, `size` metres on a side and centred on the origin, from below the lowest ground at the edge to well above the highest, so no car drives under or flies over it.
 - `upright_boxes`: Ground points to the centres of boxes standing on them.
 - `obstacle_parts`: An obstacle body of one shared box size standing on every point.
 - `StaticBodies`: Every non-tree static body of the level, added to the Jolt world once at load.
