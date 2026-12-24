@@ -1,10 +1,13 @@
 //! The level pipelines' shared inputs (group 2): a table of numbers, seven 2D texture slots, the tree sheets and one sampler.
 
 use crate::batches::{Assets, SHEET_LEVELS};
+use crate::car::BodyBox;
 use assets::texture::Texture;
 
 pub const PARAM_VEC4S: usize = 32;
 const HEADLIGHT_VEC4S: usize = 5;
+const MAX_BODY_BOXES: usize = 4;
+const NO_BODY_BOX: [[f32; 4]; 3] = [[0.0, 0.0, 0.0, 2.0]; 3];
 
 pub struct Materials {
     pub layout: wgpu::BindGroupLayout,
@@ -110,7 +113,7 @@ impl Materials {
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("material params"),
-            size: ((PARAM_VEC4S + HEADLIGHT_VEC4S) * 16) as u64,
+            size: ((PARAM_VEC4S + HEADLIGHT_VEC4S + MAX_BODY_BOXES * 3) * 16) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -124,6 +127,7 @@ impl Materials {
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("material"), layout: &layout, entries: &bg });
         let out = Materials { layout, bind_group, params, textures: vec![white, sheet] };
         out.set_params(queue, &m.params);
+        out.set_body_boxes(queue, &[]);
         Ok(out)
     }
 
@@ -139,6 +143,14 @@ impl Materials {
 
     pub fn set_headlights(&self, queue: &wgpu::Queue, headlights: &[[f32; 4]; HEADLIGHT_VEC4S]) {
         queue.write_buffer(&self.params, (PARAM_VEC4S * 16) as u64, bytemuck::cast_slice(headlights));
+    }
+
+    pub fn set_body_boxes(&self, queue: &wgpu::Queue, nearest_first: &[BodyBox]) {
+        let mut rows = [NO_BODY_BOX; MAX_BODY_BOXES];
+        for (dst, body) in rows.iter_mut().zip(nearest_first) {
+            *dst = body.unit_rows();
+        }
+        queue.write_buffer(&self.params, ((PARAM_VEC4S + HEADLIGHT_VEC4S) * 16) as u64, bytemuck::cast_slice(&rows));
     }
 
     pub fn set_params(&self, queue: &wgpu::Queue, params: &[[f32; 4]]) {

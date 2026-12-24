@@ -24,6 +24,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `bayer4`: Screen-door fade: the near and far tufts share one dither, so where one drops a pixel the other draws it.
 - `SKY_AMBIENT`: The level has no light sources, so only the sky's ambient (the overcast panorama's mean colour) lights the tufts.
 - `SNOW_FROST`: What tufts fade toward in the snow biome, so they read as frosted rather than green on white.
+- `inside_a_car`: Whether a point is in one of the car body boxes at P[37] to P[48], which `Materials::set_body_boxes` writes. Such a vertex drops to the foot of its tuft.
+- `CAR_CHECK_M`: Tufts farther from the camera than this skip the car check, so most of the grass pays nothing for it.
 - `hash33`: A sin-free hash (Dave Hoskins' hash33): three random values per cell, cheap on phone GPUs.
 - `cells`: Leafy bushes' clumps: the nearest of one random point per cell (distance, its brightness, how high on it we are). Points stay in their cell's middle half, so the 8 cells around `q` always hold the nearest one.
 
@@ -335,6 +337,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/render/src/material.rs`
 
 - `HEADLIGHT_VEC4S`: The headlights sit after the params (`Headlights` in headlight.wgsl).
+- `MAX_BODY_BOXES`: How many cars, nearest the camera first, keep grass out of their bodies; each takes three rows after the headlights (the length of `P` in cover.wgsl).
+- `NO_BODY_BOX`: Rows that put every point outside, for the places no car fills.
 - `new`: `uploaded` is `assets.textures` already on the GPU, in the same order.
 
 ## `crates/render/src/params.rs`

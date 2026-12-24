@@ -398,3 +398,54 @@ fn limited_meshes_draw_the_same_picture_as_unlimited_ones() {
     assert_ne!(full, draw(vec![], false), "the second mesh is not in view");
     assert_eq!(draw(vec![(0, 1), (1, 1)], true), full);
 }
+
+#[test]
+fn grass_under_a_car_stays_below_its_body_whichever_car_it_is() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let cfg = Config { width: 64, height: 64, ..Default::default() };
+    let v = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [1.0; 4], ..Default::default() };
+    let tuft = MeshSource { vertices: vec![v(-0.5, 0.0), v(0.5, 0.0), v(0.0, 2.0)], lods: vec![vec![0, 1, 2]], pipe: render::Pipe::Cover, ..Default::default() };
+    let look = render::params::Look { frame_size_m: 600.0, frame_n: 601.0, tree_draw_m: 1500.0, tree_fade_m: 60.0, fog_end_m: 1500.0, fog_curve: 1.5, trees: vec![] };
+    let mut assets = Assets { meshes: vec![tuft], ..Default::default() };
+    assets.material.params = render::params::table(&look);
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets, cfg).unwrap();
+    let corners = |lo: Vec3, hi: Vec3| render::car::CarPart {
+        vertices: [lo, hi].map(|p| Vertex { pos: p.to_array(), ..Default::default() }).to_vec(),
+        indices: vec![0, 1, 1],
+        texture: None,
+        color: [1.0; 4],
+        wheel: false,
+        wheel_index: 0,
+    };
+    let wheel = render::car::WheelMount { hub: [0.8, 0.3, 1.2], radius: 0.3, width: 0.2, front: false };
+    let source = render::CarSource { parts: vec![corners(Vec3::new(-0.8, 0.2, -2.0), Vec3::new(0.8, 2.5, 2.0))], wheels: vec![wheel], rig: None };
+    r.set_car(&source).unwrap();
+    r.set_ghost(Some(&source), 1.0).unwrap();
+    r.set_player_ghost("p", Some(&source), 1.0).unwrap();
+    let rows = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+    let planted = InstanceChange::Set(0, Instance { rows, mesh_id: r.batches.mesh_id(0), draw_distance: 100.0, lod_range: 0.0, custom: 0.0 });
+    let cam = camera(Vec3::new(0.0, 1.0, 5.0), Vec3::new(0.0, 1.0, 0.0), r.batch_count());
+    let mut shot = |at: [f32; 3]| {
+        let pose = |x: f32| [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, x, 0.0, 0.0];
+        let own = r.car_mut().unwrap();
+        (own.pose, own.visible) = (pose(at[0]), true);
+        let ghost = r.ghost_mut().unwrap();
+        (ghost.pose, ghost.visible) = (pose(at[1]), true);
+        let other = r.player_ghost_mut("p").unwrap();
+        (other.pose, other.visible) = (pose(at[2]), true);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.frame(&cam, std::slice::from_ref(&planted), &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        pollster::block_on(r.read_color())
+    };
+    let clear = shot([30.0; 3]);
+    let blade = |px: &[u8]| (0..64).filter(|y| px[(y * 64 + 32) * 4..][..3] != px[y * 64 * 4..][..3]).count();
+    assert!(blade(&clear) > 15, "the tuft stands with no car on it: {}", blade(&clear));
+    for car in 0..3 {
+        let mut at = [30.0; 3];
+        at[car] = 0.0;
+        assert_eq!(blade(&shot(at)), 0, "car {car} has grass standing in it");
+        at[car] = 3.0;
+        assert_eq!(shot(at), clear, "car {car} flattens grass beside it");
+    }
+}

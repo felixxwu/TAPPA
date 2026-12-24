@@ -727,9 +727,12 @@ impl Renderer {
         if let Some(cockpit) = self.cockpit.as_ref().filter(|c| c.visible) {
             cockpit.upload(&self.queue, &cam.view_proj, eye, &Default::default());
         }
+        let mut bodies: Vec<_> = self.car.iter().chain(&self.ghost).chain(self.players.iter().map(|(_, c)| c)).filter(|c| c.visible).filter_map(Car::body_box).collect();
+        bodies.sort_by(|a, b| a.distance(eye.into()).total_cmp(&b.distance(eye.into())));
+        self.materials.set_body_boxes(&self.queue, &bodies);
         if let Some(fx) = &mut self.effects {
             let light = self.car.as_ref().map(|c| c.light).unwrap_or_default();
-            fx.fx.no_dust = self.car.iter().chain(&self.ghost).chain(self.players.iter().map(|(_, c)| c)).filter(|c| c.visible).filter_map(Car::no_dust_box).collect();
+            fx.fx.no_dust = bodies;
             fx.upload(&self.queue, &cam, &light, &headlights);
         }
         if let Some(labels) = &mut self.labels {

@@ -33,9 +33,16 @@ batches after it, stepped every `lod_range` metres (`lod_range <= 0`: no LOD);
 the renderer (capacity, batch count, height of the target being drawn).
 
 Level shaders: `terrain.wgsl` (4-layer splat, road frame, snow, ground AO), `cover.wgsl`
-(ground-cover tufts, sway, near/far via `custom`), `tree.wgsl` (star-card trees, tint and sheet
+(ground-cover tufts, sway, near/far via `custom`; grass standing inside a car, see below), `tree.wgsl` (star-card trees, tint and sheet
 scale from the params table, distance fade; [trees.md](trees.md)), `prop.wgsl` (buildings and
 other atlas meshes), `mesh.wgsl` (plain normal-shaded meshes).
+
+**Grass and cars.** Grass under a car would stand up through an open truck bed or a bonnet. So `cover.wgsl`
+drops every tuft vertex inside a car's body box to the ground. The box is the one that keeps dust out
+(`BodyBox` in `src/car.rs`, from the wheel tops up; [dust-puffs.md](dust-puffs.md)), so it fits every car
+model, ghosts and other players included. `Renderer::upload_scene` passes the four nearest the camera. It adds no
+draws. Bushes (`tree.wgsl`) are not cut. Test: `grass_under_a_car_stays_below_its_body_whichever_car_it_is`
+in `tests/renderer.rs`.
 
 ## Frame order and conventions
 

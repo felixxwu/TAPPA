@@ -65,19 +65,24 @@ impl CarSource {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct NoDustBox {
+pub struct BodyBox {
     from_world: Mat4,
     bounds: [Vec3; 2],
 }
 
-impl NoDustBox {
-    pub fn new(pose: &[f32; 12], bounds: [Vec3; 2]) -> NoDustBox {
-        NoDustBox { from_world: pose_matrix(pose).inverse(), bounds }
+impl BodyBox {
+    pub fn new(pose: &[f32; 12], bounds: [Vec3; 2]) -> BodyBox {
+        BodyBox { from_world: pose_matrix(pose).inverse(), bounds }
     }
 
     pub fn distance(&self, point: Vec3) -> f32 {
         let p = self.from_world.transform_point3(point);
         p.distance(p.clamp(self.bounds[0], self.bounds[1]))
+    }
+
+    pub fn unit_rows(&self) -> [[f32; 4]; 3] {
+        let (centre, half) = ((self.bounds[0] + self.bounds[1]) / 2.0, (self.bounds[1] - self.bounds[0]) / 2.0);
+        std::array::from_fn(|i| ((self.from_world.row(i) - Vec4::W * centre[i]) / half[i].max(1e-3)).to_array())
     }
 }
 
@@ -844,8 +849,8 @@ impl Car {
         })
     }
 
-    pub fn no_dust_box(&self) -> Option<NoDustBox> {
-        self.space_above_wheels.map(|bounds| NoDustBox::new(&self.pose, bounds))
+    pub fn body_box(&self) -> Option<BodyBox> {
+        self.space_above_wheels.map(|bounds| BodyBox::new(&self.pose, bounds))
     }
 
     pub fn set_dents(&mut self, queue: &wgpu::Queue, wheels: &[(WheelMount, Vec3)], push: Option<&dyn Fn(Vec3) -> Vec3>) {
@@ -1042,7 +1047,7 @@ mod tests {
         assert_eq!(car(1.0).space_above_wheels(), Some([Vec3::new(-0.5, 0.25, -1.0), Vec3::new(1.0, 1.0, 2.0)]));
         assert_eq!(car(0.2).space_above_wheels(), None, "a body below its wheel tops has no such space");
         let sideways = [0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 10.0, 0.0, 0.0];
-        let space = NoDustBox::new(&sideways, [Vec3::new(-1.0, 0.25, -2.0), Vec3::new(1.0, 1.0, 2.0)]);
+        let space = BodyBox::new(&sideways, [Vec3::new(-1.0, 0.25, -2.0), Vec3::new(1.0, 1.0, 2.0)]);
         assert!(space.distance(Vec3::new(11.9, 0.5, 0.0)) < 1e-5, "the box turns and moves with the car");
         assert!((space.distance(Vec3::new(13.0, 0.5, 0.0)) - 1.0).abs() < 1e-5);
         assert!((space.distance(Vec3::new(10.0, 0.0, 0.0)) - 0.25).abs() < 1e-5);

@@ -70,7 +70,7 @@ puffs near the lens shrink to nothing.
 
 A puff can also grow up through a car standing or sliding over it, which shows in an open truck
 bed. So `push_dust` caps each puff at the room between its centre and the nearest car body
-(`NoDustBox` in `crates/render/src/car.rs`, one per visible car, ghosts included, set by
+(`BodyBox` in `crates/render/src/car.rs`, one per visible car, ghosts included, set by
 `Renderer::upload_scene`). The box spans the body model from the wheel tops up
 (`CarSource::space_above_wheels`): a bed floor or cabin floor sits above that, while the dust
 round the wheels is only made a little smaller. A capped puff grows to full size as the car moves off.

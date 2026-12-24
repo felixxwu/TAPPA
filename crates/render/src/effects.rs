@@ -1,6 +1,6 @@
 //! Driving effects drawn from the pure emitters in `emitters.rs`: dust and smoke blobs, debris, tyre marks, exhaust flames and weather, rebuilt as two vertex lists each frame (one opaque draw, one blended draw).
 
-use crate::car::{Light, NoDustBox};
+use crate::car::{Light, BodyBox};
 use crate::cull::Camera;
 use crate::emitters::{flame_frame, puff_size, CarIn, Dust, EngineSmoke, Flames, Marks, Params, WheelDebris, WheelIn};
 use crate::frame::{COLOR, DEPTH};
@@ -153,7 +153,7 @@ pub struct Effects {
     pub pipes: Vec<Vec4>,
     pub smoke_local: Vec3,
     pub ghosts: Vec<GhostFx>,
-    pub no_dust: Vec<NoDustBox>,
+    pub no_dust: Vec<BodyBox>,
     pub ghost_opaque: usize,
     pub ghost_blend: usize,
     pub weather: Option<Weather>,
@@ -398,7 +398,7 @@ impl Effects {
 
 }
 
-fn push_dust(opaque: &mut Vec<Vert>, p: &Params, dust: &Dust, blob: &[Facet], camera: &Camera, l: &Light, no_dust: &[NoDustBox]) {
+fn push_dust(opaque: &mut Vec<Vert>, p: &Params, dust: &Dust, blob: &[Facet], camera: &Camera, l: &Light, no_dust: &[BodyBox]) {
     let eye = camera.eye();
     let (sun, sky, ground) = (Vec3::from(l.sun), Vec3::from(l.sky), Vec3::from(l.ground));
     let to_sun = Vec3::from(l.dir).normalize_or_zero();
@@ -704,19 +704,19 @@ mod tests {
         let puff = |x: f32| Puff { pos: Vec3::new(x, 0.3, 0.0), vel: Vec3::ZERO, life: 0.5, max_life: 1.0, shape: Mat3::from_diagonal(Vec3::new(1.2, 0.9, 0.8)), color: Vec3::ONE };
         fx.dust.pool.emit(puff(0.0));
         fx.dust.pool.emit(puff(20.0));
-        let mut drawn = |no_dust: Vec<NoDustBox>| {
+        let mut drawn = |no_dust: Vec<BodyBox>| {
             fx.no_dust = no_dust;
             fx.build(&seeing_all(Vec3::new(0.0, 500.0, 0.0)), &Light::default());
             fx.opaque.chunks(BLOB_VERTS).map(|c| c.iter().map(|v| Vec3::from(v.pos)).collect::<Vec<_>>()).collect::<Vec<_>>()
         };
-        let at = |x: f32| NoDustBox::new(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, x, 0.0, 0.0], [Vec3::new(-0.8, 0.6, -1.7), Vec3::new(0.8, 1.7, 1.7)]);
+        let at = |x: f32| BodyBox::new(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, x, 0.0, 0.0], [Vec3::new(-0.8, 0.6, -1.7), Vec3::new(0.8, 1.7, 1.7)]);
         let top = |puff: &[Vec3]| puff.iter().map(|v| v.y).fold(f32::MIN, f32::max);
         let open = drawn(vec![]);
         assert!(top(&open[0]) > 0.6, "with no car above, the puff is taller than the bed floor");
         let under = drawn(vec![at(100.0), at(0.0)]);
         assert!(top(&under[0]) <= 0.6 && top(&under[0]) > 0.4, "dust under a car stops at its floor: {}", top(&under[0]));
         assert_eq!(under[1], open[1], "dust away from the cars is untouched");
-        assert_eq!(drawn(vec![NoDustBox::new(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, -0.5, 0.0], [Vec3::new(-0.8, 0.6, -1.7), Vec3::new(0.8, 1.7, 1.7)])]).len(), 1, "dust inside a body is not drawn");
+        assert_eq!(drawn(vec![BodyBox::new(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, -0.5, 0.0], [Vec3::new(-0.8, 0.6, -1.7), Vec3::new(0.8, 1.7, 1.7)])]).len(), 1, "dust inside a body is not drawn");
     }
 
     #[test]

@@ -26,7 +26,7 @@ struct Batch {
 @group(0) @binding(2) var<storage, read> visible: array<u32>;
 //#endif
 @group(1) @binding(0) var<uniform> batch: Batch;
-@group(2) @binding(0) var<uniform> P: array<vec4<f32>, 37>;
+@group(2) @binding(0) var<uniform> P: array<vec4<f32>, 49>;
 
 fn lamps(world: vec3<f32>) -> vec3<f32> {
     return headlight(Headlights(P[32], P[33], P[34], P[35], P[36]), world);
@@ -44,6 +44,19 @@ fn finish(c: vec3<f32>, fog: f32) -> vec4<f32> {
 fn place(inst: Instance, p: vec3<f32>) -> vec3<f32> {
     let q = vec4<f32>(p, 1.0);
     return vec3<f32>(dot(inst.r0, q), dot(inst.r1, q), dot(inst.r2, q));
+}
+
+const CAR_CHECK_M = 40.0;
+
+fn inside_a_car(world: vec3<f32>) -> bool {
+    let q = vec4<f32>(world, 1.0);
+    for (var i = 37; i < 49; i += 3) {
+        let p = abs(vec3<f32>(dot(P[i], q), dot(P[i + 1], q), dot(P[i + 2], q)));
+        if (max(p.x, max(p.y, p.z)) < 1.0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 struct Vertex {
@@ -95,7 +108,10 @@ fn vs(vin: VertexIn, iin: InstanceIn) -> Out {
     let snow = fract(inst.custom) * 4.0;
     let alpha = select(near, (1.0 - near) * (1.0 - smoothstep(P[1].z, P[1].w, d)), far);
     let local = v.pos * step(0.001, alpha);
-    let world = place(inst, local);
+    var world = place(inst, local);
+    if (d < CAR_CHECK_M && inside_a_car(world)) {
+        world = place(inst, vec3<f32>(local.x, 0.0, local.z));
+    }
     var out: Out;
     out.clip = camera.view_proj * vec4<f32>(world, 1.0);
     out.local = local;
