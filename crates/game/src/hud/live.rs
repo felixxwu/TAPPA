@@ -3,7 +3,7 @@
 use super::map::{MapView, V};
 use super::map_page::{MapInput, MapPage};
 use super::minimap::{self, Frame, Minimap, MinimapCfg};
-use super::minimap_paint::{self, MapData};
+use super::minimap_paint::{self, Lens, MapData};
 use super::nav::Nav;
 use super::{chrome, gap};
 use crate::Game;
@@ -155,6 +155,7 @@ pub struct LiveHud {
     data: Arc<MapData>,
     mini: Minimap,
     cfg: MinimapCfg,
+    lens: Option<Lens>,
     picture: Picture,
     painting_mini: Option<Receiver<Picture>>,
     mini_due: bool,
@@ -180,6 +181,13 @@ fn car_of(game: &Game) -> (V, V) {
     ([t.origin.x, t.origin.z], [-t.basis.column(2).x, -t.basis.column(2).z])
 }
 
+fn lens_of<'a>(kept: &'a mut Option<Lens>, cfg: &MinimapCfg, side: usize) -> &'a Lens {
+    if kept.as_ref().is_none_or(|l| l.side() != side) {
+        *kept = Some(Lens::new(cfg, side));
+    }
+    kept.as_ref().unwrap()
+}
+
 #[derive(Default)]
 struct Picture {
     pix: Vec<[f32; 3]>,
@@ -195,7 +203,7 @@ impl LiveHud {
     }
 
     fn with_data(data: MapData) -> LiveHud {
-        LiveHud { data: Arc::new(data), mini: Minimap::default(), cfg: MinimapCfg::default(), picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, shot: None, painting: None, map_job: None, last_view: None, page: MapPage::default(), nav: Nav::default(), lift: 0.0, mirror_bottom: None }
+        LiveHud { data: Arc::new(data), mini: Minimap::default(), cfg: MinimapCfg::default(), lens: None, picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, shot: None, painting: None, map_job: None, last_view: None, page: MapPage::default(), nav: Nav::default(), lift: 0.0, mirror_bottom: None }
     }
 
     pub fn update(&mut self, game: &Game, dt: f32) {
@@ -223,7 +231,8 @@ impl LiveHud {
         let car_uv = [0.5 + (pos[0] - at[0]) / pic_m, 0.5 + (pos[1] - at[1]) / pic_m];
         let frame = Frame { car_uv, pic_m: *pic_m, ..frame };
         let ghost = crate::world_systems::run::game::ghost_motion(game).map(|(_, m)| ([m.at[0] - pos[0], m.at[1] - pos[1]], minimap::on_map([-m.yaw.sin(), -m.yaw.cos()], frame.turn)));
-        let mut image = minimap_paint::warp(pix, &self.cfg, &frame, d as usize, minimap::on_map(car_arrow_dir(fwd), frame.turn), ghost);
+        let lens = lens_of(&mut self.lens, &self.cfg, d as usize);
+        let mut image = lens.warp(pix, &self.cfg, &frame, minimap::on_map(car_arrow_dir(fwd), frame.turn), ghost);
         let players: Vec<(V, V)> = game
             .systems
             .lobby
@@ -406,6 +415,14 @@ mod tests {
         drop(hud.take_job());
         drive(&mut hud, 201.0);
         assert!(hud.take_job().is_some(), "a thrown-away job is painted again");
+    }
+
+    #[test]
+    fn the_minimap_lens_follows_the_size_of_the_minimap() {
+        let cfg = MinimapCfg::default();
+        let mut kept = None;
+        assert_eq!(lens_of(&mut kept, &cfg, 16).side(), 16);
+        assert_eq!(lens_of(&mut kept, &cfg, 24).side(), 24);
     }
 
     #[test]

@@ -4,7 +4,7 @@ use game::hud::banner::Banner;
 use game::hud::chrome;
 use game::hud::live::{self, TopItem};
 use game::hud::minimap::{self, Minimap, MinimapCfg};
-use game::hud::minimap_paint::{self, MapData};
+use game::hud::minimap_paint::{self, Lens, MapData};
 use game::hud::dial::{self, Dial};
 use game::hud::hud::{gauge_color, gear_text, Damage, Hud, HP_HUE_FULL};
 use game::hud::nav::route_left;
@@ -270,7 +270,7 @@ async fn spawn_minimap(levels: &str, at_teleport: bool, with_route: bool) -> Res
     let route: Vec<[f32; 2]> = if with_route { (0..=4).rev().map(node).collect() } else { vec![] };
     let pic = minimap_paint::paint_picture(&data, &cfg, &frame, pos, d as f32, &route);
     let left_m = route.last().map(|&end| route_left(pos, &route, end));
-    Ok(MinimapShot { rgba: minimap_paint::warp(&pic, &cfg, &frame, d, [0.0, -1.0], None), side: d, left_m })
+    Ok(MinimapShot { rgba: Lens::new(&cfg, d).warp(&pic, &cfg, &frame, [0.0, -1.0], None), side: d, left_m })
 }
 
 pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result<Vec<u8>, String> {

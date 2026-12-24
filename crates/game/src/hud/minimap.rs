@@ -27,6 +27,12 @@ impl Default for MinimapCfg {
     }
 }
 
+impl MinimapCfg {
+    pub fn car_depth(&self) -> f32 {
+        self.car_y / (self.tilt + (1.0 - self.tilt) * self.car_y)
+    }
+}
+
 pub fn home_rect(screen: V, size_frac: f32, gap: f32) -> [f32; 4] {
     let d = (screen[0].min(screen[1]) * size_frac).round();
     [gap, screen[1] - gap - d, d, d]
@@ -76,8 +82,7 @@ impl Minimap {
     }
 
     pub fn refresh(&mut self, cfg: &MinimapCfg, pos: V, fwd: V, route_changed: bool) -> Frame {
-        let m = cfg.tilt;
-        let car_depth = cfg.car_y / (m + (1.0 - m) * cfg.car_y);
+        let car_depth = cfg.car_depth();
         let turn = std::f32::consts::FRAC_PI_2 + fwd[1].atan2(fwd[0]);
         if let (false, Some(at)) = (route_changed, self.drawn_at) {
             if dist(pos, at) < cfg.redraw_move_m {

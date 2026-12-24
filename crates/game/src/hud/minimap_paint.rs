@@ -309,52 +309,74 @@ pub fn paint_picture(data: &MapData, cfg: &MinimapCfg, frame: &Frame, at: V, siz
 const GHOST: [u8; 4] = [90, 200, 255, 255];
 const GHOST_RIM: f32 = 0.45;
 
-pub fn warp(pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, d: usize, arrow: V, ghost: Option<(V, V)>) -> Vec<u8> {
-    let px = cfg.texture_px as usize;
-    let near = cfg.tilt;
-    let (c, s) = (frame.turn.cos(), frame.turn.sin());
-    let mut out = vec![0u8; d * d * 4];
-    let fetch = |x: i64, y: i64| pic[y.clamp(0, px as i64 - 1) as usize * px + x.clamp(0, px as i64 - 1) as usize];
-    for y in 0..d {
-        for x in 0..d {
-            let uv = [(x as f32 + 0.5) / d as f32, (y as f32 + 0.5) / d as f32];
+struct Pixel {
+    at: usize,
+    ground_m: V,
+    shade: f32,
+}
+
+pub struct Lens {
+    side: usize,
+    blank: Vec<u8>,
+    pixels: Vec<Pixel>,
+}
+
+impl Lens {
+    pub fn new(cfg: &MinimapCfg, side: usize) -> Lens {
+        let (near, car_depth) = (cfg.tilt, cfg.car_depth());
+        let mut lens = Lens { side, blank: vec![0; side * side * 4], pixels: Vec::new() };
+        for i in 0..side * side {
+            let uv = [((i % side) as f32 + 0.5) / side as f32, ((i / side) as f32 + 0.5) / side as f32];
             let den = near + (1.0 - near) * uv[1];
             let g = [0.5 + (uv[0] - 0.5) * WIDEN / den, uv[1] / den];
             let (ox, oy) = (uv[0] - 0.5, uv[1] - 0.5);
             let len = ox.hypot(oy).max(1e-6);
             let dd = len - 0.5;
-            let aa = ((ox.abs() + oy.abs()) / len / d as f32).max(1e-4);
+            let aa = ((ox.abs() + oy.abs()) / len / side as f32).max(1e-4);
             let inside = 1.0 - smooth(-aa, aa, dd);
-            let local = [(g[0] - 0.5) * cfg.view_m, (g[1] - frame.car_depth) * cfg.view_m];
-            let p = [frame.car_uv[0] + (c * local[0] - s * local[1]) / frame.pic_m, frame.car_uv[1] + (s * local[0] + c * local[1]) / frame.pic_m];
-            let q = [p[0].clamp(0.0, 1.0) * px as f32 - 0.5, p[1].clamp(0.0, 1.0) * px as f32 - 0.5];
-            let (x0, y0) = (q[0].floor(), q[1].floor());
-            let (tx, ty) = (q[0] - x0, q[1] - y0);
-            let (x0, y0) = (x0 as i64, y0 as i64);
-            let mut col = [0.0f32; 3];
-            for i in 0..3 {
-                let top = fetch(x0, y0)[i] * (1.0 - tx) + fetch(x0 + 1, y0)[i] * tx;
-                let bot = fetch(x0, y0 + 1)[i] * (1.0 - tx) + fetch(x0 + 1, y0 + 1)[i] * tx;
-                col[i] = top * (1.0 - ty) + bot * ty;
+            lens.blank[i * 4 + 3] = (inside * 255.0 + 0.5) as u8;
+            let shade = 1.0 - smooth(-RIM_W - aa, -RIM_W + aa, dd);
+            if shade > 0.0 {
+                lens.pixels.push(Pixel { at: i * 4, ground_m: [(g[0] - 0.5) * cfg.view_m, (g[1] - car_depth) * cfg.view_m], shade });
             }
-            if p[0] < 0.0 || p[0] > 1.0 || p[1] < 0.0 || p[1] > 1.0 {
-                col = [OUTSIDE[0], OUTSIDE[1], OUTSIDE[2]];
-            }
-            let rim = smooth(-RIM_W - aa, -RIM_W + aa, dd);
-            let col = col.map(|v| v * (1.0 - rim));
-            let o = (y * d + x) * 4;
-            for i in 0..3 {
-                out[o + i] = (col[i] * 255.0 + 0.5) as u8;
-            }
-            out[o + 3] = (inside * 255.0 + 0.5) as u8;
         }
+        lens
     }
-    let df = d as f32;
-    if let Some((offset, dir)) = ghost {
-        rim_arrow(&mut out, cfg, frame, d, offset, dir, GHOST);
+
+    pub fn side(&self) -> usize {
+        self.side
     }
-    fill_triangle(&mut out, d, car_arrow([(df * 0.5).round(), (df * cfg.car_y).round()], arrow, df), [255; 4]);
-    out
+
+    pub fn warp(&self, pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, arrow: V, ghost: Option<(V, V)>) -> Vec<u8> {
+        let px = cfg.texture_px as usize;
+        let (c, s) = (frame.turn.cos(), frame.turn.sin());
+        let mut out = self.blank.clone();
+        let fetch = |x: i64, y: i64| pic[y.clamp(0, px as i64 - 1) as usize * px + x.clamp(0, px as i64 - 1) as usize];
+        for &Pixel { at, ground_m, shade } in &self.pixels {
+            let p = [frame.car_uv[0] + (c * ground_m[0] - s * ground_m[1]) / frame.pic_m, frame.car_uv[1] + (s * ground_m[0] + c * ground_m[1]) / frame.pic_m];
+            let on_picture = p.iter().all(|v| (0.0..=1.0).contains(v));
+            let col = if on_picture {
+                let q = [p[0] * px as f32 - 0.5, p[1] * px as f32 - 0.5];
+                let (x0, y0) = (q[0].floor(), q[1].floor());
+                let (tx, ty) = (q[0] - x0, q[1] - y0);
+                let (x0, y0) = (x0 as i64, y0 as i64);
+                let (top, bottom) = ([fetch(x0, y0), fetch(x0 + 1, y0)], [fetch(x0, y0 + 1), fetch(x0 + 1, y0 + 1)]);
+                let across = |row: &[[f32; 3]; 2], i: usize| row[0][i] * (1.0 - tx) + row[1][i] * tx;
+                std::array::from_fn(|i| across(&top, i) * (1.0 - ty) + across(&bottom, i) * ty)
+            } else {
+                [OUTSIDE[0], OUTSIDE[1], OUTSIDE[2]]
+            };
+            for i in 0..3 {
+                out[at + i] = (col[i] * shade * 255.0 + 0.5) as u8;
+            }
+        }
+        let (d, df) = (self.side, self.side as f32);
+        if let Some((offset, dir)) = ghost {
+            rim_arrow(&mut out, cfg, frame, d, offset, dir, GHOST);
+        }
+        fill_triangle(&mut out, d, car_arrow([(df * 0.5).round(), (df * cfg.car_y).round()], arrow, df), [255; 4]);
+        out
+    }
 }
 
 pub fn paint_players(out: &mut [u8], cfg: &MinimapCfg, frame: &Frame, d: usize, players: &[(V, V)]) {
@@ -429,9 +451,10 @@ pub(super) mod tests {
         let cfg = MinimapCfg::default();
         let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
         let pic = paint_picture(&blank(), &cfg, &frame, [0.0, 0.0], 216.0, &[]);
-        let img = warp(&pic, &cfg, &frame, 216, [0.0, -1.0], None);
-        let near = warp(&pic, &cfg, &frame, 216, [0.0, -1.0], Some(([0.0, -60.0], [0.0, -1.0])));
-        let far = warp(&pic, &cfg, &frame, 216, [0.0, -1.0], Some(([0.0, 5000.0], [0.0, -1.0])));
+        let lens = Lens::new(&cfg, 216);
+        let img = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], None);
+        let near = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], Some(([0.0, -60.0], [0.0, -1.0])));
+        let far = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], Some(([0.0, 5000.0], [0.0, -1.0])));
         let ghost_rows = |i: &[u8]| (0..216 * 216).filter(|p| i[p * 4..p * 4 + 4] == GHOST).map(|p| p / 216).collect::<Vec<_>>();
         let car_row = (216.0 * cfg.car_y) as usize;
         assert!(ghost_rows(&img).is_empty());
