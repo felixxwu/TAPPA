@@ -311,9 +311,7 @@ pub fn params_from(cfg: &Config) -> Params {
         knock_speed_max: f("knock_speed_max"),
         knock_lift_ratio: f("knock_lift_ratio"),
         knock_spin: f("knock_spin"),
-        ragdoll_mass_kg: f("ragdoll_mass_kg"),
         despawn_behind_m: f("despawn_behind_m"),
-        drag_strength: f("drag_strength"),
         seed: 0,
     }
 }

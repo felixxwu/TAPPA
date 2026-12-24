@@ -74,8 +74,7 @@ keeps escaping the dominant direction.
 `road_force + obstacle_force` push is cached per member with the position it was sampled
 at, and re-sampled only after the member has moved `crowd::CELL_M` (one road-raster
 cell, so a cached push can't hide a road boundary). A standing member samples once.
-`live_avoid_force` / `cached_avoid` / `avoid_samples` expose it for tests. Separation is
-not cached: neighbours move.
+Separation is not cached: neighbours move.
 
 **Active radius.** A group whose centre is further than `spectator_active_radius_m`
 from the car does nothing: no knock check, no steering.

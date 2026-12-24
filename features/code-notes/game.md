@@ -170,7 +170,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `knock_launch_velocity`: Launch speed `speed x factor` clamped to the allowed band, aimed along `dir` tilted up by `lift_ratio`. Zero launch when the tilted direction cancels to nothing.
 - `knock_launch`: What the car's motion does to a knocked body: its launch velocity and tumble spin. `forward` is the car's -Z axis, used when it is nearly stopped.
 - `Knocked`: A member the car reached this tick; the caller turns it into a ragdoll and applies the drag.
-- `live_avoid_force`: The road and tree push at `pos`, sampled live: what the per-member cache approximates.
+- `sample_avoid`: The road and tree push at `pos`, sampled live: what the per-member cache approximates.
 - `step`: One `_physics_process`: knock whoever the car reached (nobody while it is `overhead`, flying above their heads), then (every `sim_interval`th tick) steer the rest. Returns the members knocked.
 
 ## `crates/game/src/debug_draw.rs`

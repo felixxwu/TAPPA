@@ -1,6 +1,5 @@
 //! Roadside spectator crowds: each group steers its members away from the car, the road, trees and each other, and knocks over whoever the car reaches.
 use gdcompat::Rng;
-use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 pub const CELL_M: f64 = 0.5;
@@ -108,43 +107,8 @@ pub struct Params {
     pub knock_speed_max: f64,
     pub knock_lift_ratio: f64,
     pub knock_spin: f64,
-    pub ragdoll_mass_kg: f64,
     pub despawn_behind_m: f64,
-    pub drag_strength: f64,
     pub seed: i64,
-}
-
-impl Params {
-    pub fn from_json(v: &Value) -> Params {
-        let f = |k: &str| v[k].as_f64().unwrap_or_else(|| panic!("spectator param {k} is missing"));
-        Params {
-            separation_m: f("separation_m"),
-            tree_avoid_m: f("tree_avoid_m"),
-            tree_cell_m: f("tree_cell_m"),
-            flee_radius_m: f("flee_radius_m"),
-            knock_radius_m: f("knock_radius_m"),
-            max_speed_mps: f("max_speed_mps"),
-            accel_mps2: f("accel_mps2"),
-            active_radius_m: f("active_radius_m"),
-            sim_interval: v["sim_interval"].as_i64().unwrap_or(1),
-            road_probe_m: f("road_probe_m"),
-            anchor_dead_zone_m: f("anchor_dead_zone_m"),
-            w_separation: f("w_separation"),
-            w_flee: f("w_flee"),
-            w_road: f("w_road"),
-            w_obstacle: f("w_obstacle"),
-            w_anchor: f("w_anchor"),
-            knock_speed_factor: f("knock_speed_factor"),
-            knock_speed_min: f("knock_speed_min"),
-            knock_speed_max: f("knock_speed_max"),
-            knock_lift_ratio: f("knock_lift_ratio"),
-            knock_spin: f("knock_spin"),
-            ragdoll_mass_kg: f("ragdoll_mass_kg"),
-            despawn_behind_m: f("despawn_behind_m"),
-            drag_strength: v["drag_strength"].as_f64().unwrap_or(0.0),
-            seed: v["seed"].as_i64().unwrap_or(0),
-        }
-    }
 }
 
 pub fn separation_force(i: usize, pos: &[V2], upright: &[bool], radius: f64, grid: &IndexGrid, cell: f64) -> V2 {
@@ -356,8 +320,6 @@ pub struct Group {
     pub upright: Vec<bool>,
     pub yaw: Vec<f32>,
     pub face_car: bool,
-    pub wide: bool,
-    pub avoid_samples: usize,
     pub rng: Rng,
     p: Params,
     road: RoadCells,
@@ -365,6 +327,7 @@ pub struct Group {
     avoid: Vec<V2>,
     avoid_at: Vec<V2>,
     avoid_ok: Vec<bool>,
+    avoid_samples: usize,
     center: V2,
     sim_accum: f64,
     sim_stagger: i64,
@@ -393,7 +356,6 @@ impl Group {
             upright: vec![true; n],
             yaw: vec![0.0; n],
             face_car: false,
-            wide: false,
             avoid_samples: 0,
             rng,
             road,
@@ -412,15 +374,6 @@ impl Group {
 
     pub fn upright_count(&self) -> usize {
         self.upright.iter().filter(|u| **u).count()
-    }
-
-    pub fn live_avoid_force(&mut self, pos: V2) -> V2 {
-        self.avoid_samples += 1;
-        self.sample_avoid(pos)
-    }
-
-    pub fn cached_avoid(&self, i: usize) -> V2 {
-        self.avoid[i]
     }
 
     fn sample_avoid(&self, pos: V2) -> V2 {
@@ -464,30 +417,13 @@ impl Group {
         self.sim_accum = 0.0;
         let sep_radius = self.p.separation_m;
         let grid = build_separation_grid(&self.pos, &self.upright, sep_radius);
-        if self.wide {
-            let n = self.pos.len();
-            let mut nvel = vec![V2::ZERO; n];
-            for i in 0..n {
-                if self.upright[i] {
-                    nvel[i] = self.desired_velocity(i, car, step, &grid);
-                }
+        for i in 0..self.pos.len() {
+            if !self.upright[i] {
+                continue;
             }
-            for i in 0..n {
-                if self.upright[i] {
-                    self.vel[i] = nvel[i];
-                    self.pos[i] = self.pos[i].add(self.vel[i].mul(step));
-                    self.after_move(i, car.centre);
-                }
-            }
-        } else {
-            for i in 0..self.pos.len() {
-                if !self.upright[i] {
-                    continue;
-                }
-                self.vel[i] = self.desired_velocity(i, car, step, &grid);
-                self.pos[i] = self.pos[i].add(self.vel[i].mul(step));
-                self.after_move(i, car.centre);
-            }
+            self.vel[i] = self.desired_velocity(i, car, step, &grid);
+            self.pos[i] = self.pos[i].add(self.vel[i].mul(step));
+            self.after_move(i, car.centre);
         }
         knocked
     }
@@ -516,13 +452,31 @@ mod tests {
     use super::*;
 
     fn params() -> Params {
-        Params::from_json(&serde_json::json!({
-            "separation_m": 0.5, "tree_avoid_m": 1.5, "tree_cell_m": 1.5, "flee_radius_m": 10.0, "knock_radius_m": 1.2,
-            "max_speed_mps": 6.5, "accel_mps2": 18.0, "active_radius_m": 90.0, "sim_interval": 1, "road_probe_m": 3.5,
-            "anchor_dead_zone_m": 0.5, "w_separation": 1.5, "w_flee": 4.0, "w_road": 3.0, "w_obstacle": 2.0, "w_anchor": 0.6,
-            "knock_speed_factor": 0.8, "knock_speed_min": 1.0, "knock_speed_max": 22.0, "knock_lift_ratio": 0.3, "knock_spin": 9.0,
-            "ragdoll_mass_kg": 65.0, "despawn_behind_m": 70.0, "drag_strength": 0.08, "seed": 1
-        }))
+        Params {
+            separation_m: 0.5,
+            tree_avoid_m: 1.5,
+            tree_cell_m: 1.5,
+            flee_radius_m: 10.0,
+            knock_radius_m: 1.2,
+            max_speed_mps: 6.5,
+            accel_mps2: 18.0,
+            active_radius_m: 90.0,
+            sim_interval: 1,
+            road_probe_m: 3.5,
+            anchor_dead_zone_m: 0.5,
+            w_separation: 1.5,
+            w_flee: 4.0,
+            w_road: 3.0,
+            w_obstacle: 2.0,
+            w_anchor: 0.6,
+            knock_speed_factor: 0.8,
+            knock_speed_min: 1.0,
+            knock_speed_max: 22.0,
+            knock_lift_ratio: 0.3,
+            knock_spin: 9.0,
+            despawn_behind_m: 70.0,
+            seed: 1,
+        }
     }
 
     fn group(members: &[(f32, f32)]) -> Group {
@@ -693,19 +647,8 @@ mod tests {
         let mut g = Group::new(vec![V2::new(0.0, 2.0)], None, params(), road, PointGrid::new());
         g.step(1.0 / 60.0, spot(V2::new(20.0, 0.0)), false);
         let at = g.avoid_at[0];
-        assert_eq!(g.cached_avoid(0), g.live_avoid_force(at));
-    }
-
-    #[test]
-    fn the_wide_pass_moves_members_like_the_one_by_one_pass_when_they_are_apart() {
-        let spots = [(10.0, 0.0), (10.0, 20.0), (-10.0, 5.0)];
-        let (mut a, mut b) = (group(&spots), group(&spots));
-        b.wide = true;
-        for _ in 0..20 {
-            a.step(1.0 / 60.0, spot(V2::new(5.0, 3.0)), false);
-            b.step(1.0 / 60.0, spot(V2::new(5.0, 3.0)), false);
-        }
-        assert_eq!(a.pos, b.pos);
+        assert_ne!(g.avoid[0], V2::ZERO);
+        assert_eq!(g.avoid[0], g.sample_avoid(at));
     }
 
     #[test]
