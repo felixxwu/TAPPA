@@ -25,8 +25,7 @@ unsafe impl Send for Shape {}
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Motion {
     Static = 0,
-    Kinematic = 1,
-    Dynamic = 2,
+    Dynamic = 1,
 }
 
 impl World {
@@ -43,7 +42,7 @@ impl World {
         World(unsafe { sys::world_new_game() })
     }
     pub fn add_body_ex(&mut self, shape: &Shape, pos: [f32; 3], rot: [f32; 4], motion: Motion, spec: BodySpec) -> u32 {
-        unsafe { sys::body_add_ex(self.0, shape.0, pos.as_ptr(), rot.as_ptr(), motion as u32, spec.layer, spec.mask, spec.mass, spec.flags()) }
+        unsafe { sys::body_add_ex(self.0, shape.0, pos.as_ptr(), rot.as_ptr(), motion as u32, spec.layer, spec.mask, spec.mass, spec.reports_contacts as u32) }
     }
     pub fn set_body_shape(&mut self, id: u32, shape: &Shape) {
         unsafe { sys::body_set_shape(self.0, id, shape.0) }
@@ -102,16 +101,6 @@ impl World {
         let hit = unsafe { sys::cast_ray(self.0, from.as_ptr(), to.as_ptr(), mask, exclude.unwrap_or(u32::MAX), o.as_mut_ptr(), &mut body) };
         (hit != 0).then(|| RayHit { point: [o[0], o[1], o[2]], normal: [o[3], o[4], o[5]], fraction: o[6], body })
     }
-    pub fn contacts(&self) -> Vec<Contact> {
-        (0..unsafe { sys::contact_count(self.0) })
-            .map(|i| {
-                let mut o = [0.0f32; 7];
-                let mut ids = [0u32; 4];
-                unsafe { sys::contact_get(self.0, i, o.as_mut_ptr(), ids.as_mut_ptr()) };
-                Contact { a: ids[0], b: ids[1], sub_a: ids[2], sub_b: ids[3], point: [o[0], o[1], o[2]], normal: [o[3], o[4], o[5]], depth: o[6] }
-            })
-            .collect()
-    }
     pub fn contact_points(&self) -> Vec<ContactPoint> {
         (0..unsafe { sys::contact_point_count(self.0) })
             .map(|i| {
@@ -150,20 +139,12 @@ pub struct BodySpec {
     pub layer: u32,
     pub mask: u32,
     pub mass: f32,
-    pub allow_sleeping: bool,
-    pub linear_cast: bool,
     pub reports_contacts: bool,
 }
 
 impl Default for BodySpec {
     fn default() -> Self {
-        BodySpec { layer: 1, mask: 1, mass: 0.0, allow_sleeping: true, linear_cast: false, reports_contacts: false }
-    }
-}
-
-impl BodySpec {
-    fn flags(&self) -> u32 {
-        self.allow_sleeping as u32 | (self.linear_cast as u32) << 1 | (self.reports_contacts as u32) << 2
+        BodySpec { layer: 1, mask: 1, mass: 0.0, reports_contacts: false }
     }
 }
 
@@ -181,17 +162,6 @@ pub struct RayHit {
     pub normal: [f32; 3],
     pub fraction: f32,
     pub body: u32,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Contact {
-    pub a: u32,
-    pub b: u32,
-    pub sub_a: u32,
-    pub sub_b: u32,
-    pub point: [f32; 3],
-    pub normal: [f32; 3],
-    pub depth: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -269,11 +239,6 @@ impl Shape {
     }
     pub fn with_center_of_mass(&self, com: [f32; 3]) -> Shape {
         let p = unsafe { sys::shape_with_com(self.0, com.as_ptr()) };
-        assert!(!p.is_null());
-        Shape(p)
-    }
-    pub fn transformed(&self, pos: [f32; 3], rot: [f32; 4]) -> Shape {
-        let p = unsafe { sys::shape_transformed(self.0, pos.as_ptr(), rot.as_ptr()) };
         assert!(!p.is_null());
         Shape(p)
     }

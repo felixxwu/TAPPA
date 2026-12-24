@@ -41,8 +41,8 @@ fn felling_removes_that_trees_box_only_and_the_last_one_removes_the_body() {
     assert_eq!(blocked(&gw, -10.0), None);
     let body = blocked(&gw, 0.0).expect("the other tree still stands");
     assert_eq!(trees.hit(body, 0).unwrap().0, 1, "box numbers follow the trees left");
-    trees.fell(&mut gw, 0);
-    trees.fell(&mut gw, 1);
+    assert!(!trees.fell(&mut gw, 0), "it is already down");
+    assert!(trees.fell(&mut gw, 1));
     gw.world.step(1.0 / 60.0);
     assert_eq!(blocked(&gw, 0.0), None);
     trees.update(&mut gw, &[[0.0, 0.0]]);

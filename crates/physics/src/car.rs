@@ -1007,10 +1007,13 @@ impl Car {
         let mut solid = false;
         let mut felled = Vec::new();
         let mut others = Vec::new();
-        for c in gw.world.contacts() {
+        for c in gw.world.contact_points() {
             let (other, sub, away) = if c.a == self.id { (c.b, c.sub_b, -1.0) } else if c.b == self.id { (c.a, c.sub_a, 1.0) } else { continue };
             let Some((idx, size)) = trees.hit(other, sub) else {
-                others.push(vec3_from(c.normal) * away);
+                let normal = vec3_from(c.normal) * away;
+                if others.last() != Some(&normal) {
+                    others.push(normal);
+                }
                 continue;
             };
             if should_fell_sized(speed, size, &self.fall) {
@@ -1022,8 +1025,9 @@ impl Car {
             }
         }
         for idx in felled {
-            trees.fell(gw, idx);
-            self.felled_trees.push(idx as u32);
+            if trees.fell(gw, idx) {
+                self.felled_trees.push(idx);
+            }
         }
         (any_felled && !solid).then(|| others.iter().fold(plough_restore_velocity(approach, state_lv, keep, speed), |v, &away| stopped_by(v, state_lv, away)))
     }

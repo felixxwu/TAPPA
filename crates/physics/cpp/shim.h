@@ -24,7 +24,7 @@ TappaShape *shape_box(const float half_extents[3]);
 TappaShape *shape_heightfield(const float *samples, uint32_t n, const float scale[3], const float offset[3]);
 void shape_free(TappaShape *s);
 
-// motion: 0 static, 1 kinematic, 2 dynamic. rot is a quaternion (x, y, z, w). Returns the body id.
+// motion: 0 static, 1 dynamic. rot is a quaternion (x, y, z, w). Returns the body id.
 uint32_t body_add(TappaWorld *w, const TappaShape *s, const float pos[3], const float rot[4], uint32_t motion);
 // out = position(3), rotation xyzw(4), linear velocity(3), angular velocity(3).
 void body_state(TappaWorld *w, uint32_t id, float out[13]);
@@ -39,21 +39,19 @@ TappaShape *shape_height_map(const float *samples, uint32_t width, uint32_t dept
 TappaShape *shape_scaled(const TappaShape *inner, const float scale[3]);
 // Makes the body's centre of mass `com` in the inner shape's frame.
 TappaShape *shape_with_com(const TappaShape *inner, const float com[3]);
-TappaShape *shape_transformed(const TappaShape *inner, const float pos[3], const float rot[4]);
 
 TappaShape *shape_box_r(const float half[3], float radius);
 TappaShape *shape_triangle_mesh(const float *tris, uint32_t n_tris);
 TappaShape *shape_convex_hull(const float *points, uint32_t n, float radius);
 TappaShape *shape_compound_boxes(const float *half, const float *radii, const float *centers, const float *rots, const uint32_t *ids, uint32_t n);
 void body_set_shape(TappaWorld *w, uint32_t id, const TappaShape *s);
-// Makes the dynamic body `base` at `mass` plus n point masses: spots is n * (x, y, z, kg) in the body's frame.
 
-// flags: 1 allow sleeping, 2 linear cast (CCD), 4 reports contacts. mass <= 0 keeps the shape's own mass.
-uint32_t body_add_ex(TappaWorld *w, const TappaShape *s, const float pos[3], const float rot[4], uint32_t motion, uint32_t layer, uint32_t mask, float mass, uint32_t flags);
+// Contacts are recorded only for bodies with a non-zero `reports_contacts`. mass <= 0 keeps the shape's own mass.
+uint32_t body_add_ex(TappaWorld *w, const TappaShape *s, const float pos[3], const float rot[4], uint32_t motion, uint32_t layer, uint32_t mask, float mass, uint32_t reports_contacts);
 void body_remove(TappaWorld *w, uint32_t id);
 void body_set_mass_from(TappaWorld *w, uint32_t id, const TappaShape *s, float mass);
-// pos(3) is the body origin, not the centre of mass.
 void world_ragdoll_skip(TappaWorld *w, uint32_t id);
+// pos(3) is the body origin, not the centre of mass.
 void body_set_state(TappaWorld *w, uint32_t id, const float pos[3], const float rot[4], const float lin[3], const float ang[3]);
 uint32_t body_is_active(TappaWorld *w, uint32_t id);
 void body_set_active(TappaWorld *w, uint32_t id, uint32_t active);
@@ -70,13 +68,9 @@ void body_mass_state(TappaWorld *w, uint32_t id, float out[16]);
 // shares a bit with `mask` are hit; `exclude` is a body id or 0xFFFFFFFF. out = point(3), normal(3), fraction(1).
 uint32_t cast_ray(TappaWorld *w, const float from[3], const float to[3], uint32_t mask, uint32_t exclude, float out[7], uint32_t *body_out);
 
-// Contacts reported by the last world_step (cleared at the next one). out = point on a(3), normal a->b(3), penetration depth(1).
-uint32_t contact_count(TappaWorld *w);
-// ids = body a, body b, then the user data of the sub shape each touched (a compound box reports its own id; others 0).
-void contact_get(TappaWorld *w, uint32_t i, float out[7], uint32_t ids[4]);
-
-// Manifold points of the last step with the solver's estimate of each point's impulse. out = point on a(3), point on b(3), impulse on b(3) (a gets the negative), normal a->b(3).
+// Manifold points of the last step (cleared at the next one) with the solver's estimate of each point's impulse. out = point on a(3), point on b(3), impulse on b(3) (a gets the negative), normal a->b(3).
 uint32_t contact_point_count(TappaWorld *w);
+// ids = body a, body b, then the user data of the sub shape each touched (a compound box reports its own id; others 0).
 void contact_point_get(TappaWorld *w, uint32_t i, float out[12], uint32_t ids[4]);
 // `height` is the capsule's full length including both caps.
 TappaShape *shape_capsule(float radius, float height);

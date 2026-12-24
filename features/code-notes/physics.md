@@ -132,14 +132,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `for_game`: Set up like Godot 4.6.3's `JoltSpace3D`, which the car's handling was tuned in: its default simulation settings, no Jolt gravity.
 - `add_body_ex`: Layers and masks are Godot's collision bits; `mass <= 0` keeps the shape's own mass.
 - `set_mass_from`: Gives dynamic body `id` the mass and inertia of `shape` scaled to `mass`, while it keeps colliding with its own shape.
-- `reports_contacts`: Every box touched gets its own contact. Without it Jolt merges contacts that push the same way into one that names only the first box, so of two trees hit at once the car would see one. Only contacts with such a body on at least one side are recorded for `contacts` and `contact_points`; a spectator lying on the ground costs no impulse estimate. The car sets it.
+- `reports_contacts`: Every box touched gets its own contact. Without it Jolt merges contacts that push the same way into one that names only the first box, so of two trees hit at once the car would see one. Only contacts with such a body on at least one side are recorded for `contact_points`; a spectator lying on the ground costs no impulse estimate. The car sets it.
 - `set_body_state`: `pos` is the body origin (Godot's `global_position`), not its centre of mass.
 - `ragdolls_ignore`: Ragdoll bodies (layer `1 << 4`) pass through `id`.
 - `add_force_at`: `offset` is relative to the body origin, as in Godot's `apply_force(force, position)`.
 - `add_impulse_at`: `offset` is relative to the body origin, as in Godot's `apply_impulse(impulse, position)`.
 - `cast_ray`: Closest hit along `from -> to` among bodies whose layer shares a bit with `mask`; back faces count.
-- `contacts`: Contacts the last `step` found that touch a `reports_contacts` body, in Jolt's report order.
-- `contact_points`: Every manifold point of those contacts, with Godot's impulse estimate (what `get_contact_impulse` reports).
+- `contact_points`: Every manifold point of the contacts the last `step` found that touch a `reports_contacts` body, in Jolt's report order, with Godot's impulse estimate (what `get_contact_impulse` reports).
 - `body_state`: Position(3), rotation xyzw(4), linear velocity(3), angular velocity(3).
 - `BoxPart`: One box of a compound shape.
 - `sub_a`: Which box of a compound shape was touched (its `BoxPart::id`), 0 for plain shapes. `Trees::hit` turns it into a tree.
@@ -185,7 +184,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `update`: Builds the tiles within `collision_m` of any of `spots` and drops those past twice that from all of them. The game passes the camera's focus and the car, which are far apart while spectating or in the menu flyover.
 - `hit`: The tree a contact with static body `body`'s box number `sub` touched, and its size factor (1 at `full_height` and above).
 - `standing_near`: Every standing tree with a hitbox within `reach` of a spot, and how far its trunk is.
-- `fell`: Takes the tree's box out of its tile's body.
+- `fell`: Takes the tree's box out of its tile's body. False if the tree was already down: the car touches one tree at several contact points.
 - `stand_all`: Forgets every felled tree and drops the tiles they stood in; the next `update` builds those near the car whole again.
 - `Fences`: The level's stock fences and hedges as one static compound per 250 m chunk, built near the car and the camera's focus.
 - `new`: `height` is the ground height; `road` gives (metres to the nearest road, its half width) there.

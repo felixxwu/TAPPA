@@ -25,8 +25,7 @@ extern "C" {
     pub fn shape_height_map(samples: *const f32, width: u32, depth: u32) -> *mut Shape;
     pub fn shape_scaled(inner: *const Shape, scale: *const f32) -> *mut Shape;
     pub fn shape_with_com(inner: *const Shape, com: *const f32) -> *mut Shape;
-    pub fn shape_transformed(inner: *const Shape, pos: *const f32, rot: *const f32) -> *mut Shape;
-    pub fn body_add_ex(w: *mut World, s: *const Shape, pos: *const f32, rot: *const f32, motion: u32, layer: u32, mask: u32, mass: f32, flags: u32) -> u32;
+    pub fn body_add_ex(w: *mut World, s: *const Shape, pos: *const f32, rot: *const f32, motion: u32, layer: u32, mask: u32, mass: f32, reports_contacts: u32) -> u32;
     pub fn body_remove(w: *mut World, id: u32);
     pub fn body_set_mass_from(w: *mut World, id: u32, s: *const Shape, mass: f32);
     pub fn world_ragdoll_skip(w: *mut World, id: u32);
@@ -41,8 +40,6 @@ extern "C" {
     pub fn body_add_torque_impulse(w: *mut World, id: u32, i: *const f32);
     pub fn body_mass_state(w: *mut World, id: u32, out: *mut f32);
     pub fn cast_ray(w: *mut World, from: *const f32, to: *const f32, mask: u32, exclude: u32, out: *mut f32, body_out: *mut u32) -> u32;
-    pub fn contact_count(w: *mut World) -> u32;
-    pub fn contact_get(w: *mut World, i: u32, out: *mut f32, ids: *mut u32);
     pub fn contact_point_count(w: *mut World) -> u32;
     pub fn contact_point_get(w: *mut World, i: u32, out: *mut f32, ids: *mut u32);
     pub fn shape_capsule(radius: f32, height: f32) -> *mut Shape;

@@ -17,7 +17,6 @@
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
-#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -58,12 +57,6 @@ public:
 	bool ShouldCollide(ObjectLayer a, ObjectLayer b) const override { return a == kMoving || b == kMoving; }
 };
 
-struct Contact {
-	uint32 a, b;
-	uint32 sub_a, sub_b;
-	float v[7];
-};
-
 // One manifold point: both world points and the impulse on body b (a gets the negative).
 struct ContactPoint {
 	uint32 a, b;
@@ -76,7 +69,6 @@ uint32 mask_of(const Body &b) { return (uint32)(b.GetUserData() >> 32); }
 
 class Contacts final : public ContactListener {
 public:
-	std::vector<Contact> list;
 	std::vector<ContactPoint> points;
 	uint32_t ragdoll_skip = 0xFFFFFFFFu;
 
@@ -116,17 +108,6 @@ private:
 			}
 			points.push_back(cp);
 		}
-		Contact c;
-		c.a = a.GetID().GetIndexAndSequenceNumber();
-		c.b = b.GetID().GetIndexAndSequenceNumber();
-		c.sub_a = (uint32)a.GetShape()->GetSubShapeUserData(m.mSubShapeID1);
-		c.sub_b = (uint32)b.GetShape()->GetSubShapeUserData(m.mSubShapeID2);
-		RVec3 p = m.GetWorldSpaceContactPointOn1(0);
-		float v[7] = {(float)p.GetX(), (float)p.GetY(), (float)p.GetZ(), m.mWorldSpaceNormal.GetX(), m.mWorldSpaceNormal.GetY(), m.mWorldSpaceNormal.GetZ(), m.mPenetrationDepth};
-		for (int i = 0; i < 7; i++) {
-			c.v[i] = v[i];
-		}
-		list.push_back(c);
 	}
 };
 
@@ -181,7 +162,6 @@ TappaWorld *world_new(uint32_t max_bodies) {
 void world_free(TappaWorld *w) { delete w; }
 
 void world_step(TappaWorld *w, float dt) {
-	w->contacts.list.clear();
 	w->contacts.points.clear();
 	w->system.Update(dt, 1, &w->temp, &w->jobs);
 }
@@ -208,7 +188,7 @@ TappaShape *shape_heightfield(const float *samples, uint32_t n, const float scal
 void shape_free(TappaShape *s) { ((const Shape *)s)->Release(); }
 
 uint32_t body_add(TappaWorld *w, const TappaShape *s, const float p[3], const float q[4], uint32_t motion) {
-	EMotionType type = motion == 0 ? EMotionType::Static : motion == 1 ? EMotionType::Kinematic : EMotionType::Dynamic;
+	EMotionType type = motion == 0 ? EMotionType::Static : EMotionType::Dynamic;
 	BodyCreationSettings bcs((const Shape *)s, RVec3(p[0], p[1], p[2]), Quat(q[0], q[1], q[2], q[3]), type, motion == 0 ? kStatic : kMoving);
 	BodyID id = w->system.GetBodyInterface().CreateAndAddBody(bcs, motion == 0 ? EActivation::DontActivate : EActivation::Activate);
 	return id.GetIndexAndSequenceNumber();
@@ -378,12 +358,6 @@ TappaShape *shape_with_com(const TappaShape *inner, const float com[3]) {
 	return r.HasError() ? nullptr : own(r.Get());
 }
 
-TappaShape *shape_transformed(const TappaShape *inner, const float pos[3], const float rot[4]) {
-	RotatedTranslatedShapeSettings s(v3(pos), Quat(rot[0], rot[1], rot[2], rot[3]), (const Shape *)inner);
-	ShapeSettings::ShapeResult r = s.Create();
-	return r.HasError() ? nullptr : own(r.Get());
-}
-
 TappaShape *shape_box_r(const float half[3], float radius) {
 	init_jolt();
 	return own(new BoxShape(v3(half), radius));
@@ -431,8 +405,8 @@ void body_set_shape(TappaWorld *w, uint32_t id, const TappaShape *s) {
 	w->system.GetBodyInterface().SetShape(BodyID(id), (const Shape *)s, false, EActivation::DontActivate);
 }
 
-uint32_t body_add_ex(TappaWorld *w, const TappaShape *s, const float p[3], const float q[4], uint32_t motion, uint32_t layer, uint32_t mask, float mass, uint32_t flags) {
-	EMotionType type = motion == 0 ? EMotionType::Static : motion == 1 ? EMotionType::Kinematic : EMotionType::Dynamic;
+uint32_t body_add_ex(TappaWorld *w, const TappaShape *s, const float p[3], const float q[4], uint32_t motion, uint32_t layer, uint32_t mask, float mass, uint32_t reports_contacts) {
+	EMotionType type = motion == 0 ? EMotionType::Static : EMotionType::Dynamic;
 	BodyCreationSettings bcs((const Shape *)s, RVec3(p[0], p[1], p[2]), Quat(q[0], q[1], q[2], q[3]), type, motion == 0 ? kStatic : kMoving);
 	bcs.mUserData = (uint64)layer | ((uint64)mask << 32);
 	bcs.mFriction = 1.0f;
@@ -441,12 +415,10 @@ uint32_t body_add_ex(TappaWorld *w, const TappaShape *s, const float p[3], const
 	bcs.mAngularDamping = 0.0f;
 	bcs.mMaxLinearVelocity = 500.0f;
 	bcs.mMaxAngularVelocity = deg_to_rad(2700.0f);
-	bcs.mAllowSleeping = (flags & 1) != 0;
-	bcs.mMotionQuality = (flags & 2) ? EMotionQuality::LinearCast : EMotionQuality::Discrete;
-	bcs.mUseManifoldReduction = (flags & 4) == 0;
+	bcs.mUseManifoldReduction = reports_contacts == 0;
 	bcs.mEnhancedInternalEdgeRemoval = true;
 	bcs.mAllowDynamicOrKinematic = true;
-	if (motion == 2) {
+	if (motion != 0) {
 		MassProperties mp = ((const Shape *)s)->GetMassProperties();
 		if (mass > 0.0f) {
 			mp.ScaleToMass(mass);
@@ -595,23 +567,6 @@ uint32_t cast_ray(TappaWorld *w, const float from[3], const float to[3], uint32_
 	*body_out = hit.mBodyID.GetIndexAndSequenceNumber();
 	return 1;
 }
-
-uint32_t contact_count(TappaWorld *w) { return (uint32_t)w->contacts.list.size(); }
-
-void contact_get(TappaWorld *w, uint32_t i, float out[7], uint32_t ids[4]) {
-	const Contact &c = w->contacts.list[i];
-	for (int k = 0; k < 7; k++) {
-		out[k] = c.v[k];
-	}
-	ids[0] = c.a;
-	ids[1] = c.b;
-	ids[2] = c.sub_a;
-	ids[3] = c.sub_b;
-}
-
-}
-
-extern "C" {
 
 uint32_t contact_point_count(TappaWorld *w) { return (uint32_t)w->contacts.points.size(); }
 

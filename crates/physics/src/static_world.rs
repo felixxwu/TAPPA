@@ -164,21 +164,22 @@ impl Trees {
         out
     }
 
-    pub fn fell(&mut self, gw: &mut GameWorld, idx: u32) {
+    pub fn fell(&mut self, gw: &mut GameWorld, idx: u32) -> bool {
         if !self.fallen.insert(idx) {
-            return;
+            return false;
         }
-        let Some(key) = self.tiles.iter().find(|(_, t)| t.ids.contains(&idx)).map(|(k, _)| *k) else { return };
+        let Some(key) = self.tiles.iter().find(|(_, t)| t.ids.contains(&idx)).map(|(k, _)| *k) else { return true };
         let tile = self.tiles.get_mut(&key).unwrap();
         tile.ids.retain(|&i| i != idx);
         let (body, ids) = (tile.body, tile.ids.clone());
         if ids.is_empty() {
             self.tiles.remove(&key);
             gw.remove(body);
-            return;
+            return true;
         }
         let shape = self.shape(&ids);
         gw.world.set_body_shape(body, &shape);
+        true
     }
 
     pub fn stand_all(&mut self, gw: &mut GameWorld) {

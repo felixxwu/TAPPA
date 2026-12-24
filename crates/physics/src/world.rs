@@ -165,7 +165,7 @@ mod tests {
         let spec = BodySpec { reports_contacts: true, mass: 50.0, ..BodySpec::default() };
         w.add_dynamic(&cube, [0.0, 0.52, 0.0], [0.0, 0.0, 0.0, 1.0], spec, DynamicRules::default());
         w.step(1.0 / 60.0);
-        let c = w.world.contacts();
+        let c = w.world.contact_points();
         assert!(!c.is_empty() && c.iter().all(|c| c.a == g || c.b == g));
     }
 
@@ -202,8 +202,7 @@ mod tests {
             w.step(1.0 / 60.0);
         }
         assert!((w.world.body_state(quiet)[1] - 0.5).abs() < 0.05, "the quiet box still lands");
-        let (contacts, points) = (w.world.contacts(), w.world.contact_points());
-        assert!(!contacts.is_empty() && contacts.iter().all(|c| c.a == reporting || c.b == reporting), "{contacts:?}");
+        let points = w.world.contact_points();
         assert!(!points.is_empty() && points.iter().all(|p| p.a == reporting || p.b == reporting), "{points:?}");
     }
 }
