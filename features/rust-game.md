@@ -435,7 +435,7 @@ through `ui::DrawList`. The whole map shows from the start.
 `Shell` (`shell/perf_overlay.rs`, `Perf`): P (`TOGGLE_PERF_OVERLAY`) turns it on and off.
 It shows, refreshed every 0.25 s: fps, average and worst frame, and `1% low` fps (the rate of the slow tail of the last 240 frames, `Perf::low_fps`: an average of 60 fps made of alternating 2 ms and 31 ms frames still reads about 32 low); two bar graphs: `frame time` (the real period between frames, waits included, so a vsync or swap-chain stall shows at its full length; `Shell::feed_period`) and `cpu busy` (the work without the swap-chain wait); tris, draws (drew),
 objects; the threads line (terrain `Workers` jobs in flight); trees and cover counts;
-per-worker load (`platform::worker_load`). The draw numbers come from
+per-worker load (`platform::worker_load`; a job still running counts in every frame it spans). The draw numbers come from
 `Renderer::poll_stats` (`render/src/stats.rs`): while `Renderer::stats_on` is set,
 `Renderer::frame` copies the indirect draw arguments into a staging buffer read back a few
 frames later, so it never waits on the GPU; `tally` turns them into `FrameStats`. `draws`

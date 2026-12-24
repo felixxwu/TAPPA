@@ -111,6 +111,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/platform/src/worker_load.rs`
 
 - `MAX`: The most workers the web page starts (`web/game/index.html`).
-- `timed`: Runs `work` and adds its time to this worker's total; a long job counts all at once when it ends.
-- `take`: Milliseconds each worker has worked since the last call, and how many workers there are.
-- `clock_ms`: `now_ms` asks the window, which a web worker doesn't have.
+- `Load::count_to`: A job still running is counted up to now, so one that lasts many frames shows as busy in each of them instead of as idle and then one impossible spike.
+- `timed`: Call it only on a worker: it waits for the lock, which a browser's main thread may not do.
+- `take`: Milliseconds each worker has worked since the last call, and how many workers there are. It never waits: a worker whose lock is held reads 0 and its time shows in the next frame.
+- `clock_ms`: `now_ms` asks the window, which a web worker doesn't have. Each worker's `performance.now` starts at its own creation, so `timeOrigin` is added to share one clock with the main thread.
