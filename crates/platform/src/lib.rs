@@ -79,21 +79,53 @@ pub async fn load(path: &str) -> Result<Vec<u8>, String> {
 
 #[cfg(target_arch = "wasm32")]
 pub async fn load(path: &str) -> Result<Vec<u8>, String> {
-    use wasm_bindgen::JsCast;
+    retrying(|| fetch(path)).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch(path: &str) -> Result<Vec<u8>, FetchError> {
+    use wasm_bindgen::{JsCast, JsValue};
     use wasm_bindgen_futures::JsFuture;
-    let window = web_sys::window().ok_or("no window")?;
-    let resp = JsFuture::from(window.fetch_with_str(path))
-        .await
-        .map_err(|e| format!("{path}: {e:?}"))?
-        .dyn_into::<web_sys::Response>()
-        .map_err(|_| "not a Response".to_string())?;
+    let dropped = |e: JsValue| FetchError::Dropped(format!("{path}: {e:?}"));
+    let window = web_sys::window().ok_or_else(|| FetchError::Refused("no window".into()))?;
+    let resp = JsFuture::from(window.fetch_with_str(path)).await.map_err(dropped)?.unchecked_into::<web_sys::Response>();
     if !resp.ok() {
-        return Err(format!("{path}: HTTP {}", resp.status()));
+        return Err(FetchError::from_status(path, resp.status()));
     }
-    let buf = JsFuture::from(resp.array_buffer().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{path}: {e:?}"))?;
+    let buf = JsFuture::from(resp.array_buffer().map_err(dropped)?).await.map_err(dropped)?;
     Ok(js_sys::Uint8Array::new(&buf).to_vec())
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+const RETRY_WAITS_MS: [u32; 2] = [250, 1000];
+
+#[cfg(any(target_arch = "wasm32", test))]
+enum FetchError {
+    Dropped(String),
+    Refused(String),
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+impl FetchError {
+    fn from_status(path: &str, status: u16) -> FetchError {
+        let message = format!("{path}: HTTP {status}");
+        match status {
+            408 | 429 | 500.. => FetchError::Dropped(message),
+            _ => FetchError::Refused(message),
+        }
+    }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+async fn retrying<T, F: std::future::Future<Output = Result<T, FetchError>>>(fetch: impl Fn() -> F) -> Result<T, String> {
+    let mut waits = RETRY_WAITS_MS.into_iter();
+    loop {
+        match (fetch().await, waits.next()) {
+            (Ok(loaded), _) => return Ok(loaded),
+            (Err(FetchError::Dropped(_)), Some(wait)) => sleep_ms(wait).await,
+            (Err(FetchError::Dropped(e) | FetchError::Refused(e)), _) => return Err(e),
+        }
+    }
 }
 
 static SHARED_LOADS: std::sync::Mutex<Option<std::collections::HashMap<String, std::sync::Arc<Vec<u8>>>>> = std::sync::Mutex::new(None);
@@ -261,7 +293,7 @@ pub fn iso_now() -> String {
 mod share_tests {
     use super::*;
 
-    fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
+    pub fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
         let mut f = std::pin::pin!(f);
         let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
         loop {
@@ -281,6 +313,42 @@ mod share_tests {
         std::fs::remove_file(&path).unwrap();
         assert_eq!(block_on(load_many(&p))[0].as_ref().unwrap(), b"abc");
         assert!(block_on(load_many(&["definitely/missing/file.bin".to_string()]))[0].is_err());
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+
+    fn fetch_replying(replies: &[Option<u16>]) -> (Result<(), String>, usize) {
+        let asked = std::cell::Cell::new(0);
+        let result = share_tests::block_on(retrying(|| {
+            let reply = replies[asked.get()];
+            asked.set(asked.get() + 1);
+            async move {
+                match reply {
+                    Some(200) => Ok(()),
+                    Some(status) => Err(FetchError::from_status("car.tapn", status)),
+                    None => Err(FetchError::Dropped("car.tapn: connection lost".into())),
+                }
+            }
+        }));
+        (result, asked.get())
+    }
+
+    #[test]
+    fn a_download_that_drops_or_meets_a_busy_server_is_asked_for_again() {
+        assert_eq!(fetch_replying(&[None, Some(503), Some(200)]), (Ok(()), 3));
+    }
+
+    #[test]
+    fn a_download_that_keeps_failing_gives_up_with_the_last_error() {
+        assert_eq!(fetch_replying(&[None; 3]), (Err("car.tapn: connection lost".into()), 3));
+    }
+
+    #[test]
+    fn a_file_the_server_does_not_have_is_asked_for_once() {
+        assert_eq!(fetch_replying(&[Some(404)]), (Err("car.tapn: HTTP 404".into()), 1));
     }
 }
 

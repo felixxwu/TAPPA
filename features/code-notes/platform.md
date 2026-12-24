@@ -49,6 +49,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/platform/src/lib.rs`
 
 - `join`: Polls instead of blocking: the web main thread may not wait on a worker. A worker that panicked never sends, so `join` panics rather than polling forever.
+- `load`: On web a download that drops, or that a busy or failing server turns away (408, 429, 5xx), is asked for again after each of `RETRY_WAITS_MS`, so one lost request doesn't leave a car or a sound out of the game. Any other status, such as 404, fails at once, because some files are optional. Native builds read the disk, where asking again wouldn't help.
 - `load_many`: Loads every path at once (on web all fetches are in flight together, started in list order) and returns the results in the same order.
 - `join2`: Runs two futures together so their fetches overlap; both results come back once both finish.
 - `signal_ready`: Tells the web page the game has drawn its first frame, so it can drop its loading screen (calls `window.__gameReady`); does nothing natively or when the page has no such hook.

@@ -385,7 +385,7 @@ through `ui::DrawList`. The whole map shows from the start.
   `Game` from `GameFiles` (`benchmark/runs/hafren.rec` and the level files) with `pose_feed`
   on. The report is `Perf::report` (`perf.rs`).
 - Loading is parallel: `platform::load_many(&paths)` starts every fetch in list order and
-  returns the results in order; `platform::join2` overlaps two futures. `viewer::load_car_as`
+  returns the results in order (on web a dropped download is retried in `platform::load`); `platform::join2` overlaps two futures. `viewer::load_car_as`
   fetches the level and car files in one batch; `play.rs` joins it with `Shell::load`.
 - Streaming in play: `Player::pump_streaming` runs `Game::stream_out` work on `Workers`;
   `World::settle_game` uploads the first chunks. `Renderer::frame` keeps a CPU mirror of the
