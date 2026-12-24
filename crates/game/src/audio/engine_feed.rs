@@ -40,7 +40,7 @@ pub fn remote_frame(pose: &crate::world_systems::run::lobby::Pose, cfg: &Config,
     let volume_db = dist_sq.map_or(0.0, |d| attenuation_db(d, cfg.f64("engine_audio_ref_distance_m"), floor));
     let silent = volume_db <= floor + 0.001 || pose.rpm <= 1.0;
     EngineFrame {
-        inputs: Inputs { rpm: pose.rpm as f64, throttle: (pose.throttle as f64).clamp(0.0, 1.0), wheel_speed: pose.speed as f64, ..Default::default() },
+        inputs: Inputs { rpm: pose.rpm as f64, throttle: (pose.throttle as f64).clamp(0.0, 1.0), wheel_speed: pose.speed as f64, nitrous_on: pose.nitrous, ..Default::default() },
         volume_db,
         silent,
     }

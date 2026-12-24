@@ -22,7 +22,7 @@ throttle, shift, fuel cut, boost and nitrous state.
   camera (host attenuated, seats with no distance so every local car plays at normal
   volume), and its frame is silent only while that game's menu is open. Network peers in
   the host game's remote tracks get one voice each from their `Pose` (`rpm`, `throttle`,
-  `speed`) with a synth config from that car's catalogue engine (`Game::engine_config_for_model`), or from the
+  `speed`, `nitrous`) with a synth config from that car's catalogue engine (`Game::engine_config_for_model`), or from the
   engine of the car named in `Pose.engine_from` when the peer has swapped engines,
   and attenuation against the nearest of the local games' cameras
   (`engine_feed::remote_frame`); local seats' own ghost poses are skipped so a car is
@@ -200,7 +200,8 @@ A synthesised layer ([nitrous.md](nitrous.md) has the physics), level
 
 `nitrous_on` is the delivery state, never "nitrous is fitted". The sim latches
 `nitrous_event` and `nitrous_emptied` as it does `bov_event`, and `local_frame` consumes them,
-so each cue fires once however many substeps or drawn frames fall between.
+so each cue fires once however many substeps or drawn frames fall between. A network peer's
+`Pose.nitrous` gives its voice the hiss and the tail, but no trigger crack: poses carry no cues.
 
 ## Related config
 

@@ -389,6 +389,8 @@ fn a_remote_car_is_loud_near_any_screen_camera_and_silent_when_far_or_stopped() 
     let near = remote_frame(&pose, &cfg, &[[0.0, 0.0, 2.0]]);
     assert!(!near.silent && near.volume_db == 0.0);
     assert_eq!((near.inputs.rpm, near.inputs.throttle, near.inputs.wheel_speed), (3000.0, 0.8f32 as f64, 12.0));
+    assert!(!near.inputs.nitrous_on);
+    assert!(remote_frame(&Pose { nitrous: true, ..pose.clone() }, &cfg, &[[0.0, 0.0, 2.0]]).inputs.nitrous_on, "a peer's nitrous hisses as well as flames");
     let near_one_of_two = remote_frame(&pose, &cfg, &[[0.0, 0.0, 1.0e4], [0.0, 0.0, 1.0]]);
     assert!(!near_one_of_two.silent && near_one_of_two.volume_db == 0.0, "audible when any screen's camera is close");
     let mid = remote_frame(&pose, &cfg, &[[0.0, 0.0, 20.0]]);
