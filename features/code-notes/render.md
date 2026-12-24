@@ -305,7 +305,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `frame`: Smoke, flames and rain leave no depth, so anything solid drawn after them would paint over them.
 - `frame`: Last of the solid things: nothing in the world stands between the eye and the dash.
 - `poll_stats`: The stats of a frame drawn a few frames ago once its read-back lands, else `None`; call once a frame after the frame is submitted.
-- `poll_stats`: The batches are counted by `tally`; the rest comes from the rows.
+- `poll_stats`: Draws and triangles are summed over the rows, so the totals always match the table; `tally` adds the instance counts.
 - `batch_rows`: Rows for what the batches draw. Trees and ground cover pick their level in the shader, so their split is worked out again here.
 - `read_counts`: Visible instances per batch from the last submitted frame.
 
@@ -427,11 +427,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/render/src/stats.rs`
 
-- `FrameStats`: Draw calls issued, how many batch draws had anything in them, and visible instances and triangles, in all and for trees and ground cover (`[instances, triangles]`).
+- `FrameStats`: Draw calls and triangles over all rows, how many batch draws had anything in them, their visible instances, and the same split out for trees and ground cover (`[instances, triangles]`).
 - `rows`: One line per kind of thing drawn, for the P overlay's list.
 - `Row`: One kind of thing on screen: how many, how many at each level of detail (finest first; empty if it has none), triangles and draw calls.
 - `add`: Adds to the row called `name`, making it if needed. `levels` is 0 for a thing with no levels of detail.
-- `tally`: Folds one frame's indirect draw arguments (five words per batch, the second the visible instance count) into `FrameStats`; `extra_draws` are the passes drawn outside the batches.
+- `tally`: Folds one frame's indirect draw arguments (five words per batch, the second the visible instance count) into `FrameStats`; `rows` is everything drawn, batches included, and gives the draw and triangle totals.
 - `tally`: The index count read back, not the batch's: a mesh with levels of detail changes it.
 - `Readback`: A staging copy of the draw arguments that is mapped in the background and read a few frames later, so asking for stats never waits on the GPU.
 - `take_copy_slot`: Whether a copy may be recorded now (nothing is in flight); recording one moves it on.

@@ -933,11 +933,7 @@ impl Renderer {
         if let Some((tris, draws)) = mirror {
             add(&mut rows, "mirror", (0, 0), 1, tris, draws);
         }
-        let batched: u32 = self.batches.list.len() as u32;
-        let extra = rows.iter().map(|r| r.draws).sum::<u32>().saturating_sub(batched);
-        let mut stats = tally(&self.batches.list, &words, extra);
-        stats.rows = rows;
-        Some(stats)
+        Some(tally(&self.batches.list, &words, rows))
     }
 
     fn batch_rows(&self, words: &[u32]) -> Vec<Row> {

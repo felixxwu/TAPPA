@@ -466,6 +466,19 @@ fn the_mirror_row_counts_only_what_the_mirror_draws() {
 }
 
 #[test]
+fn the_frame_totals_include_what_is_drawn_outside_the_batches() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), Config { width: 64, height: 64, gl: true, ..Default::default() }).unwrap();
+    r.set_cockpit().unwrap();
+    r.cockpit_mut().unwrap().visible = true;
+    let stats = r.poll_stats().unwrap();
+    let cockpit = stats.rows.iter().find(|w| w.name == "cockpit").unwrap();
+    assert!(cockpit.tris > 0);
+    assert_eq!(stats.tris, stats.rows.iter().map(|w| w.tris).sum::<u64>());
+    assert_eq!(stats.draws, stats.rows.iter().map(|w| w.draws).sum::<u32>());
+}
+
+#[test]
 fn limited_meshes_draw_the_same_picture_as_unlimited_ones() {
     let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let draw = |limits: Vec<(usize, u32)>, place: bool| {

@@ -38,8 +38,8 @@ pub fn add(rows: &mut Vec<Row>, name: &'static str, (level, levels): (usize, usi
     }
 }
 
-pub fn tally(batches: &[Batch], args: &[u32], extra_draws: u32) -> FrameStats {
-    let mut s = FrameStats { draws: batches.len() as u32 + extra_draws, ..Default::default() };
+pub fn tally(batches: &[Batch], args: &[u32], rows: Vec<Row>) -> FrameStats {
+    let mut s = FrameStats { draws: rows.iter().map(|r| r.draws).sum(), tris: rows.iter().map(|r| r.tris).sum(), rows, ..Default::default() };
     for (b, batch) in batches.iter().enumerate() {
         let n = args.get(b * 5 + 1).copied().unwrap_or(0) as u64;
         if n == 0 {
@@ -47,7 +47,6 @@ pub fn tally(batches: &[Batch], args: &[u32], extra_draws: u32) -> FrameStats {
         }
         let tris = args[b * 5] as u64 / 3 * n;
         s.drew += 1;
-        s.tris += tris;
         s.objects += n;
         let kind = match batch.pipe {
             Pipe::Tree => &mut s.trees,
@@ -112,14 +111,15 @@ mod tests {
     }
 
     #[test]
-    fn counts_every_issued_draw_but_only_visible_instances() {
+    fn totals_come_from_every_row_but_objects_only_from_visible_instances() {
         let batches = [batch(Pipe::Plain, 30), batch(Pipe::Tree, 6), batch(Pipe::Cover, 12), batch(Pipe::Tree, 6)];
         let args = [30, 2, 0, 0, 0, 6, 5, 0, 0, 0, 12, 4, 0, 0, 0, 6, 0, 0, 0, 0];
-        let s = tally(&batches, &args, 3);
+        let row = |name, tris, draws| Row { name, tris, draws, ..Row::default() };
+        let s = tally(&batches, &args, vec![row("batches", 46, 4), row("car body", 500, 3)]);
         assert_eq!(s.draws, 7);
         assert_eq!(s.drew, 3);
         assert_eq!(s.objects, 11);
-        assert_eq!(s.tris, 20 + 10 + 16);
+        assert_eq!(s.tris, 546);
         assert_eq!(s.trees, [5, 10]);
         assert_eq!(s.cover, [4, 16]);
     }

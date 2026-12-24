@@ -440,7 +440,8 @@ per-worker load (`platform::worker_load`; a job still running counts in every fr
 `Renderer::poll_stats` (`render/src/stats.rs`): while `Renderer::stats_on` is set,
 `Renderer::frame` copies the indirect draw arguments into a staging buffer read back a few
 frames later, so it never waits on the GPU; `tally` turns them into `FrameStats`. `draws`
-is every draw issued, `drew` the batch draws with visible instances, `objects` the visible
+and `tris` are the sums of the table's rows (cars, props and the mirror's second view included; the `HUD + menus`
+and `bloom` rows, which `Shell` adds, are not), `drew` the batch draws with visible instances, `objects` the visible
 instances.
 
 A table down the right edge has one row per kind of thing drawn (`FrameStats::rows`, built
@@ -451,7 +452,7 @@ time, then busy time without the waits), memory over time (`platform/src/memory.
 worker. All of them record while the overlay is off, so opening it shows the latest
 frames. Tests: `shell/perf_overlay.rs` (`p_turns_the_overlay_on_and_off`,
 `perf_page_shows_draws_threads_and_scenery_once_the_read_back_lands`),
-`render/src/stats.rs` (`counts_every_issued_draw_but_only_visible_instances`).
+`render/src/stats.rs` (`totals_come_from_every_row_but_objects_only_from_visible_instances`).
 
 ## labs
 
