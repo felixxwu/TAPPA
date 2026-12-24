@@ -70,7 +70,9 @@ impl Page {
         tree.m(row).offsets[2] = x;
         for (j, card) in tree.n(row).children.clone().into_iter().enumerate() {
             let near = (1.0 - (x - carousel_x(tree, row, j)).abs() / CAROUSEL.step).clamp(0.0, 1.0);
-            tree.m(card).alpha = card_alpha(false) + (card_alpha(true) - card_alpha(false)) * near;
+            for held in tree.n(card).children.clone() {
+                tree.m(held).alpha = card_alpha(false) + (card_alpha(true) - card_alpha(false)) * near;
+            }
         }
         tree.dirty_layout = true;
     }
@@ -470,8 +472,8 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
         tree.m(card).min = [CAROUSEL.card_w, card_h];
         tree.m(card).style = Some(theme::mark_panel_focused(false, CARD_PAD));
         tree.m(card).focus_style = Some(theme::mark_panel_focused(true, CARD_PAD));
-        tree.m(card).alpha = card_alpha(buttons.len() == spec.selected);
         let col = tree.add(Some(card), Kind::VBox { sep: CARD_COL_SEP });
+        tree.m(col).alpha = card_alpha(buttons.len() == spec.selected);
         let art = tree.add(Some(col), Kind::Control);
         tree.m(art).min = [0.0, art_h];
         let kind = if e.car.is_empty() { Kind::Icon { name: if e.icon.is_empty() { "generic".into() } else { e.icon.clone() } } } else { Kind::CarPreview { id: e.car.clone() } };

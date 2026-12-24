@@ -58,7 +58,8 @@ pause list, the account forms and the `< Back` at the foot of every scrolled pag
 ## Pause menu (`pages/pause.rs`)
 
 A top-right Pause button (two bars, `hud::chrome::paint_pause_button`), Esc or gamepad Start
-opens it over a darkened backdrop as a list titled **Paused**: **Resume**, **Map**, **Reset to road**,
+opens it over a darkened backdrop as a list titled **Paused**, with "Stage n of N" beside the title during a run
+(`PauseModel::note`) and a `< Back` button that resumes: **Resume**, **Map**, **Reset to road**,
 **Photo Mode**, **Car  >**, the remaining host extras (`PauseModel::extras`), **Settings**.
 The extras come from `Game::pause_model`: **Quit run** during a run, and Change car / Upgrades
 / Leave free roam in free roam ([rally-runs.md](rally-runs.md)). The **Car** submenu

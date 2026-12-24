@@ -598,7 +598,7 @@ run_nitrous_level_tank_s = 40.0
 # The pace model spreads the tank over this many seconds of a stage's full-throttle driving, as extra power throughout.
 run_sim_nitrous_full_s = 90.0
 card_carousel_card_width = 220.0
-card_carousel_unselected_alpha = 0.5
+card_carousel_unselected_alpha = 0.6
 card_carousel_snap_duration_s = 0.22
 card_carousel_drag_step_fraction = 0.35
 card_carousel_car_spin_deg_per_s = 24.0

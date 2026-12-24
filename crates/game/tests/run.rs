@@ -534,6 +534,24 @@ fn quitting_ends_the_run_and_the_result_leads_back_to_the_main_screen() {
 }
 
 #[test]
+fn the_briefing_can_quit_the_run_and_names_the_stage_the_pause_menu_shows() {
+    let Some(mut g) = game() else { return };
+    let car = new_player(&mut g);
+    game::fitting::switch_to(&mut g, &car);
+    cleared_run(&mut g, &car);
+    let run = g.systems.run.as_mut().unwrap();
+    run.phase = Phase::Driving;
+    run.k = 2;
+    let stages = run.params.stages;
+    assert_eq!(g.pause_model().note, format!("Stage 3 of {stages}"));
+    g.systems.run_screen = Screen::Roadmap;
+    assert_eq!(keys(&g), ["go", "quit"]);
+    g.run_key("quit");
+    assert_eq!(g.systems.run_screen, Screen::Over);
+    assert_eq!(g.run_stats().stages, 2, "the stages already cleared count");
+}
+
+#[test]
 fn quitting_again_on_the_result_screen_does_not_count_the_run_twice() {
     let Some(mut g) = game() else { return };
     let car = new_player(&mut g);
@@ -992,7 +1010,7 @@ fn the_roadmap_holds_the_countdown_until_the_stage_is_started() {
     assert_eq!((m.done, m.stages), (2, run.params.stages));
     assert_eq!((m.target.as_str(), m.length_m), ("0:11.0", run.stage.as_ref().unwrap().length_m));
     assert_eq!((m.car.as_str(), m.weather.as_str(), m.pay), ("o", run.params.weather_for(2), run.params.stage_pay(1.0, 2)));
-    assert_eq!(keys(&g), vec!["go".to_string()]);
+    assert_eq!(keys(&g), ["go", "quit"]);
     let left = g.systems.run.as_ref().unwrap().countdown_s;
     for _ in 0..5 {
         g.tick(&TickInput::default());

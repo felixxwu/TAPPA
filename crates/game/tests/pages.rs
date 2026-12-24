@@ -872,6 +872,31 @@ mod menus {
     }
 
     #[test]
+    fn the_pause_menu_says_which_stage_it_is_and_has_a_back_button_that_resumes() {
+        use ui::layout::Kind;
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.pause_model.note = "Stage 3 of 6".into();
+        m.open();
+        laid_out(&mut m, &font);
+        assert!(m.tree.nodes.iter().any(|n| matches!(&n.kind, Kind::Label { text, .. } if text.eq_ignore_ascii_case("Stage 3 of 6"))));
+        m.press(Nav::Up);
+        let label = |m: &Menus| match &m.tree.n(m.tree.focus.unwrap()).kind {
+            Kind::Button { text, .. } => text.to_uppercase(),
+            k => format!("{k:?}"),
+        };
+        for _ in 0..12 {
+            if label(&m) == "< BACK" {
+                break;
+            }
+            m.press(Nav::Down);
+        }
+        assert_eq!(label(&m), "< BACK", "Down reaches the bottom bar");
+        m.press(Nav::Accept);
+        assert!(!m.is_open());
+    }
+
+    #[test]
     fn the_run_pause_menu_quits_the_run() {
         let Some(font) = font() else { return };
         let mut m = Menus::default();
@@ -2145,7 +2170,7 @@ fn a_long_change_keeps_only_the_whole_pieces_that_fit() {
 
 #[test]
 fn pause_rows_go_from_the_stage_to_the_car_to_settings_with_leaving_last() {
-    let keys = |extras: &[&str], no_map: bool| pause::entries(&PauseModel { extras: extras.iter().map(|e| e.to_string()).collect(), no_map }).into_iter().map(|e| e.key).collect::<Vec<_>>();
+    let keys = |extras: &[&str], no_map: bool| pause::entries(&PauseModel { extras: extras.iter().map(|e| e.to_string()).collect(), no_map, ..Default::default() }).into_iter().map(|e| e.key).collect::<Vec<_>>();
     assert_eq!(keys(&["Restart stage", "Quit run"], true), ["Resume", "Restart stage", "Reset to road", "Car", "Photo Mode", "Settings", "Quit run"]);
     assert_eq!(keys(&["Change car", "Upgrades", "Leave free roam"], false), ["Resume", "Reset to road", "Map", "Car", "Photo Mode", "Settings", "Leave free roam"]);
 }
@@ -2370,4 +2395,22 @@ fn the_parts_list_moves_up_and_down_past_the_fitted_parts_and_ends_on_back() {
         let r = tree.n(page.node("part:0").unwrap()).rect;
         assert!(r.x >= 0.0 && r.right() <= w && r.h >= ui::theme::MENU_ROW_H as f32 && r.bottom() <= h - 86.0, "{w}x{h}: {r:?}");
     }
+}
+
+#[test]
+fn an_unselected_card_dims_what_it_holds_but_stays_a_solid_panel() {
+    use game::pages::common::{card_page, CardSpec, Entry};
+    let mut tree = Tree::new();
+    let spec = CardSpec { title: "Cars".into(), entries: vec![Entry::new("a", "A"), Entry::new("b", "B")], ..Default::default() };
+    let page = card_page(&mut tree, &spec);
+    let seen = |tree: &Tree| {
+        let cards = tree.n(page.carousel.unwrap()).children.clone();
+        cards.iter().map(|&c| (tree.n(c).alpha, tree.n(tree.n(c).children[0]).alpha)).collect::<Vec<_>>()
+    };
+    let dim = seen(&tree)[1].1;
+    assert!(dim < 1.0);
+    assert_eq!(seen(&tree), [(1.0, 1.0), (1.0, dim)]);
+    let x = page.row_x(&tree) - game::pages::common::CAROUSEL.step;
+    page.set_row_x(&mut tree, x);
+    assert_eq!(seen(&tree), [(1.0, dim), (1.0, 1.0)], "the dimming follows the row");
 }

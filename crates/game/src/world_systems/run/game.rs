@@ -864,6 +864,9 @@ impl Game {
                     route: run.stage.as_ref().map_or(vec![], |s| s.line.iter().map(|p| [p[0] as f32, p[1] as f32]).collect()),
                 });
                 page.entries = vec![Entry::new("go", "Continue").icon("resume_run")];
+                if self.can_quit_run() {
+                    page.entries.push(Entry::new("quit", "Quit run"));
+                }
             }
             Screen::Ready => {
                 let run = self.systems.run.as_ref()?;
@@ -1061,6 +1064,7 @@ impl Game {
                     self.run_goto(Screen::Parts);
                 }
             }
+            (Screen::Roadmap, "quit") => self.run_quit(),
             (Screen::Roadmap, "go") => self.run_goto(Screen::Ready),
             (Screen::Ready, "go") => {
                 self.car.drivetrain.engine.reset();
@@ -1440,8 +1444,12 @@ impl Game {
         self.run_bump();
     }
 
+    pub fn can_quit_run(&self) -> bool {
+        self.systems.lobby.as_ref().is_none_or(|l| l.is_host())
+    }
+
     pub fn run_quit(&mut self) {
-        if self.systems.lobby.as_ref().is_some_and(|l| !l.is_host()) {
+        if !self.can_quit_run() {
             return;
         }
         self.lobby_quit();

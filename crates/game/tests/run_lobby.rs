@@ -506,6 +506,13 @@ fn quitting_a_rally_stops_the_seat_and_makes_it_pick_a_car_again() {
     g.systems.local_seat = true;
     assert!(h.pause_model().extras.contains(&"Quit run".to_string()), "the host can quit the rally");
     assert!(!g.pause_model().extras.contains(&"Quit run".to_string()), "a guest has no Quit run row");
+    let briefed = |x: &mut Game| {
+        let screen = std::mem::replace(&mut x.systems.run_screen, Screen::Roadmap);
+        let quits = x.run_page().unwrap().entries.iter().any(|e| e.key == "quit");
+        x.systems.run_screen = screen;
+        quits
+    };
+    assert_eq!((briefed(&mut h), briefed(&mut g)), (true, false), "nor has the guest's briefing a Quit run button");
     g.run_quit();
     pump(&mut h, &mut g);
     assert_eq!(g.systems.run_screen, Screen::Stage, "a guest calling quit does nothing");

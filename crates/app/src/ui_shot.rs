@@ -146,10 +146,10 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
     if let Some(p) = game_page(name) {
         return Some(game::pages::run::build(tree, &p));
     }
-    let pause = |tree: &mut Tree, key: &str| pause::build(tree, &PauseModel::run(), key);
+    let pause = |tree: &mut Tree, key: &str| pause::build(tree, &PauseModel { note: "Stage 3 of 6".into(), ..PauseModel::run() }, key);
     Some(match name {
         "pause_resume" => pause(tree, "Resume"),
-        "pause_car" => pause::build_car(tree, &PauseModel { extras: vec!["Change car".into(), "Upgrades".into()], no_map: false }, "Tune car"),
+        "pause_car" => pause::build_car(tree, &PauseModel { extras: vec!["Change car".into(), "Upgrades".into()], ..Default::default() }, "Tune car"),
         "tune" => game::pages::tune::build(tree, [0.2, -0.3, 0.0, 0.0], game::pages::tune::Split::Locked),
         "loading" => {
             let mut l = game::pages::loading::Loading::new(&mut |_| 9);
@@ -483,7 +483,7 @@ fn painted_sample(name: &str) -> Option<(game::pages::run::RunPage, f32)> {
         "results" => (done(sample_results()), 2.95),
         "results_settled" => (done(sample_results()), 5.2),
         "results_dnf" => (done(results(None)), 5.2),
-        "roadmap" => (RunPage { roadmap: Some(sample_roadmap()), entries: one("go", "Continue"), ..Default::default() }, 2.0),
+        "roadmap" => (RunPage { roadmap: Some(sample_roadmap()), entries: vec![Entry::new("go", "Continue"), Entry::new("quit", "Quit run")], ..Default::default() }, 2.0),
         "ready" => (RunPage { ready: Some(sample_ready()), entries: vec![Entry::new("go", "Start stage 4"), Entry::new(game::pages::ready::TUNE, "Tune car")], ..Default::default() }, 2.0),
         "gift" => (RunPage { gift: Some(sample_gift()), entries: ["Garage", "Main menu"].map(|l| Entry::new(l, l)).into(), ..Default::default() }, 2.0),
         "finish" => (board(finish(Some(114.58), 0.0, None)), 3.0),

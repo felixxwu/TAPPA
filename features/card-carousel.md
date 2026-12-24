@@ -13,7 +13,7 @@ methods, `Glide`, `carousel_x`), `crates/game/src/pages/menus.rs` (pointer and d
 `run_screens_send_their_cards_to_the_host_and_only_subscreens_have_a_back`, `every_card_icon_file_is_packed`).
 
 A horizontal row of big cards, one choice each, with the selected card in the middle of the screen
-at full opacity and the others faded. It is how the run screens offer choices: the main screen, the
+at full opacity and what the others hold dimmed, on panels that stay solid black. It is how the run screens offer choices: the main screen, the
 opponent and car picks, the garage, the upgrade draft, free roam's Change car, and the Wrecked page
 (`pages/wreck.rs`). Run screens that set `RunPage::list` (parts, free-roam upgrades, stats, pause and
 the like) use `list_page` instead; see [rally-runs.md](rally-runs.md).
@@ -48,8 +48,8 @@ the fallback before the first layout).
 The cards are one navigation row and the buttons under them another (`Nav::attach` with `order`),
 so left / right / up / down / enter / back work on keyboard and gamepad like every menu
 (`crates/ui/src/nav.rs`). When focus moves to another card, `Menus::press` starts a `Glide`: the row
-eases to centre the new card over `CAROUSEL.glide_s` (cubic ease-out), and `Page::set_row_x` fades each card
-between 0.5 and full opacity by how near the centre it is. At rest, `Menus::glide_tick` re-runs
+eases to centre the new card over `CAROUSEL.glide_s` (cubic ease-out), and `Page::set_row_x` fades what each card
+holds, not its panel, between `card_carousel_unselected_alpha` and full opacity by how near the centre it is. At rest, `Menus::glide_tick` re-runs
 `Page::sync_carousel` every frame, because card widths are only known after layout.
 
 **Pointer and touch** (`Menus::pointer_*`): a press anywhere on the page except another control

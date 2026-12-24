@@ -354,7 +354,7 @@ impl DrawList {
     }
 }
 
-pub(crate) fn tag_size(font: &FontMetrics, s: &str) -> [f32; 2] {
+pub fn tag_size(font: &FontMetrics, s: &str) -> [f32; 2] {
     [(font.ink_span(s, theme::BODY).1 + 2.0 * TAG_PAD[0]).round(), (font.cap_box(theme::BODY)[1] + 2.0 * TAG_PAD[1]).round()]
 }
 

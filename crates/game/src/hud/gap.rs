@@ -5,8 +5,9 @@ use ui::theme;
 use ui::{DrawList, FontMetrics, Rect};
 
 pub const FULL_S: f64 = 5.0;
-const NUMBER: u32 = theme::BODY * 4;
-const PAD: [f32; 2] = [14.0, 12.0];
+const NUMBER: u32 = theme::TITLE;
+const BOX: [f32; 2] = [132.0, 74.0];
+const PAD: f32 = 14.0;
 pub const BAR_H: f32 = 16.0;
 const ARM: [f32; 2] = [150.0, BAR_H];
 const SHORT_ARM: f32 = ARM[0] * 0.5;
@@ -29,10 +30,10 @@ pub fn paint(screen: [f32; 2], y: f32, delta_s: f64, font: &FontMetrics, out: &m
     let slot = |c: char| font.advance(if c.is_ascii_digit() { '0' } else { c }, NUMBER);
     let (digit_top, digit_h) = font.glyph('0', NUMBER).map_or((0.0, font.height(NUMBER)), |(g, k)| (font.ascent(NUMBER) + g[4] as f32 * k, g[6] as f32 * k));
     let text_w: f32 = text.chars().map(slot).sum();
-    let half = ((text_w + 2.0 * PAD[0]) * 0.5).ceil();
+    let half = ((text_w + 2.0 * PAD).max(BOX[0]) * 0.5).ceil();
     let mid = (screen[0] * 0.5).round();
     let y = chrome::below_corner_buttons(screen, y, half);
-    let number_box = Rect::new(mid - half, y.round(), 2.0 * half, digit_h + 2.0 * PAD[1]);
+    let number_box = Rect::new(mid - half, y.round(), 2.0 * half, BOX[1]);
     let room = chrome::fullscreen_button(screen).x - chrome::BUTTON_CLEAR - BORDER - (mid + half);
     let below = room < SHORT_ARM;
     let (from, room) = if below { (0.0, mid - 2.0 * BORDER) } else { (half, room) };
@@ -60,9 +61,9 @@ pub fn paint(screen: [f32; 2], y: f32, delta_s: f64, font: &FontMetrics, out: &m
     out.brackets(number_box, theme::CORNER, color);
     let mut x = mid - text_w * 0.5;
     for c in text.chars() {
-        out.text(font, c.encode_utf8(&mut [0; 4]), x + (slot(c) - font.advance(c, NUMBER)) * 0.5, number_box.y + PAD[1] - digit_top, NUMBER, color);
+        out.text(font, c.encode_utf8(&mut [0; 4]), x + (slot(c) - font.advance(c, NUMBER)) * 0.5, (number_box.y + (BOX[1] - digit_h) * 0.5 - digit_top).round(), NUMBER, color);
         x += slot(c);
     }
     let bottom = if below { arm_y + ARM[1] + BORDER } else { number_box.bottom() };
-    chrome::paint_top_label(screen, bottom + CAPTION_GAP, &theme::caps(caption(delta_s)), font, out)
+    chrome::paint_top_tag(screen, bottom + CAPTION_GAP, caption(delta_s), color, font, out)
 }

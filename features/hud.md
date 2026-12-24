@@ -73,7 +73,7 @@ moves down below the stack when the two would meet (look check `--ui-shot=hud_to
 hides too (`Game::off_road_hud`). The gap
 (`hud/gap.rs` `paint`; look check `--ui-shot=hud_ahead` / `hud_behind`) is the seconds in a black box with a
 bar out of each side, ticked every second: green checks to the right when ahead, red to the left when behind, full at `gap::FULL_S`,
-over an "Ahead of the ghost" / "Behind the ghost" caption. In a window too narrow for half-length bars beside
+over an "Ahead of the ghost" / "Behind the ghost" tag in the same colour. In a window too narrow for half-length bars beside
 the number, the whole bar goes under it. A number or label wide enough to reach the corner buttons starts below them
 (`chrome::below_corner_buttons`). The pause and fullscreen
 buttons sit top-right (`chrome::paint_pause_button`, `fullscreen_button`).

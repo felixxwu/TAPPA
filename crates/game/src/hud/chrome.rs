@@ -117,8 +117,10 @@ fn money_box(right_edge: f32, corner: Rect, text: &str, color: theme::Color, fon
     r.x - 8.0
 }
 
-pub fn paint_top_label(screen: [f32; 2], y: f32, text: &str, font: &FontMetrics, out: &mut DrawList) -> f32 {
-    paint_top_label_in(screen, y, text, theme::INK, font, out)
+pub fn paint_top_tag(screen: [f32; 2], y: f32, text: &str, color: theme::Color, font: &FontMetrics, out: &mut DrawList) -> f32 {
+    let w = ui::draw::tag_size(font, &theme::caps(text))[0];
+    let y = below_corner_buttons(screen, y, w * 0.5);
+    out.tag(font, text, (screen[0] - w) * 0.5, y, color, false).bottom()
 }
 
 pub fn paint_top_label_in(screen: [f32; 2], y: f32, text: &str, color: theme::Color, font: &FontMetrics, out: &mut DrawList) -> f32 {

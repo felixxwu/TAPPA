@@ -2,17 +2,19 @@
 
 use super::common::{list_page, Entry, ListSpec, Page};
 use crate::world_systems::run::game::RESTART_STAGE;
+use ui::theme::Role;
 use ui::{NodeId, Tree};
 
 #[derive(Clone, Debug, Default)]
 pub struct PauseModel {
+    pub note: String,
     pub extras: Vec<String>,
     pub no_map: bool,
 }
 
 impl PauseModel {
     pub fn run() -> PauseModel {
-        PauseModel { extras: vec!["Quit run".into()], no_map: false }
+        PauseModel { extras: vec!["Quit run".into()], ..Default::default() }
     }
 }
 
@@ -45,7 +47,8 @@ pub fn car_entries(m: &PauseModel) -> Vec<Entry> {
 pub fn build(tree: &mut Tree, m: &PauseModel, selected: &str) -> Page {
     let entries = entries(m);
     let selected = entries.iter().position(|e| e.key == selected).unwrap_or(0);
-    list_page(tree, &ListSpec { title: "Paused".into(), rows: entries, selected, back_key: Some("Resume".into()), ..Default::default() })
+    let header = Some(m.note.clone()).filter(|n| !n.is_empty()).map(|n| (n, Role::Muted)).into_iter().collect();
+    list_page(tree, &ListSpec { title: "Paused".into(), header, rows: entries, selected, footer: vec![Entry::new("Resume", "< Back")], back_key: Some("Resume".into()), ..Default::default() })
 }
 
 pub fn build_car(tree: &mut Tree, m: &PauseModel, selected: &str) -> Page {

@@ -347,3 +347,15 @@ fn everything_at_the_top_of_the_screen_stacks_without_covering_anything_else() {
         }
     }
 }
+
+#[test]
+fn the_gap_caption_is_a_tag_in_the_colour_of_the_gap() {
+    use game::hud::gap::paint;
+    let Some(font) = game_font() else { return };
+    for (delta, color) in [(-1.5, theme::GREEN), (1.5, theme::RED)] {
+        let mut out = DrawList::default();
+        let bottom = paint([1280.0, 720.0], 18.0, delta, &font, &mut out);
+        let tag = out.quads.iter().find(|q| q.color == color && q.uv[0] == -1.0 && q.rect[2] > 60.0 && q.rect[3] > 12.0).expect("a filled tag").rect;
+        assert_eq!(tag[1] + tag[3], bottom, "whatever is stacked below starts under it");
+    }
+}
