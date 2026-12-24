@@ -196,7 +196,7 @@ fn loading_garbage_level_files_is_an_error_not_a_panic() {
 }
 
 #[test]
-fn every_seat_uses_the_one_cover_grid_and_a_damaged_one_fails_the_load() {
+fn every_seat_shares_the_level_data_without_its_packed_images_and_damaged_cover_fails_the_load() {
     use assets::testing::repo_file as read;
     let (Some(bake), Some(level), Some(buildings)) = (read("tools/levels/hafren_5km.bake.bin"), read("tools/levels/hafren_5km.json"), read("tools/levels/hafren_5km.buildings.bin")) else { return };
     let files = game::LevelFiles { bake: &bake, level: &level, buildings: &buildings };
@@ -210,8 +210,14 @@ fn every_seat_uses_the_one_cover_grid_and_a_damaged_one_fails_the_load() {
     };
     assert!(!shared.cover.is_empty());
     for game in [seat(), seat()] {
-        assert!(std::sync::Arc::ptr_eq(&game.level.as_ref().unwrap().cover, &shared.cover));
+        let state = game.level.as_ref().unwrap();
+        assert!(std::sync::Arc::ptr_eq(&state.cover, &shared.cover));
+        assert!(std::sync::Arc::ptr_eq(&state.json, &shared.json));
+        assert!(std::sync::Arc::ptr_eq(game.trees.as_ref().unwrap().transforms(), &shared.bake.raw.tree_xf));
     }
+    let kept = serde_json::to_vec(&*shared.json).unwrap().len();
+    assert!(kept < level.len() / 10, "{kept} bytes of level JSON kept after decoding");
+    assert!(shared.json["coverKinds"].is_object());
     let mut damaged: serde_json::Value = serde_json::from_slice(&level).unwrap();
     damaged["coverWebp"] = serde_json::json!("AQID");
     let damaged = serde_json::to_vec(&damaged).unwrap();

@@ -3,6 +3,7 @@
 use crate::container;
 use crate::bytes::f32s;
 use serde_json::Value;
+use std::sync::Arc;
 
 pub const VIS_KEY: i64 = 64;
 pub const TREE_TILE_M: f64 = 100.0;
@@ -35,7 +36,7 @@ pub struct LevelBake {
     pub tree_tile_n: i64,
     pub tree_tile_first: Vec<i32>,
     pub tree_kind: Vec<u8>,
-    pub tree_xf: Vec<f32>,
+    pub tree_xf: Arc<Vec<f32>>,
     pub vis_every: i64,
     pub vis_add_start: Vec<i32>,
     pub vis_add: Vec<i32>,
@@ -146,7 +147,7 @@ impl LevelBake {
                     i = end;
                 }
             }
-            "z_trees" => self.tree_xf = f32s(raw),
+            "z_trees" => self.tree_xf = Arc::new(f32s(raw)),
             "z_tree_first" => self.tree_tile_first = _unzip_ints(raw),
             "z_tree_kind" => self.tree_kind = raw.to_vec(),
             "z_vis_add" => self.vis_add = _unzip_ints(raw),
@@ -344,7 +345,7 @@ mod tests {
         let at = [[-90.0f32, -90.0], [-2.0, -50.0], [3.0, -50.0], [60.0, 60.0]];
         let mut b = LevelBake { size: 200.0, tree_tile_n: 2, tree_tile_first: vec![0, 2, 3, 3, 4], ..Default::default() };
         for [x, z] in at {
-            b.tree_xf.extend([1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z]);
+            Arc::make_mut(&mut b.tree_xf).extend([1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z]);
         }
         assert_eq!(b.trees_near(0.0, -50.0, 5.0), [1, 2]);
         assert_eq!(b.trees_near(0.0, -50.0, 2.5), [1]);

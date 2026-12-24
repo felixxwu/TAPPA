@@ -25,7 +25,7 @@ fn level(ridge_m: f64, trees: &[[f32; 2]]) -> LevelBake {
     b.sw = vec![3.0; 4];
     b.sc = vec![0; 4];
     for [x, z] in trees {
-        b.tree_xf.extend([4.0, 0.0, 0.0, *x, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0, 4.0, *z]);
+        std::sync::Arc::make_mut(&mut b.tree_xf).extend([4.0, 0.0, 0.0, *x, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0, 4.0, *z]);
         b.tree_kind.push(0);
     }
     b.tree_tile_first = vec![0, trees.len() as i32];

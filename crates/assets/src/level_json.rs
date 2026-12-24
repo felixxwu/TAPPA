@@ -73,6 +73,14 @@ pub fn decode_trees(d: &Value) -> Result<Vec<f64>, String> {
     Ok(out)
 }
 
+pub fn drop_packed(d: &mut Value) {
+    if let Some(o) = d.as_object_mut() {
+        for key in ["heightWebp", "coverWebp", "treesBin"] {
+            o.remove(key);
+        }
+    }
+}
+
 pub fn load(bytes: &[u8]) -> Result<LevelJson, String> {
     let d: Value = serde_json::from_slice(bytes).map_err(|e| format!("not JSON: {e}"))?;
     Ok(LevelJson { trees: decode_trees(&d)?, height: decode_height(&d)?, cover: decode_cover(&d)? })

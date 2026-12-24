@@ -5,6 +5,7 @@ use crate::{BoxPart, Shape};
 use props::{clear_of_road, FenceLine};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 const TILE_M: f32 = 100.0;
 const MARGIN_FRACTION: f32 = 0.08;
@@ -43,7 +44,7 @@ struct TileBody {
 }
 
 pub struct Trees {
-    xf: Vec<f32>,
+    xf: Arc<Vec<f32>>,
     tile_first: Vec<i32>,
     tile_n: i64,
     size: f32,
@@ -53,8 +54,12 @@ pub struct Trees {
 }
 
 impl Trees {
-    pub fn new(xf: Vec<f32>, tile_first: Vec<i32>, tile_n: i64, level_size: f64, params: TreeParams) -> Trees {
-        Trees { xf, tile_first, tile_n, size: level_size as f32, params, tiles: HashMap::new(), fallen: HashSet::new() }
+    pub fn new(xf: impl Into<Arc<Vec<f32>>>, tile_first: Vec<i32>, tile_n: i64, level_size: f64, params: TreeParams) -> Trees {
+        Trees { xf: xf.into(), tile_first, tile_n, size: level_size as f32, params, tiles: HashMap::new(), fallen: HashSet::new() }
+    }
+
+    pub fn transforms(&self) -> &Arc<Vec<f32>> {
+        &self.xf
     }
 
     fn tile_rect(&self, i: usize) -> [f32; 2] {

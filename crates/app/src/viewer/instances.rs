@@ -303,7 +303,7 @@ mod tests {
     fn a_tree_beside_the_camera_is_drawn_even_if_the_road_never_sees_it() {
         let mut bake = LevelBake { size: 1000.0, tree_tile_n: 10, vis_every: 1, vis_add_start: vec![0, 1], vis_add: vec![0], vis_rem_start: vec![0, 0], ..Default::default() };
         for [x, z] in [[-450.0f32, -450.0], [450.0, 450.0]] {
-            bake.tree_xf.extend([1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z]);
+            std::sync::Arc::make_mut(&mut bake.tree_xf).extend([1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z]);
         }
         bake.tree_tile_first = std::iter::once(0).chain(std::iter::repeat_n(1, 99)).chain([2]).collect();
         assert_eq!(drawn_trees(&bake, &bake.decoded_row(0), [0.0, 0.0]), [0], "only what the road sees");

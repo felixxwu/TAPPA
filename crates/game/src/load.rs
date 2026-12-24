@@ -33,7 +33,7 @@ pub struct LevelFiles<'a> {
 
 pub struct SharedLevel {
     pub bake: Arc<Bake>,
-    pub json: Value,
+    pub json: Arc<Value>,
     pub cover: Arc<Vec<u8>>,
     pub scenery: Vec<physics::statics::StaticBody>,
     pub shop_labels: Vec<crate::world_systems::rallies::Label>,
@@ -50,15 +50,16 @@ impl SharedLevel {
         let raw = LevelBake::load(files.bake).map_err(|e| format!("bake: {e}"))?;
         let stale_bake = raw.neutral_key != level::key::level_key(files.level)?;
         let bake_key = raw.neutral_key.clone();
-        let json: Value = serde_json::from_slice(files.level).map_err(|e| format!("level: {e}"))?;
+        let mut json: Value = serde_json::from_slice(files.level).map_err(|e| format!("level: {e}"))?;
         let cover = Arc::new(decode_cover(&json).map_err(|e| format!("level ground cover: {e}"))?);
+        assets::level_json::drop_packed(&mut json);
         let bake = Arc::new(Bake::new(raw));
         let scenery = crate::world::scenery(&bake, &json, files.buildings)?;
         let shop_labels = crate::world::shop_labels(&|x, z| bake.height(x, z), files.buildings)?;
         let building_footprints = crate::world::building_footprints(&assets::buildings::parse_bin(files.buildings)?);
         let footprints = crate::spectators::footprint_points(&building_footprints);
         let spectator_models = crate::spectators::Models::from_bin(files.buildings)?;
-        Ok(SharedLevel { bake, json, cover, scenery, shop_labels, footprints, building_footprints, spectator_models, chunks: Default::default(), stale_bake, bake_key })
+        Ok(SharedLevel { bake, json: Arc::new(json), cover, scenery, shop_labels, footprints, building_footprints, spectator_models, chunks: Default::default(), stale_bake, bake_key })
     }
 }
 
@@ -68,7 +69,7 @@ pub struct Spawn {
 }
 
 pub struct LevelState {
-    pub json: Value,
+    pub json: Arc<Value>,
     pub cover: Arc<Vec<u8>>,
     pub statics: StaticBodies,
     pub building_footprints: Vec<level::Footprint>,
@@ -114,8 +115,8 @@ impl Game {
         let fences = Fences::new(json["fences"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), &|x, z| terrain.bake.height(x, z), &|x, z| {
             terrain.bake.road_nearest(x, z).map_or((f32::INFINITY, 0.0), |n| (n.dist_m, n.half_width_m))
         });
-        let json_spectators = json.clone();
         let mut game = Game::new(gw, car);
+        let spectators = crate::spectators::defs_from_json(&json);
         game.level = Some(LevelState { cover: shared.cover.clone(), json, statics, building_footprints: shared.building_footprints.clone(), ground: BTreeMap::new(), active: Vec::new(), shop_labels: shared.shop_labels.clone(), stale_bake: shared.stale_bake, bake_key: shared.bake_key.clone() });
         game.surface = Some(Box::new(TerrainSurface(terrain.clone())));
         game.trees = Some(trees);
@@ -123,7 +124,7 @@ impl Game {
         game.bushes = Some(Bushes::new(BushParams::from_config(&car_json["config"])));
         game.chase = Some(ChaseCamera::new(ChaseParams::from_config(&config, GRAVITY)));
         game.cameras = Some(CameraManager::new(&config, None));
-        game.spectators = Some(crate::spectators::Spectators::new(crate::spectators::defs_from_json(&json_spectators), shared.footprints.clone(), shared.spectator_models.clone(), &config));
+        game.spectators = Some(crate::spectators::Spectators::new(spectators, shared.footprints.clone(), shared.spectator_models.clone(), &config));
         game.fitted = config.clone();
         game.body_layout = Some((setup.id.clone(), setup.config.f64("weight_front")));
         game.config = config;

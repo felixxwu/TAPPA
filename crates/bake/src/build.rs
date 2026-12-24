@@ -135,7 +135,7 @@ fn bake_trees(b: &mut LevelBake, d: &Value, root: &Path) -> Result<(), String> {
             let h = h0 * t[4];
             let w = h0 * aspect[ki] * t[3];
             let oy = b.height(t[0], t[1]) - 0.2;
-            b.tree_xf.extend(tree_transform(t[2], w, h, [t[0], oy, t[1]]));
+            std::sync::Arc::make_mut(&mut b.tree_xf).extend(tree_transform(t[2], w, h, [t[0], oy, t[1]]));
             b.tree_kind.push(ki as u8);
         }
         counts[(key >> 8) as usize] += list.len() as i32;
