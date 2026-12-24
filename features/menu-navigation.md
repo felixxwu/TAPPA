@@ -134,7 +134,7 @@ Other flows through `Menus`:
   free camera (WASD / stick fly, drag look, wheel zoom, P / gamepad West saves a PNG, Esc / Start back
   to the pause menu).
 - **Key bindings**: a slot press calls `Menus::start_capture`; the next device event
-  (`Menus::capture`, Esc cancels) rebinds and returns `Effect::Bindings`, saved as
+  (`Menus::capture`; Esc cancels, and so does the other device's back or pause button) rebinds and returns `Effect::Bindings`, saved as
   setting `input_bindings` ([controls.md](controls.md)).
 - **Account**: buttons queue `account::Cmd`s that `account::drive` runs against the cloud
   once per frame (`Shell::drive_cloud`); a detected conflict becomes the conflict popup

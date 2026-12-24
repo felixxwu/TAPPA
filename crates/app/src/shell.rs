@@ -325,6 +325,10 @@ impl Shell {
             }
             if let Some(e) = event_from_device(ev) {
                 let fx = self.menus.capture(e);
+                let for_the_other_device = self.menus.is_capturing();
+                if for_the_other_device && (is_toggle(ev) || action(ev) == Some(Action::Back)) {
+                    self.menus.cancel_capture();
+                }
                 self.apply(fx, game);
                 return;
             }

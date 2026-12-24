@@ -75,7 +75,8 @@ The **Key bindings** page (`SettingsPage::Bindings`, opened from the Controls me
 pause menu. Each action has a **keyboard** button and a **controller** button showing
 its current binding; pick one and press the new key or pad input
 (`Menus::start_capture` / `Menus::capture` in `crates/game/src/pages/menus.rs`; Esc
-cancels). Letters, digits, punctuation, the numpad, F1-F12 and the `SPECIAL_KEYS` in
+cancels, and so does a back or pause press on the device the slot is not for, such as B / Circle or Start while
+it waits for a key, so a player with only a gamepad is not stuck there). Letters, digits, punctuation, the numpad, F1-F12 and the `SPECIAL_KEYS` in
 `crates/game/src/input/bindings.rs` can be bound; any other key is ignored and the button
 keeps waiting. **Reset to defaults** clears all overrides (`Remap::reset_defaults`).
 

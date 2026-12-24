@@ -211,7 +211,11 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
         SettingsPage::Schemes => "Mobile controls: pick a touch layout".into(),
         SettingsPage::Reset => "Reset progress".into(),
         SettingsPage::Controls => "Controls".into(),
-        SettingsPage::Bindings => "Key bindings: tap one, then press a key or button. Esc cancels.".into(),
+        SettingsPage::Bindings => match m.capturing.as_deref() {
+            None => "Key bindings: tap one, then press a key or button".into(),
+            Some(k) if k.starts_with("keyboard:") => "Key bindings: press a key. Esc or B / Circle cancels.".into(),
+            Some(_) => "Key bindings: press a button or stick. Esc cancels.".into(),
+        },
         SettingsPage::Wheel => "Racing wheel: plug it in, then set it up".into(),
         SettingsPage::Devices => "Connected devices: pick one to list every axis and button it has".into(),
         SettingsPage::Device(i) => device(i),

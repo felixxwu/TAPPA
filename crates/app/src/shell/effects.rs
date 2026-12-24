@@ -149,6 +149,36 @@ mod tests {
     }
 
     #[test]
+    fn a_player_with_only_a_gamepad_can_leave_a_slot_that_waits_for_a_key() {
+        use game::pages::{common::Entry, run::RunPage};
+        use platform::input::{DeviceEvent, PadButton};
+        use ui::nav::Action;
+        let Some((_, mut shell)) = shell() else { return };
+        let mut game = game();
+        let press = |button| DeviceEvent::PadButton { pad: 0, button, pressed: true };
+        shell.menus.open_run(RunPage { id: "main".into(), entries: vec![Entry::new("settings", "Settings")], ..Default::default() });
+        for key in ["settings", "controls", "bindings"] {
+            shell.menus.tree.focus = shell.menus.page.as_ref().unwrap().node(key);
+            shell.menus.press(Action::Accept);
+        }
+        for (slot, button, waits) in [
+            ("keyboard:handbrake", PadButton::East, false),
+            ("keyboard:handbrake", PadButton::Start, false),
+            ("keyboard:handbrake", PadButton::North, true),
+            ("controller:handbrake", PadButton::East, false),
+        ] {
+            shell.menus.cancel_capture();
+            shell.menus.tree.focus = shell.menus.page.as_ref().unwrap().node(slot);
+            shell.menus.press(Action::Accept);
+            assert!(shell.menus.is_capturing());
+            shell.input(&press(button), &mut game);
+            assert_eq!(shell.menus.is_capturing(), waits, "{slot} {button:?}");
+            assert!(shell.menus.page.as_ref().unwrap().node(slot).is_some(), "{slot} {button:?} stays on the page");
+            assert_eq!(shell.menus.remap.bindings.is_empty(), slot.starts_with("keyboard"), "{slot} {button:?}");
+        }
+    }
+
+    #[test]
     fn a_rebind_from_the_main_menus_settings_keeps_the_ones_saved_before() {
         use game::input::actions::Ev;
         use game::input::remap::{bindings_from_json, bindings_to_json, Remap, SLOT_KEYBOARD};
