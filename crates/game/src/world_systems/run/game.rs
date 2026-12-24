@@ -150,11 +150,26 @@ pub fn ghost_car(g: &Game) -> Option<&str> {
     ghost_motion(g).is_some().then_some(r.opponent.as_str())
 }
 
-pub(crate) fn road_grip(g: &Game, p: [f32; 2]) -> f32 {
-    let surface = g.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(p[0] as f64, p[1] as f64));
+struct SurfaceKeys {
+    grass: &'static str,
+    gravel: &'static str,
+    tarmac: &'static str,
+    ice: &'static str,
+}
+
+const GRIP: SurfaceKeys = SurfaceKeys { grass: "grass_grip", gravel: "gravel_grip", tarmac: "tarmac_grip", ice: "ice_grip" };
+const SLIP_PEAK: SurfaceKeys = SurfaceKeys { grass: "grass_slip_peak", gravel: "gravel_slip_peak", tarmac: "tarmac_slip_peak", ice: "ice_slip_peak" };
+
+fn on_ground(g: &Game, p: [f32; 2], keys: SurfaceKeys) -> f64 {
+    let (x, z) = (p[0] as f64, p[1] as f64);
+    let surface = g.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(x, z));
     let c = &g.config;
-    let ice = engine_sim::surface::ice_weight(c.f64("deep_snow_depth_m") > 0.0, surface.road, p[0] as f64, p[1] as f64, c.f64("ice_noise_freq_per_m"), c.f64("ice_noise_cutoff"));
-    level::lerpf(engine_sim::tire::surface_blend(c.f64("grass_grip"), c.f64("gravel_grip"), c.f64("tarmac_grip"), surface), c.f64("ice_grip"), ice) as f32
+    let ice = engine_sim::surface::ice_weight(c.f64("deep_snow_depth_m") > 0.0, surface.road, x, z, c.f64("ice_noise_freq_per_m"), c.f64("ice_noise_cutoff"));
+    level::lerpf(engine_sim::tire::surface_blend(c.f64(keys.grass), c.f64(keys.gravel), c.f64(keys.tarmac), surface), c.f64(keys.ice), ice)
+}
+
+pub(crate) fn road_grip(g: &Game, p: [f32; 2]) -> f32 {
+    on_ground(g, p, GRIP) as f32
 }
 
 fn weather_mult(cat: &config::Catalogue, c: &config::Config, weather: &str) -> f64 {
@@ -249,9 +264,6 @@ fn ghost_motion_at(g: &Game, r: &Run, t: f64) -> Option<(f64, super::ghost::Moti
     let turned = (yaw(db) - yaw(da) + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
     let h = GHOST_SAMPLE_S as f32;
     let (v0, v1) = ((here[0] - a[0]).hypot(here[1] - a[1]) / h, (b[0] - here[0]).hypot(b[1] - here[1]) / h);
-    let surface = g.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(here[0] as f64, here[1] as f64));
-    let c = &g.config;
-    let slip = engine_sim::tire::surface_blend(c.f64("grass_slip_peak"), c.f64("gravel_slip_peak"), c.f64("tarmac_slip_peak"), surface);
     let motion = super::ghost::Motion {
         at: here,
         yaw: yaw(dir),
@@ -259,7 +271,7 @@ fn ghost_motion_at(g: &Game, r: &Run, t: f64) -> Option<(f64, super::ghost::Moti
         speed: (v0 + v1) * 0.5,
         accel: (v1 - v0) / h,
         grip: r.ghost_grip as f32 * road_grip(g, here),
-        max_drift: physics::car::peak_grip_angle(slip) as f32,
+        max_drift: physics::car::peak_grip_angle(on_ground(g, here, SLIP_PEAK)) as f32,
     };
     Some((t, motion))
 }

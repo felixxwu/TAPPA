@@ -29,7 +29,8 @@ It changes the look, the grip and, off the road, makes the car bog down.
   `ice_noise_freq_per_m`, cut at `ice_noise_cutoff`. It depends only on x and z, so every snow stage
   has the same icy spots. `engine_sim::surface::surface_tire_params` blends grip, slip peak, slide
   ratio and fall span toward `ice_grip`, `ice_slip_peak`, `ice_slide_ratio`, `ice_fall_span`
-  (`ice_weight` in the result); `road_grip` (tyre marks) uses the same blend. Snow tyres scale ice
+  (`ice_weight` in the result); `run::game::on_ground` uses the same blend
+  for the target pace's grip and how wide the ghost slides. Snow tyres scale ice
   grip by `tire_snow_grip_mult`.
 - **Drawn:** `terrain.wgsl` `ice_at` is a port of the Rust noise (freq in `P[8].w`, cutoff in `P[5].w`,
   both set by `render::params::set_weather`), tinting the road `ICE_COLOUR`. The level editor's snow
@@ -97,6 +98,7 @@ their motion (streaking is what makes cheap snow look like rain).
 - `crates/game/src/streamer.rs` → `the_snow_coming_rebuilds_every_built_chunk_snowy`
 - `crates/game/tests/level_scene.rs` → `snow_under_the_car_seats_the_bog_drag_and_leaving_it_clears_it`
 - `crates/game/tests/run_level.rs` → `a_stages_target_time_is_for_its_own_weather_not_the_one_before_it`
+- `crates/game/tests/run_level.rs` → `on_an_icy_stage_the_ghost_slides_no_wider_than_a_tyre_on_that_ground_grips`
 - `crates/physics/tests/car_behaviour.rs` → `deep_snow_bogs_a_car_off_the_road`
 - `crates/engine_sim/src/tire.rs` → `snow_and_tarmac_are_exclusive`
 - `crates/game/src/trees.rs` → `every_species_swaps_to_its_snowy_version_and_back`

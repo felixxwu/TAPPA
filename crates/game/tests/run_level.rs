@@ -196,6 +196,28 @@ fn a_stages_target_time_is_for_its_own_weather_not_the_one_before_it() {
 }
 
 #[test]
+fn on_an_icy_stage_the_ghost_slides_no_wider_than_a_tyre_on_that_ground_grips() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    game.systems.run_seed = Some(7);
+    game.config.set("run_stage_weather", config::Value::Str("snow".into())).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    let mut icy = 0;
+    for second in 0..game.systems.run.as_ref().unwrap().target_s as usize {
+        game.systems.run.as_mut().unwrap().elapsed_s = second as f64;
+        let (_, ghost) = game::world_systems::run::game::ghost_motion(&game).unwrap();
+        let tyre = engine_sim::surface::surface_tire_params(&game.car.drivetrain.cfg, 1.0, game.surface.as_deref(), Vec3::new(ghost.at[0], 0.0, ghost.at[1]));
+        let widest = physics::car::peak_grip_angle(tyre.slip_peak) as f32;
+        assert!((ghost.max_drift - widest).abs() < 1e-5, "at {second} s the ghost may slide {} rad, a tyre there grips to {widest}", ghost.max_drift);
+        icy += (tyre.ice_weight > 0.5) as usize;
+    }
+    assert!(icy > 0, "the ghost crosses ice on this stage");
+}
+
+#[test]
 fn lobby_members_start_from_the_same_spot_whatever_car_they_loaded() {
     let catalogue = config::Catalogue::authored();
     let Some(probe) = load() else { return };

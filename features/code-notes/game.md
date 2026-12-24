@@ -1082,6 +1082,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `racing_line_chevrons`: The chevrons of the drawn racing line around the car, fixed to the road; empty outside a stage or when switched off.
 - `coin_points`: The stage's coins still standing, floating above the road.
 - `ghost_car`: The catalogue id of the car the ghost shows, while a stage is on.
+- `on_ground`: One tyre number (`GRIP` or `SLIP_PEAK`) for the ground at a point, blended over grass, gravel, tarmac and ice as `engine_sim::surface::surface_tire_params` does for the player's car.
 - `road_grip`: The tyre grip multiplier of the road at `p` (tarmac or gravel), as the player's car gets it.
 - `ghost_effort`: How much harder or softer than the stage table this opponent drives, so every rally is as close as the first.
 - `stock_car`: Catalogue car `id`, stock, as the speed profile sees it with `weather`'s grip: what an opponent's ghost drives.
