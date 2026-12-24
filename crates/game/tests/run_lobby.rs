@@ -113,6 +113,47 @@ fn a_local_seat_picks_its_car_before_the_host_starts() {
     assert!(g.systems.lobby_offer.is_none(), "the host starts once everyone has picked a car");
 }
 
+#[test]
+fn a_rally_called_off_while_fitting_parts_for_it_closes_the_parts_page() {
+    for (fitter_hosts, after) in [(true, Screen::Opponents), (false, Screen::Main)] {
+        for page in [Screen::Parts, Screen::Engines] {
+            let (Some(mut h), Some(mut g)) = (game(), game()) else { return };
+            link(&mut h, &mut g);
+            press(&mut h, "start");
+            let opponent = h.opponents().into_iter().find(|o| h.opponent_open(o)).expect("a rally open");
+            press(&mut h, &format!("opp:{opponent}"));
+            pump(&mut h, &mut g);
+            press(&mut g, "accept");
+            let (fitter, other) = if fitter_hosts { (&mut h, &mut g) } else { (&mut g, &mut h) };
+            let car = fitter.catalogue_ids()[0].clone();
+            press(fitter, &format!("fit:car:{car}"));
+            assert_eq!(fitter.systems.run_screen, Screen::Parts);
+            fitter.systems.run_screen = page;
+            press(other, "back");
+            pump(&mut h, &mut g);
+            let fitter = if fitter_hosts { &h } else { &g };
+            assert_eq!(fitter.systems.run_screen, after, "{page:?} led back to picking a car for a rally nobody was in");
+        }
+    }
+}
+
+#[test]
+fn a_rally_called_off_leaves_a_guest_in_the_garage_alone() {
+    let (Some(mut h), Some(mut g)) = (game(), game()) else { return };
+    link(&mut h, &mut g);
+    press(&mut h, "start");
+    let opponent = h.opponents().into_iter().find(|o| h.opponent_open(o)).expect("a rally open");
+    press(&mut h, &format!("opp:{opponent}"));
+    pump(&mut h, &mut g);
+    let car = g.catalogue_ids()[0].clone();
+    g.systems.run_screen = Screen::Main;
+    press(&mut g, "garage");
+    press(&mut g, &format!("car:{car}"));
+    press(&mut h, "back");
+    pump(&mut h, &mut g);
+    assert_eq!(g.systems.run_screen, Screen::Parts);
+}
+
 fn straight() -> Stage {
     let line: Vec<[f32; 2]> = (0..11).map(|i| [i as f32 * 10.0, 0.0]).collect();
     Stage { ids: (0..11).collect(), length_m: 100.0, line, exits: vec![] }

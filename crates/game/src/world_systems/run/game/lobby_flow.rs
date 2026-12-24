@@ -228,7 +228,12 @@ impl Game {
             }
             Event::Cancelled => {
                 self.systems.lobby_offer = None;
-                if !in_run && matches!(self.systems.run_screen, Screen::Invite | Screen::Cars | Screen::WaitStart) {
+                let picking_car = match self.systems.run_screen {
+                    Screen::Invite | Screen::Cars | Screen::WaitStart => true,
+                    Screen::Parts | Screen::Engines => self.systems.parts_from == Screen::Cars,
+                    _ => false,
+                };
+                if !in_run && picking_car {
                     self.run_goto(if host { Screen::Opponents } else { Screen::Main });
                 }
             }
