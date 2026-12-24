@@ -16,15 +16,14 @@ A horizontal row of big cards, one choice each, with the selected card in the mi
 at full opacity and the others faded. It is how the run screens offer choices: the main screen, the
 opponent and car picks, the garage, the upgrade draft, free roam's Change car, and the Wrecked page
 (`pages/wreck.rs`). Run screens that set `RunPage::list` (parts, free-roam upgrades, stats, pause and
-the like) use `list_page` instead, and the garage Parts page uses `grid_page`; see [rally-runs.md](rally-runs.md).
+the like) use `list_page` instead; see [rally-runs.md](rally-runs.md).
 
 ## A card
 
-`card_page(tree, &CardSpec)` builds the page: an optional title, up to a few centred header lines in a
-fixed-height slot (`HEADER_SLOT_H`, so the cards don't jump when a header line comes or goes), the
-card row, and a row of buttons under it (`back` and `actions`). Each `Entry` becomes one panel
-`CAROUSEL.card_w` × `CARD_H`. The vertical heights (`HEADER_SLOT_H`, `CARD_H`, `CAR_ART_H`) are
-sized so a full car-picker page fits a short logical frame and clears the HUD corner chips
+`card_page(tree, &CardSpec)` builds the page in the shared frame ([ui-design-system.md](ui-design-system.md)): the title
+and header notes in the top bar, the card row, and `back` and `actions` in the bottom bar. Each `Entry` becomes one panel
+`CAROUSEL.card_w` × `CARD_H`, taller by `CAR_ART_H - ART_H` when the page shows cars. The heights are
+sized so a full car-picker page fits a short logical frame and clears the corner boxes
 (`crates/game/tests/pages.rs` → `the_car_picker_fits_a_short_window_below_the_hud_corner`, which
 lays it out at 500×625 and 960×540). A card's height grows when its wrapped title or text needs
 more room; the row's anchored height feeds the page column through `Kind::Control`'s min size in

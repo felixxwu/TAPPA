@@ -1,5 +1,6 @@
 //! Text sizes from the font's own metrics: Jersey 10 rasterised at 18 and 36 px, other multiples scaled from 18.
 
+use crate::layout::Rect;
 use assets::font::{Font, Glyph};
 use std::collections::{BTreeMap, HashMap};
 
@@ -111,6 +112,22 @@ impl FontMetrics {
 
     pub fn width(&self, text: &str, mult: u32) -> f32 {
         text.chars().map(|c| self.advance(c, mult)).sum()
+    }
+
+    pub fn cap_box(&self, mult: u32) -> [f32; 2] {
+        self.glyph('H', mult).map_or([0.0, self.height(mult)], |(g, k)| [self.ascent(mult) + g[4] as f32 * k, g[6] as f32 * k])
+    }
+
+    pub fn centred_y(&self, r: Rect, mult: u32) -> f32 {
+        let [top, h] = self.cap_box(mult);
+        (r.y + (r.h - h) * 0.5 - top).round()
+    }
+
+    pub fn ink_span(&self, text: &str, mult: u32) -> (f32, f32) {
+        let ink = |c: char| self.glyph(c, mult).map_or((0.0, self.advance(c, mult)), |(g, k)| (g[3] as f32 * k, (g[3] + g[5]) as f32 * k));
+        let (Some(first), Some(last)) = (text.chars().next(), text.chars().last()) else { return (0.0, 0.0) };
+        let left = ink(first).0;
+        (left, self.width(text, mult) - self.advance(last, mult) + ink(last).1 - left)
     }
 
     pub fn glyph(&self, c: char, mult: u32) -> Option<(&Glyph, f32)> {

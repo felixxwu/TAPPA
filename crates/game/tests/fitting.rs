@@ -819,7 +819,7 @@ fn buying_a_swap_opens_the_engine_cards_and_picking_one_fits_it() {
     g.run_key("run:buy");
     assert_eq!(g.systems.run_screen, Screen::Engines);
     let page = g.run_page().unwrap();
-    assert!(!page.list && !page.grid, "a side-scrolling card page");
+    assert!(!page.list, "a side-scrolling card page");
     assert_eq!(page.entries.iter().map(|e| e.car.as_str()).collect::<Vec<_>>(), ["own", "big", "blown"], "each card previews its car");
     assert_eq!((page.entries[0].title.as_str(), page.entries[0].extra.as_str(), page.selected), ("Own engine", "Fitted", 0));
     assert!(page.entries[1].subtitle.contains("The large") && page.entries[1].desc.contains("hp") && page.entries[1].perf.starts_with("PI "));

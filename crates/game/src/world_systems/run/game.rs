@@ -3,7 +3,7 @@
 use super::stage::{self, Graph};
 use super::{Params, Phase, Reason, Run, REPAIR};
 use crate::fitting;
-use crate::pages::common::{Entry, Row};
+use crate::pages::common::{Entry, Row, Strip};
 use crate::pages::confirm::{Action, ConfirmSpec};
 use crate::pages::ready::{self, Ready};
 use crate::pages::run::RunPage;
@@ -75,7 +75,7 @@ pub use super::stats::Stats;
 pub const GROUP_KEY: &str = "group:";
 
 pub fn group_entry(g: &fitting::Group) -> Entry {
-    Entry::new(&format!("{GROUP_KEY}{}", g.name), &g.name).icon(&g.icon)
+    Entry::new(&format!("{GROUP_KEY}{}", g.name), &g.name).icon(&g.icon).opens()
 }
 
 pub fn time_text(s: f64) -> String {
@@ -309,7 +309,7 @@ impl Game {
                 ready::Upgrade { icon: fitting::part_icon(cat, id), name: fitting::part_label(cat, id).0, level, top: fitting::max_level(cat, id, run.params.level_max), change: self.part_change(id, &before, owned) }
             })
             .collect();
-        Ready { stage: run.k + 1, stages: run.params.stages, slots, upgrades }
+        Ready { stage: run.k + 1, stages: run.params.stages, car: run.car.clone(), name: self.car_name(&run.car), perf: self.perf_of(owned).map_or(String::new(), |p| format!("PI {p}")), slots, upgrades }
     }
 
     pub(crate) fn run_bump(&mut self) {
@@ -856,10 +856,12 @@ impl Game {
                     retries: run.retries_left,
                     car: run.opponent.clone(),
                     opponent: self.car_name(&run.opponent),
+                    perf: self.perf_of_opponent(&run.opponent, run.k).map_or(String::new(), |p| format!("PI {p}")),
                     target: time_text(run.target_s),
                     length_m: run.stage.as_ref().map_or(0.0, |s| s.length_m),
                     weather: run.params.weather_for(run.k).into(),
                     pay: run.params.stage_pay(run.pay_mult, run.k),
+                    route: run.stage.as_ref().map_or(vec![], |s| s.line.iter().map(|p| [p[0] as f32, p[1] as f32]).collect()),
                 });
                 page.entries = vec![Entry::new("go", "Continue").icon("resume_run")];
             }
@@ -870,14 +872,8 @@ impl Game {
             }
             Screen::Finish => {
                 let run = self.systems.run.as_ref()?;
+                page.finish = Some(crate::pages::finish::Finish { stage: run.k + 1, time_s: run.finish_s(), opponent: self.car_name(&run.opponent), target_s: run.target_s, penalty_s: run.penalty_s, stopped: run.stopped_by.map(|why| why.text().to_string()) });
                 page.replay = true;
-                page.header = match run.stopped_by {
-                    None => vec![finish_line(run.target_s - run.total_s())],
-                    Some(why) => vec![why.text().into(), "Cleared by another player".into()],
-                };
-                if run.stopped_by.is_none() && run.penalty_s > 0.0 {
-                    page.header.push(format!("Includes a {:.2} s cut penalty", run.penalty_s));
-                }
                 page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
             }
             Screen::Replay => {
@@ -888,7 +884,9 @@ impl Game {
                 let run = self.systems.run.as_ref()?;
                 let grading = crate::pages::damage::Grading::from_config(&self.config);
                 page.damage = Some(crate::pages::damage::DamageReport::new(run.k + 1, run.hp_history.clone(), &self.car.damage, &grading));
-                page.entries = vec![Entry::new("damage:upgrade", "Upgrade car"), Entry::new("damage:repair", "Repair")];
+                page.strip = Some(strip(run, run.k + 1, None));
+                page.entries = damage_choices(run, &self.car.damage);
+                page.selected = 1;
                 if self.systems.repair_confirm {
                     page.confirm = Some(ConfirmSpec { title: "Repair?".into(), body: "Repairing skips your upgrade for this stage.".into(), stats: Vec::new(), actions: vec![Action::new("Cancel", "run:cancel"), Action::new("Repair", "damage:repair")], default_index: 0, back_index: 0 });
                 }
@@ -908,7 +906,8 @@ impl Game {
             }
             Screen::Draft => {
                 let run = self.systems.run.as_ref()?;
-                page.title = format!("Stage {} done: pick one", run.k + 1);
+                page.title = "Pick one".into();
+                page.strip = Some(strip(run, run.k + 1, None));
                 page.header = vec!["Levels last for this run".into()];
                 page.back_key = Some("back".into());
                 page.entries = run
@@ -954,6 +953,7 @@ impl Game {
                 let run = self.systems.run.as_ref()?;
                 page.list = true;
                 page.title = format!("Stage {} failed", run.k + 1);
+                page.strip = Some(strip(run, run.k, Some(run.k)));
                 let mut header = vec![match run.phase {
                     Phase::Over(Reason::Wrecked) => "Wrecked".to_string(),
                     Phase::Over(Reason::OutOfTime) => format!("Out of time: the stage ends {} s after the first finish", super::lobby::WAIT_S),
@@ -978,17 +978,18 @@ impl Game {
                     Phase::Over(reason) => reason.text().to_string(),
                     _ => format!("You beat the {}", self.car_name(&run.opponent)),
                 };
-                let totals = [format!("Stages cleared {} of {}", run.k + won as usize, run.params.stages), format!("Earned {}", money(run.earned)), format!("Money {}", money(self.profile.money))];
+                let totals = [("Stages cleared", format!("{} of {}", run.k + won as usize, run.params.stages), Role::Ink), ("Earned", money(run.earned), Role::Money), ("Money", money(self.profile.money), Role::Money)];
                 if let Some(id) = self.systems.run_gift.as_ref().filter(|_| won) {
-                    let lines = totals.into_iter().zip([ui::theme::INK, ui::theme::GOLD, ui::theme::GOLD]).collect();
+                    let lines = totals.into_iter().map(|(label, value, role)| (label.to_string(), value, ui::theme::role_color(role))).collect();
                     page.gift = Some(crate::pages::gift::Gift { car: id.clone(), name: self.car_name(id), beat: why, lines });
                     page.entries = vec![Entry::new("garage", "Garage"), Entry::new("menu", "Main menu")];
                     return Some(page);
                 }
                 page.list = true;
                 page.title = if won { "Victory".into() } else { "Run over".into() };
-                page.header = std::iter::once(why).chain(totals).collect();
-                page.header_roles = vec![if won { Role::Green } else { Role::Red }, Role::Ink, Role::Money, Role::Money];
+                page.header = vec![why];
+                page.header_roles = vec![if won { Role::Green } else { Role::Red }];
+                page.entries = totals.into_iter().map(|(label, value, role)| Entry::new("", label).value(&value, role).kind(Row::Info)).collect();
                 page.footer = vec![Entry::new("menu", "Main menu")];
             }
         }
@@ -1215,17 +1216,19 @@ impl Game {
     fn parts_page(&self, page: &mut RunPage) {
         let car = &self.systems.parts_car;
         let (bought, fitted) = (self.bought_parts(car), self.fitted_parts(car));
-        page.grid = true;
+        page.list = true;
         page.slots = (0..self.part_slots())
             .map(|i| match fitted.get(i) {
                 Some(p) => Entry::new("", &fitting::shop_label(&self.catalogue, p).0).icon(&fitting::part_icon(&self.catalogue, p)),
-                None => Entry::new("", "Empty"),
+                None => Entry::new("", "Empty slot"),
             })
             .collect();
         let on_car = |p: &String| fitted.iter().any(|f| f == p || *p == fitting::SWAP && fitting::part_type(f) == fitting::SWAP);
         let groups = fitting::groups(&self.catalogue, &fitting::shop_items(&self.catalogue, car));
         let open = groups.iter().find(|g| Some(&g.name) == self.systems.part_group.as_ref());
-        page.title = format!("{} {}parts", self.car_name(car), open.map_or(String::new(), |g| format!("{} ", g.name.to_lowercase())));
+        page.title = self.car_name(car);
+        page.header = vec![open.map_or("Parts".to_string(), |g| format!("{} parts", g.name))];
+        page.header_roles = vec![Role::Muted];
         if let Some(g) = open {
             page.id = format!("{}:{}", page.id, g.name);
         }
@@ -1512,8 +1515,21 @@ impl Game {
     }
 }
 
-pub fn finish_line(margin_s: f64) -> String {
-    if margin_s >= 0.0 { format!("Beat the ghost by {margin_s:.2} s") } else { format!("{:.2} s behind the ghost", -margin_s) }
+fn strip(run: &Run, done: usize, current: Option<usize>) -> Strip {
+    Strip { stages: run.params.stages, done, current }
+}
+
+pub fn damage_choices(run: &Run, damage: &physics::damage::Damage) -> Vec<Entry> {
+    let percent = (damage.hp / damage.max_hp.max(1e-9) * 100.0).round() as i64;
+    let mut gain = format!("Health {percent}% -> 100%");
+    if damage.cooling_broken {
+        gain.push_str(", radiator fixed");
+    }
+    let mut repair = Entry::new("damage:repair", "Repair").icon("repair").desc(&gain);
+    repair.note = "No upgrade this stage".into();
+    let mut upgrade = Entry::new("damage:upgrade", "Upgrade car").icon("engine_swap").desc(&format!("Pick 1 of {} upgrades", run.offer.iter().filter(|k| *k != REPAIR).count()));
+    upgrade.note = format!("Start stage {} on {percent}% health", run.k + 2);
+    vec![repair, upgrade]
 }
 
 pub fn stage_pay_text(p: &Params, mult: f64) -> String {

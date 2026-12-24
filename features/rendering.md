@@ -19,6 +19,9 @@ batches, culls and streams is [renderer.md](renderer.md).
 
 ### Bloom
 
+`Present::soft` swaps the full-size copy of the frame for a blurred one behind menus
+([ui-design-system.md](ui-design-system.md)).
+
 `Present` owns it, so the window, the split-screen panes and `--ui-shot` have it;
 `--game-shot` and `--state` pictures drawn natively do not. The frame and the UI are drawn again
 at half size, the parts brighter than `bloom_threshold` are kept, blurred down to a sixteenth and

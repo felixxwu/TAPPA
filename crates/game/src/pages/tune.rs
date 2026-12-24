@@ -1,10 +1,7 @@
 //! The car tuning page opened from the pause menu: grip, brake and aero balance sliders.
 
-use super::common::{back_button, slider_row, Page};
+use super::common::{Entry, Page, Rows};
 use crate::fitting::TUNE_AXES;
-use ui::layout::Kind;
-use ui::nav::{Nav, Opts};
-use ui::theme::{self, Role};
 use ui::{NodeId, Tree};
 
 pub const RESET: &str = "reset";
@@ -39,29 +36,7 @@ pub enum Split {
 pub const SPLIT_LOCKED_HINT: &str = "Torque split: unlock it with the Gearbox upgrade.";
 
 pub fn build(tree: &mut Tree, values: [f32; 4], split: Split) -> Page {
-    let root = tree.add(None, Kind::Control);
-    tree.full_rect(root);
-    let dim = tree.add(Some(root), Kind::ColorRect);
-    tree.full_rect(dim);
-    tree.m(dim).color = theme::PANEL_DIM;
-    let margin = tree.add(Some(root), Kind::Margin([24.0, 24.0, 24.0, theme::PAGE_BOTTOM_MARGIN]));
-    tree.full_rect(margin);
-    let col = tree.add(Some(margin), Kind::VBox { sep: 12.0 });
-    let title = tree.title(col, "Tune car");
-    if let Kind::Label { center, .. } = &mut tree.m(title).kind {
-        *center = false;
-    }
-    let scroll = tree.add(Some(col), Kind::Scroll { follow_focus: false, scroll_y: 0.0 });
-    tree.m(scroll).v_expand = true;
-    let menu = tree.add(Some(scroll), Kind::VBox { sep: 0.0 });
-    tree.m(menu).h_expand = true;
-    let page_box = tree.add(Some(menu), Kind::VBox { sep: 10.0 });
-    let mut page = Page::new(root);
-    let mut order: Vec<Vec<NodeId>> = vec![];
-    let note = tree.label(page_box, "Changes apply straight away to the car you are driving.", Role::Ink);
-    if let Kind::Label { wrap, .. } = &mut tree.m(note).kind {
-        *wrap = true;
-    }
+    let mut r = Rows::new(tree, "Tune car", "Changes apply straight away to the car you are driving");
     for (i, (key, reach)) in TUNE_AXES.into_iter().enumerate() {
         let ((name, lo, hi), step, v, reach) = (LABELS[i], STEPS[i], values[i], reach as f32);
         let mut text = shown(v);
@@ -69,28 +44,16 @@ pub fn build(tree: &mut Tree, values: [f32; 4], split: Split) -> Page {
             match split {
                 Split::Hidden => continue,
                 Split::Locked => {
-                    let hint = tree.label(page_box, SPLIT_LOCKED_HINT, Role::Dim);
-                    if let Kind::Label { wrap, .. } = &mut tree.m(hint).kind {
-                        *wrap = true;
-                    }
+                    r.info(&Entry::new("", SPLIT_LOCKED_HINT).greyed());
                     continue;
                 }
                 Split::Open(base) => text = split_shown(base, v),
             }
         }
-        let (s, _) = slider_row(tree, page_box, name, v, -reach, reach, step, &text, (lo, hi));
-        page.key(s, key);
-        order.push(vec![s]);
+        r.slider(key, name, v, (-reach, reach), step, &text, (lo, hi));
     }
-    let b = back_button(tree, page_box, "Reset to car default");
-    page.key(b, RESET);
-    order.push(vec![b]);
-    let back = back_button(tree, col, "< Back");
-    page.key(back, "back");
-    page.back_key = Some("back".into());
-    order.push(vec![back]);
-    Nav::attach(tree, root, Opts { first: None, has_back: true, no_grab: false, order });
-    page
+    r.row(Entry::new(RESET, "Reset to car default"));
+    r.finish(None)
 }
 
 pub fn default_build(tree: &mut Tree) -> NodeId {

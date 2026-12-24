@@ -1,7 +1,7 @@
-//! The damage report's two cards: they sit either side of the orbiting car, inside the frame, and every grade word fits its column.
+//! The damage report: its panels stay inside the room they are given, and every grade word fits beside the drawn car.
 
-use game::pages::damage::{layout, paint, DamageReport, Grade, DAMPER_WORDS, TYRE_WORDS};
-use ui::{theme, DrawList, FontMetrics, Rect};
+use game::pages::damage::{layout, paint, DamageReport, Grade};
+use ui::{DrawList, FontMetrics, Rect};
 
 fn font() -> Option<FontMetrics> {
     let bytes = assets::testing::repo_file("build/neutral/fonts/Jersey10.ttf.tapn")?;
@@ -9,39 +9,23 @@ fn font() -> Option<FontMetrics> {
 }
 
 #[test]
-fn the_two_cards_sit_either_side_of_the_car_inside_the_frame() {
+fn every_word_of_the_worst_damage_stays_inside_its_panel_and_off_the_drawn_car() {
     let Some(font) = font() else { return };
-    for (w, h) in [(1024.0, 768.0), (1280.0, 720.0), (1920.0, 1080.0)] {
-        let lay = layout(Rect::new(0.0, 0.0, w, h), &font);
-        for card in [lay.health, lay.check] {
-            assert!(card.x >= 0.0 && card.y >= 0.0 && card.x + card.w <= w && card.y + card.h <= h, "{w}x{h}");
+    for (w, h) in [(368.0, 420.0), (600.0, 300.0), (912.0, 460.0), (1184.0, 440.0), (1500.0, 440.0)] {
+        let area = Rect::new(20.0, 100.0, w, h);
+        for grade in [Grade::Ok, Grade::Light, Grade::Heavy, Grade::Severe] {
+            let r = DamageReport { stage: 1, timeline: vec![1.0, 0.5], health: 0.5, radiator: grade, tyres: [grade; 4], dampers: [grade; 4] };
+            let mut out = DrawList::default();
+            paint(&r, 6, 10.0, area, &font, &mut out);
+            let lay = layout(area);
+            for q in &out.quads {
+                let [x, y, qw, qh] = q.rect;
+                assert!(x >= area.x - 4.0 && x + qw <= area.right() + 4.0 && y >= area.y - 4.0 && y + qh <= area.bottom() + 4.0, "{w}x{h} {grade:?}: {:?}", q.rect);
+                if lay.health.is_some() && q.uv[0] >= 0.0 && x < lay.car.right() && y > lay.car.y + 30.0 {
+                    let from_middle = (x + qw * 0.5 - lay.car.center()[0]).abs();
+                    assert!(from_middle > 104.0, "{w}x{h} {grade:?}: a letter at {:?} is drawn over the car", q.rect);
+                }
+            }
         }
-        assert!(lay.health.x + lay.health.w + 0.2 * w <= lay.check.x, "{w}x{h}: the car needs the middle of the frame");
-    }
-}
-
-#[test]
-fn every_grade_word_fits_its_column_inside_the_check_card() {
-    let Some(font) = font() else { return };
-    let lay = layout(Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-    let card_right = lay.check.x + lay.check.w;
-    for (x, words) in [(lay.check_cols[1], &TYRE_WORDS[..]), (lay.check_cols[2], &DAMPER_WORDS[..])] {
-        for word in words {
-            assert!(x + font.width(word, theme::BODY) <= card_right, "{word}");
-        }
-    }
-}
-
-#[test]
-fn the_cards_are_fully_opaque_once_revealed() {
-    let Some(font) = font() else { return };
-    let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
-    let report = DamageReport { stage: 1, timeline: vec![1.0, 0.5], health: 0.5, radiator: Grade::Ok, tyres: [Grade::Ok; 4], dampers: [Grade::Ok; 4] };
-    let mut list = DrawList::default();
-    paint(&report, 10.0, area, &font, &mut list);
-    let lay = layout(area, &font);
-    for card in [lay.health, lay.check] {
-        let quad = list.quads.iter().find(|q| q.rect == [card.x, card.y, card.w, card.h]).expect("a card is drawn");
-        assert_eq!(quad.color[3], 1.0);
     }
 }

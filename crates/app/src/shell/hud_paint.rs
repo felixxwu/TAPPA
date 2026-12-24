@@ -82,6 +82,9 @@ impl Shell {
         }
         if !self.menus.is_open() {
             live.paint(game, screen, &self.font, &mut self.list);
+            if map_open && self.menus.model.can_fullscreen {
+                chrome::paint_fullscreen_button(fullscreen_rect(true, screen), &mut self.list);
+            }
         }
         if !covered {
             self.touch.paint(&self.font, &mut self.list);
@@ -94,7 +97,9 @@ impl Shell {
             chrome::paint_fullscreen_button(fullscreen_rect(true, screen), &mut self.list);
         }
         let lobby = game.systems.lobby.as_ref().map(|l| (l.code(), l.count()));
-        chrome::paint_money(screen, game.profile.money, lobby, &self.font, &mut self.list);
+        let counting = self.menus.painted().and_then(|(p, _)| p.results.as_ref()).map(|r| r.purse_at(self.painted_t));
+        let left = chrome::paint_money(screen, counting.unwrap_or(game.profile.money), lobby, &self.font, &mut self.list);
+        self.menus.tree.corner = [screen[0] - left, chrome::menu_corner(screen).bottom()];
         shift_quads(&mut self.list.quads[from..], start);
     }
 

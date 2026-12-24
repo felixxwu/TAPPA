@@ -1,14 +1,23 @@
 //! The fixed boxes in the top-right corner of the drive screen: the pause and fullscreen buttons and the money readout.
 
+use crate::pages::common::{BOTTOM_BAR_H, TOP_BAR_H};
+use ui::layout::side_margin;
 use ui::theme;
 use ui::{DrawList, FontMetrics, Rect};
 
 pub const PAUSE_BUTTON: [f32; 4] = [-58.0, 8.0, 50.0, 40.0];
 
+const PAST_EDGES: f32 = 400.0;
+
 const BARS: [[f32; 4]; 2] = [[18.0, 13.0, 6.0, 14.0], [26.0, 13.0, 6.0, 14.0]];
 
 pub fn pause_button(screen: [f32; 2]) -> Rect {
     Rect::new(screen[0] + PAUSE_BUTTON[0], PAUSE_BUTTON[1], PAUSE_BUTTON[2], PAUSE_BUTTON[3])
+}
+
+pub fn menu_corner(screen: [f32; 2]) -> Rect {
+    let p = pause_button(screen);
+    Rect { y: ((TOP_BAR_H - p.h) * 0.5).round(), ..p }
 }
 
 pub fn fullscreen_button(screen: [f32; 2]) -> Rect {
@@ -28,15 +37,32 @@ pub fn paint_fullscreen_button(r: Rect, out: &mut DrawList) {
 
 fn paint_label_button(r: Rect, label: &str, font: &FontMetrics, out: &mut DrawList) {
     out.style_box(r, &theme::default_button_box(false, false));
-    let w = font.width(label, theme::BODY);
-    out.shadowed_text(font, label, (r.x + (r.w - w) / 2.0).round(), (r.y + (r.h - font.height(theme::BODY)) / 2.0).round(), theme::BODY, theme::INK);
+    out.text_in(font, label, r, theme::BODY, theme::INK);
 }
 
 pub fn map_close(screen: [f32; 2]) -> Rect {
-    Rect::new(8.0, screen[1] - 8.0 - 40.0, 90.0, 40.0)
+    let h = 48.0;
+    Rect::new(side_margin(screen[0]), screen[1] - (BOTTOM_BAR_H + h) * 0.5, 150.0, h)
 }
 
-pub fn paint_map_close(screen: [f32; 2], font: &FontMetrics, out: &mut DrawList) {
+pub fn on_map_bars(screen: [f32; 2], p: [f32; 2]) -> bool {
+    p[1] < TOP_BAR_H || p[1] >= screen[1] - BOTTOM_BAR_H
+}
+
+pub fn paint_map_frame(screen: [f32; 2], tip: &str, font: &FontMetrics, out: &mut DrawList) {
+    let wide = screen[0] + 2.0 * PAST_EDGES;
+    let foot = screen[1] - BOTTOM_BAR_H;
+    for (y, h, line) in [(-PAST_EDGES, PAST_EDGES + TOP_BAR_H, TOP_BAR_H), (foot, BOTTOM_BAR_H + PAST_EDGES, foot - theme::LINE_W)] {
+        out.solid(Rect::new(-PAST_EDGES, y, wide, h), theme::BLACK);
+        out.solid(Rect::new(-PAST_EDGES, line, wide, theme::LINE_W), theme::LINE);
+    }
+    let (x, bar) = (side_margin(screen[0]), Rect::new(0.0, 0.0, screen[0], TOP_BAR_H));
+    let title = theme::caps("Map");
+    out.text(font, &title, x, font.centred_y(bar, theme::TITLE), theme::TITLE, theme::INK);
+    let (tip, tip_x) = (theme::caps(tip), x + font.width(&title, theme::TITLE).ceil() + 28.0);
+    if tip_x + font.width(&tip, theme::BODY) <= screen[0] - x {
+        out.text(font, &tip, tip_x, font.centred_y(bar, theme::BODY), theme::BODY, theme::MUTED);
+    }
     paint_label_button(map_close(screen), &theme::caps("< Back"), font, out);
 }
 
@@ -65,22 +91,22 @@ pub fn money_text(money: i64) -> String {
     ui::number::money(money)
 }
 
-pub fn paint_money(screen: [f32; 2], money: i64, lobby: Option<(&str, usize)>, font: &FontMetrics, out: &mut DrawList) {
-    let corner = pause_button(screen);
-    let right = money_box(corner.x - 8.0, corner, &money_text(money), theme::MONEY, font, out);
+pub fn paint_money(screen: [f32; 2], money: i64, lobby: Option<(&str, usize)>, font: &FontMetrics, out: &mut DrawList) -> f32 {
+    let corner = menu_corner(screen);
+    let mut left = money_box(corner.x - 8.0, corner, &money_text(money), theme::MONEY, font, out);
     if let Some((code, n)) = lobby {
-        money_box(right, corner, &format!("Lobby {code} · {n}"), theme::INK, font, out);
+        left = money_box(left, corner, &format!("Lobby {code} · {n}"), theme::INK, font, out);
     }
+    left
 }
 
 fn money_box(right_edge: f32, corner: Rect, text: &str, color: theme::Color, font: &FontMetrics, out: &mut DrawList) -> f32 {
     let pad = theme::px(4.0) as f32;
     let tw = font.width(text, theme::BODY);
-    let h = font.height(theme::BODY) + 2.0 * pad;
     let w = (tw + 4.0 * pad).max(corner.w).round();
     let r = Rect::new(right_edge - w, corner.y, w, corner.h);
     out.style_box(r, &theme::default_button_box(false, false));
-    out.shadowed_text(font, text, (r.x + (r.w - tw) / 2.0).round(), (r.y + (r.h - h) / 2.0 + pad).round(), theme::BODY, color);
+    out.text_in(font, text, r, theme::BODY, color);
     r.x - 8.0
 }
 
@@ -89,11 +115,12 @@ pub fn paint_top_label(screen: [f32; 2], y: f32, text: &str, font: &FontMetrics,
 }
 
 pub fn paint_top_label_in(screen: [f32; 2], y: f32, text: &str, color: theme::Color, font: &FontMetrics, out: &mut DrawList) -> f32 {
+    let text = &theme::caps(text);
     let pad = theme::px(4.0) as f32;
     let (w, h) = (font.width(text, theme::BODY) + 2.0 * pad, font.height(theme::BODY) + 2.0 * pad);
     let r = Rect::new(((screen[0] - w) * 0.5).round(), y.round(), w, h);
-    out.solid(r, theme::BLACK);
-    out.shadowed_text(font, text, r.x + pad, r.y + pad, theme::BODY, color);
+    out.style_box(r, &theme::panel_box(1.0, 0));
+    out.text_in(font, text, r, theme::BODY, color);
     r.y + h
 }
 
@@ -108,10 +135,10 @@ pub fn paint_minimap(screen: [f32; 2], out: &mut DrawList) {
 pub fn paint_minimap_readout(screen: [f32; 2], lift: f32, text: &str, color: [f32; 4], font: &FontMetrics, out: &mut DrawList) {
     let cfg = super::minimap::MinimapCfg::default();
     let r = super::minimap::home_rect(screen, cfg.size_frac, 18.0);
-    let (w, h) = (font.width(text, theme::BODY), font.height(theme::BODY));
-    let (x, y) = ((r[0] + (r[2] - w) * 0.5).round(), (r[1] + lift + r[3] * 0.93 - h).round());
-    out.solid(Rect::new(x - 4.0, y, w + 8.0, h), theme::BLACK);
-    out.text(font, text, x, y, theme::BODY, color);
+    let (w, h) = (font.width(text, theme::BODY).ceil() + 12.0, 24.0);
+    let tag = Rect::new((r[0] + (r[2] - w) * 0.5).round(), (r[1] + lift + r[3] * 0.95 - h).round(), w, h);
+    out.solid(tag, color);
+    out.text_in(font, &theme::caps(text), tag, theme::BODY, theme::BLACK);
 }
 
 pub fn paint_stunt(screen: [f32; 2], lift: f32, text: &str, font: &FontMetrics, out: &mut DrawList) {
@@ -119,8 +146,8 @@ pub fn paint_stunt(screen: [f32; 2], lift: f32, text: &str, font: &FontMetrics, 
     let pad = theme::px(4.0) as f32;
     let (w, h) = (font.width(text, theme::BODY) + 2.0 * pad, font.height(theme::BODY) + 2.0 * pad);
     let r = Rect::new(m[0], (m[1] + lift - 4.0 - h).round(), w, h);
-    out.solid(r, theme::BLACK);
-    out.shadowed_text(font, text, r.x + pad, r.y + pad, theme::BODY, theme::MONEY);
+    out.style_box(r, &theme::panel_box(1.0, 0));
+    out.text_in(font, text, r, theme::BODY, theme::MONEY);
 }
 
 pub fn distance_text(metres: f32) -> String {

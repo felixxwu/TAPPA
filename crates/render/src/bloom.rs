@@ -39,6 +39,7 @@ struct Level {
 
 pub struct Bloom {
     frame: wgpu::RenderPipeline,
+    soft: wgpu::RenderPipeline,
     copy: wgpu::RenderPipeline,
     bright: wgpu::RenderPipeline,
     blur: wgpu::RenderPipeline,
@@ -97,6 +98,7 @@ impl Bloom {
         let (scene, levels) = targets(device, &layout, &sampler, &buffer, format, source, size);
         Bloom {
             frame: pipeline("fs_frame", None),
+            soft: pipeline("fs_soft", None),
             copy: pipeline("fs_copy", None),
             bright: pipeline("fs_bright", None),
             blur: pipeline("fs_blur", None),
@@ -142,8 +144,8 @@ impl Bloom {
         over(&mut pass);
     }
 
-    pub fn draw_frame(&self, pass: &mut wgpu::RenderPass<'_>) {
-        pass.set_pipeline(&self.frame);
+    pub fn draw_frame(&self, pass: &mut wgpu::RenderPass<'_>, soft: bool) {
+        pass.set_pipeline(if soft { &self.soft } else { &self.frame });
         pass.set_bind_group(0, &self.scene, &[]);
         pass.draw(0..3, 0..1);
     }

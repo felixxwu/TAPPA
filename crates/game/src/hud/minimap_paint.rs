@@ -6,29 +6,30 @@ use assets::bake::LevelBake;
 use serde_json::Value;
 use terrain::cover::tints;
 
-const GROUND: [f32; 3] = [0.80, 0.78, 0.66];
-const TREE: [f32; 3] = [0.33, 0.47, 0.28];
-const SNOW: [f32; 3] = [0.93, 0.95, 0.99];
-const SNOW_TREE: [f32; 3] = [0.42, 0.5, 0.46];
-const BUILDING: [f32; 3] = [0.45, 0.38, 0.34];
-const ROAD: [f32; 3] = [0.93, 0.55, 0.16];
-const TARMAC: [f32; 3] = [0.36, 0.37, 0.4];
-const PATCH: [f32; 3] = [0.72, 0.66, 0.55];
-const HEDGE: [f32; 3] = [0.16, 0.26, 0.12];
-const FENCE: [f32; 3] = [0.5, 0.38, 0.24];
-const LOG_PILE: [f32; 3] = [0.55, 0.36, 0.2];
-const ROAD_EDGE: [f32; 3] = [0.25, 0.15, 0.08];
+const GROUND: [f32; 3] = [0.02, 0.03, 0.02];
+const TREE: [f32; 3] = [0.17, 0.48, 0.2];
+const SNOW: [f32; 3] = [0.12, 0.13, 0.15];
+const SNOW_TREE: [f32; 3] = [0.3, 0.44, 0.34];
+const BUILDING: [f32; 3] = [0.1, 0.08, 0.02];
+const BUILDING_EDGE: [f32; 3] = [1.0, 0.82, 0.16];
+const ROAD: [f32; 3] = [0.84, 0.86, 0.75];
+const TARMAC: [f32; 3] = [0.5, 0.52, 0.47];
+const PATCH: [f32; 3] = [0.09, 0.1, 0.075];
+const HEDGE: [f32; 3] = [0.1, 0.24, 0.1];
+const FENCE: [f32; 3] = [0.2, 0.21, 0.17];
+const LOG_PILE: [f32; 3] = [0.5, 0.41, 0.1];
+const ROAD_EDGE: [f32; 3] = [0.0, 0.0, 0.0];
 const BORDER: [f32; 3] = [0.80, 0.78, 0.66];
-const COVER_TINT: f32 = 0.3;
+const COVER_TINT: f32 = 0.06;
+const RING: [u8; 3] = [160, 172, 138];
+const RING_W: f32 = 0.011;
+const DOTTED_FROM_PX: f32 = 2.5;
+const SMALL_TREE: f32 = 0.6;
 const ROUTE_PX: f32 = 4.0;
 const BORDER_PX: f32 = 2.0;
 const MIN_MARK_PX: f32 = 7.0;
 const RIM_W: f32 = 0.025;
 const WIDEN: f32 = 0.6;
-
-fn darkened(c: [f32; 3], t: f32) -> [f32; 3] {
-    c.map(|v| v * (1.0 - t))
-}
 
 #[derive(Clone)]
 pub struct MapData {
@@ -172,6 +173,19 @@ impl Picture {
     }
 
     fn disc(&mut self, c: V, r: f32, col: [f32; 3]) {
+        self.disc_where(c, r, col, |_, _| true);
+    }
+
+    fn dotted_disc(&mut self, c: V, r: f32, col: [f32; 3]) {
+        let first = self.first_dot();
+        self.disc_where(c, r, col, |x, y| (x + first[0]) % 3 == 0 && (y + first[1]) % 3 == 0);
+    }
+
+    fn first_dot(&self) -> [i64; 2] {
+        self.at.map(|m| ((m * self.zm).round() as i64).rem_euclid(3))
+    }
+
+    fn disc_where(&mut self, c: V, r: f32, col: [f32; 3], on: impl Fn(i64, i64) -> bool) {
         let (y0, y1) = ((c[1] - r).floor() as i64, (c[1] + r).ceil() as i64);
         for y in y0.max(0)..=y1.min(self.px as i64 - 1) {
             let dy = y as f32 + 0.5 - c[1];
@@ -180,7 +194,9 @@ impl Picture {
             }
             let half = (r * r - dy * dy).sqrt();
             for x in ((c[0] - half - 0.5).ceil() as i64).max(0)..=((c[0] + half - 0.5).floor() as i64).min(self.px as i64 - 1) {
-                self.blend(x, y, col, 1.0);
+                if on(x, y) {
+                    self.blend(x, y, col, 1.0);
+                }
             }
         }
     }
@@ -258,8 +274,7 @@ pub fn paint_picture(data: &MapData, cfg: &MinimapCfg, frame: &Frame, at: V, siz
             continue;
         }
         let base = if data.snow(t[0], t[1]) { SNOW_TREE } else { TREE };
-        p.disc(c, r, base);
-        p.disc(c, r * 0.5, darkened(base, 0.3));
+        if r > DOTTED_FROM_PX { p.dotted_disc(c, r, base) } else { p.disc(c, r, base.map(|v| v * SMALL_TREE)) }
     }
     for poly in &data.patches {
         let pts: Vec<V> = poly.iter().map(|&q| p.to_px(q)).collect();
@@ -279,7 +294,7 @@ pub fn paint_picture(data: &MapData, cfg: &MinimapCfg, frame: &Frame, at: V, siz
         let pts: Vec<V> = b.iter().map(|&q| p.to_px(q)).collect();
         p.polygon(&pts, BUILDING, 1.0);
         for i in 0..4 {
-            p.line(pts[i], pts[(i + 1) % 4], ui, ROAD_EDGE);
+            p.line(pts[i], pts[(i + 1) % 4], ui.max(1.0), BUILDING_EDGE);
         }
     }
     for &l in &data.log_piles {
@@ -335,6 +350,9 @@ impl Lens {
             let aa = ((ox.abs() + oy.abs()) / len / side as f32).max(1e-4);
             let inside = 1.0 - smooth(-aa, aa, dd);
             lens.blank[i * 4 + 3] = (inside * 255.0 + 0.5) as u8;
+            if dd > -RING_W {
+                lens.blank[i * 4..i * 4 + 3].copy_from_slice(&RING);
+            }
             let shade = 1.0 - smooth(-RIM_W - aa, -RIM_W + aa, dd);
             if shade > 0.0 {
                 lens.pixels.push(Pixel { at: i * 4, ground_m: [(g[0] - 0.5) * cfg.view_m, (g[1] - car_depth) * cfg.view_m], shade });

@@ -1251,9 +1251,11 @@ impl Player {
     fn draw_split_screen(&mut self, period_s: f64, dt: f64, seconds: f32) {
         let rects = seats::pane_rects(1 + self.seats.len(), self.window_size());
         let (Some(gfx), Some(play)) = (&mut self.gfx, &self.play) else { return };
+        gfx.present.soft = gfx.shell.softens_world();
         for s in &mut self.seats {
             s.shell.feed_period(period_s as f32);
             s.frame(&gfx.gpu, dt, seconds);
+            s.present.soft = s.shell.softens_world();
         }
         let mut enc = gfx.gpu.device.create_command_encoder(&Default::default());
         gfx.world.draw_game(&play.game, seconds, &mut enc);
@@ -1609,6 +1611,7 @@ impl App for Player {
         let (mut draw_ms, mut timing) = (0.0, present::Timing::default());
         game_loop::run_frame(&mut self.clock, self.pacer.smooth(dt), play, &mut |s| {
             seats::prepare_scene(&gfx.gpu, &mut gfx.shell, &mut gfx.world, s, dt as f32, seconds);
+            gfx.present.soft = gfx.shell.softens_world();
             let shell = &gfx.shell;
             let at = platform::now_ms();
             if !split {

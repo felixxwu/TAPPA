@@ -116,6 +116,7 @@ impl MapPage {
             MapInput::Zoom(f) => self.zoom_by(f, mid, size, size_m),
             MapInput::Pinch { from, to } => self.pinch_by(from, to, size, size_m),
             MapInput::Down(p) if super::chrome::map_close(size).contains(p) => self.open = false,
+            MapInput::Down(p) if super::chrome::on_map_bars(size, p) => {}
             MapInput::Down(p) => {
                 self.down = Some(Press { at: p, dragged: false });
                 self.last = p;
@@ -273,6 +274,16 @@ mod tests {
         let c = super::super::chrome::map_close(SIZE);
         p.input(MapInput::Down([c.x + 5.0, c.y + 5.0]), SIZE, SIZE_M);
         assert!(!p.open);
+    }
+
+    #[test]
+    fn a_press_on_the_bars_never_teleports() {
+        for y in [20.0, SIZE[1] - 20.0] {
+            let mut p = open();
+            assert_eq!(p.input(MapInput::Down([900.0, y]), SIZE, SIZE_M), None);
+            assert_eq!(p.input(MapInput::Up([900.0, y]), SIZE, SIZE_M), None);
+            assert!(p.open);
+        }
     }
 
     #[test]

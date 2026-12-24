@@ -48,3 +48,31 @@ fn a_scaled_image_shows_the_same_texels_stretched() {
     assert_eq!((at(1, 1), at(2, 1), at(1, 2), at(3, 3)), (vec![255, 0, 0], vec![0, 255, 0], vec![0, 0, 255], vec![255, 255, 255]));
     assert_eq!((at(4, 0), at(5, 0)), (vec![255, 0, 0], vec![0, 255, 0]), "an unscaled image is one texel per pixel");
 }
+
+#[test]
+fn patterns_leave_gaps_and_fade_across() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let target = TextureTarget::new(&gpu.device, (32, 12));
+    let mut pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, 1, 1, &[255]);
+    let mut list = ui::DrawList::default();
+    let red = [1.0, 0.0, 0.0, 1.0];
+    list.checker(ui::Rect::new(0.0, 0.0, 32.0, 4.0), red, [1.0, 0.0]);
+    list.dotted(ui::Rect::new(0.0, 4.0, 32.0, 2.0), red);
+    list.hatch(ui::Rect::new(0.0, 6.0, 32.0, 6.0), red);
+    pass.prepare(&gpu.device, &gpu.queue, &list.quads, [32.0, 12.0]);
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    {
+        let mut p = target.pass(&mut enc, Some(wgpu::Color::BLACK));
+        pass.draw(&mut p);
+    }
+    gpu.queue.submit([enc.finish()]);
+    let px = pollster::block_on(target.read(&gpu.device, &gpu.queue));
+    let red_at = |x: usize, y: usize| px[(y * 32 + x) * 4];
+    assert_eq!((red_at(2, 0), red_at(0, 2)), (0, 0), "the gaps of the checker");
+    assert!(red_at(0, 0) > 240 && red_at(2, 2) > 200);
+    assert!(red_at(28, 0) < 40, "faded at the far end");
+    let lit = |y: usize| (0..30).filter(|&x| red_at(x, y) > 0).count();
+    assert!((1..16).contains(&lit(4)) && lit(4) == lit(5));
+    assert!((1..30).contains(&lit(6)) && lit(6) == lit(9));
+    assert_ne!((0..32).map(|x| red_at(x, 6)).collect::<Vec<_>>(), (0..32).map(|x| red_at(x, 8)).collect::<Vec<_>>(), "the hatch slants");
+}

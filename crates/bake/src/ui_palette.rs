@@ -1,9 +1,9 @@
 //! Prints the UI palette run through the world's colour grade (`config/game.toml`'s `grade_*`); paste the output into `crates/ui/src/theme.rs`.
 
-const AUTHORED: [(&str, [f32; 4]); 13] = [
+const AUTHORED: [(&str, [f32; 4]); 14] = [
     ("BLACK", [0.0, 0.0, 0.0, 1.0]),
     ("PANEL", [0.0, 0.0, 0.0, 0.9]),
-    ("PANEL_DIM", [0.0, 0.0, 0.0, 0.6]),
+    ("PANEL_DIM", [0.0, 0.0, 0.0, 0.7]),
     ("MODAL_DIM", [0.0, 0.0, 0.0, 0.96]),
     ("SURFACE", [0.05, 0.06, 0.05, 1.0]),
     ("SURFACE_HOVER", [0.11, 0.14, 0.11, 1.0]),
@@ -12,7 +12,8 @@ const AUTHORED: [(&str, [f32; 4]); 13] = [
     ("GREEN", [0.33, 0.86, 0.36, 1.0]),
     ("GOLD", [0.97, 0.80, 0.13, 1.0]),
     ("RED", [0.89, 0.27, 0.22, 1.0]),
-    ("MUTED", [0.58, 0.66, 0.54, 0.55]),
+    ("MUTED", [0.58, 0.66, 0.54, 0.9]),
+    ("LINE", [0.24, 0.27, 0.22, 1.0]),
     ("SHADOW", [0.0, 0.0, 0.0, 0.95]),
 ];
 const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];

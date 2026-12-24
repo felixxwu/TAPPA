@@ -29,9 +29,9 @@ pub fn entries(m: &PauseModel) -> Vec<Entry> {
     if !m.no_map {
         e.push(row("Map"));
     }
-    e.push(Entry::new(CAR_MENU, "Car  >"));
+    e.push(Entry::new(CAR_MENU, "Car").opens());
     e.push(row("Photo Mode"));
-    e.push(row("Settings"));
+    e.push(row("Settings").opens());
     e.extend(leaving.into_iter().map(row));
     e
 }
@@ -45,13 +45,13 @@ pub fn car_entries(m: &PauseModel) -> Vec<Entry> {
 pub fn build(tree: &mut Tree, m: &PauseModel, selected: &str) -> Page {
     let entries = entries(m);
     let selected = entries.iter().position(|e| e.key == selected).unwrap_or(0);
-    list_page(tree, &ListSpec { title: "Paused".into(), rows: entries, selected, back_key: Some("Resume".into()), backdrop: true, ..Default::default() })
+    list_page(tree, &ListSpec { title: "Paused".into(), rows: entries, selected, back_key: Some("Resume".into()), ..Default::default() })
 }
 
 pub fn build_car(tree: &mut Tree, m: &PauseModel, selected: &str) -> Page {
     let entries = car_entries(m);
     let selected = entries.iter().position(|e| e.key == selected).unwrap_or(0);
-    list_page(tree, &ListSpec { title: "Car".into(), rows: entries, selected, back_key: Some(CAR_MENU.into()), backdrop: true, ..Default::default() })
+    list_page(tree, &ListSpec { title: "Car".into(), rows: entries, selected, footer: vec![Entry::new(CAR_MENU, "< Back")], back_key: Some(CAR_MENU.into()), ..Default::default() })
 }
 
 pub fn default_build(tree: &mut Tree) -> NodeId {

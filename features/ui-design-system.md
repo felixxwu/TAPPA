@@ -5,7 +5,7 @@
 `crates/ui/src/text.rs` (font metrics and the icon atlas), `fonts/` (Jersey 10).
 
 **Tests:** `crates/ui/tests/ui.rs` (`theme_helpers_follow_the_house_rules`, `box_styles`,
-`text_quads_sit_on_whole_pixels`, `a_dimmed_node_fades_its_fill_and_its_shadow_without_stacking_layers`, …)
+`text_quads_sit_on_whole_pixels`, …)
 
 One place that defines how every menu, panel and button looks, so the UI reads as one
 consistent whole instead of a pile of one-off colour literals and font sizes. The look is a
@@ -13,12 +13,16 @@ retro arcade / terminal aesthetic.
 
 ## The look
 
+Every menu looks like part of one measuring instrument:
+
 - **Pixel-grid font** (Jersey 10), so it stays sharp on the game's low-res frame.
-- **Pure-black, sharp-cornered panels**: no rounded corners, no gradients, no blur.
-- **Crisp ink text with a hard drop shadow** (`DrawList::shadowed_text`, `SHADOW` offset by
-  `SHADOW_OFFSET`).
-- A **tight accent palette**: **green** = active / selected / positive, **gold** = money /
-  reward, **red** = danger / warning (`theme::Role`, `role_color`).
+- **Pure-black, sharp-cornered boxes with a thin outline** (`LINE`, `LINE_W`) and small corner marks (`CORNER`).
+  No rounded corners, gradients or drop shadows. The glow comes from the bloom ([rendering.md](rendering.md)).
+- **Light tags** (`Kind::Tag`): a panel's name in black on a light strip, with fading bars after it.
+- **Patterns, not solid slabs**: checkers, hatches and dotted lines. Each is a mode of `ui.wgsl`, so a pattern
+  costs one quad however many dots it has, and the whole UI stays one draw call.
+- A **tight accent palette**: **green** = active / selected / positive, **gold** = money / reward,
+  **red** = danger / warning (`theme::Role`, `role_color`).
 
 ## House rules
 
@@ -33,34 +37,26 @@ The widget builders on `Tree` bake these in, so a page gets them by using them:
    `MENU_ROW_H`, `BUTTON_MIN_W`).
 4. **Menu backgrounds are pure black**, buttons and panels alike (`theme::BLACK`,
    `panel_box`). Argue any exception here rather than adding it quietly.
-5. **Every opaque button and panel casts a hard down-right shadow** (below).
+5. **One selected style everywhere** (below).
+6. **Text is centred by its visible letters**, not by the font's line height: use `DrawList::text_in` or
+   `FontMetrics::centred_y` for text in a box.
 
-The HUD and touch controls are not menus but reuse the same palette and shadow
+The HUD and touch controls are not menus but reuse the same palette and boxes
 ([hud.md](hud.md), [mobile-controls.md](mobile-controls.md)).
 
-## Box styles and the drop shadow
+## Box styles
 
-A box is a `theme::BoxStyle`: fill, optional underline, margins, and whether it casts a
-shadow. The helpers:
+A box is a `theme::BoxStyle`: fill, `outline`, `corners` (the small corner marks), a coloured left `edge`,
+`underline` and margins. The helpers:
 
-- `panel_box(alpha, pad)`: black panel; `Node::panel_style` defaults to a shadowed one.
-- `btn_box` / `default_button_box(focused, disabled)`: the button faces. Focused is
-  `SURFACE_HOVER` with a green underline.
-- `mark_selected` / `mark_panel_focused`: the selected-row treatment, a green underline (3 px via `px()`) and
-  green text, with a 10 px margin.
-- `shadowed(box)`: turns the shadow on.
+- `panel_box(alpha, pad)`: black panel with an outline and corner marks.
+- `btn_box` / `default_button_box(focused, disabled)`: the button faces.
+- `mark_selected` / `mark_panel_focused`: the selected look.
 
-The shadow is hard and zero-blur, offset `shadow_offset()` (5 authored px) down-right in
-`CARD_SHADOW_COLOR` (20% black), the CSS equivalent of `box-shadow: 5px 5px 0
-rgba(0,0,0,0.2)`. `DrawList::style_box` draws only the L that pokes out from under the
-box, so a see-through box never shows a second layer of shadow behind itself.
+**Selected** is one look for buttons, rows and cards. Setting `underline` gives all of it: a green tint, a green
+underline with a light running along it (`DrawList::time`), and brackets standing just outside the box (`BRACKET_OUT`).
 
-**An invisible box casts no shadow.** `BoxStyle::casts_shadow` is false when the fill's
-alpha is 0. Otherwise a transparent panel would paint its whole offset rect as a large
-dark box. A new surface that must stay invisible gets this for free.
-
-A dimmed node (`Node::alpha`, e.g. an unfocused card) fades its fill and its shadow
-together.
+A dimmed node (`Node::alpha`, e.g. an unfocused card) fades all of its box together.
 
 ## UI scale
 
@@ -105,21 +101,32 @@ tools/bake_ui_palette.sh        # cargo run -p bake -- --ui-palette
 that, so running it twice never double-grades. Pure black stays black, and rendered content
 drawn into the UI (car previews) is not a palette entry and stays ungraded.
 
-There are exactly two backdrop dims: `PANEL_DIM` (a menu over a still-legible world, e.g.
-pause) and `MODAL_DIM` (a blocking modal; `pages::common` `frame_with` with `dim`). Use one of
-those for any new dimmer rather than picking a fresh alpha.
+There are exactly two backdrop dims: `PANEL_DIM` (every menu page over the world) and `MODAL_DIM` (behind a popup).
+Use one of those for any new dimmer rather than picking a fresh alpha.
 
-## A page's actions go in one bottom row
+**The world behind a menu is also softly blurred.** `Shell::softens_world` sets `Present::soft`, and the copy of the
+frame to the window reads 13 spread-out points instead of one (`fs_soft` in `bloom.wgsl`). It adds no pass, texture or
+draw call. The finish screen and the replay show the world clear, and the wrecked page only darkens it. With `bloom_strength = 0` there is
+only the darkening. The cost on a phone has not been measured.
 
-Every page built by `pages::common` (`card_page`, `list_page`) ends in a single centred action row
-(`Frame::actions`, spaced by `GAP`) below its panel. **Back leads it**, leftmost, and the
-page's own actions follow (`back_button`, the `spec.back` / `spec.actions` loop in
-`crates/game/src/pages/common.rs`). A row the player cannot take (an unaffordable
-purchase) is a disabled button, which navigation steps over
-(`crates/ui/src/nav.rs`), never a differently-coloured live row.
-Navigation itself: [menu-navigation.md](menu-navigation.md).
+## The shared frame
 
-The damage report and the ready screen use **action tiles** instead (`common::action_tile`, `TILE_W` x `TILE_H`, 300 x 128 frame px): a shadowed Button whose children are an icon (40 px, from the card icons) above the label at TITLE, which wraps to a second line in a narrow tile, with no subtext. `button_page` sets the row's `max_w` to n x `TILE_W` plus the gaps, so the tiles form a centred group of exactly `TILE_W` each at 1280 px and share the row's width when it is narrower. The leftmost enabled tile is the default (focused on open), as for every button row ([menu-navigation.md](menu-navigation.md)). The whole tile is the hit area, and `ui::layout` places a Button's children inside its margins. Other `button_page` screens (results, roadmap, gift, replay) and `back_button` callers are unchanged.
+`pages::common::frame` builds every menu page, so they all have the same parts:
+
+- **Top bar** (`TOP_BAR_H`): the title on the left with short notes after it. The money and fullscreen boxes sit centred
+  in it on the right (`hud::chrome::menu_corner`); the notes keep clear of them (`Tree::corner`).
+- **Strip** (`Kind::Strip`, `STRIP_H`): the run's stages as numbered blocks, on the screens between stages.
+- **Content** in tagged panels (`tagged_panel`) or rows (`Rows`, `scroll_list`).
+- **Bottom bar** (`BOTTOM_BAR_H`): `< Back` and anything else that leaves on the left, the way on at the far right.
+  A greyed button is skipped by navigation.
+
+Two kinds of page leave the bottom bar out. The damage report has two equal **choice cards** in its place (`choice_card`:
+icon, name, what you gain in green, what it costs in gold). The finish screen and the replay only have Continue at the
+bottom right, over the clear world.
+
+The screens between stages (`roadmap`, `ready`, `finish`, `results`, `damage`, `gift`) paint their panels themselves into
+`Page::area` through `RunPage::paint`, with the helpers in `pages/panels.rs`. Columns stack below
+`panels::THREE_COLUMNS_MIN_W`. Navigation: [menu-navigation.md](menu-navigation.md).
 
 ## Fonts
 

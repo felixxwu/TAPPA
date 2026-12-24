@@ -115,8 +115,12 @@ impl Hud {
 
     pub fn paint_dial(&self, r: [f32; 4], font: &FontMetrics, seconds: f32, out: &mut DrawList) {
         self.dial.paint([r[0], r[1]], r[2], font, seconds, out);
-        let w = font.width(&self.cooling_text, 1);
-        out.shadowed_text(font, &self.cooling_text, (r[0] + r[2] - w).round(), r[1] - font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
+        if !self.cooling_text.is_empty() {
+            let (w, h) = (font.width(&self.cooling_text, 1).ceil() + 16.0, 26.0);
+            let tag = Rect::new((r[0] + r[2] - w).round(), (r[1] - h - 4.0).round(), w, h);
+            out.style_box(tag, &ui::theme::panel_box(1.0, 0));
+            out.text_in(font, &self.cooling_text, tag, 1, ui::theme::RED);
+        }
     }
 
     pub fn update_health(&mut self, game: &Game, dt: f32) {

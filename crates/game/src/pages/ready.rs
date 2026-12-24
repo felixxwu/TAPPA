@@ -1,8 +1,8 @@
-//! The last screen before a stage: the car's garage parts on the left and this run's upgrades on the right, drawn either side of the orbiting car.
+//! The last screen before a stage: the car turning between its garage parts and this run's upgrades.
 
-use super::common::TILE_H;
-use super::roadmap::{ease, fade, faded_box};
-use ui::theme::{self, Color};
+use super::common::PANEL_GAP;
+use super::panels::{columns, ease, fade, panel, under_strip, THREE_COLUMNS_MIN_W};
+use ui::theme;
 use ui::{DrawList, FontMetrics, Rect};
 
 pub const TUNE: &str = "tune";
@@ -26,50 +26,36 @@ pub struct Upgrade {
 pub struct Ready {
     pub stage: usize,
     pub stages: usize,
+    pub car: String,
+    pub name: String,
+    pub perf: String,
     pub slots: Vec<Option<Part>>,
     pub upgrades: Vec<Upgrade>,
 }
 
-const SIDE: f32 = 24.0;
-const PANEL_W: f32 = 360.0;
-const PANEL_MIN_W: f32 = 290.0;
-const CAR_GAP: f32 = 170.0;
-const ICON: f32 = 40.0;
+const SLOT: f32 = 52.0;
 const ROW_H: f32 = 72.0;
 const PIP: f32 = 12.0;
 const PIP_STEP: f32 = 16.0;
+const TIGHT_MIN_H: f32 = 22.0;
 
 pub struct Layout {
-    pub title_y: f32,
+    pub strip: Rect,
     pub parts: Rect,
+    pub car: Option<Rect>,
     pub upgrades: Rect,
-    pub row_h: f32,
-    pub roomy: bool,
 }
 
-pub fn layout(m: &Ready, area: Rect, font: &FontMetrics) -> Layout {
-    let (pad, gap, line) = (theme::PANEL_PAD as f32, theme::GAP as f32, font.height(theme::BODY));
-    let title_y = (area.y + area.h * 0.05).round();
-    let top = title_y + font.height(theme::TITLE) + gap;
-    let bottom = area.bottom() - theme::PAGE_BOTTOM_MARGIN - TILE_H - 2.0 * gap;
-    let (parts_n, upgrades_n) = (m.slots.len().max(1), m.upgrades.len().max(1));
-    let height = |rows: usize, row_h: f32| (2.0 * pad + line + rows as f32 * row_h).round();
-    let side_w = ((area.w - 2.0 * SIDE - CAR_GAP) * 0.5).floor().min(PANEL_W);
-    let tight = line + theme::GAP_TIGHT as f32;
-    if side_w >= PANEL_MIN_W {
-        let rows = parts_n.max(upgrades_n);
-        let roomy = height(rows, ROW_H) <= bottom - top;
-        let row_h = if roomy { ROW_H } else { tight };
-        let h = height(rows, row_h);
-        let y = (top + (bottom - top - h) * 0.5).round();
-        let (left, right) = (area.x + SIDE, area.right() - SIDE - side_w);
-        return Layout { title_y, parts: Rect::new(left, y, side_w, h), upgrades: Rect::new(right, y, side_w, h), row_h, roomy };
+pub fn layout(m: &Ready, area: Rect) -> Layout {
+    let (strip, body) = under_strip(area);
+    if body.w >= THREE_COLUMNS_MIN_W {
+        let [parts, car, upgrades] = columns(body, [1.0; 3]);
+        return Layout { strip, parts, car: Some(car), upgrades };
     }
-    let w = (area.w - 2.0 * SIDE).min(PANEL_W).floor();
-    let x = (area.x + (area.w - w) * 0.5).round();
-    let parts = Rect::new(x, top, w, height(parts_n, tight));
-    let upgrades = Rect::new(x, parts.bottom() + gap, w, height(upgrades_n, tight));
-    Layout { title_y, parts, upgrades, row_h: tight, roomy: false }
+    let (a, b) = (m.slots.len().max(1) as f32 + 1.5, m.upgrades.len().max(1) as f32 + 1.5);
+    let h = body.h - PANEL_GAP;
+    let parts = Rect::new(body.x, body.y, body.w, (h * a / (a + b)).round());
+    Layout { strip, parts, car: None, upgrades: Rect::new(body.x, parts.bottom() + PANEL_GAP, body.w, h - parts.h) }
 }
 
 pub fn fit_change(change: &str, width: f32, font: &FontMetrics) -> String {
@@ -85,87 +71,87 @@ pub fn fit_change(change: &str, width: f32, font: &FontMetrics) -> String {
 }
 
 pub fn paint(m: &Ready, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
-    let lay = layout(m, area, font);
-    let k = ease(t, 0.0, 0.25);
-    let title = theme::caps(&format!("Ready for stage {} of {}", m.stage, m.stages));
-    out.shadowed_text(font, &title, (area.x + (area.w - font.width(&title, theme::TITLE)) * 0.5).round(), lay.title_y, theme::TITLE, fade(theme::GOLD, k));
-    paint_parts(m, t, k, &lay, font, out);
-    paint_upgrades(m, t, k, &lay, font, out);
-}
-
-fn paint_panel(r: Rect, heading: &str, k: f32, font: &FontMetrics, out: &mut DrawList) -> Rect {
-    let pad = theme::PANEL_PAD as f32;
-    faded_box(out, r, theme::panel_box(1.0, theme::PANEL_PAD), k);
-    let inner = Rect::new(r.x + pad, r.y + pad, r.w - 2.0 * pad, r.h - 2.0 * pad);
-    out.text(font, &theme::caps(heading), inner.x, inner.y, theme::BODY, fade(theme::INK_DIM, k));
-    Rect::new(inner.x, inner.y + font.height(theme::BODY), inner.w, inner.h - font.height(theme::BODY))
-}
-
-fn row(rows: Rect, i: usize, lay: &Layout, t: f32, out: &mut DrawList) -> (Rect, f32) {
-    let k = ease(t, 0.15 + i as f32 * 0.08, 0.25);
-    let r = Rect::new(rows.x, rows.y + i as f32 * lay.row_h, rows.w, lay.row_h);
-    if lay.roomy && i > 0 {
-        out.solid(Rect::new(r.x, r.y, r.w, 1.0), fade(theme::MUTED, k * 0.6));
+    let lay = layout(m, area);
+    out.strip(font, lay.strip, |i| if i + 1 < m.stage { 1.0 } else { 0.0 }, m.stages, Some(m.stage.saturating_sub(1)));
+    let rows = panel(out, font, lay.parts, "Fitted parts");
+    paint_parts(m, t, rows, font, out);
+    if let Some(r) = lay.car {
+        let inner = panel(out, font, r, "Your car");
+        super::panels::car(out, font, inner, &m.car, &m.name, &m.perf, t);
     }
-    (r, k)
+    let rows = panel(out, font, lay.upgrades, "This run");
+    paint_upgrades(m, t, rows, font, out);
 }
 
-fn icon_rect(r: Rect) -> Rect {
-    Rect::new(r.x, (r.y + (r.h - ICON) * 0.5).round(), ICON, ICON)
+struct Rows {
+    h: f32,
+    roomy: bool,
 }
 
-fn text_x(r: Rect, lay: &Layout) -> f32 {
-    if lay.roomy { r.x + ICON + theme::GAP as f32 } else { r.x }
+fn rows(r: Rect, n: usize) -> Rows {
+    let h = (r.h / n.max(1) as f32).floor();
+    if h >= ROW_H - 10.0 { Rows { h: h.min(ROW_H), roomy: true } } else { Rows { h: h.clamp(TIGHT_MIN_H, 40.0), roomy: false } }
 }
 
-fn paint_parts(m: &Ready, t: f32, k: f32, lay: &Layout, font: &FontMetrics, out: &mut DrawList) {
-    let rows = paint_panel(lay.parts, "Fitted parts", k, font, out);
+fn row(r: Rect, i: usize, h: f32, t: f32) -> (Rect, f32) {
+    (Rect::new(r.x, r.y + i as f32 * h, r.w, h), ease(t, 0.15 + i as f32 * 0.08, 0.25))
+}
+
+fn slot_rect(r: Rect) -> Rect {
+    Rect::new(r.x, (r.y + (r.h - SLOT) * 0.5).round(), SLOT, SLOT)
+}
+
+fn text_x(r: Rect, roomy: bool) -> f32 {
+    if roomy { r.x + SLOT + PANEL_GAP } else { r.x }
+}
+
+fn paint_parts(m: &Ready, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
+    let size = rows(area, m.slots.len());
     for (i, slot) in m.slots.iter().enumerate() {
-        let (r, k) = row(rows, i, lay, t, out);
-        let (name, color) = slot.as_ref().map_or(("Empty slot", theme::MUTED), |p| (p.name.as_str(), theme::INK));
-        if lay.roomy {
-            match slot {
-                Some(p) => out.icon(font, &p.icon, icon_rect(r), fade(theme::INK, k)),
-                None => outline(icon_rect(r), fade(theme::MUTED, k), out),
+        let (r, k) = row(area, i, size.h, t);
+        let (icon, name, color) = slot.as_ref().map_or(("", "Empty slot", theme::MUTED), |p| (p.icon.as_str(), p.name.as_str(), theme::INK));
+        out.faded(k, |out| {
+            if size.roomy {
+                out.slot(font, slot_rect(r), icon, theme::INK);
             }
-        }
-        let y = (r.y + (r.h - font.height(theme::BODY)) * 0.5).round();
-        out.text(font, &theme::caps(name), text_x(r, lay), y, theme::BODY, fade(color, k));
+            let x = text_x(r, size.roomy);
+            let lines = if size.roomy { font.wrap(&theme::caps(name), theme::BODY, r.right() - x) } else { vec![theme::caps(name)] };
+            let h = font.height(theme::BODY);
+            for (j, l) in lines.iter().take(2).enumerate() {
+                let y = r.y + (r.h - h * lines.len().min(2) as f32) * 0.5 + j as f32 * h;
+                out.text(font, l, x, font.centred_y(Rect::new(x, y, 1.0, h), theme::BODY), theme::BODY, color);
+            }
+        });
     }
 }
 
-fn paint_upgrades(m: &Ready, t: f32, k: f32, lay: &Layout, font: &FontMetrics, out: &mut DrawList) {
-    let rows = paint_panel(lay.upgrades, "This run", k, font, out);
+fn paint_upgrades(m: &Ready, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
     let line = font.height(theme::BODY);
     if m.upgrades.is_empty() {
-        let (r, k) = row(rows, 0, lay, t, out);
-        out.text(font, &theme::caps("No upgrades yet"), r.x, (r.y + (r.h - line) * 0.5).round(), theme::BODY, fade(theme::MUTED, k));
+        out.text(font, &theme::caps("No upgrades yet"), area.x, area.y + 4.0, theme::BODY, fade(theme::MUTED, ease(t, 0.15, 0.25)));
     }
+    let size = rows(area, m.upgrades.len());
     for (i, u) in m.upgrades.iter().enumerate() {
-        let (r, k) = row(rows, i, lay, t, out);
-        let x = text_x(r, lay);
-        let change = if lay.roomy { fit_change(&u.change, r.right() - x, font) } else { String::new() };
+        let (r, k) = row(area, i, size.h, t);
+        let x = text_x(r, size.roomy);
+        let change = if size.roomy { fit_change(&u.change, r.right() - x, font) } else { String::new() };
         let block = if change.is_empty() { line } else { 2.0 * line + theme::LINE_SPACING };
         let y = (r.y + (r.h - block) * 0.5).round();
-        if lay.roomy {
-            out.icon(font, &u.icon, icon_rect(r), fade(theme::INK, k));
-        }
-        out.text(font, &theme::caps(&u.name), x, y, theme::BODY, fade(theme::INK, k));
-        out.text(font, &theme::caps(&change), x, y + line + theme::LINE_SPACING, theme::BODY, fade(theme::GREEN, k));
-        let left = r.right() - u.top as f32 * PIP_STEP + PIP_STEP - PIP;
-        for p in 0..u.top {
-            let pip = Rect::new(left + p as f32 * PIP_STEP, (y + (line - PIP) * 0.5).round(), PIP, PIP);
-            if p < u.level {
-                out.solid(pip, fade(theme::GREEN, k));
-            } else {
-                outline(pip, fade(theme::MUTED, k), out);
+        out.faded(k, |out| {
+            if size.roomy {
+                out.icon(font, &u.icon, slot_rect(r), theme::INK);
             }
-        }
-    }
-}
-
-fn outline(r: Rect, c: Color, out: &mut DrawList) {
-    for side in [Rect::new(r.x, r.y, r.w, 1.0), Rect::new(r.x, r.bottom() - 1.0, r.w, 1.0), Rect::new(r.x, r.y + 1.0, 1.0, r.h - 2.0), Rect::new(r.right() - 1.0, r.y + 1.0, 1.0, r.h - 2.0)] {
-        out.solid(side, c);
+            out.text(font, &theme::caps(&u.name), x, y, theme::BODY, theme::INK);
+            out.text(font, &theme::caps(&change), x, y + line + theme::LINE_SPACING, theme::BODY, theme::GREEN);
+            let left = r.right() - u.top as f32 * PIP_STEP + PIP_STEP - PIP;
+            for p in 0..u.top {
+                let pip = Rect::new(left + p as f32 * PIP_STEP, (y + (line - PIP) * 0.5).round(), PIP, PIP);
+                if p < u.level {
+                    out.solid(pip, theme::GREEN);
+                } else {
+                    out.outline(pip, 1.0, theme::MUTED);
+                }
+            }
+        });
     }
 }

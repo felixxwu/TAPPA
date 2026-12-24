@@ -188,7 +188,7 @@ impl Menus {
     }
 
     fn show(&mut self, focus: Option<&str>) {
-        self.tree = Tree::new();
+        self.tree = Tree { corner: self.tree.corner, ..Tree::new() };
         self.release_pointer();
         let page = match self.view {
             View::Pause => pause::build(&mut self.tree, &self.pause_model, &self.pause.return_card),
@@ -615,24 +615,10 @@ impl Menus {
         })
     }
 
-    pub fn results(&self) -> Option<&super::results::Results> {
-        self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.results.as_ref())
-    }
-
-    pub fn gift(&self) -> Option<&super::gift::Gift> {
-        self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.gift.as_ref())
-    }
-
-    pub fn roadmap(&self) -> Option<&super::roadmap::Roadmap> {
-        self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.roadmap.as_ref())
-    }
-
-    pub fn damage(&self) -> Option<&super::damage::DamageReport> {
-        self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.damage.as_ref())
-    }
-
-    pub fn ready(&self) -> Option<&super::ready::Ready> {
-        self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.ready.as_ref())
+    pub fn painted(&self) -> Option<(&super::run::RunPage, Rect)> {
+        let page = self.run_page.as_ref().filter(|p| self.run_up() && p.painted())?;
+        let area = self.page.as_ref()?.area?;
+        Some((page, self.tree.n(area).rect))
     }
 
     pub fn replay_up(&self) -> bool {

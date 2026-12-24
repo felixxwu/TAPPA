@@ -3,7 +3,7 @@
 pub type Color = [f32; 4];
 
 pub const BLACK: Color = [0.0, 0.0, 0.0, 1.0];
-pub const PANEL_DIM: Color = [0.0, 0.0, 0.0, 0.6];
+pub const PANEL_DIM: Color = [0.0, 0.0, 0.0, 0.7];
 pub const MODAL_DIM: Color = [0.0, 0.0, 0.0, 0.7];
 pub const SURFACE_HOVER: Color = [0.0904, 0.1174, 0.0849, 1.0];
 pub const INK: Color = [0.9643, 0.9752, 0.8862, 1.0];
@@ -13,9 +13,9 @@ pub const GOLD: Color = [0.9981, 0.8160, 0.1639, 1.0];
 pub const MONEY: Color = GOLD;
 pub const ACCENT: Color = [0.45, 0.78, 1.0, 1.0];
 pub const RED: Color = [0.8824, 0.2685, 0.2101, 1.0];
-pub const MUTED: Color = [0.6016, 0.6664, 0.5261, 0.55];
+pub const MUTED: Color = [0.6016, 0.6664, 0.5261, 0.9];
 pub const SHADOW: Color = [0.0, 0.0, 0.0, 0.95];
-pub const CARD_SHADOW_COLOR: Color = [0.0, 0.0, 0.0, 0.2];
+pub const LINE: Color = [0.2465, 0.2690, 0.2112, 1.0];
 
 pub const UI_SCALE: f32 = 720.0 / 400.0;
 pub const FONT_SIZE: i32 = (10.0 * UI_SCALE + 0.5) as i32;
@@ -27,7 +27,10 @@ pub const GAP_TIGHT: i32 = (6.0 * UI_SCALE + 0.5) as i32;
 pub const GAP: i32 = (10.0 * UI_SCALE + 0.5) as i32;
 pub const PAGE_BOTTOM_MARGIN: f32 = 48.0;
 pub const SHADOW_OFFSET: i32 = (2.0 * UI_SCALE + 0.5) as i32;
-const CARD_SHADOW_AUTHORED: f32 = 5.0;
+pub const LINE_W: f32 = 2.0;
+pub const HIGHLIGHT_LINE: f32 = 4.0;
+pub const BRACKET_OUT: f32 = 4.0;
+pub const CORNER: f32 = 10.0;
 
 pub const LINE_SPACING: f32 = 3.0;
 
@@ -70,70 +73,49 @@ pub fn role_color(role: Role) -> Color {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoxStyle {
     pub bg: Color,
+    pub outline: Option<Color>,
+    pub corners: Option<Color>,
+    pub edge: Option<Color>,
     pub underline: Option<(f32, Color)>,
     pub margin: [f32; 4],
-    pub shadow: bool,
 }
 
 impl BoxStyle {
-    pub const EMPTY: BoxStyle = BoxStyle { bg: [0.0; 4], underline: None, margin: [0.0; 4], shadow: false };
-
-    pub fn casts_shadow(&self) -> bool {
-        self.shadow && self.bg[3] > 0.0
-    }
+    pub const EMPTY: BoxStyle = BoxStyle { bg: [0.0; 4], outline: None, corners: None, edge: None, underline: None, margin: [0.0; 4] };
 
     pub fn min_size(&self) -> [f32; 2] {
         [self.margin[0] + self.margin[2], self.margin[1] + self.margin[3]]
     }
 }
 
-pub fn shadow_offset() -> f32 {
-    px(CARD_SHADOW_AUTHORED) as f32
-}
-
-pub fn shadowed(b: BoxStyle) -> BoxStyle {
-    BoxStyle { shadow: true, ..b }
+fn boxed(bg: Color, selected: bool, margin: [f32; 4]) -> BoxStyle {
+    BoxStyle { bg, outline: (bg[3] > 0.0).then_some(LINE), underline: selected.then_some((HIGHLIGHT_LINE, GREEN)), margin, ..BoxStyle::EMPTY }
 }
 
 pub fn btn_box(bg: Color, selected: bool) -> BoxStyle {
-    BoxStyle {
-        bg,
-        underline: selected.then(|| (px(3.0) as f32, GREEN)),
-        margin: [px(14.0) as f32, px(4.0) as f32, px(14.0) as f32, px(4.0) as f32],
-        shadow: false,
-    }
+    boxed(bg, selected, [px(14.0) as f32, px(4.0) as f32, px(14.0) as f32, px(4.0) as f32])
+}
+
+pub fn main_button_box(focused: bool) -> BoxStyle {
+    BoxStyle { bg: GREEN, outline: None, ..btn_box(GREEN, focused) }
 }
 
 pub fn panel_box(alpha: f32, pad: i32) -> BoxStyle {
-    BoxStyle { bg: [0.0, 0.0, 0.0, alpha], underline: None, margin: [pad as f32; 4], shadow: false }
+    BoxStyle { corners: (alpha > 0.0).then_some(MUTED), ..boxed([0.0, 0.0, 0.0, alpha], false, [pad as f32; 4]) }
 }
 
 pub fn mark_selected(selected: bool) -> (BoxStyle, Color) {
-    let b = BoxStyle {
-        bg: if selected { SURFACE_HOVER } else { BLACK },
-        underline: selected.then_some((px(3.0) as f32, GREEN)),
-        margin: [px(10.0) as f32; 4],
-        shadow: false,
-    };
-    (shadowed(b), if selected { GREEN } else { INK })
+    (boxed(BLACK, selected, [px(10.0) as f32; 4]), if selected { GREEN } else { INK })
 }
 
 pub fn mark_panel_focused(focused: bool, pad: i32) -> BoxStyle {
-    let b = BoxStyle {
-        bg: if focused { SURFACE_HOVER } else { BLACK },
-        underline: focused.then_some((3.0, GREEN)),
-        margin: [pad as f32; 4],
-        shadow: false,
-    };
-    shadowed(b)
+    boxed(BLACK, focused, [pad as f32; 4])
+}
+
+pub fn row_box(focused: bool, margin: [f32; 4]) -> BoxStyle {
+    BoxStyle { edge: Some(if focused { GREEN } else { LINE }), ..boxed(BLACK, focused, margin) }
 }
 
 pub fn default_button_box(focused: bool, disabled: bool) -> BoxStyle {
-    shadowed(if disabled {
-        btn_box([0.03, 0.03, 0.03, 0.9], false)
-    } else if focused {
-        btn_box(SURFACE_HOVER, true)
-    } else {
-        btn_box(BLACK, false)
-    })
+    btn_box(BLACK, focused && !disabled)
 }

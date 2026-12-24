@@ -2,7 +2,6 @@
 
 use super::common::Entry;
 use super::run::RunPage;
-use ui::theme::Role;
 use ui::{NodeId, Tree};
 
 pub const ALPHABET: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -39,13 +38,8 @@ pub fn first_gap(code: &str) -> Option<usize> {
     slots(code).iter().position(Option::is_none)
 }
 
-pub fn shown(code: &str, cursor: usize) -> String {
-    let s = slots(code);
-    let cell = |i: usize, c: Option<char>| {
-        let c = c.unwrap_or('_');
-        if i == cursor { format!("[{c}]") } else { c.to_string() }
-    };
-    s.iter().enumerate().map(|(i, c)| cell(i, *c)).collect::<Vec<_>>().join(" ")
+pub fn cells(code: &str, cursor: usize) -> Vec<(String, bool)> {
+    slots(code).iter().enumerate().map(|(i, c)| (c.map_or(String::new(), String::from), i == cursor)).collect()
 }
 
 pub fn keypad() -> Vec<Vec<Entry>> {
@@ -60,14 +54,15 @@ pub fn keypad() -> Vec<Vec<Entry>> {
 }
 
 pub fn page(code: &str, cursor: usize) -> RunPage {
+    let join = Entry::new("join", "Join").main();
     RunPage {
         id: "JoinCode".into(),
         title: "Join a lobby".into(),
         header: vec!["Type the room code your friend sees".into()],
-        entries: vec![Entry::new("code", "Room code").value(&shown(code, cursor), Role::Gold)],
+        cells: cells(code, cursor),
         keypad: keypad(),
         list: true,
-        footer: vec![Entry::new("join", "Join"), Entry::new("back", "Back")],
+        footer: vec![Entry::new("back", "< Back"), if complete(code).is_some() { join } else { join.greyed() }],
         back_key: Some("back".into()),
         ..Default::default()
     }
@@ -104,7 +99,9 @@ mod tests {
 
     #[test]
     fn the_cursor_slot_is_marked() {
-        assert_eq!(shown("KA  ", 2), "K A [_] _");
+        let cells = cells("KA  ", 2);
+        assert_eq!(cells.iter().position(|c| c.1), Some(2));
+        assert_eq!(cells.iter().map(|c| c.0.as_str()).collect::<Vec<_>>(), ["K", "A", "", ""]);
     }
 
     #[test]

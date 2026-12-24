@@ -12,11 +12,17 @@ pub struct Action {
     pub label: String,
     pub key: String,
     pub disabled: bool,
+    pub danger: bool,
 }
 
 impl Action {
     pub fn new(label: &str, key: &str) -> Action {
-        Action { label: label.into(), key: key.into(), disabled: false }
+        Action { label: label.into(), key: key.into(), disabled: false, danger: false }
+    }
+
+    pub fn danger(mut self) -> Action {
+        self.danger = true;
+        self
     }
 }
 
@@ -30,9 +36,9 @@ pub struct ConfirmSpec {
     pub back_index: i32,
 }
 
-pub const PANEL_WIDTH: f32 = 280.0 * theme::UI_SCALE;
-const POPUP_PAD: f32 = 20.0;
-const VALUE_W: f32 = 90.0;
+pub const PANEL_WIDTH: f32 = 632.0;
+const POPUP_PAD: f32 = 24.0;
+const VALUE_W: f32 = 110.0;
 
 pub fn open(tree: &mut Tree, spec: &ConfirmSpec, allow_stack: bool) -> Option<Page> {
     if !allow_stack && tree.modal_open().is_some() {
@@ -51,7 +57,7 @@ pub fn build(tree: &mut Tree, spec: &ConfirmSpec) -> Page {
     tree.full_rect(center);
     tree.m(center).shrink_w = true;
     let panel = tree.add(Some(center), Kind::Panel);
-    tree.m(panel).style = Some(theme::shadowed(theme::panel_box(1.0, POPUP_PAD as i32)));
+    tree.m(panel).style = Some(theme::panel_box(1.0, POPUP_PAD as i32));
     let v = tree.add(Some(panel), Kind::VBox { sep: theme::GAP as f32 });
     tree.m(v).min[0] = PANEL_WIDTH;
     tree.m(v).shrink_w = true;
@@ -67,8 +73,9 @@ pub fn build(tree: &mut Tree, spec: &ConfirmSpec) -> Page {
         let table = tree.add(Some(v), Kind::VBox { sep: 2.0 });
         for s in &spec.stats {
             let line = tree.add(Some(table), Kind::HBox { sep: theme::GAP as f32 });
-            let name = tree.label(line, &s.name, Role::Dim);
-            tree.m(name).h_expand = true;
+            let left = tree.add(Some(line), Kind::Flow { sep: 0.0, dots: true, clear_corner: false });
+            tree.m(left).h_expand = true;
+            tree.label(left, &s.name, Role::Muted);
             let before = tree.label(line, &s.before, if s.before.starts_with("PI ") { Role::Accent } else { Role::Ink });
             tree.m(before).min[0] = VALUE_W;
             let role = match s.better {
@@ -76,7 +83,8 @@ pub fn build(tree: &mut Tree, spec: &ConfirmSpec) -> Page {
                 Some(false) => Role::Red,
                 None => Role::Dim,
             };
-            tree.label(line, "->", Role::Dim);
+            let arrow = tree.add(Some(line), Kind::Chevron);
+            tree.m(arrow).color = theme::role_color(if s.better.is_some() { role } else { Role::Muted });
             let after = tree.label(line, &s.after, role);
             tree.m(after).min[0] = VALUE_W;
         }
@@ -91,6 +99,9 @@ pub fn build(tree: &mut Tree, spec: &ConfirmSpec) -> Page {
         tree.m(b).wrap_text = true;
         if let Kind::Button { disabled, .. } = &mut tree.m(b).kind {
             *disabled = a.disabled;
+        }
+        if a.danger {
+            tree.m(b).color = theme::RED;
         }
         page.key(b, &a.key);
         buttons.push(b);
@@ -117,7 +128,8 @@ pub fn wipe_progress(body: &str) -> ConfirmSpec {
     ConfirmSpec {
         title: "Wipe all progress?".into(),
         body: body.into(),
-        stats: Vec::new(),        actions: vec![Action::new("Cancel", "cancel"), Action::new("Wipe everything", "wipe")],
+        stats: Vec::new(),
+        actions: vec![Action::new("Cancel", "cancel"), Action::new("Wipe everything", "wipe").danger()],
         default_index: 0,
         back_index: 0,
     }

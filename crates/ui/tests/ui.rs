@@ -143,7 +143,7 @@ fn scroll_container_clips_and_clamps() {
     let mut d = DrawList::default();
     paint(&t, root, &font(), &mut d);
     assert!(!d.quads.is_empty());
-    assert!(d.quads.iter().all(|q| q.rect[1] >= 0.0 && q.rect[1] + q.rect[3] <= 100.0 + theme::shadow_offset()));
+    assert!(d.quads.iter().all(|q| q.rect[1] >= 0.0 && q.rect[1] + q.rect[3] <= 100.0 + theme::BRACKET_OUT));
 }
 
 #[test]
@@ -196,16 +196,80 @@ fn theme_helpers_follow_the_house_rules() {
 #[test]
 fn box_styles() {
     let (sel, color) = theme::mark_selected(true);
-    assert_eq!(sel.underline, Some((theme::px(3.0) as f32, theme::GREEN)));
+    assert_eq!(sel.underline, Some((theme::HIGHLIGHT_LINE, theme::GREEN)));
     assert_eq!(color, theme::GREEN);
     assert_eq!(theme::mark_selected(false).0.underline, None);
-    let p = theme::panel_box(0.9, 18);
-    assert_eq!(p.bg, [0.0, 0.0, 0.0, 0.9]);
-    assert_eq!(p.margin, [18.0; 4]);
-    assert!(theme::shadowed(theme::panel_box(1.0, 4)).casts_shadow());
-    assert!(!theme::shadowed(theme::panel_box(0.0, 4)).casts_shadow(), "a transparent box casts nothing");
-    assert!(!theme::BoxStyle::EMPTY.casts_shadow());
-    assert_eq!(theme::shadowed(theme::panel_box(0.0, 4)).margin, theme::panel_box(0.0, 4).margin);
+    let p = theme::panel_box(1.0, 18);
+    assert_eq!((p.bg, p.outline, p.margin), (theme::BLACK, Some(theme::LINE), [18.0; 4]));
+    assert_eq!(theme::panel_box(0.0, 18).outline, None, "an invisible box has no outline either");
+}
+
+fn styled(b: theme::BoxStyle, time: f32) -> DrawList {
+    let mut d = DrawList::default();
+    d.time = time;
+    d.style_box(Rect::new(100.0, 100.0, 200.0, 60.0), &b);
+    d
+}
+
+fn bounds(d: &DrawList) -> [f32; 4] {
+    d.quads.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, q| [b[0].min(q.rect[0]), b[1].min(q.rect[1]), b[2].max(q.rect[0] + q.rect[2]), b[3].max(q.rect[1] + q.rect[3])])
+}
+
+#[test]
+fn a_plain_box_stays_inside_its_rect_and_a_selected_one_gets_brackets_just_outside() {
+    assert_eq!(bounds(&styled(theme::default_button_box(false, false), 0.0)), [100.0, 100.0, 300.0, 160.0]);
+    let o = theme::BRACKET_OUT;
+    for t in [0.0, 0.4, 1.7] {
+        assert_eq!(bounds(&styled(theme::default_button_box(true, false), t)), [100.0 - o, 100.0 - o, 300.0 + o, 160.0 + o]);
+    }
+}
+
+#[test]
+fn the_highlight_moves_with_time() {
+    let b = theme::default_button_box(true, false);
+    assert_ne!(styled(b, 0.0).quads, styled(b, 0.4).quads);
+    let plain = theme::default_button_box(false, false);
+    assert_eq!(styled(plain, 0.0).quads, styled(plain, 0.4).quads);
+}
+
+#[test]
+fn a_pattern_is_one_quad_however_large_and_its_fade_survives_clipping() {
+    let mut d = DrawList::default();
+    d.checker(Rect::new(0.0, 0.0, 1000.0, 500.0), theme::GREEN, [1.0, 0.0]);
+    d.dotted(Rect::new(0.0, 0.0, 1000.0, 2.0), theme::MUTED);
+    d.hatch(Rect::new(0.0, 0.0, 50.0, 50.0), theme::MUTED);
+    assert_eq!(d.quads.len(), 3);
+    d.quads.clear();
+    d.clipped(Rect::new(500.0, 0.0, 500.0, 500.0), |d| d.checker(Rect::new(0.0, 0.0, 1000.0, 500.0), theme::GREEN, [1.0, 0.0]));
+    assert_eq!(d.quads[0].uv[2..], [0.5, 0.0]);
+}
+
+#[test]
+fn text_is_centred_by_its_visible_letters() {
+    let real = assets::testing::repo_file("build/neutral/fonts/Jersey10.ttf.tapn").map(|b| ui::FontMetrics::from_font(&assets::font::Font::load(&b).unwrap()).unwrap());
+    for f in [Some(font()), real].into_iter().flatten() {
+        for (text, mult) in [("BACK", 1), ("STAGE 3", 2), ("UPGRADE CAR", 1), ("3.42 S", 4)] {
+            let r = Rect::new(40.0, 40.0, 331.0, 87.0);
+            let mut d = DrawList::default();
+            d.text_in(&f, text, r, mult, theme::INK);
+            let b = bounds(&d);
+            let (left, right, top, bottom) = (b[0] - r.x, r.right() - b[2], b[1] - r.y, r.bottom() - b[3]);
+            assert!((left - right).abs() <= 1.0 && (top - bottom).abs() <= 1.0, "{text} x{mult}: {left} {right} {top} {bottom}");
+        }
+    }
+}
+
+#[test]
+fn a_tag_is_dark_text_on_a_light_box_with_an_optional_fading_tail() {
+    let mut d = DrawList::default();
+    let r = d.tag(&font(), "Route", 10.0, 20.0, theme::INK, false);
+    assert_eq!(d.quads[0].rect, [r.x, r.y, r.w, r.h]);
+    assert_eq!(d.quads[0].color, theme::INK);
+    assert!(d.quads[1..].iter().all(|q| q.color == theme::BLACK));
+    let plain = d.quads.len();
+    d.quads.clear();
+    assert_eq!(d.tag(&font(), "Route", 10.0, 20.0, theme::INK, true), r);
+    assert_eq!(d.quads.len(), plain + 4);
 }
 
 #[test]
@@ -603,25 +667,23 @@ fn first_focusable_skips_dying_hidden_and_disabled() {
 }
 
 #[test]
-fn a_dimmed_node_fades_its_fill_and_its_shadow_without_stacking_layers() {
+fn a_dimmed_node_fades_everything_it_draws() {
     let mut t = Tree::new();
     let root = page(&mut t);
     let p = t.add(Some(root), Kind::Panel);
     t.m(p).min = [60.0, 60.0];
     t.m(p).h_align = Align::Begin;
     t.m(p).v_align = Align::Begin;
-    t.m(p).alpha = 0.5;
-    t.layout(root, Rect::new(0.0, 0.0, 200.0, 100.0), &font());
-    let mut d = DrawList::default();
-    paint(&t, root, &font(), &mut d);
-    let fill = d.quads.iter().find(|q| q.rect == [0.0, 0.0, 60.0, 60.0]).expect("the panel fill");
-    assert_eq!(fill.color[3], 0.5);
-    let shadows: Vec<_> = d.quads.iter().filter(|q| q.color == [0.0, 0.0, 0.0, theme::CARD_SHADOW_COLOR[3] * 0.5]).collect();
-    assert_eq!(shadows.len(), 2, "the right and bottom strips");
-    for s in shadows {
-        let overlaps = s.rect[0] < 60.0 && s.rect[0] + s.rect[2] > 0.0 && s.rect[1] < 60.0 && s.rect[1] + s.rect[3] > 0.0;
-        assert!(!overlaps, "a shadow strip never sits behind its own box");
-    }
+    let draw = |t: &mut Tree, alpha: f32| {
+        t.m(p).alpha = alpha;
+        t.layout(root, Rect::new(0.0, 0.0, 200.0, 100.0), &font());
+        let mut d = DrawList::default();
+        paint(t, root, &font(), &mut d);
+        d.quads
+    };
+    let (full, half) = (draw(&mut t, 1.0), draw(&mut t, 0.5));
+    assert!(!full.is_empty() && full.len() == half.len());
+    assert!(full.iter().zip(&half).all(|(f, h)| h.color[3] == f.color[3] * 0.5));
 }
 
 #[test]
@@ -872,3 +934,60 @@ fn a_button_is_never_narrower_than_the_children_it_holds() {
     assert!(t.n(b).rect.w >= lw + m[0] + m[2], "button {:?} is narrower than its label {lw}", t.n(b).rect);
 }
 
+
+fn label(t: &mut Tree, parent: NodeId, text: &str) -> NodeId {
+    t.label(parent, text, Role::Ink)
+}
+
+#[test]
+fn a_flow_puts_what_does_not_fit_on_the_next_line() {
+    let mut t = Tree::new();
+    let root = t.add(None, Kind::VBox { sep: 0.0 });
+    let flow = t.add(Some(root), Kind::Flow { sep: 10.0, dots: false, clear_corner: false });
+    let (a, b) = (label(&mut t, flow, "Weight"), label(&mut t, flow, "A longer note"));
+    for (w, one_line) in [(400.0, true), (150.0, false)] {
+        for _ in 0..3 {
+            t.layout(root, Rect::new(0.0, 0.0, w, 200.0), &font());
+        }
+        assert_eq!(t.n(a).rect.y == t.n(b).rect.y, one_line, "at {w}");
+        assert!(t.n(b).rect.right() <= w && t.n(b).rect.bottom() <= t.n(flow).rect.bottom());
+    }
+}
+
+#[test]
+fn a_title_stays_clear_of_the_money_and_drops_below_it_when_narrow() {
+    let mut t = Tree::new();
+    t.corner = [200.0, 50.0];
+    let root = t.add(None, Kind::VBox { sep: 0.0 });
+    let flow = t.add(Some(root), Kind::Flow { sep: 10.0, dots: false, clear_corner: true });
+    let title = label(&mut t, flow, "A title that is quite long");
+    for w in [1280.0, 700.0, 400.0] {
+        for _ in 0..3 {
+            t.layout(root, Rect::new(0.0, 0.0, w, 300.0), &font());
+        }
+        let r = t.n(title).rect;
+        assert!(r.right() <= w - 200.0 || r.y >= 50.0, "{r:?} at {w}");
+        assert!(r.right() <= w);
+    }
+}
+
+#[test]
+fn a_split_sits_side_by_side_until_it_is_too_narrow() {
+    let mut t = Tree::new();
+    let root = t.add(None, Kind::VBox { sep: 0.0 });
+    let split = t.add(Some(root), Kind::Split { sep: 16.0, stack_below: 500.0 });
+    t.m(split).v_expand = true;
+    let kids: Vec<_> = (0..2).map(|_| t.add(Some(split), Kind::Panel)).collect();
+    for &k in &kids {
+        t.m(k).h_expand = true;
+        t.m(k).v_expand = true;
+    }
+    for (w, beside) in [(800.0, true), (400.0, false)] {
+        for _ in 0..3 {
+            t.layout(root, Rect::new(0.0, 0.0, w, 300.0), &font());
+        }
+        let (a, b) = (t.n(kids[0]).rect, t.n(kids[1]).rect);
+        assert_eq!(a.y == b.y, beside);
+        assert!(a.intersect(&b).w * a.intersect(&b).h == 0.0);
+    }
+}

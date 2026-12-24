@@ -31,9 +31,9 @@ them together with the minimap, as one band, so the two always stay level
 |---------|----------|--------------------|
 | `rpm`, `scale_rpm`, `redline_rpm` | 270° scale, needle, red zone | `engine.rpm()`; `dial::scale_for(redline_rpm)` (the next whole thousand at least 1000 rpm past the redline); the engine config's `redline_rpm` |
 | `gear_text` | big digit in the centre | `hud::gear_text(engine.gear)`: `R`, `N` or the number |
-| `speed_mph` | small `N mph` under the gear; the number is right-aligned to a fixed edge so `mph` never moves | car velocity length × 2.237 |
+| `speed_mph` | small `N MPH` under the gear; the number is right-aligned to a fixed edge so `mph` never moves | car velocity length × 2.237 |
 | `hp`, `hp_color` | the segmented **rim**; segments go dark as HP drops | `Hud::update_health` → `Hud::update_damage`: `hp / max_hp`, hue-graded green → red via `gauge_color`, alpha-pulsed below `hud_low_hp_warn_frac`. `-1` when `hud_hp_enabled` is off |
-| `temp`, `overheating` | the **face** glows red from the rim inward above half temperature; "x1000" becomes a blinking **HOT** while overheating | `Hud::update_temp`: `Damage::temp_fraction` / `is_overheating`. `-1` when the damage model has no `thermal` |
+| `temp`, `overheating` | the **face** glows red from the rim inward above half temperature; "X1000" becomes a blinking **HOT** while overheating | `Hud::update_temp`: `Damage::temp_fraction` / `is_overheating`. `-1` when the damage model has no `thermal` |
 | `boost` | arc in the empty bottom quarter, labelled BOOST | `engine.boost_reading()` (the larger of turbo and supercharger, see [forced-induction.md](forced-induction.md)); `-1` unless `has_forced_induction()` |
 | `nitrous`, `nitrous_on` | ring of 10 violet pips round the gear; lit pips grow while firing | `engine.nitrous_fraction()`, `engine.nitrous_delivering`; `-1` unless `has_nitrous()` |
 | `abs` | small ABS icon (ringed dot between two brackets, the standard dashboard symbol) at the dial's lower right: amber while any wheel's ABS is releasing, dark otherwise; hidden when `abs_enabled` is off | `Drivetrain::abs_light()` (`None` without ABS) |
@@ -46,9 +46,9 @@ watched player's target delta are drawn on that player's stage clock.
 
 Boost and nitrous colours are fixed hues from the same `gauge_color` family as the health
 grade (`BOOST_HUE`, `NITROUS_HUE`), kept far apart because both can show at once. Text is
-Jersey 10 at `FONT_SIZE` (the gear at 3×) on whole pixels with the house shadow.
+Jersey 10 at `FONT_SIZE` (the gear at 3×) on whole pixels.
 
-`Hud::cooling_text` sits right-aligned just above the dial once the cooling breaks:
+`Hud::cooling_text` sits in a box, right-aligned just above the dial once the cooling breaks:
 "RADIATOR DAMAGED", or "OVERHEATING — REACH A CHECKPOINT" past the threshold.
 
 ## Impact flash
@@ -68,26 +68,31 @@ moves down below the stack when the two would meet (look check `--ui-shot=hud_to
 (`Game::run_hud` returns `None`), and so is the own car's off-road countdown, which a wreck
 hides too (`Game::off_road_hud`). The gap
 (`hud/gap.rs` `paint`; look check `--ui-shot=hud_ahead` / `hud_behind`) is the seconds in a black box with a
-bar out of each side: green to the right when ahead, red to the left when behind, full at `gap::FULL_S`,
+bar out of each side, ticked every second: green checks to the right when ahead, red to the left when behind, full at `gap::FULL_S`,
 over an "Ahead of the ghost" / "Behind the ghost" caption. The pause and fullscreen
 buttons sit top-right (`chrome::paint_pause_button`, `fullscreen_button`).
 
 The minimap (bottom-left) turns with the camera (`LiveHud::paint_minimap_image`) and only its
 car arrow follows the car (`minimap::on_map`), so a drift swings the arrow. During a stage
-the distance left is a small black box at the bottom middle of the minimap
+the distance left is a light tag at the bottom middle of the minimap
 (`chrome::paint_minimap_readout`, `distance_text`); stunt messages sit just above the
 minimap (`chrome::paint_stunt`). `banner.rs` draws the "State sent" / "Photo saved" band.
 
 Except during a run (`Game::can_open_map`), M / Select or the pause menu's Map row replaces the HUD with the full-screen map
 (`LiveHud::paint_map`; [rust-game.md](rust-game.md)): the level picture at screen resolution
 with margins, the car arrow, the teleport target ring on the nearest road point, a pointer
-dot or centre crosshair, and the bottom-left `< Back` button. The game pauses and touch
+dot or centre crosshair, and the menus' top and bottom bars (`chrome::paint_map_frame`) with a tip, the fullscreen button and `< Back`. A press on
+a bar never teleports (`chrome::on_map_bars`). Look check: `--ui-shot=map`. The game pauses and touch
 controls are hidden while it is up.
+
+Both maps are painted by `hud/minimap_paint.rs` in the menus' look: near-black ground, trees as green dots
+(`Picture::dotted_disc`), pale dirt roads, grey tarmac and gold building outlines. The minimap has a thin light ring.
 
 ## Money (menus only)
 
 While a menu is open, `paint_menu_corner` draws the money (`chrome::paint_money`), the run
-level and, in a lobby, the room code and player count as boxes left of the pause button.
+level and, in a lobby, the room code and player count as boxes left of the fullscreen button, centred in the menu's top bar
+(`chrome::menu_corner`).
 
 ## H debug readouts
 

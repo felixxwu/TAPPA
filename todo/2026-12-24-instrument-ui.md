@@ -1,6 +1,6 @@
 # Restyle every menu on one shared frame ("instrument" look)
 
-**Status:** 2026-12-24. Design agreed with the user, who asked to save it and build it later. Nothing is built.
+**Status:** 2026-12-24. Built, every step below. Not measured: what the background blur costs on a phone.
 
 **Depends on:** nothing. The glow it relies on is already in the game (`features/rendering.md`, "Bloom").
 
@@ -165,7 +165,7 @@ Each step leaves the game playable and has its tests written first.
 3. The screens between stages: strip, briefing with route, ready, cleared, results.
 4. Damage report on the car.
 5. Repaint the map, rev counter and ghost gap.
-6. Background blur, if it is worth its cost (below).
+6. Background blur: built as 13 reads per pixel in the copy to the window, with no extra pass (`fs_soft` in `bloom.wgsl`).
 7. Docs: `features/ui-design-system.md`, `features/menu-navigation.md`, `features/hud.md`.
 
 ## What to watch
@@ -176,6 +176,9 @@ Each step leaves the game playable and has its tests written first.
   them if a screen looks bare in the game.
 - **Long cars.** At twice its size the preview of The Beast is wider than the middle column. The mockup draws it with
   more room round it (a frame margin of 1.4, not `card_carousel_car_preview_frame_margin`'s 1.15).
+- **Centred text.** Some text in the mockups sits off-centre in its box, so don't copy its offsets. In the game, centre text both
+  ways in every button, tag, card, row and value box, going by the visible letters rather than the font's line height, then
+  round to whole pixels. Check it in the pictures of each screen.
 - **Quad count.** The ticks, dots and slider blocks are many small quads. They stay in the one UI draw call, but draw
   dotted fills and dotted lines as one patterned quad, not one per dot.
 - **Navigation.** Bottom left and bottom right must be reachable by keyboard and gamepad from any card or row.

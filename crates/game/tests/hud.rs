@@ -216,13 +216,13 @@ fn h_steps_through_readouts_then_tiles_then_off() {
 
 #[test]
 fn the_target_gap_bar_grows_right_in_green_when_ahead_and_left_in_red_when_behind() {
-    use game::hud::gap::{paint, FULL_S};
+    use game::hud::gap::{paint, BAR_H, FULL_S};
     let font = ui::text::test_font(8.0);
     let screen = [1280.0, 720.0];
     let filled = |delta: f64, color: theme::Color| {
         let mut out = DrawList::default();
         paint(screen, 18.0, delta, &font, &mut out);
-        out.quads.iter().find(|q| q.color == color && q.uv[0] == -1.0).map(|q| q.rect)
+        out.quads.iter().filter(|q| q.color == color && q.uv[0] < 0.0 && q.rect[3] == BAR_H).map(|q| q.rect).max_by(|a, b| a[2].total_cmp(&b[2]))
     };
     let ahead = filled(-FULL_S / 2.0, theme::GREEN).expect("a green fill");
     let behind = filled(FULL_S / 2.0, theme::RED).expect("a red fill");

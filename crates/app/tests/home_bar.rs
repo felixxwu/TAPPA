@@ -43,7 +43,7 @@ fn every_button_on_every_page_sits_above_the_home_bar() {
         })
         .collect();
     let mut t = Tree::new();
-    let stage = run::build(&mut t, &run::RunPage { entries: vec![Entry::new("go", "Start stage 1")], roadmap: Some(Roadmap { stages: 6, done: 0, retries: 3, car: "rival".into(), opponent: "Rival".into(), target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }), ..Default::default() });
+    let stage = run::build(&mut t, &run::RunPage { entries: vec![Entry::new("go", "Start stage 1")], roadmap: Some(Roadmap { stages: 6, done: 0, retries: 3, car: "rival".into(), opponent: "Rival".into(), perf: "PI 300".into(), route: vec![], target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }), ..Default::default() });
     pages.push(("roadmap".into(), t, stage.root));
     let mut bad = Vec::new();
     for (id, mut tree, root) in pages {

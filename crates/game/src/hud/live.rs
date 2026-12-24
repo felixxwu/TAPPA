@@ -20,6 +20,9 @@ const COUNTDOWN_SCALE: u32 = 8;
 
 pub const TELEPORT_ANYWHERE_KEY: &str = "dev_teleport_anywhere";
 
+const AIM_DOTS: usize = 40;
+const AIM_R: f32 = 17.0;
+
 pub fn teleport_anywhere(game: &Game) -> bool {
     game.profile.get_setting(TELEPORT_ANYWHERE_KEY).and_then(serde_json::Value::as_bool).unwrap_or(false)
 }
@@ -202,7 +205,7 @@ impl LiveHud {
         Some(LiveHud::with_data(data))
     }
 
-    fn with_data(data: MapData) -> LiveHud {
+    pub fn with_data(data: MapData) -> LiveHud {
         LiveHud { data: Arc::new(data), mini: Minimap::default(), cfg: MinimapCfg::default(), lens: None, picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, shot: None, painting: None, map_job: None, last_view: None, page: MapPage::default(), nav: Nav::default(), lift: 0.0, mirror_bottom: None }
     }
 
@@ -336,24 +339,25 @@ impl LiveHud {
         Some(MapOut::Teleport(target))
     }
 
-    fn paint_map(&mut self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
+    pub fn paint_map(&mut self, (car, fwd): (V, V), screen: V, font: &FontMetrics, out: &mut DrawList) {
         self.map_picture(screen);
-        out.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), theme::PANEL_DIM);
+        out.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), theme::BLACK);
         let v = self.view(screen);
         if let Some(shot) = &self.shot {
             let (r, scale) = shot.place(&v);
             out.image_scaled(r, scale);
         }
-        let (car, fwd) = car_of(game);
         let d = minimap::home_rect(screen, self.cfg.size_frac, HUD_GAP)[2];
         out.triangle(minimap_paint::car_arrow(v.to_screen(car), car_arrow_dir(fwd), d), [1.0; 4]);
         let aim = self.page.aim(screen);
         let aim_world = v.to_world(aim);
         let target = v.to_screen(if self.page.anywhere { aim_world } else { self.data.snap_road(aim_world) });
-        for i in 0..24 {
-            let a = i as f32 * std::f32::consts::TAU / 24.0;
-            out.disc([(target[0] + 12.0 * a.cos()).round(), (target[1] + 12.0 * a.sin()).round()], 1.5, theme::INK);
+        for i in 0..AIM_DOTS {
+            let a = i as f32 * std::f32::consts::TAU / AIM_DOTS as f32;
+            out.solid(Rect::new((target[0] + AIM_R * a.cos()).round() - 1.0, (target[1] + AIM_R * a.sin()).round() - 1.0, 3.0, 3.0), theme::GREEN);
         }
+        let reach = AIM_R + 9.0;
+        out.brackets(Rect::new((target[0] - reach).round(), (target[1] - reach).round(), 2.0 * reach, 2.0 * reach), theme::CORNER, theme::GREEN);
         if self.page.cursor.is_none() {
             let (x, y) = (aim[0].round(), aim[1].round());
             out.solid(Rect::new(x - 8.0, y - 1.0, 16.0, 2.0), theme::INK);
@@ -361,7 +365,7 @@ impl LiveHud {
         } else if (aim[0] - target[0]).hypot(aim[1] - target[1]) > 3.0 {
             out.disc([aim[0].round(), aim[1].round()], 2.5, theme::INK);
         }
-        chrome::paint_map_close(screen, font, out);
+        chrome::paint_map_frame(screen, if self.page.anywhere { "Pick a spot to teleport to" } else { "Pick a road to teleport to" }, font, out);
     }
 
     pub fn paint_top(&self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) -> f32 {
@@ -370,7 +374,7 @@ impl LiveHud {
 
     pub fn paint(&mut self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
         if self.page.open {
-            self.paint_map(game, screen, font, out);
+            self.paint_map(car_of(game), screen, font, out);
             return;
         }
         let run = game.run_hud();

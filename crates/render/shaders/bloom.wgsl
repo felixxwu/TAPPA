@@ -38,6 +38,23 @@ fn fs_frame(v: VOut) -> @location(0) vec4<f32> {
     return vec4<f32>(curve(textureLoad(src, vec2<i32>(min(v.uv * size, size - 1.0)), 0).rgb), 1.0);
 }
 
+const SOFT_TAPS: i32 = 13;
+const SOFT_REACH: f32 = 0.014;
+const GOLDEN_ANGLE: f32 = 2.4;
+
+@fragment
+fn fs_soft(v: VOut) -> @location(0) vec4<f32> {
+    let size = vec2<f32>(textureDimensions(src));
+    let reach = vec2<f32>(SOFT_REACH * size.y / size.x, SOFT_REACH);
+    var sum = vec3<f32>(0.0);
+    for (var i = 0; i < SOFT_TAPS; i++) {
+        let a = f32(i) * GOLDEN_ANGLE;
+        let r = sqrt(f32(i) / f32(SOFT_TAPS - 1));
+        sum += textureSampleLevel(src, samp, v.uv + reach * r * vec2<f32>(cos(a), sin(a)), 0.0).rgb;
+    }
+    return vec4<f32>(curve(sum / f32(SOFT_TAPS)), 1.0);
+}
+
 @fragment
 fn fs_copy(v: VOut) -> @location(0) vec4<f32> {
     return vec4<f32>(curve(textureSampleLevel(src, samp, v.uv, 0.0).rgb), 1.0);

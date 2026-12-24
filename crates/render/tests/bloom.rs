@@ -24,6 +24,29 @@ fn shown(gpu: &Gpu, look: Look, grey: f64, white_patch: Option<[u32; 4]>) -> Vec
     pollster::block_on(target.read(&gpu.device, &gpu.queue))
 }
 
+#[test]
+fn a_soft_frame_blurs_the_scene_edge_and_keeps_flat_areas() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let size = (256, 256);
+    let [scene, white, sharp, soft] = [(); 4].map(|_| TextureTarget::new(&gpu.device, size));
+    let look = Look { threshold: 0.99, strength: 0.001, darken: 0.0 };
+    let with = |source: &TextureTarget| Present::with_look(&gpu.device, source.view(), size, wgpu::TextureFormat::Rgba8Unorm, look);
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    drop(white.pass(&mut enc, Some(wgpu::Color::WHITE)));
+    let nothing = |_: &mut wgpu::RenderPass<'_>| {};
+    render::present::draw_panes(&mut enc, scene.view(), &[render::present::Pane { present: &with(&white), rect: [0, 0, 128, 256], ui: &nothing }]);
+    let mut present = with(&scene);
+    present.draw(&mut enc, sharp.view(), &mut |_| {});
+    present.soft = true;
+    present.draw(&mut enc, soft.view(), &mut |_| {});
+    gpu.queue.submit([enc.finish()]);
+    let read = |t: &TextureTarget| pollster::block_on(t.read(&gpu.device, &gpu.queue));
+    let (sharp, soft) = (read(&sharp), read(&soft));
+    let at = |px: &[u8], x: usize| px[(128 * 256 + x) * 4];
+    assert!(at(&sharp, 129) < 10 && at(&soft, 129) > 40, "beside the edge: {} then {}", at(&sharp, 129), at(&soft, 129));
+    assert!(at(&soft, 60) > 250 && at(&soft, 200) < 5);
+}
+
 fn red(px: &[u8], x: u32, y: u32) -> u8 {
     px[((y * SIZE.0 + x) * 4) as usize]
 }

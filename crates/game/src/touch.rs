@@ -18,8 +18,6 @@ pub const SCHEME_COUNT: i64 = 6;
 const BUTTON_SHRINK: f32 = 0.16;
 const MIN_NITROUS_W: f32 = 8.0;
 const G: f32 = 9.80665;
-const TRACK: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
-const THUMB: [f32; 4] = [1.0, 1.0, 1.0, 0.30];
 const HELD_TINT: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
 
 pub fn scheme_from_setting(v: Option<&serde_json::Value>) -> i64 {
@@ -352,7 +350,6 @@ impl Controls {
         if !self.active {
             return;
         }
-        let off = theme::shadow_offset();
         for (region, hit) in &self.layout.rects {
             let held = match region {
                 Region::Gas => self.out.gas && has_gas_button(self.scheme),
@@ -367,19 +364,32 @@ impl Controls {
                 out.shadowed_text(font, region.label(), (hit.x + (hit.w - lw) * 0.5).round(), (hit.y + (hit.h - lh) * 0.5).round(), 2, theme::INK_DIM);
                 continue;
             }
-            let face = if *region == Region::Nitrous { *hit } else { shrink(*hit) };
-            out.solid(Rect::new(face.x + off, face.y + off, face.w, face.h), theme::CARD_SHADOW_COLOR);
-            out.solid(face, if held { theme::SURFACE_HOVER } else { theme::BLACK });
-            let (lw, lh) = (font.width(region.label(), 1), font.height(1));
-            out.text(font, region.label(), (face.x + (face.w - lw) * 0.5).round(), (face.y + (face.h - lh) * 0.5).round(), 1, theme::INK);
+            let face = face(*region, *hit);
+            out.style_box(face, &theme::BoxStyle { bg: theme::BLACK, outline: Some(theme::LINE), corners: Some(if held { theme::GREEN } else { theme::MUTED }), ..theme::BoxStyle::EMPTY });
+            if held {
+                out.checker(face, [theme::GREEN[0], theme::GREEN[1], theme::GREEN[2], 0.35], [1.0, 1.0]);
+            }
+            let size = if matches!(region, Region::SteerLeft | Region::SteerRight) { theme::TITLE } else { theme::BODY };
+            out.text_in(font, region.label(), face, size, if held { theme::GREEN } else { theme::INK });
         }
         if let Some(s) = self.layout.slider {
-            out.solid(s.rect, TRACK);
+            out.style_box(s.rect, &theme::panel_box(1.0, 0));
             let usable = s.rect.w * 0.5 - s.thumb_w * 0.5;
             let cx = s.rect.x + s.rect.w * 0.5;
-            out.solid(Rect::new((cx + self.out.steer * usable - s.thumb_w * 0.5).round(), s.rect.y, s.thumb_w, s.rect.h), THUMB);
+            let thumb = Rect::new((cx + self.out.steer * usable - s.thumb_w * 0.5).round(), s.rect.y, s.thumb_w, s.rect.h);
+            out.checker(thumb, theme::MUTED, [1.0, 1.0]);
+            out.brackets(thumb, theme::CORNER, theme::GREEN);
+            out.solid(Rect::new((thumb.x + thumb.w * 0.5).round() - 2.0, thumb.y, 4.0, thumb.h), theme::INK);
         }
     }
+}
+
+fn face(region: Region, hit: Rect) -> Rect {
+    if region == Region::Nitrous {
+        let inset = hit.h * BUTTON_SHRINK;
+        return Rect::new(hit.x, (hit.y + inset).round(), hit.w, (hit.h - 2.0 * inset).round());
+    }
+    shrink(hit)
 }
 
 fn shrink(r: Rect) -> Rect {

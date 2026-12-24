@@ -16,7 +16,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `disc`: A filled circle as one-pixel rows (no anti-aliasing).
 - `triangle`: A filled triangle as one-pixel rows (no anti-aliasing).
 - `text`: Glyphs are placed on whole logical pixels, which are whole device pixels when the frame is drawn at an integer scale.
-- `style_box`: Only the L that pokes out from under the box, so a see-through box never shows a second layer of shadow behind itself.
+- `style_box`: The underline is what marks a box as selected, so the tint, the moving light and the brackets are drawn from it.
 
 ## `crates/ui/src/layout.rs`
 
@@ -34,7 +34,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `on_screen`: Visible by every ancestor, layers included: actually on screen.
 - `boxes`: Every visible node under `root` as `(name, rect)`, in tree order; tests pin layouts with it.
 - `fit`: Fill or shrink-and-align the child inside `r`, never below its minimum size.
-- `place_box`: Lays out a `VBox` / `HBox`: minimums first, the leftover shared among expanding children by ratio (children that would end below their minimum keep it). A child's `max_w` no longer caps it inside an `HBox` or `VBox`: put the cap on the parent, which sizes the row (the damage and ready tile bar does this).
+- `settle`: Wrapped text only knows its height once its width is set, so `layout` runs a few more passes when the page's size has changed.
+- `place_box`: Lays out a `VBox` / `HBox`: minimums first, the leftover shared among expanding children by ratio (children that would end below their minimum keep it). A child's `max_w` no longer caps it inside an `HBox` or `VBox`: put the cap on the parent, which sizes the row (the damage report's two cards do this).
 - `reveal_due`: The cursor was just seated on a page, so the next `layout` of that page scrolls it into view (rows have no position before then). Restoring a kept scroll clears it.
 - `WRAP_SETTLE_PASSES`: Wrapped text takes its height from the width of the layout before, so row positions are only final after a few passes.
 - `reveal`: Scrolls the following `Scroll` ancestors just far enough to show `id` and its `surroundings`; laying out again is the caller's job. When they do not all fit, `id` itself comes first, then what is above it.
@@ -79,7 +80,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `LINE_SPACING`: Extra gap between the lines of a wrapped label.
 - `px`: Authored (400 px design height) pixels to this build's pixels.
 - `BODY`: The game's one text size is 18 px; text is drawn at a whole multiple of it, so a size is a multiplier (1 body, 2 title).
-- `BoxStyle`: A flat box: a fill, an optional bottom underline, content margins (left, top, right, bottom), and a hard drop shadow behind it.
-- `casts_shadow`: A fully transparent box paints no shadow.
+- `BoxStyle`: A flat box: a fill, an optional bottom underline, content margins (left, top, right, bottom), and an outline with corner marks.
 - `mark_selected`: The look of a menu row: green underline and text when selected, pure black when idle.
 - `default_button_box`: The box a button gets in each state when the page didn't style it.

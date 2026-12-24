@@ -1,9 +1,8 @@
 //! The settings menu: the category list and its sub-pages, plus its back-stepping state.
 
-use super::common::{back_button, slider_row, Page};
+use super::common::{back_button, cover_button, row_panel, row_room, wrapped, Entry, Page, Rows, PANEL_GAP, ROW_PAD};
 use ui::layout::{Align, Kind};
-use ui::nav::{Nav, Opts};
-use ui::theme::{self, Role};
+use ui::theme::{self, BoxStyle, Role};
 use ui::{NodeId, Tree};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,378 +187,270 @@ fn percent(v: f32) -> String {
     format!("{}%", (v * 100.0).round() as i32)
 }
 
+fn on_off(on: bool) -> (&'static str, Role) {
+    if on { ("On", Role::Green) } else { ("Off", Role::Muted) }
+}
+
+fn toggle(key: &str, name: &str, on: bool) -> Entry {
+    let (shown, role) = on_off(on);
+    Entry::new(key, name).value(shown, role)
+}
+
 pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
-    let root = tree.add(None, Kind::Control);
-    tree.full_rect(root);
-    let dim = tree.add(Some(root), Kind::ColorRect);
-    tree.full_rect(dim);
-    tree.m(dim).color = theme::PANEL_DIM;
-    let margin = tree.add(Some(root), Kind::Margin([24.0, 24.0, 24.0, theme::PAGE_BOTTOM_MARGIN]));
-    tree.full_rect(margin);
-    let col = tree.add(Some(margin), Kind::VBox { sep: 12.0 });
-    let title = tree.title(col, "Settings");
-    if let ui::layout::Kind::Label { center, .. } = &mut tree.m(title).kind {
-        *center = false;
-    }
-    let scroll = tree.add(Some(col), Kind::Scroll { follow_focus: false, scroll_y: 0.0 });
-    tree.m(scroll).v_expand = true;
-    let menu = tree.add(Some(scroll), Kind::VBox { sep: 0.0 });
-    tree.m(menu).h_expand = true;
-    let page_box = tree.add(Some(menu), Kind::VBox { sep: 10.0 });
-    let mut page = Page::new(root);
-    let mut order: Vec<Vec<NodeId>> = vec![];
-    let first = None;
+    let device = |i: usize| m.devices.get(i).map_or("Unplugged".to_string(), |d| d.name.clone());
+    let note = match which {
+        SettingsPage::List => String::new(),
+        SettingsPage::Audio => "Audio".into(),
+        SettingsPage::Display => "Display".into(),
+        SettingsPage::FrameRate => "Frame rate: pick a limit".into(),
+        SettingsPage::Camera => "Camera: pick your angle".into(),
+        SettingsPage::Schemes => "Mobile controls: pick a touch layout".into(),
+        SettingsPage::Reset => "Reset progress".into(),
+        SettingsPage::Controls => "Controls".into(),
+        SettingsPage::Bindings => "Key bindings: tap one, then press a key or button. Esc cancels.".into(),
+        SettingsPage::Wheel => "Racing wheel: plug it in, then set it up".into(),
+        SettingsPage::Devices => "Connected devices: pick one to list every axis and button it has".into(),
+        SettingsPage::Device(i) => device(i),
+        SettingsPage::Dev => if m.dev_status.is_empty() { "Dev: with Dev mode on, F jumps to the stage finish".into() } else { m.dev_status.clone() },
+        SettingsPage::Account => account_note(&m.account),
+    };
+    let mut r = Rows::new(tree, "Settings", &note);
+    let mut first = None;
     match which {
         SettingsPage::List => {
-            let mut cats: Vec<(&str, &str)> = CATEGORIES.iter().copied().filter(|(k, _)| !(m.touch && *k == "controls")).collect();
-            if m.dev {
-                cats.push(("dev", "Dev"));
-            }
-            for pair in cats.chunks(2) {
-                let row = tree.add(Some(page_box), Kind::HBox { sep: 10.0 });
-                let mut ids = vec![];
-                for (key, name) in pair {
-                    let b = back_button(tree, row, &format!("{name}  >"));
-                    tree.m(b).h_expand = true;
-                    page.key(b, key);
-                    ids.push(b);
-                }
-                order.push(ids);
+            for (key, name) in CATEGORIES.into_iter().filter(|(k, _)| !(m.touch && *k == "controls")).chain(m.dev.then_some(("dev", "Dev"))) {
+                r.row(Entry::new(key, name).opens());
             }
         }
         SettingsPage::Audio => {
-            heading(tree, page_box, "Audio", Some("Set the volume levels:"));
             for (key, name, v) in [("master", "Master", m.master), ("music", "Music", m.music)] {
-                let (s, _) = slider_row(tree, page_box, name, v, 0.0, 1.0, 0.05, &percent(v), ("", ""));
-                page.key(s, key);
-                order.push(vec![s]);
+                r.slider(key, name, v, (0.0, 1.0), 0.05, &percent(v), ("", ""));
             }
         }
         SettingsPage::Display => {
-            heading(tree, page_box, "Display", None);
-            let b = back_button(tree, page_box, "Frame rate  >");
-            page.key(b, "frame_rate");
-            order.push(vec![b]);
+            let fps = FPS_OPTIONS.iter().find(|o| o.0 == m.fps).map_or("", |o| o.1);
+            r.row(Entry::new("frame_rate", "Frame rate").value(fps, Role::Ink).opens());
             if m.can_fullscreen {
-                let b = back_button(tree, page_box, &format!("Fullscreen: {}", if m.fullscreen { "on" } else { "off" }));
-                page.key(b, "fullscreen");
-                order.push(vec![b]);
+                r.row(toggle("fullscreen", "Fullscreen", m.fullscreen));
             }
-            let b = back_button(tree, page_box, &format!("Racing line: {}", if m.racing_line { "on" } else { "off" }));
-            page.key(b, "racing_line");
-            order.push(vec![b]);
-            let b = back_button(tree, page_box, &format!("Rear-view mirror: {}", if m.mirror { "on" } else { "off" }));
-            page.key(b, "mirror");
-            order.push(vec![b]);
-            let b = back_button(tree, page_box, &format!("Steering assist: {}", if m.steer_assist { "on" } else { "off" }));
-            page.key(b, "steer_assist");
-            order.push(vec![b]);
+            r.row(toggle("racing_line", "Racing line", m.racing_line));
+            r.row(toggle("mirror", "Rear-view mirror", m.mirror));
+            r.row(toggle("steer_assist", "Steering assist", m.steer_assist));
         }
-        SettingsPage::FrameRate => options(tree, &mut page, page_box, "Frame rate", "Limit the frame rate:", &FPS_OPTIONS, m.fps, &mut order, false),
-        SettingsPage::Camera => options(tree, &mut page, page_box, "Camera", "Pick your camera angle:", &CAMERA_OPTIONS, m.camera, &mut order, false),
-        SettingsPage::Schemes => options(tree, &mut page, page_box, "Mobile controls", "Pick a touch layout:", &SCHEME_OPTIONS, m.scheme, &mut order, true),
+        SettingsPage::FrameRate => first = options(&mut r, &FPS_OPTIONS, m.fps, false),
+        SettingsPage::Camera => first = options(&mut r, &CAMERA_OPTIONS, m.camera, false),
+        SettingsPage::Schemes => first = options(&mut r, &SCHEME_OPTIONS, m.scheme, true),
         SettingsPage::Reset => {
-            heading(tree, page_box, "Reset progress", None);
-            let w = tree.label(page_box, RESET_WARNING, Role::Ink);
-            if let Kind::Label { wrap, .. } = &mut tree.m(w).kind {
-                *wrap = true;
-            }
-            let b = back_button(tree, page_box, "Wipe all progress");
-            page.key(b, "wipe");
-            order.push(vec![b]);
+            r.text(RESET_WARNING, Role::Ink);
+            r.row(Entry::new("wipe", "Wipe all progress").danger());
         }
         SettingsPage::Controls => {
-            heading(tree, page_box, "Controls", None);
-            let b = back_button(tree, page_box, &format!("Gearbox: {}", if m.manual_gearbox { "manual" } else { "automatic" }));
-            page.key(b, "manual_gearbox");
-            order.push(vec![b]);
+            r.row(Entry::new("manual_gearbox", "Gearbox").value(if m.manual_gearbox { "Manual" } else { "Automatic" }, Role::Gold));
             for (key, name) in [("bindings", "Key bindings"), ("wheel", "Racing wheel"), ("devices", "Connected devices")] {
-                let b = back_button(tree, page_box, &format!("{name}  >"));
-                page.key(b, key);
-                order.push(vec![b]);
+                r.row(Entry::new(key, name).opens());
             }
         }
-        SettingsPage::Bindings => {
-            heading(tree, page_box, "Key bindings", Some("Tap a binding, then press a key or button. Esc cancels."));
-            let w = theme::px(60.0) as f32;
-            let head = tree.add(Some(page_box), Kind::HBox { sep: 8.0 });
-            let spacer = tree.add(Some(head), Kind::Control);
-            tree.m(spacer).h_expand = true;
-            for caption in ["Keyboard", "Controller"] {
-                let l = tree.label(head, caption, Role::Ink);
-                tree.m(l).min[0] = w;
-                tree.m(l).h_expand = true;
-                if let Kind::Label { center, .. } = &mut tree.m(l).kind {
-                    *center = true;
-                }
-            }
-            for (i, (action, name, binds)) in BINDINGS.into_iter().enumerate() {
-                let row = tree.add(Some(page_box), Kind::HBox { sep: 8.0 });
-                let l = tree.label(row, name, Role::Ink);
-                tree.m(l).h_expand = true;
-                tree.m(l).v_align = Align::Center;
-                let mut ids = vec![];
-                for (s, (slot, text)) in ["keyboard", "controller"].into_iter().zip(binds.split('|')).enumerate() {
-                    let key = format!("{slot}:{action}");
-                    let text = if m.capturing.as_deref() == Some(&key) { if s == 0 { "Press a key..." } else { "Press a button or stick..." } } else { m.binds.get(i).map_or(text, |b| b[s].as_str()) };
-                    let b = back_button(tree, row, text);
-                    tree.m(b).min[0] = w;
-                    tree.m(b).h_expand = true;
-                    tree.m(b).wrap_text = true;
-                    page.key(b, &key);
-                    ids.push(b);
-                }
-                order.push(ids);
-            }
-            let b = back_button(tree, page_box, "Reset to defaults");
-            page.key(b, "reset_bindings");
-            order.push(vec![b]);
-        }
+        SettingsPage::Bindings => bindings(&mut r, m),
         SettingsPage::Wheel => {
-            heading(tree, page_box, "Racing wheel", Some("Plug the wheel in, then set it up. Everything else here can be changed any time."));
-            let b = back_button(tree, page_box, "Set up racing wheel");
-            page.key(b, "wheel_setup");
-            order.push(vec![b]);
-            let (s, _) = slider_row(tree, page_box, "Force feedback", m.ffb, 0.0, 1.0, 0.05, &percent(crate::persist::ffb_scale_of(m.ffb as f64) as f32), ("", ""));
-            page.key(s, "ffb");
-            order.push(vec![s]);
-            let (s, _) = slider_row(tree, page_box, "Wheel damping", m.ffb_damper, 0.0, 1.0, 0.05, &percent(m.ffb_damper), ("", ""));
-            page.key(s, "ffb_damper");
-            order.push(vec![s]);
-            let (s, _) = slider_row(tree, page_box, "Road feel", m.ffb_rumble, 0.0, 1.0, 0.05, &percent(m.ffb_rumble), ("", ""));
-            page.key(s, "ffb_rumble");
-            order.push(vec![s]);
-            let b = back_button(tree, page_box, &format!("Invert force feedback: {}", if m.ffb_invert { "on" } else { "off" }));
-            page.key(b, "ffb_invert");
-            order.push(vec![b]);
-            let (s, _) = slider_row(tree, page_box, "Steering range", m.wheel_lock, WHEEL_LOCK_RANGE.0, WHEEL_LOCK_RANGE.1, 0.05, &percent(m.wheel_lock), ("", ""));
-            page.key(s, "wheel_lock");
-            order.push(vec![s]);
-            let (s, _) = slider_row(tree, page_box, "Pedal deadzone", m.pedal_deadzone, PEDAL_DEADZONE_RANGE.0, PEDAL_DEADZONE_RANGE.1, 0.01, &percent(m.pedal_deadzone), ("", ""));
-            page.key(s, "pedal_deadzone");
-            order.push(vec![s]);
-            let (s, _) = slider_row(tree, page_box, "Steering response", m.wheel_linearity, WHEEL_LINEARITY_RANGE.0, WHEEL_LINEARITY_RANGE.1, 0.05, &format!("{:.2}", m.wheel_linearity), ("Sharper", "Softer"));
-            page.key(s, "wheel_linearity");
-            order.push(vec![s]);
+            r.row(Entry::new("wheel_setup", "Set up racing wheel"));
+            r.slider("ffb", "Force feedback", m.ffb, (0.0, 1.0), 0.05, &percent(crate::persist::ffb_scale_of(m.ffb as f64) as f32), ("", ""));
+            r.slider("ffb_damper", "Wheel damping", m.ffb_damper, (0.0, 1.0), 0.05, &percent(m.ffb_damper), ("", ""));
+            r.slider("ffb_rumble", "Road feel", m.ffb_rumble, (0.0, 1.0), 0.05, &percent(m.ffb_rumble), ("", ""));
+            r.row(toggle("ffb_invert", "Invert force feedback", m.ffb_invert));
+            r.slider("wheel_lock", "Steering range", m.wheel_lock, WHEEL_LOCK_RANGE, 0.05, &percent(m.wheel_lock), ("", ""));
+            r.slider("pedal_deadzone", "Pedal deadzone", m.pedal_deadzone, PEDAL_DEADZONE_RANGE, 0.01, &percent(m.pedal_deadzone), ("", ""));
+            r.slider("wheel_linearity", "Steering response", m.wheel_linearity, WHEEL_LINEARITY_RANGE, 0.05, &format!("{:.2}", m.wheel_linearity), ("Sharper", "Softer"));
         }
         SettingsPage::Devices => {
-            heading(tree, page_box, "Connected devices", Some("Pick one to list every axis and button it has."));
             for (i, d) in m.devices.iter().enumerate() {
-                let b = back_button(tree, page_box, &d.name);
-                page.key(b, &format!("device:{i}"));
-                order.push(vec![b]);
+                r.row(Entry::new(&format!("device:{i}"), &d.name).opens());
             }
-            let b = back_button(tree, page_box, "Refresh");
-            page.key(b, "refresh_devices");
-            order.push(vec![b]);
+            r.row(Entry::new("refresh_devices", "Refresh"));
         }
         SettingsPage::Device(i) => {
-            let d = m.devices.get(i);
-            heading(tree, page_box, d.map_or("Unplugged", |d| d.name.as_str()), None);
-            for line in d.into_iter().flat_map(|d| &d.lines) {
-                let b = back_button(tree, page_box, line);
-                page.key(b, "info");
-                order.push(vec![b]);
+            for line in m.devices.get(i).into_iter().flat_map(|d| &d.lines) {
+                r.row(Entry::new("info", line));
             }
         }
         SettingsPage::Dev => {
-            let sub = if m.dev_status.is_empty() { "With Dev mode on, F jumps to the stage finish." } else { m.dev_status.as_str() };
-            heading(tree, page_box, "Dev", Some(sub));
-            let dev_mode = format!("Dev mode: {}", if m.dev_mode { "on" } else { "off" });
-            let anywhere = format!("Teleport anywhere: {}", if m.dev_teleport_anywhere { "on" } else { "off" });
-            for (key, text) in [
-                ("dev_money", format!("Add {}", ui::number::money(DEV_MONEY_GRANT))),
-                ("dev_weather", format!("Weather: {}", m.dev_weather)),
-                ("dev_mode", dev_mode),
-                ("dev_teleport", anywhere),
-            ] {
-                let b = back_button(tree, page_box, &text);
-                page.key(b, key);
-                order.push(vec![b]);
-            }
+            r.row(Entry::new("dev_money", &format!("Add {}", ui::number::money(DEV_MONEY_GRANT))));
+            r.row(Entry::new("dev_weather", "Weather").value(&m.dev_weather, Role::Gold));
+            r.row(toggle("dev_mode", "Dev mode", m.dev_mode));
+            r.row(toggle("dev_teleport", "Teleport anywhere", m.dev_teleport_anywhere));
         }
-        SettingsPage::Account => {
-            account_page(tree, &mut page, page_box, &m.account, &mut order);
-        }
+        SettingsPage::Account => account_page(&mut r, &m.account),
     }
-    let back = back_button(tree, col, "< Back");
-    page.key(back, "back");
-    page.back_key = Some("back".into());
-    order.push(vec![back]);
-    Nav::attach(tree, root, Opts { first, has_back: true, no_grab: false, order });
-    page
+    r.finish(first)
 }
 
-fn field(tree: &mut Tree, page: &mut Page, parent: NodeId, key: &str, text: &str, order: &mut Vec<Vec<NodeId>>) {
-    let f = tree.add(Some(parent), Kind::TextField { text: text.to_string() });
-    tree.m(f).min = [0.0, theme::MENU_ROW_H as f32];
-    page.key(f, key);
-    order.push(vec![f]);
+fn third(tree: &mut Tree, row: NodeId) -> NodeId {
+    let cell = tree.add(Some(row), Kind::Margin([0.0; 4]));
+    tree.m(cell).h_expand = true;
+    cell
 }
 
-fn action(tree: &mut Tree, page: &mut Page, parent: NodeId, text: &str, key: &str, order: &mut Vec<Vec<NodeId>>) {
-    let b = back_button(tree, parent, text);
-    page.key(b, key);
-    order.push(vec![b]);
+fn bindings(r: &mut Rows, m: &SettingsModel) {
+    let head = r.tree.add(Some(r.list), Kind::HBox { sep: PANEL_GAP });
+    third(r.tree, head);
+    for caption in ["Keyboard", "Controller"] {
+        let cell = third(r.tree, head);
+        let t = r.tree.add(Some(cell), Kind::Tag { text: theme::caps(caption), tail: false });
+        r.tree.m(t).h_align = Align::Begin;
+    }
+    for (i, (action, name, binds)) in BINDINGS.into_iter().enumerate() {
+        let row = r.tree.add(Some(r.list), Kind::HBox { sep: PANEL_GAP });
+        let panel = row_panel(r.tree, row);
+        r.tree.m(panel).h_expand = true;
+        let room = row_room(r.tree, panel, ROW_PAD);
+        let l = r.tree.label(room, name, Role::Ink);
+        wrapped(r.tree, l);
+        r.tree.m(l).v_align = Align::Center;
+        let mut ids = vec![];
+        for (s, (slot, text)) in ["keyboard", "controller"].into_iter().zip(binds.split('|')).enumerate() {
+            let key = format!("{slot}:{action}");
+            let text = if m.capturing.as_deref() == Some(&key) { ["Press a key...", "Press a button or stick..."][s] } else { m.binds.get(i).map_or(text, |b| b[s].as_str()) };
+            let b = back_button(r.tree, row, text);
+            r.tree.m(b).h_expand = true;
+            r.tree.m(b).wrap_text = true;
+            r.page.key(b, &key);
+            ids.push(b);
+        }
+        r.stops(ids);
+    }
+    r.row(Entry::new("reset_bindings", "Reset to defaults"));
 }
 
-fn account_page(tree: &mut Tree, page: &mut Page, parent: NodeId, a: &AccountModel, order: &mut Vec<Vec<NodeId>>) {
+fn field(r: &mut Rows, key: &str, text: &str) {
+    let f = r.tree.add(Some(r.list), Kind::TextField { text: text.to_string() });
+    r.tree.m(f).min = [0.0, theme::MENU_ROW_H as f32];
+    r.page.key(f, key);
+    r.stops(vec![f]);
+}
+
+fn account_note(a: &AccountModel) -> String {
     if a.deleting {
-        heading(tree, parent, "Delete account", Some("Your cloud save and sign-in are removed for good."));
-        if a.needs_code {
-            tree.label(parent, "Enter the code from the email we just sent.", Role::Dim);
-        }
+        "Delete account: your cloud save and sign-in are removed for good".into()
     } else if a.signed_in {
-        heading(tree, parent, "Account", Some(&a.label));
+        format!("Account: {}", a.label)
     } else {
-        heading(tree, parent, "Account", Some("Sign in to keep your progress in the cloud."));
+        "Account: sign in to keep your progress in the cloud".into()
     }
-    if !a.status.is_empty() {
-        tree.label(parent, &a.status, Role::Dim);
+}
+
+fn account_page(r: &mut Rows, a: &AccountModel) {
+    if a.deleting && a.needs_code {
+        r.text("Enter the code from the email we just sent.", Role::Dim);
     }
-    if !a.message.is_empty() {
-        tree.label(parent, &a.message, Role::Ink);
+    for (text, role) in [(&a.status, Role::Dim), (&a.message, Role::Ink)] {
+        if !text.is_empty() {
+            r.text(text, role);
+        }
     }
     if a.busy {
-        tree.label(parent, "Working...", Role::Dim);
+        r.text("Working...", Role::Dim);
         return;
     }
     if a.deleting {
         if a.needs_code {
-            field(tree, page, parent, "code", &a.code, order);
-            action(tree, page, parent, "Delete account", "confirm_delete", order);
+            field(r, "code", &a.code);
+            r.row(Entry::new("confirm_delete", "Delete account").danger());
         }
-        action(tree, page, parent, "Cancel", "cancel_delete", order);
+        r.row(Entry::new("cancel_delete", "Cancel"));
     } else if a.signed_in {
         if a.conflict {
-            action(tree, page, parent, "Resolve sync conflict", "conflict", order);
+            r.row(Entry::new("conflict", "Resolve sync conflict"));
         }
-        action(tree, page, parent, "Sync now", "sync", order);
-        action(tree, page, parent, "Sign out", "sign_out", order);
-        action(tree, page, parent, "Delete account", "delete", order);
+        r.row(Entry::new("sync", "Sync now"));
+        r.row(Entry::new("sign_out", "Sign out"));
+        r.row(Entry::new("delete", "Delete account").danger());
     } else {
-        field(tree, page, parent, "email", &a.email, order);
-        action(tree, page, parent, "Email me a sign-in link", "send_link", order);
-        field(tree, page, parent, "code", &a.code, order);
-        action(tree, page, parent, "Sign in", "sign_in", order);
+        field(r, "email", &a.email);
+        r.row(Entry::new("send_link", "Email me a sign-in link"));
+        field(r, "code", &a.code);
+        r.row(Entry::new("sign_in", "Sign in"));
     }
 }
 
-fn heading(tree: &mut Tree, parent: NodeId, title: &str, sub: Option<&str>) {
-    tree.label(parent, title, Role::Ink);
-    if let Some(s) = sub {
-        let l = tree.label(parent, s, Role::Ink);
-        if let Kind::Label { wrap, .. } = &mut tree.m(l).kind {
-            *wrap = true;
-        }
-    }
-}
+const TALL_ROW_PAD: f32 = 16.0;
+const TALL_ROW_STACK_BELOW: f32 = 520.0;
 
-#[allow(clippy::too_many_arguments)]
-fn options(tree: &mut Tree, page: &mut Page, parent: NodeId, title: &str, sub: &str, opts: &[(i64, &str, &str)], chosen: i64, order: &mut Vec<Vec<NodeId>>, diagrams: bool) {
-    heading(tree, parent, title, Some(sub));
+fn options(r: &mut Rows, opts: &[(i64, &str, &str)], chosen: i64, diagrams: bool) -> Option<NodeId> {
+    let mut first = None;
     for (value, name, desc) in opts {
-        let row = tree.add(Some(parent), Kind::Control);
-        tree.m(row).min[1] = theme::px(if diagrams { 92.0 } else { 64.0 }) as f32;
-        let b = tree.add(Some(row), Kind::Button { text: String::new(), disabled: false, mult: theme::BODY });
-        tree.full_rect(b);
-        if *value == chosen {
-            tree.m(b).style = Some(theme::mark_selected(true).0);
-        }
-        for (i, (t, role)) in [(name, Role::Ink), (desc, Role::Ink)].into_iter().enumerate() {
-            let l = tree.label(row, t, role);
-            let (x, y) = if diagrams { (DIAGRAM_W as f32 + 24.0, 75.0 + 25.0 * i as f32) } else { (12.0, 8.0 + 24.0 * i as f32) };
-            tree.m(l).anchors = [0.0, 0.0, 1.0, 0.0];
-            tree.m(l).offsets = [x, y, -12.0, y];
-            tree.m(l).h_align = Align::Fill;
-        }
+        let panel = row_panel(r.tree, r.list);
+        let room = row_room(r.tree, panel, TALL_ROW_PAD);
+        let line = r.tree.add(Some(room), Kind::Split { sep: 2.0 * PANEL_GAP, stack_below: if diagrams { TALL_ROW_STACK_BELOW } else { 0.0 } });
         if diagrams {
-            scheme_diagram(tree, row, *value);
+            scheme_diagram(r.tree, line, *value);
         }
-        page.key(b, &format!("option:{value}"));
-        order.push(vec![b]);
+        let words = r.tree.add(Some(line), Kind::VBox { sep: 10.0 });
+        r.tree.m(words).h_expand = true;
+        r.tree.m(words).v_align = Align::Center;
+        for (text, role) in [(name, if *value == chosen { Role::Green } else { Role::Ink }), (desc, Role::Muted)] {
+            let l = r.tree.label(words, text, role);
+            wrapped(r.tree, l);
+        }
+        let b = cover_button(r.tree, &mut r.page, panel, &Entry::new(&format!("option:{value}"), name));
+        r.stops(vec![b]);
+        if *value == chosen {
+            first = Some(b);
+        }
     }
+    first
 }
 
-const DIAGRAM_W: i32 = 317;
-const DIAGRAM_H: i32 = 180;
+const DIAGRAM: [f32; 2] = [220.0, 124.0];
 
-fn scheme_diagram(tree: &mut Tree, row: NodeId, scheme: i64) {
-    let (w, h) = (DIAGRAM_W as f32, DIAGRAM_H as f32);
-    let root = tree.add(Some(row), Kind::Control);
-    tree.m(root).anchors = [0.0; 4];
-    tree.m(root).offsets = [10.0, 8.0, 10.0 + w, 8.0 + h];
-    let rect = |tree: &mut Tree, x: f32, y: f32, rw: f32, rh: f32, c: theme::Color| {
-        let id = tree.add(Some(root), Kind::ColorRect);
+fn scheme_diagram(tree: &mut Tree, line: NodeId, scheme: i64) {
+    let phone = tree.add(Some(line), Kind::Panel);
+    tree.m(phone).min = DIAGRAM;
+    tree.m(phone).h_align = Align::Begin;
+    tree.m(phone).v_align = Align::Center;
+    tree.m(phone).style = Some(BoxStyle { bg: theme::BLACK, outline: Some(theme::MUTED), ..BoxStyle::EMPTY });
+    let root = tree.add(Some(phone), Kind::Control);
+    let at = |tree: &mut Tree, kind: Kind, r: [f32; 4]| {
+        let id = tree.add(Some(root), kind);
         tree.m(id).anchors = [0.0; 4];
-        tree.m(id).offsets = [x.round(), y.round(), (x + rw).round(), (y + rh).round()];
-        tree.m(id).color = c;
+        tree.m(id).offsets = [r[0], r[1], r[0] + r[2], r[1] + r[3]];
         id
     };
-    let text = |tree: &mut Tree, cx: f32, cy: f32, t: &str, c: theme::Color, mult: u32| {
-        let id = tree.label(root, t, Role::Ink);
-        let fs = (theme::FONT_SIZE as u32 * mult) as f32;
-        if let Kind::Label { mult: m, center, .. } = &mut tree.m(id).kind {
-            *m = mult;
-            *center = true;
-        }
-        tree.m(id).color = c;
-        tree.m(id).anchors = [0.0; 4];
-        let (x, y) = (cx.round(), (cy - fs * 0.5).round());
-        tree.m(id).offsets = [x - 100.0, y, x + 100.0, y + fs];
+    let panel = |tree: &mut Tree, r: [f32; 4], style: BoxStyle, c: theme::Color, t: &str| {
+        let id = at(tree, Kind::Panel, r);
+        tree.m(id).style = Some(style);
+        let l = super::common::centred_label(tree, id, t, Role::Ink, false);
+        tree.m(l).v_align = Align::Center;
+        tree.m(l).color = c;
     };
-    let boxed = |tree: &mut Tree, x: f32, y: f32, bw: f32, bh: f32, c: theme::Color, t: &str| {
-        rect(tree, x - 1.0, y - 1.0, bw + 2.0, bh + 2.0, BORDER);
-        rect(tree, x, y, bw, bh, c);
-        text(tree, x + bw * 0.5, y + bh * 0.5, t, [1.0, 1.0, 1.0, 0.92], 1);
-    };
-    const BORDER: theme::Color = [0.5, 0.52, 0.55, 1.0];
-    const STEER: theme::Color = [0.57, 0.68, 0.92, 1.0];
-    const SHADE: theme::Color = [0.185, 0.225, 0.29, 1.0];
-    let gas = [0.39, 0.78, 0.34, 1.0];
-    let brake = [0.8, 0.26, 0.19, 1.0];
-    rect(tree, 0.0, 0.0, w, h, BORDER);
-    rect(tree, 2.0, 2.0, w - 4.0, h - 4.0, [0.09, 0.11, 0.15, 1.0]);
-    let m = w * 0.05;
-    let (pw, ph) = (w * 0.18, h * 0.22);
-    let px = w - m - pw;
-    let brake_y = h - m - ph;
-    let gas_y = brake_y - h * 0.06 - ph;
-    let slider = matches!(scheme, 0 | 2);
-    let buttons = matches!(scheme, 1 | 3);
-    let auto = matches!(scheme, 2 | 3 | 4);
-    if slider {
-        let (sw, sh) = (w * 0.42, h * 0.14);
-        rect(tree, m, h - m - sh, sw, sh, SHADE);
-        rect(tree, m + sw * 0.5 - sh * 0.5, h - m - sh, sh, sh, STEER);
+    let boxed = |tree: &mut Tree, r: [f32; 4], c: theme::Color, t: &str| panel(tree, r, BoxStyle { bg: theme::BLACK, outline: Some(c), ..BoxStyle::EMPTY }, c, t);
+    let caption = |tree: &mut Tree, r: [f32; 4], c: theme::Color, t: &str| panel(tree, r, BoxStyle::EMPTY, c, t);
+    let w = DIAGRAM[0];
+    if matches!(scheme, 0 | 2) {
+        boxed(tree, [8.0, 96.0, 92.0, 20.0], theme::MUTED, "");
+        let thumb = at(tree, Kind::ColorRect, [44.0, 96.0, 20.0, 20.0]);
+        tree.m(thumb).color = theme::INK;
     }
-    if buttons {
-        let (bw, bh, gap) = (w * 0.15, h * 0.22, w * 0.025);
-        boxed(tree, m, h - m - bh, bw, bh, STEER, "<");
-        boxed(tree, m + bw + gap, h - m - bh, bw, bh, STEER, ">");
+    if matches!(scheme, 1 | 3) {
+        boxed(tree, [8.0, 88.0, 32.0, 28.0], theme::INK, "<");
+        boxed(tree, [46.0, 88.0, 32.0, 28.0], theme::INK, ">");
     }
     if matches!(scheme, 0 | 1 | 5) {
-        boxed(tree, px, gas_y, pw, ph, gas, "GAS");
+        boxed(tree, [160.0, 54.0, 52.0, 28.0], theme::GREEN, "GAS");
     }
-    if matches!(scheme, 0 | 1 | 2 | 3 | 5) {
-        boxed(tree, px, brake_y, pw, ph, brake, "BRK");
+    if scheme != 4 {
+        boxed(tree, [160.0, 88.0, 52.0, 28.0], theme::RED, "BRK");
     }
-    if auto {
-        text(tree, h * 0.95, h * 0.12, "AUTO GAS", theme::GREEN, 1);
+    if matches!(scheme, 2 | 3) {
+        caption(tree, [0.0, 8.0, w, 26.0], theme::GREEN, "AUTO GAS");
     }
     if scheme == 4 {
-        let top = h * 0.18;
-        rect(tree, 2.0, top, w * 0.5 - 2.0, h - top - 2.0, SHADE);
-        rect(tree, w * 0.5, top, w * 0.5 - 2.0, h - top - 2.0, SHADE);
-        rect(tree, w * 0.5, top, 1.0, h - top - 2.0, BORDER);
-        text(tree, w * 0.25, top + (h - top) * 0.5, "<", STEER, 2);
-        text(tree, w * 0.75, top + (h - top) * 0.5, ">", STEER, 2);
-        text(tree, w * 0.5, h * 0.12, "BOTH = BRAKE", theme::RED, 1);
+        boxed(tree, [8.0, 32.0, 98.0, 84.0], theme::INK, "<");
+        boxed(tree, [114.0, 32.0, 98.0, 84.0], theme::INK, ">");
+        caption(tree, [0.0, 4.0, w, 26.0], theme::RED, "BOTH = BRAKE");
     }
     if scheme == 5 {
-        rect(tree, w * 0.14, h * 0.33, w * 0.26, h * 0.44, SHADE);
-        text(tree, w * 0.27, h * 0.2, "< >", STEER, 1);
-        text(tree, w * 0.27, h * 0.9, "TILT", [1.0, 1.0, 1.0, 0.92], 1);
+        boxed(tree, [30.0, 44.0, 74.0, 44.0], theme::INK, "TILT");
+        caption(tree, [8.0, 44.0, 20.0, 44.0], theme::MUTED, "<");
+        caption(tree, [106.0, 44.0, 20.0, 44.0], theme::MUTED, ">");
     }
 }
 

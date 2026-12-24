@@ -132,7 +132,7 @@ impl Nav {
             Action::Left | Action::Right if matches!(tree.n(f).kind, Kind::Slider { .. }) => adjust(tree, f, action == Action::Right),
             _ => {
                 let rows = Nav::rows(tree, nav);
-                match step(&rows, f, action) {
+                match step(&rows, f, action).or_else(|| stacked_step(tree, &rows, f, action)) {
                     Some(to) => {
                         tree.focus = Some(to);
                         tree.editing = false;
@@ -178,6 +178,17 @@ fn step(rows: &[Vec<NodeId>], from: NodeId, action: Action) -> Option<NodeId> {
         Action::Right if c + 1 < rows[r].len() => Some(rows[r][c + 1]),
         _ => None,
     }
+}
+
+fn stacked_step(tree: &Tree, rows: &[Vec<NodeId>], from: NodeId, action: Action) -> Option<NodeId> {
+    let sideways = match action {
+        Action::Up => Action::Left,
+        Action::Down => Action::Right,
+        _ => return None,
+    };
+    let (to, from) = (step(rows, from, sideways)?, tree.n(from).rect);
+    let r = tree.n(to).rect;
+    (r.y >= from.bottom() || r.bottom() <= from.y).then_some(to)
 }
 
 pub fn is_focusable(tree: &Tree, id: NodeId) -> bool {

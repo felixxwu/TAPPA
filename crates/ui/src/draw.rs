@@ -19,17 +19,199 @@ pub struct DrawList {
     pub quads: Vec<Quad>,
     pub preview_cells: Vec<String>,
     pub preview_ready: Vec<String>,
+    pub time: f32,
+    lit: bool,
     clip: Vec<Rect>,
     alpha: f32,
 }
 
 impl Default for DrawList {
     fn default() -> DrawList {
-        DrawList { quads: vec![], preview_cells: vec![], preview_ready: vec![], clip: vec![], alpha: 1.0 }
+        DrawList { quads: vec![], preview_cells: vec![], preview_ready: vec![], time: 0.0, lit: false, clip: vec![], alpha: 1.0 }
     }
 }
 
+const CHECKER: f32 = -5.0;
+const DOTTED: f32 = -6.0;
+const HATCH: f32 = -7.0;
+const DOT: f32 = 2.0;
+const EDGE_W: f32 = 6.0;
+const EDGE_FADE_W: f32 = 176.0;
+const GLINT_W: f32 = 80.0;
+const STRIP_GAP: f32 = 12.0;
+const SWEEP_W: f32 = 56.0;
+const TAG_PAD: [f32; 2] = [6.0, 5.0];
+const TAG_TAIL: [(f32, f32, f32); 4] = [(4.0, 6.0, 0.8), (14.0, 4.0, 0.55), (22.0, 2.0, 0.35), (28.0, 2.0, 0.2)];
+
 impl DrawList {
+    pub fn checker(&mut self, r: Rect, color: Color, ends: [f32; 2]) {
+        self.push(r, [CHECKER, DOT, ends[0], ends[1]], color);
+    }
+
+    pub fn dotted(&mut self, r: Rect, color: Color) {
+        self.push(r, [DOTTED, 6.0, 2.0, r.x], color);
+    }
+
+    pub fn blocks(&mut self, r: Rect, pitch: f32, color: Color) {
+        self.push(r, [DOTTED, pitch, pitch - 4.0, r.x], color);
+    }
+
+    pub fn chevrons(&mut self, x: f32, y: f32, n: usize, live: bool, color: Color) {
+        for i in 0..n {
+            let a = if live { 0.35 + 0.65 * (self.time * 6.0 - i as f32 * 1.1).sin().max(0.0) } else { 1.0 };
+            let c = [color[0], color[1], color[2], color[3] * a];
+            for k in 0..7 {
+                let dx = 2.0 * (3 - (k as i32 - 3).abs()) as f32;
+                self.solid(Rect::new(x + i as f32 * 12.0 + dx, y + 2.0 * k as f32, 4.0, 2.0), c);
+            }
+        }
+    }
+
+    pub fn strip(&mut self, font: &FontMetrics, r: Rect, filled: impl Fn(usize) -> f32, stages: usize, current: Option<usize>) {
+        let step = (r.w + STRIP_GAP) / stages.max(1) as f32;
+        for i in 0..stages {
+            let x = (r.x + i as f32 * step).round();
+            let b = Rect::new(x, r.y, (r.x + (i + 1) as f32 * step - STRIP_GAP).round() - x, r.h);
+            let (fill, now) = (filled(i), current == Some(i));
+            if i > 0 {
+                let c = if filled(i - 1) >= 1.0 { theme::GREEN } else { theme::LINE };
+                for dy in [-6.0, 0.0, 6.0] {
+                    self.solid(Rect::new(b.x - STRIP_GAP, (b.y + b.h * 0.5 + dy - 1.0).round(), STRIP_GAP, 2.0), c);
+                }
+            }
+            self.solid(b, theme::BLACK);
+            self.outline(b, theme::LINE_W, theme::LINE);
+            if fill < 1.0 {
+                for k in 1..10 {
+                    let h = if k == 5 { 10.0 } else { 6.0 };
+                    self.solid(Rect::new((b.x + b.w * k as f32 / 10.0).round(), b.bottom() - h, 2.0, h), theme::LINE);
+                }
+            }
+            if fill > 0.0 {
+                let f = Rect::new(b.x, b.y, (b.w * fill).round(), b.h);
+                self.solid(f, [theme::GREEN[0], theme::GREEN[1], theme::GREEN[2], 0.35]);
+                self.checker(f, theme::GREEN, [1.0, 1.0]);
+            }
+            if now {
+                let head = b.x + (self.time * 0.5).rem_euclid(1.0) * b.w;
+                self.clipped(b, |d| d.checker(Rect::new(head - SWEEP_W, b.y, SWEEP_W, b.h), theme::GREEN, [0.0, 0.5]));
+            }
+            let plate = Rect::new((b.x + b.w * 0.5 - 14.0).round(), b.y + theme::LINE_W, 28.0, b.h - 2.0 * theme::LINE_W);
+            self.solid(if fill > 0.0 { Rect::new(plate.x, plate.y + 4.0, plate.w, plate.h - 8.0) } else { plate }, theme::BLACK);
+            if now {
+                self.solid(Rect::new(b.x, b.bottom() - theme::HIGHLIGHT_LINE, b.w, theme::HIGHLIGHT_LINE), theme::GREEN);
+                let o = theme::LINE_W;
+                self.brackets(Rect::new(b.x - o, b.y - o, b.w + 2.0 * o, b.h + 2.0 * o), theme::CORNER, theme::GREEN);
+            }
+            let ink = if fill > 0.5 { theme::GREEN } else if now { theme::INK } else { theme::MUTED };
+            self.text_in(font, &(i + 1).to_string(), b, theme::BODY, ink);
+        }
+    }
+
+    pub fn slot(&mut self, font: &FontMetrics, r: Rect, icon: &str, color: Color) {
+        self.outline(r, theme::LINE_W, theme::LINE);
+        if icon.is_empty() {
+            let w = theme::LINE_W;
+            self.hatch(Rect::new(r.x + w, r.y + w, r.w - 2.0 * w, r.h - 2.0 * w), theme::LINE);
+        } else {
+            self.brackets(r, theme::CORNER, theme::GREEN);
+            self.icon(font, icon, Rect::new(r.x + 6.0, r.y + 6.0, r.w - 12.0, r.h - 12.0), color);
+        }
+    }
+
+    fn slider(&mut self, r: Rect, value: f32, min: f32, max: f32, lit: bool) {
+        let t = |v: f32| if max > min { ((v - min) / (max - min)).clamp(0.0, 1.0) } else { 0.0 };
+        let color = if lit { theme::GREEN } else { theme::MUTED };
+        let pitch = (r.w / 50.0).round().max(6.0);
+        let track = Rect::new(r.x, (r.y + r.h * 0.5 - 8.0).round(), r.w, 16.0);
+        self.blocks(track, pitch, theme::LINE);
+        let (from, at) = (if min < 0.0 { t(0.0) } else { 0.0 }, t(value));
+        let (a, b) = (r.x + r.w * from.min(at), r.x + r.w * from.max(at));
+        self.clipped(Rect::new(a, track.y, b - a, track.h), |d| d.blocks(track, pitch, color));
+        for i in 0..=10 {
+            let h = if i % 5 == 0 { 8.0 } else { 4.0 };
+            let middle = min < 0.0 && i == 5;
+            self.solid(Rect::new((r.x + (r.w - 2.0) * i as f32 / 10.0).round(), track.bottom() + 2.0, 2.0, h), if middle { theme::INK } else { theme::MUTED });
+        }
+        let x = (r.x + (r.w - 12.0) * at).round();
+        self.solid(Rect::new(x - 2.0, track.y - 8.0, 16.0, 32.0), theme::BLACK);
+        self.solid(Rect::new(x, track.y - 6.0, 12.0, 28.0), if lit { theme::GREEN } else { theme::INK });
+        for dx in [4.0, 7.0] {
+            self.solid(Rect::new(x + dx, track.y - 2.0, 1.0, 20.0), theme::BLACK);
+        }
+    }
+
+    pub fn hatch(&mut self, r: Rect, color: Color) {
+        self.push(r, [HATCH, 10.0, 2.0, r.x], color);
+    }
+
+    pub fn clipped(&mut self, r: Rect, draw: impl FnOnce(&mut DrawList)) {
+        self.clip.push(self.clip.last().map_or(r, |c| r.intersect(c)));
+        draw(self);
+        self.clip.pop();
+    }
+
+    pub fn faded(&mut self, k: f32, draw: impl FnOnce(&mut DrawList)) {
+        let outer = self.alpha;
+        self.alpha *= k;
+        draw(self);
+        self.alpha = outer;
+    }
+
+    pub fn outline(&mut self, r: Rect, w: f32, color: Color) {
+        self.solid(Rect::new(r.x, r.y, r.w, w), color);
+        self.solid(Rect::new(r.x, r.bottom() - w, r.w, w), color);
+        self.solid(Rect::new(r.x, r.y + w, w, r.h - 2.0 * w), color);
+        self.solid(Rect::new(r.right() - w, r.y + w, w, r.h - 2.0 * w), color);
+    }
+
+    pub fn brackets(&mut self, r: Rect, len: f32, color: Color) {
+        let (w, len) = (theme::LINE_W, len.min(r.w * 0.5).min(r.h * 0.5).floor());
+        for right in [false, true] {
+            for low in [false, true] {
+                let x = |w: f32| if right { r.right() - w } else { r.x };
+                let y = |h: f32| if low { r.bottom() - h } else { r.y };
+                self.solid(Rect::new(x(len), y(w), len, w), color);
+                self.solid(Rect::new(x(w), if low { r.bottom() - len } else { r.y + w }, w, len - w), color);
+            }
+        }
+    }
+
+    pub fn highlight(&mut self, r: Rect, line_w: f32, color: Color) {
+        let tint = [color[0], color[1], color[2], color[3] * 0.1];
+        self.solid(r, tint);
+        let line = Rect::new(r.x, r.bottom() - line_w, r.w, line_w);
+        self.solid(line, color);
+        let x = r.x + (self.time * 0.35).rem_euclid(1.3) * r.w - GLINT_W;
+        self.clipped(line, |d| {
+            for i in 0..4 {
+                let k = (i + 1) as f32 / 4.0;
+                d.solid(Rect::new((x + i as f32 * GLINT_W * 0.25).round(), line.y, GLINT_W * 0.25, line.h), [theme::INK[0], theme::INK[1], theme::INK[2], 0.8 * k * color[3]]);
+            }
+        });
+        let len = 14.0 + ((1.0 + (self.time * 4.0).sin()) * 2.0).round();
+        let o = theme::BRACKET_OUT;
+        self.brackets(Rect::new(r.x - o, r.y - o, r.w + 2.0 * o, r.h + 2.0 * o), len, color);
+    }
+
+    pub fn text_in(&mut self, font: &FontMetrics, s: &str, r: Rect, mult: u32, color: Color) {
+        let (left, ink_w) = font.ink_span(s, mult);
+        let x = r.x + (r.w - ink_w) * 0.5 - left;
+        self.text(font, s, x.round(), font.centred_y(r, mult), mult, color);
+    }
+
+    pub fn tag(&mut self, font: &FontMetrics, s: &str, x: f32, y: f32, color: Color, tail: bool) -> Rect {
+        let s = theme::caps(s);
+        let [w, h] = tag_size(font, &s);
+        let r = Rect::new(x.round(), y.round(), w, h);
+        self.solid(r, color);
+        self.text_in(font, &s, r, theme::BODY, theme::BLACK);
+        for (dx, w, a) in TAG_TAIL.into_iter().filter(|_| tail) {
+            self.solid(Rect::new(r.right() + dx, r.y, w, r.h), [color[0], color[1], color[2], color[3] * a]);
+        }
+        r
+    }
+
     pub fn solid(&mut self, r: Rect, color: Color) {
         self.push(r, [-1.0, 0.0, 0.0, 0.0], color);
     }
@@ -121,6 +303,10 @@ impl DrawList {
             return;
         }
         let mut uv = uv;
+        if uv[0] == CHECKER {
+            let at = |x: f32| v_mix(uv[2], uv[3], (x - r.x) / r.w);
+            uv = [uv[0], uv[1], at(k.x), at(k.right())];
+        }
         if uv[0] >= 0.0 {
             uv = [uv[0] + (k.x - r.x) / r.w * uv[2], uv[1] + (k.y - r.y) / r.h * uv[3], uv[2] * k.w / r.w, uv[3] * k.h / r.h];
         }
@@ -149,16 +335,31 @@ impl DrawList {
     }
 
     pub fn style_box(&mut self, r: Rect, b: &BoxStyle) {
-        if b.casts_shadow() {
-            let o = theme::shadow_offset();
-            self.solid(Rect::new(r.right(), r.y + o, o, r.h), theme::CARD_SHADOW_COLOR);
-            self.solid(Rect::new(r.x + o, r.bottom(), r.w - o, o), theme::CARD_SHADOW_COLOR);
-        }
         self.solid(r, b.bg);
+        if let Some(c) = b.outline {
+            self.outline(r, theme::LINE_W, c);
+        }
+        if let Some(c) = b.corners {
+            self.brackets(r, theme::CORNER, c);
+        }
+        if let (Some(c), true) = (b.edge, b.underline.is_some()) {
+            self.checker(Rect::new(r.x, r.y, EDGE_FADE_W.min(r.w), r.h), c, [0.34, 0.0]);
+        }
         if let Some((w, c)) = b.underline {
-            self.solid(Rect::new(r.x, r.bottom() - w, r.w, w), c);
+            self.highlight(r, w, c);
+        }
+        if let Some(c) = b.edge {
+            self.solid(Rect::new(r.x, r.y, EDGE_W, r.h), c);
         }
     }
+}
+
+pub(crate) fn tag_size(font: &FontMetrics, s: &str) -> [f32; 2] {
+    [(font.ink_span(s, theme::BODY).1 + 2.0 * TAG_PAD[0]).round(), (font.cap_box(theme::BODY)[1] + 2.0 * TAG_PAD[1]).round()]
+}
+
+fn v_mix(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
 }
 
 pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) {
@@ -167,7 +368,7 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
         return;
     }
     let r = n.rect;
-    let outer_alpha = out.alpha;
+    let (outer_alpha, outer_lit) = (out.alpha, out.lit);
     out.alpha *= n.alpha;
     let mut clipped = false;
     match &n.kind {
@@ -177,7 +378,8 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
         },
         Kind::Panel => {
             let lit = n.focus_style.filter(|_| tree.focus.is_some_and(|f| tree.is_ancestor_of(root, f)));
-            out.style_box(r, &lit.unwrap_or_else(|| n.panel_style()))
+            out.lit = lit.is_some();
+            out.style_box(r, &lit.unwrap_or_else(|| n.panel_style()));
         }
         Kind::Scroll { .. } => {
             let (x, y) = (r.x.round(), r.y.round());
@@ -191,8 +393,10 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
         Kind::Label { text, mult, wrap, center } => {
             let lines = if *wrap { font.wrap(text, *mult, r.w) } else { vec![text.clone()] };
             for (i, l) in lines.iter().enumerate() {
+                let h = font.height(*mult);
+                let line = Rect::new(r.x, r.y + i as f32 * (h + theme::LINE_SPACING), r.w, h);
                 let x = if *center { r.x + ((r.w - font.width(l, *mult)) / 2.0).floor() } else { r.x };
-                out.shadowed_text(font, l, x, r.y + i as f32 * (font.height(*mult) + theme::LINE_SPACING), *mult, n.color);
+                out.shadowed_text(font, l, x, font.centred_y(line, *mult), *mult, n.color);
             }
         }
         Kind::Button { text, disabled, mult } => {
@@ -200,37 +404,44 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
             let b = if focused { n.focus_style.or(n.style) } else { n.style }
                 .unwrap_or_else(|| theme::default_button_box(focused, *disabled));
             out.style_box(r, &b);
-            let c = r.center();
-            let color = if *disabled { theme::MUTED } else { n.color };
+            let color = if *disabled { theme::MUTED } else if b.bg == theme::GREEN { theme::BLACK } else { n.color };
             let th = font.height(*mult);
             let lines = n.button_lines(text, *mult, font);
-            let top = c[1] - th * lines.len() as f32 / 2.0;
+            let top = r.y + (r.h - th * lines.len() as f32) / 2.0;
             for (i, l) in lines.iter().enumerate() {
-                let tw = font.width(l, *mult);
-                out.shadowed_text(font, l, (c[0] - tw / 2.0).floor(), (top + i as f32 * th).floor(), *mult, color);
+                out.text_in(font, l, Rect::new(r.x, top + i as f32 * th, r.w, th), *mult, color);
             }
         }
         Kind::Slider { value, min, max, .. } => {
-            let t = if max > min { (value - min) / (max - min) } else { 0.0 };
-            let grab = 14.0;
-            let x = r.x + ((r.w - grab) * t).floor();
-            let mid = r.y + (r.h / 2.0).floor();
-            out.solid(Rect::new(r.x, mid - 5.0, r.w, 10.0), [0.098, 0.118, 0.098, 1.0]);
-            out.solid(Rect::new(r.x, mid - 5.0, x + grab / 2.0 - r.x, 10.0), theme::GREEN);
-            for i in 0..14 {
-                let dy = i as f32 - 6.5;
-                let half = (49.0 - dy * dy).sqrt().round();
-                out.solid(Rect::new(x + 7.0 - half, mid - 7.0 + i as f32, half, 1.0), [0.855, 0.965, 0.84, 1.0]);
-                out.solid(Rect::new(x + 7.0, mid - 7.0 + i as f32, half, 1.0), [0.773, 0.776, 0.773, 1.0]);
-            }
+            out.slider(r, *value, *min, *max, tree.focus == Some(root));
         }
         Kind::TextField { text } => {
             out.style_box(r, &n.style.unwrap_or(theme::default_button_box(tree.focus == Some(root), false)));
             let m = theme::btn_box(theme::BLACK, false).margin;
-            out.shadowed_text(font, text, r.x + m[0], r.y + ((r.h - font.height(1)) / 2.0).floor(), 1, n.color);
+            out.shadowed_text(font, text, r.x + m[0], font.centred_y(r, 1), 1, n.color);
         }
         Kind::Icon { name } => out.icon(font, name, r, n.color),
         Kind::CarPreview { id } => out.car_preview(font, id, r, n.color),
+        Kind::Tag { text, tail } => {
+            out.tag(font, text, r.x, r.y, n.color, *tail);
+        }
+        Kind::Chevron => {
+            let y = (r.y + (r.h - 14.0) * 0.5).round();
+            if out.lit {
+                out.chevrons(r.x, y, 3, true, theme::GREEN);
+            } else {
+                out.chevrons(r.right() - 10.0, y, 1, false, n.color);
+            }
+        }
+        Kind::Strip { stages, done, current } => out.strip(font, r, |i| if i < *done { 1.0 } else { 0.0 }, *stages, *current),
+        Kind::Slot { icon } => out.slot(font, r, icon, n.color),
+        Kind::Flow { dots: true, .. } => {
+            if let Some(last) = n.children.last().map(|&k| tree.n(k).rect) {
+                let x = ((last.right() + 16.0) / 12.0).ceil() * 12.0;
+                let y = (last.y + last.h * 0.5 + 4.0).round();
+                out.push(Rect::new(x, y, r.right() - x, 2.0), [DOTTED, 12.0, 2.0, 0.0], if out.lit { theme::GREEN } else { theme::MUTED });
+            }
+        }
         _ => {}
     }
     for &c in &n.children {
@@ -244,10 +455,11 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
                 let x = r.right() - crate::layout::SCROLLBAR_W;
                 let thumb = (r.h * r.h / content).round();
                 let y = r.y + ((r.h - thumb) * scroll_y / (content - r.h)).round();
-                out.solid(Rect::new(x, r.y, crate::layout::SCROLLBAR_W, r.h), [0.09, 0.098, 0.102, 1.0]);
-                out.solid(Rect::new(x, y, crate::layout::SCROLLBAR_W, thumb), [0.455, 0.463, 0.47, 1.0]);
+                out.solid(Rect::new(x, r.y, crate::layout::SCROLLBAR_W, r.h), theme::LINE);
+                out.solid(Rect::new(x, y, crate::layout::SCROLLBAR_W, thumb), theme::MUTED);
             }
         }
     }
     out.alpha = outer_alpha;
+    out.lit = outer_lit;
 }

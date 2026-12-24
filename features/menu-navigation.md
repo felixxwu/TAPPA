@@ -18,7 +18,7 @@ themselves are in [menus.md](menus.md).
 > existing one, wire its navigation in the SAME piece of work and add or update a nav test.
 > Don't ship a menu reachable only by pointer.
 
-A button row's default (the button focused on open, which Enter or the pad's accept reaches first) is its leftmost enabled button; the ready screen and the damage report follow this, and `button_page` in `crates/game/src/pages/run.rs` falls back to the first enabled one when the selected button is disabled.
+The button focused on open is the page's main action, at the right of the bottom bar. On the damage report it is **Upgrade car**, the right-hand card, with **Repair** to its left. `button_page` in `crates/game/src/pages/run.rs` falls back to the first enabled button when the selected one is disabled.
 
 ## Device events → actions
 
@@ -42,7 +42,8 @@ Each page is a `ui::Tree` subtree. After building it, the page calls
 1. **Focus** — every widget under `root` becomes focusable (`Focus::All`) unless it sets
    `skip_nav`.
 2. **Order** — `Opts::order` lists the focusable widgets as rows; up/down move between
-   rows (keeping the column where it fits), left/right within a row. An empty order
+   rows (keeping the column where it fits), left/right within a row. When a narrow window stacks a row's
+   items (`Kind::Split`), up/down also step through them (`stacked_step`). An empty order
    falls back to one widget per row in tree order. Disabled and hidden widgets are
    skipped.
 3. **Grab** — the cursor is seated on `first` (or the first focusable widget) on the next
@@ -63,11 +64,11 @@ that is not on screen, or is behind an open modal (`input_blocked`, see
 
 **Card pages** (`common::card_page`, see [card-carousel.md](card-carousel.md)) put all
 cards in one order row, so left/right move between cards and the carousel follows the
-focused card (`Page::sync_carousel`); down leaves the row for the buttons under it.
+focused card (`Page::sync_carousel`); down leaves the row for the bottom bar.
 
 **Keys that aren't plain focus moves** are handled by `Menus::press` before `Nav`:
 `Menus::step_press` turns left/right on a `Row::Step` list row into `<key>:-` / `<key>:+`
-(and on a `Row::Code` row also up/down/Accept into `<key>:up` / `:down` / `:ok`). `Menus::press` then routes the
+. `Menus::press` then routes the
 outcome to the popup if one is up, else the page, and returns `Effect`s for
 `Shell::apply`.
 
@@ -119,7 +120,7 @@ under way (`Menus::stop_listening`), so the next press is not taken as its answe
 
 Two page shapes live in `common.rs`: `card_page` (a carousel, with optional action
 buttons under it that act on the card last highlighted) and `list_page` (scrolling rows
-over a fixed footer; the pause menu uses it). List rows are `Press`, `Step`, `Code` or
+over a fixed footer; the pause menu uses it). List rows are `Press`, `Step` or
 `Info`; greyed and info rows are skipped by the cursor. A rebuild keeps the focused key
 and the scroll, as does changing a value on a settings page (`Menus::refresh`).
 

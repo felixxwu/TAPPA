@@ -64,7 +64,6 @@ impl Game {
         }
         if let Some(p) = s.lobby_pending.as_ref().filter(|_| s.lobby.is_none() && s.lobby_error.is_none()) {
             page.header = vec![p.clone()];
-            page.entries.retain(|e| e.key == "code");
             page.keypad.clear();
             page.footer = vec![Entry::new("back", "Cancel")];
         }
@@ -120,7 +119,7 @@ impl Game {
                 self.systems.net_cmd = Some(NetCmd::Leave);
                 self.run_bump();
             }
-            (Screen::JoinCode, "join" | "code") => match join_code::complete(&self.systems.join_code) {
+            (Screen::JoinCode, "join") => match join_code::complete(&self.systems.join_code) {
                 Some(code) => {
                     self.systems.lobby_pending = Some(format!("Joining lobby {code}..."));
                     self.systems.net_cmd = Some(NetCmd::Join(code));

@@ -77,6 +77,17 @@ pub enum Kind {
     Layer,
     Icon { name: String },
     CarPreview { id: String },
+    Sides { top: f32, bottom: f32 },
+    Flow { sep: f32, dots: bool, clear_corner: bool },
+    Split { sep: f32, stack_below: f32 },
+    Tag { text: String, tail: bool },
+    Chevron,
+    Strip { stages: usize, done: usize, current: Option<usize> },
+    Slot { icon: String },
+}
+
+pub fn side_margin(w: f32) -> f32 {
+    (w * 0.0375).round().clamp(16.0, 48.0)
 }
 
 #[derive(Clone, Debug)]
@@ -106,6 +117,7 @@ pub struct Node {
     pub focus_style: Option<BoxStyle>,
     pub color: Color,
     pub alpha: f32,
+    pub bleed: bool,
     pub rect: Rect,
 }
 
@@ -141,6 +153,7 @@ impl Node {
             focus_style: None,
             color,
             alpha: 1.0,
+            bleed: false,
             rect: Rect::default(),
         }
     }
@@ -159,8 +172,9 @@ impl Node {
 
     pub fn box_name(&self) -> String {
         match &self.kind {
-            Kind::Label { text, .. } | Kind::Button { text, .. } => text.clone(),
-            Kind::Control | Kind::Layer | Kind::Icon { .. } | Kind::CarPreview { .. } => "Control".into(),
+            Kind::Label { text, .. } | Kind::Button { text, .. } | Kind::Tag { text, .. } => text.clone(),
+            Kind::Control | Kind::Layer | Kind::Icon { .. } | Kind::CarPreview { .. } | Kind::Chevron | Kind::Strip { .. } | Kind::Slot { .. } => "Control".into(),
+            Kind::Sides { .. } | Kind::Flow { .. } | Kind::Split { .. } => "Container".into(),
             Kind::ColorRect => "ColorRect".into(),
             Kind::VBox { .. } => "VBoxContainer".into(),
             Kind::HBox { .. } => "HBoxContainer".into(),
@@ -191,7 +205,7 @@ impl Node {
     }
 
     pub fn panel_style(&self) -> BoxStyle {
-        self.style.unwrap_or_else(|| theme::shadowed(theme::panel_box(1.0, theme::PANEL_PAD)))
+        self.style.unwrap_or_else(|| theme::panel_box(1.0, theme::PANEL_PAD))
     }
 }
 
@@ -204,6 +218,7 @@ pub struct Tree {
     pub navs: Vec<crate::nav::Nav>,
     pub dirty_layout: bool,
     pub reveal_due: bool,
+    pub corner: Vec2,
 }
 
 impl Tree {
@@ -351,7 +366,26 @@ impl Tree {
                 }
                 [0.0, need]
             }
-            Kind::ColorRect | Kind::Layer | Kind::Icon { .. } | Kind::CarPreview { .. } | Kind::Slider { .. } | Kind::TextField { .. } => [0.0; 2],
+            Kind::ColorRect | Kind::Layer | Kind::Icon { .. } | Kind::CarPreview { .. } | Kind::Slider { .. } | Kind::TextField { .. } | Kind::Strip { .. } | Kind::Slot { .. } => [0.0; 2],
+            Kind::Chevron => CHEVRON,
+            Kind::Tag { text, .. } => crate::draw::tag_size(font, text),
+            Kind::Sides { top, bottom } => {
+                let c = self.largest_child(&kids, font);
+                [c[0] + 2.0 * side_margin(n.rect.w), c[1] + top + bottom]
+            }
+            Kind::Flow { sep, clear_corner, .. } => [0.0, self.flow(&kids, n.rect, *sep, *clear_corner, font).1],
+            Kind::Split { sep, stack_below } => {
+                let stacked = n.rect.w < *stack_below;
+                let axis = usize::from(stacked);
+                let mut m = [0.0f32; 2];
+                for &k in &kids {
+                    let s = self.min_size(k, font);
+                    m[axis] += s[axis];
+                    m[1 - axis] = m[1 - axis].max(s[1 - axis]);
+                }
+                m[axis] += sep * kids.len().saturating_sub(1) as f32;
+                m
+            }
             Kind::VBox { sep } | Kind::HBox { sep } => {
                 let vertical = matches!(n.kind, Kind::VBox { .. });
                 let (a, c) = if vertical { (1, 0) } else { (0, 1) };
@@ -392,6 +426,41 @@ impl Tree {
         [inner[0].max(n.min[0]), inner[1].max(n.min[1])]
     }
 
+    fn flow(&self, kids: &[NodeId], r: Rect, sep: f32, clear_corner: bool, font: &FontMetrics) -> (Vec<Rect>, f32) {
+        let full = if r.w > 0.0 { r.w } else { f32::INFINITY };
+        let beside = full - if clear_corner { self.corner[0] } else { 0.0 };
+        let below = clear_corner && beside < CORNER_BESIDE_MIN;
+        let w = if below { full } else { beside };
+        let mut rects: Vec<Rect> = vec![];
+        let (mut x, mut y, mut line_h, mut line_start) = (0.0f32, if below { self.corner[1] } else { 0.0 }, 0.0f32, 0);
+        let settle = |rects: &mut Vec<Rect>, from: usize, line_h: f32| {
+            for k in &mut rects[from..] {
+                k.y += ((line_h - k.h) / 2.0).floor();
+            }
+        };
+        for &k in kids {
+            let n = self.n(k);
+            let min = self.min_size(k, font);
+            let (kw, kh) = match &n.kind {
+                Kind::Label { text, mult, .. } => {
+                    let kw = font.width(text, *mult).ceil().max(n.min[0]).min(w);
+                    let lines = if kw < w { 1 } else { font.wrap(text, *mult, w).len() };
+                    (kw, (font.height(*mult) + theme::LINE_SPACING) * lines as f32 - theme::LINE_SPACING)
+                }
+                _ => (min[0].min(w), min[1]),
+            };
+            if x > 0.0 && x + kw > w {
+                settle(&mut rects, line_start, line_h);
+                (x, y, line_h, line_start) = (0.0, y + line_h + 2.0, 0.0, rects.len());
+            }
+            rects.push(Rect::new(r.x + x, r.y + y, kw, kh));
+            x += kw + sep;
+            line_h = line_h.max(kh);
+        }
+        settle(&mut rects, line_start, line_h);
+        (rects, y + line_h)
+    }
+
     fn largest_child(&self, kids: &[NodeId], font: &FontMetrics) -> Vec2 {
         kids.iter().fold([0.0; 2], |m, &k| {
             let s = self.min_size(k, font);
@@ -400,18 +469,35 @@ impl Tree {
     }
 
     pub fn layout(&mut self, root: NodeId, area: Rect, font: &FontMetrics) {
+        let resized = self.n(root).rect != area;
         self.place(root, area, font);
+        if resized {
+            self.settle(root, area, font);
+        }
         let Some(f) = self.focus.filter(|&f| self.reveal_due && self.is_ancestor_of(root, f)) else { return };
         self.reveal_due = false;
-        for _ in 0..WRAP_SETTLE_PASSES {
-            self.place(root, area, font);
-        }
+        self.settle(root, area, font);
         if self.reveal(f) {
             self.place(root, area, font);
         }
     }
 
+    fn settle(&mut self, root: NodeId, area: Rect, font: &FontMetrics) {
+        for _ in 0..WRAP_SETTLE_PASSES {
+            self.place(root, area, font);
+        }
+    }
+
     pub fn bleed_backdrops(&mut self, root: NodeId, screen: Rect) {
+        let area = self.n(root).rect;
+        for i in self.descendants(root).into_iter().filter(|&i| self.n(i).bleed).collect::<Vec<_>>() {
+            let r = self.n(i).rect;
+            let x0 = if r.x <= area.x { screen.x } else { r.x };
+            let y0 = if r.y <= area.y { screen.y } else { r.y };
+            let x1 = if r.right() >= area.right() { screen.right() } else { r.right() };
+            let y1 = if r.bottom() >= area.bottom() { screen.bottom() } else { r.bottom() };
+            self.m(i).rect = Rect::new(x0, y0, x1 - x0, y1 - y0);
+        }
         for k in self.visible_children(root) {
             let n = self.n(k);
             if matches!(n.kind, Kind::ColorRect) && n.anchors == [0.0, 0.0, 1.0, 1.0] {
@@ -433,6 +519,18 @@ impl Tree {
             Kind::VBox { sep } => self.place_box(&kids, r, sep, true, font),
             Kind::HBox { sep } => self.place_box(&kids, r, sep, false, font),
             Kind::Margin(m) => self.fit_all(&kids, r.inset(m), font),
+            Kind::Sides { top, bottom } => {
+                let m = side_margin(r.w);
+                self.fit_all(&kids, r.inset([m, top, m, bottom]), font)
+            }
+            Kind::Flow { sep, clear_corner, .. } => {
+                let (rects, h) = self.flow(&kids, r, sep, clear_corner, font);
+                let down = ((r.h - h) / 2.0).max(0.0).floor();
+                for (k, kr) in kids.into_iter().zip(rects) {
+                    self.place(k, Rect { y: kr.y + down, ..kr }, font);
+                }
+            }
+            Kind::Split { sep, stack_below } => self.place_box(&kids, r, sep, r.w < stack_below, font),
             Kind::Button { .. } => {
                 let m = self.n(id).button_box().margin;
                 self.fit_all(&kids, r.inset(m), font)
@@ -632,5 +730,7 @@ fn add(a: Vec2, b: Vec2) -> Vec2 {
     [a[0] + b[0], a[1] + b[1]]
 }
 
+const CHEVRON: Vec2 = [36.0, 14.0];
+const CORNER_BESIDE_MIN: f32 = 320.0;
 pub const SCROLLBAR_W: f32 = 8.0;
 const WRAP_SETTLE_PASSES: usize = 3;

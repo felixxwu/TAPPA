@@ -98,11 +98,8 @@ pub struct Shell {
     idle: IdleOrbit,
     previews: Option<render::CarPreview>,
     run_rev: u64,
-    results_t: f32,
-    roadmap_t: f32,
-    gift_t: f32,
-    damage_t: f32,
-    ready_t: f32,
+    painted: String,
+    painted_t: f32,
     pub map_touch: crate::map_input::MapTouch,
 }
 
@@ -130,7 +127,7 @@ impl Shell {
     pub fn with_font(gpu: &Gpu, font: FontMetrics) -> Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, shown_bindings: None, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], command: false, alt: false, banner: Banner::default(), wrong_way: false, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, ready_t: 0.0, map_touch: Default::default() }
+        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, shown_bindings: None, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], command: false, alt: false, banner: Banner::default(), wrong_way: false, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, painted: String::new(), painted_t: 0.0, map_touch: Default::default() }
     }
 
     pub fn missing_previews(&self) -> Vec<String> {
@@ -151,7 +148,7 @@ impl Shell {
         let c = config::Config::defaults();
         let yaw = (c.f64("card_carousel_car_spin_deg_per_s") as f32 * seconds).to_radians();
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        strip.render(&gpu.queue, &mut enc, &self.list.preview_cells, yaw, c.f64("card_carousel_car_preview_fov_deg") as f32, c.f64("card_carousel_car_preview_frame_margin") as f32);
+        strip.render(&gpu.queue, &mut enc, &self.list.preview_cells, yaw, c.f64("card_carousel_car_preview_fov_deg") as f32, c.f64(if self.menus.painted().is_some() { "panel_car_preview_frame_margin" } else { "card_carousel_car_preview_frame_margin" }) as f32);
         gpu.queue.submit([enc.finish()]);
     }
 
@@ -230,8 +227,8 @@ impl Shell {
     }
 
     pub fn preview_run_page(&mut self, page: game::pages::run::RunPage) {
-        self.damage_t = 10.0;
-        self.ready_t = 10.0;
+        self.painted = page.id.clone();
+        self.painted_t = 10.0;
         self.menus.open_run(page);
     }
 
@@ -354,7 +351,12 @@ impl Shell {
             return;
         }
         if !self.menus.is_open() && self.live.as_ref().is_some_and(|l| l.page.open || !game.systems.wrecked) {
-            if let Some(m) = finger.or_else(|| crate::map_input::map_input(ev, self.hud_logical(self.mouse))) {
+            let resizing = match ev {
+                DeviceEvent::MouseButton { button: Button::Left, pressed: true } => self.fullscreen_button_hit(self.mouse),
+                DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => self.fullscreen_button_hit([*x, *y]),
+                _ => false,
+            };
+            if let Some(m) = finger.or_else(|| crate::map_input::map_input(ev, self.hud_logical(self.mouse))).filter(|_| !resizing) {
                 let screen = self.safe_size();
                 let live = self.live.as_mut().unwrap();
                 let was_open = live.page.open;
@@ -638,8 +640,12 @@ impl Shell {
         !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && !self.live.as_ref().is_some_and(|l| l.page.open) && chrome::pause_button(self.safe_size()).contains(self.hud_logical(p))
     }
 
+    pub fn softens_world(&self) -> bool {
+        self.menus.pauses()
+    }
+
     pub fn fullscreen_button_hit(&self, p: [f32; 2]) -> bool {
-        self.photo.is_none() && self.loading.is_none() && !self.live.as_ref().is_some_and(|l| l.page.open) && self.menus.model.can_fullscreen && fullscreen_rect(self.menus.is_open(), self.safe_size()).contains(self.hud_logical(p))
+        self.photo.is_none() && self.loading.is_none() && self.menus.model.can_fullscreen && fullscreen_rect(self.menus.is_open() || self.live.as_ref().is_some_and(|l| l.page.open), self.safe_size()).contains(self.hud_logical(p))
     }
 
     pub fn pedal_click(&self, p: [f32; 2]) -> bool {
@@ -691,6 +697,7 @@ impl Shell {
         let area = Rect::new(lo[0], lo[1], (screen[0] - lo[0] - hi[0]).max(1.0), (screen[1] - lo[1] - hi[1]).max(1.0));
         self.list.quads.clear();
         self.list.preview_cells.clear();
+        self.list.time = seconds;
         self.list.preview_ready = self.previews.as_ref().map_or_else(Vec::new, |p| p.ids());
         self.menus.tick_busy(seconds as f64);
         if let Some(p) = &mut self.photo {
@@ -719,30 +726,12 @@ impl Shell {
             if let (Some(g), None, false, true) = (game, &self.photo, self.menus.replay_up(), self.menus.is_open()) {
                 self.paint_menu_corner(g, safe, start);
             }
-            let results = self.menus.results();
-            self.results_t = if results.is_some() { self.results_t + dt } else { 0.0 };
-            if let Some(p) = results {
-                game::pages::results::paint(p, self.results_t, area, &self.font, &mut self.list);
-            }
-            let gift = self.menus.gift();
-            self.gift_t = if gift.is_some() { self.gift_t + dt } else { 0.0 };
-            if let Some(p) = gift {
-                game::pages::gift::paint(p, self.gift_t, area, &self.font, &mut self.list);
-            }
-            let roadmap = self.menus.roadmap();
-            self.roadmap_t = if roadmap.is_some() { self.roadmap_t + dt } else { 0.0 };
-            if let Some(p) = roadmap {
-                game::pages::roadmap::paint(p, self.roadmap_t, area, &self.font, &mut self.list);
-            }
-            let damage = self.menus.damage();
-            self.damage_t = if damage.is_some() { self.damage_t + dt } else { 0.0 };
-            if let Some(p) = damage {
-                game::pages::damage::paint(p, self.damage_t, area, &self.font, &mut self.list);
-            }
-            let ready = self.menus.ready();
-            self.ready_t = if ready.is_some() { self.ready_t + dt } else { 0.0 };
-            if let Some(p) = ready {
-                game::pages::ready::paint(p, self.ready_t, area, &self.font, &mut self.list);
+            if let Some((page, field)) = self.menus.painted() {
+                self.painted_t = if self.painted == page.id { self.painted_t + dt } else { 0.0 };
+                self.painted.clone_from(&page.id);
+                page.paint(self.painted_t, field, &self.font, &mut self.list);
+            } else {
+                self.painted.clear();
             }
         }
         self.paint_caret(seconds);
@@ -847,7 +836,7 @@ impl LineSigns {
 }
 
 fn fullscreen_rect(in_menu: bool, screen: [f32; 2]) -> Rect {
-    if in_menu { chrome::pause_button(screen) } else { chrome::fullscreen_button(screen) }
+    if in_menu { chrome::menu_corner(screen) } else { chrome::fullscreen_button(screen) }
 }
 
 fn eye_row(b: &gdcompat::Basis, at: Vec3, fov: f32, clip: [f32; 2]) -> [f32; 15] {

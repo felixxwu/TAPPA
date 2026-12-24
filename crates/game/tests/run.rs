@@ -385,7 +385,7 @@ fn a_cleared_stage_opens_the_damage_report_and_repair_skips_the_draft() {
     cleared_run(&mut g, &car);
     g.run_key("continue");
     assert_eq!(g.systems.run_screen, Screen::Damage);
-    assert_eq!(keys(&g), ["damage:upgrade", "damage:repair"]);
+    assert_eq!(keys(&g), ["damage:repair", "damage:upgrade"]);
     let page = g.run_page().unwrap();
     assert!(page.damage.is_some(), "the report carries the health timeline");
     g.car.damage.hp = g.car.damage.max_hp * 0.5;
@@ -1364,7 +1364,7 @@ fn past_the_line_the_car_brakes_to_a_stop_under_the_margin_and_continue_starts_t
     g.systems.run_screen = Screen::Finish;
     let page = g.run_page().unwrap();
     assert!(page.replay, "the game plays on behind it");
-    assert_eq!(page.header, vec![game::world_systems::run::game::finish_line(1.5)]);
+    assert!((page.finish.unwrap().ahead_s().unwrap() - 1.5).abs() < 1e-9);
     assert_eq!(keys(&g), vec!["continue".to_string()]);
     let throttle = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
     for _ in 0..600 {
@@ -1390,13 +1390,6 @@ fn a_time_that_rounds_up_to_a_whole_minute_reads_as_the_next_minute() {
     assert_eq!(time_text(59.96), "1:00.0");
     assert_eq!(time_text(125.3), "2:05.3");
     assert_eq!(time_text(-1.0), "0:00.0");
-}
-
-#[test]
-fn the_finish_line_reads_ahead_or_behind() {
-    use game::world_systems::run::game::finish_line;
-    assert!(finish_line(2.345).contains("2.35") && finish_line(2.345).starts_with("Beat"));
-    assert!(finish_line(-0.5).contains("behind"));
 }
 
 #[test]

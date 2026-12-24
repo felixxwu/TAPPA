@@ -257,7 +257,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `paint_fullscreen_button`: Four corner brackets.
 - `photo_exit`: Photo mode's touch buttons: Exit top-left, Shoot bottom-right, both inside the safe area `screen`.
 - `paint_money`: The player's money (yellow) in a box left of the corner button, their level (light blue) left of that, and in a lobby its code and player count.
-- `money_box`: One shadowed box as tall as the corner button, ending at `right_edge`; returns the x 8 px left of it for the next box.
+- `money_box`: One box as tall as the corner button, ending at `right_edge`; returns the x 8 px left of it for the next box.
 - `paint_top_label`: A black box of text centred across the top of the screen at `y`; returns the y just below it.
 - `paint_top_label_in`: `paint_top_label` in `color`.
 - `off_road_text`: The warning while the off-road clock runs: nothing until `warn_after` seconds, then the seconds left before the reset.
@@ -501,7 +501,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `CARD_ICONS`: Three lines of body text, the fixed header slot every card page reserves so its cards sit at the same height. Every `icons/cards/*.png` a card can name (`Entry::icon`); the app packs each into the font atlas, so one missing here draws nothing.
 - `CARD_VIEW_PAD`: How far the icon sits in from the art slot's edges; the card scroll view is this much taller than the cards, so they sit this far in.
 - `carousel_x`: The row offset that puts card `i`'s middle on the screen's middle; cards can be wider than `CAROUSEL.card_w`, so it reads where layout put them.
-- `frame_with`: `MenuPage`: a panel that hugs its content, centred, with the action buttons in a row under it.
 - `back_button`: A `< Back` action button at the row height.
 - `greyed`: Shown but can't be picked: the title is drawn in the muted colour.
 - `icon`: An `icons/cards/` name drawn in the card's art slot (`generic` when empty).
@@ -520,7 +519,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `footer`: Buttons along the bottom, which never scroll away.
 - `backdrop`: Dim the game behind the page.
 - `list_page`: The vertical counterpart of `card_page`: titled, scrolling rows (label left, value right) over a row of footer buttons.
-- `list_page`: Room inside the scrolling area for the rows' drop shadows, which it would otherwise cut off.
+- `list_page`: Room inside the scrolling area for the selected row's brackets, which it would otherwise cut off.
 - `list_page`: An unlettered button laid over the whole row takes the cursor and the taps.
 - `sample_list`: A list longer than the screen, for the navigation check and the UI shot.
 
@@ -551,7 +550,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `beat`: Who was beaten ("You beat the …"), and the run's totals under the car with their colours.
 - `MAX_SCALE`: Most the car picture is scaled up, and the share of the screen's height it may fill.
 - `spring`: Overshoots a little before settling at 1, for the car's pop.
-- `car_scale`: How many times its size the car picture is drawn in `area`, half steps so its pixels stay even on a doubled UI.
 - `paint`: Paints the screen `t` seconds after it opened, in `area` above the button.
 - `paint`: Slowly turning rays behind the car, grown in with the pop.
 - `paint`: The car's own spinning picture, popping up to full size (in whole steps, so its pixels stay square).
@@ -646,11 +644,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `time_s`: The time the stage is judged on, with `penalty_s` already in it; none (shown as DNF) for a player who never reached the finish.
 - `lines`: Each source of pay and what it earned.
 - `purse`: The purse with this stage's pay already in it.
-- `SLIDE_PX`: Rows slide in by no more than the panel's padding, so they never cross into the other column.
 - `counted_at`: When the total has finished counting; the total hops, the coins burst and the purse counts from then.
 - `layout`: The block is centred between the top and the Continue button. When the columns get too narrow they stack, with the big figures at title size beside their labels.
 - `time_rows`: In a lobby a player can clear a stage behind the target, because someone else beat it.
-- `paint_column`: Draws the figure at the largest font multiple that fits, and returns its middle, where the coins burst from.
 - `paint_burst`: Scattered but repeatable: a different multiple of an irrational step for each quality.
 
 ## `crates/game/src/pages/ready.rs`
@@ -668,8 +664,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `done`: Stages cleared so far; the stage about to be driven is `done + 1`.
 - `length_m`, `target`: Those of the stage already built behind the screen, not the planned length. Later stages have no route yet, so the strip shows only their numbers.
 - `layout`: The block is centred between the top and the start button. On a narrow screen, or with a very long name, the car column goes and the opponent becomes a row of the details.
-- `CAR_SCALE`: The car fills only the middle of its preview cell, so the doubled cell runs past the column (and even a narrow screen's edge) while the car itself stays inside. What spills over is transparent.
-- `faded_box`: The box's hard shadow has a fixed strength, so it only appears once the box has faded in.
 
 ## `crates/game/src/pages/run.rs`
 
@@ -914,7 +908,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `drag`: A finger moves: the slider's finger keeps steering even off the rail, any other re-tests which button it is over.
 - `release`: A finger lifts; letting go of the slider springs the steering back to centre.
 - `update`: Works out this frame's outputs; `gravity` is the screen-space reading for the tilt scheme (none reads as level).
-- `paint`: Draws the buttons and slider: black faces with a hard shadow, lifted to the hover colour while held.
+- `paint`: Draws the buttons and slider: black outlined faces, checked green while held.
+- `face`: NOS is drawn exactly as tall as GAS but keeps its whole width, as it is already narrow.
 
 ## `crates/game/src/trace.rs`
 
@@ -1152,7 +1147,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `dev_finish_stage`: Dev mode's F: puts the car on the finish line of the stage being driven, which the next tick clears.
 - `run_reset_to_checkpoint`: During a stage a reset goes back to the last checkpoint, facing along the route; false outside one.
 - `run_countdown`: The countdown's remaining whole seconds while it runs.
-- `finish_line`: The finish screen's line: how far ahead of the ghost the car crossed the line (`margin_s` > 0) or behind it.
 - `stage_pay_text`: An opponent's pay line: "£2,000 a stage", or the first and last stage's pay when they differ.
 
 ## `crates/game/src/world_systems/run/game/lobby_flow.rs`

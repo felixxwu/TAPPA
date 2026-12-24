@@ -12,29 +12,35 @@
 <style>
 @font-face{font-family:"Jersey 10";src:url(data:font/ttf;base64,__JERSEY10_B64__) format("truetype")}
 body{margin:0;background:#000;color:#ddd;font:14px monospace}pre{margin:16px;white-space:pre-wrap;word-break:break-all}
-#boot{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:18px;box-sizing:border-box;background:#000;color:#ebf2e6;font:18px/1 "Jersey 10",monospace;text-align:center}
+/* The game's own look (crates/ui/src/theme.rs): black, thin lines, corner marks, green for what is active. */
+:root{--ink:#f6f9e2;--dim:rgba(246,249,226,.55);--line:#3f4536;--corner:#99aa86;--green:#5ddd5e;--red:#e14436;--tint:#0b1b0b}
+#boot,#gate{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:18px;box-sizing:border-box;background:#000;color:var(--ink);font:18px/1 "Jersey 10",monospace;text-align:center;text-transform:uppercase}
+#boot{z-index:20}
 #boot[hidden]{display:none}
-#gate{position:fixed;inset:0;z-index:10;display:none;flex-direction:column;align-items:center;justify-content:center;gap:36px;padding:18px;box-sizing:border-box;background:#000;color:#ebf2e6;font:18px/1 "Jersey 10",monospace;text-align:center;cursor:pointer;outline:none}
-#gate .phone{width:54px;height:90px;box-sizing:border-box;border:4px solid #ebf2e6;border-radius:9px;position:relative;animation:gate-turn 2.4s ease-in-out infinite}
-#gate .phone::after{content:"";position:absolute;left:50%;bottom:5px;width:8px;height:4px;margin-left:-4px;background:#ebf2e6}
+#gate{z-index:10;display:none;gap:36px;cursor:pointer;outline:none}
+#gate .phone{width:54px;height:90px;box-sizing:border-box;border:2px solid var(--ink);position:relative;animation:gate-turn 2.4s ease-in-out infinite}
+#gate .phone::after{content:"";position:absolute;left:50%;bottom:6px;width:16px;height:4px;margin-left:-8px;background:var(--green)}
 @keyframes gate-turn{0%,25%{transform:rotate(0)}50%,85%{transform:rotate(-90deg)}100%{transform:rotate(0)}}
 @media (prefers-reduced-motion:reduce){#gate .phone{animation:none;transform:rotate(-90deg)}}
-#gate h1{margin:0;font:inherit;font-size:36px;letter-spacing:4px;color:#f7cc21;text-shadow:2px 2px 0 #000}
-#gate p{margin:0;color:rgba(235,242,230,.7)}
-#boot h1{margin:0 0 18px;font:inherit;font-size:36px;letter-spacing:4px;color:#f7cc21;text-shadow:2px 2px 0 #000}
-#boot .bar{width:min(360px,100%);height:18px;box-sizing:border-box;border:2px solid #ebf2e6;background:#1c241c;overflow:hidden}
-#boot .fill{height:100%;width:0;background:#54db5c}
-#boot.indeterminate .fill{width:30%;animation:boot-slide 1.2s linear infinite}
-@keyframes boot-slide{from{margin-left:-30%}to{margin-left:100%}}
+#boot h1,#gate h1{margin:0;font:inherit;font-size:36px;color:var(--ink);text-shadow:0 0 12px rgba(246,249,226,.4)}
+#gate p{margin:0;color:var(--dim)}
+#boot .bar{width:min(400px,100%);height:16px;background:repeating-linear-gradient(90deg,var(--line) 0 4px,transparent 4px 8px);overflow:hidden}
+#boot .fill{height:100%;width:0;background:repeating-linear-gradient(90deg,var(--green) 0 4px,transparent 4px 8px)}
+#boot.indeterminate .fill{width:32%;animation:boot-slide 1.6s steps(66) infinite}
+@keyframes boot-slide{from{margin-left:-32%}to{margin-left:100%}}
 @media (prefers-reduced-motion:reduce){#boot.indeterminate .fill{animation:none;width:100%;opacity:.5}}
-#boot .file{min-height:18px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(235,242,230,.55)}
-#boot .err{color:#e34538;max-width:min(540px,100%);word-break:break-word}
-#boot button{font:inherit;color:#ebf2e6;background:#1c241c;border:2px solid #54db5c;padding:9px 18px;cursor:pointer}
-#install{position:fixed;left:16px;bottom:16px;z-index:15;display:none;align-items:center;gap:12px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:10px 14px;background:#1c241c;border:2px solid #54db5c;color:#ebf2e6;font:18px/1 "Jersey 10",monospace}
+#boot .file{min-height:18px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
+#boot .err{color:var(--red);max-width:min(540px,100%);word-break:break-word}
+#install{position:fixed;left:16px;bottom:16px;z-index:15;display:none;align-items:center;gap:12px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:14px;color:var(--ink);font:18px/1 "Jersey 10",monospace;text-transform:uppercase}
 #install.show{display:flex}
-#install button{font:inherit;color:#ebf2e6;background:#1c241c;border:2px solid #54db5c;padding:6px 12px;cursor:pointer}
-#install button:hover,#install button:focus-visible{background:#54db5c;color:#000;outline:none}
-#boot button:hover,#boot button:focus-visible{background:#54db5c;color:#000;outline:none}
+#install,#boot button,#install button{border:2px solid var(--line);background:
+  linear-gradient(var(--c),var(--c)) 0 0/10px 2px,linear-gradient(var(--c),var(--c)) 0 0/2px 10px,
+  linear-gradient(var(--c),var(--c)) 100% 0/10px 2px,linear-gradient(var(--c),var(--c)) 100% 0/2px 10px,
+  linear-gradient(var(--c),var(--c)) 0 100%/10px 2px,linear-gradient(var(--c),var(--c)) 0 100%/2px 10px,
+  linear-gradient(var(--c),var(--c)) 100% 100%/10px 2px,linear-gradient(var(--c),var(--c)) 100% 100%/2px 10px,var(--bg,#000);
+  background-repeat:no-repeat;background-origin:border-box;--c:var(--corner)}
+#boot button,#install button{font:inherit;text-transform:inherit;color:var(--ink);min-height:44px;padding:0 22px;cursor:pointer;--c:transparent}
+#boot button:hover,#boot button:focus-visible,#install button:hover,#install button:focus-visible{--c:var(--green);--bg:var(--tint);box-shadow:inset 0 -4px var(--green);outline:none}
 </style>
 </head>
 <body>

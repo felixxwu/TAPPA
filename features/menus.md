@@ -34,13 +34,14 @@ behind every other menu.
 
 ## Button order — leaving is left, proceeding is right
 
+Every page keeps these at the two ends of the bottom bar ([ui-design-system.md](ui-design-system.md), "The shared frame").
 **In any row of buttons: the action that LEAVES (Back / Exit / Cancel / Quit / Decide
 later) is leftmost, and the action that PROCEEDS (Start / Enter / Confirm / Drive) is
 rightmost.** Everything else sits between them. This is a house rule, not a per-screen
 choice — apply it to every new row without asking.
 
-**Popup layout** (`pages/confirm.rs`, `ConfirmSpec`): a panel `PANEL_WIDTH` (280 design
-units × `theme::UI_SCALE`) wide, title, body and button row centred.
+**Popup layout** (`pages/confirm.rs`, `ConfirmSpec`): a tagged panel 632 wide with the text, any
+before-and-after table as dotted rows, and the button row. A destructive action is red (`Action::danger`).
 
 **Two traps when reordering an existing row:**
 

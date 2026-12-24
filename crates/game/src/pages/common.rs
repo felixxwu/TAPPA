@@ -160,7 +160,6 @@ const CAR_ART_H: f32 = 130.0;
 const CARD_ICON_INSET: f32 = 0.22;
 const CARD_COL_SEP: f32 = 6.0;
 const CARD_PAD: i32 = 10;
-const HEADER_SLOT_H: f32 = 30.0;
 
 fn carousel_x(tree: &Tree, row: NodeId, i: usize) -> f32 {
     match tree.n(row).children.get(i).map(|&c| tree.n(c).rect) {
@@ -169,39 +168,134 @@ fn carousel_x(tree: &Tree, row: NodeId, i: usize) -> f32 {
     }
 }
 
-pub struct Frame {
-    pub root: NodeId,
-    pub body: NodeId,
-    pub actions: NodeId,
+pub const TOP_BAR_H: f32 = 80.0;
+pub const BOTTOM_BAR_H: f32 = 86.0;
+pub const STRIP_H: f32 = 36.0;
+const BAR_BUTTON_MIN_W: f32 = 150.0;
+const BAR_BUTTON_H: f32 = 48.0;
+const BAR_BUTTON_SIDE_PAD: f32 = 28.0;
+const CONTENT_GAP: f32 = 20.0;
+pub const PANEL_GAP: f32 = 16.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Strip {
+    pub stages: usize,
+    pub done: usize,
+    pub current: Option<usize>,
 }
 
-fn frame_with(tree: &mut Tree, title: &str, width: Option<f32>, dim: bool, alpha: f32, pad: i32, margin: i32) -> Frame {
+pub struct Frame {
+    pub root: NodeId,
+    col: NodeId,
+}
+
+pub fn wrapped(tree: &mut Tree, label: NodeId) {
+    if let Kind::Label { wrap, .. } = &mut tree.m(label).kind {
+        *wrap = true;
+    }
+}
+
+fn bar(tree: &mut Tree, col: NodeId, h: f32) -> NodeId {
+    let bar = tree.add(Some(col), Kind::Panel);
+    tree.m(bar).style = Some(BoxStyle { bg: theme::BLACK, ..BoxStyle::EMPTY });
+    tree.m(bar).min[1] = h;
+    tree.m(bar).bleed = true;
+    bar
+}
+
+fn rule(tree: &mut Tree, col: NodeId) {
+    let line = tree.add(Some(col), Kind::ColorRect);
+    tree.m(line).color = theme::LINE;
+    tree.m(line).min[1] = theme::LINE_W;
+    tree.m(line).bleed = true;
+}
+
+pub fn dim(tree: &mut Tree, root: NodeId, color: theme::Color) {
+    let d = tree.add(Some(root), Kind::ColorRect);
+    tree.full_rect(d);
+    tree.m(d).color = color;
+}
+
+pub fn frame(tree: &mut Tree, title: &str, notes: &[(String, Role)], strip: Option<Strip>, dimmed: bool) -> Frame {
     let root = tree.add(None, Kind::Control);
     tree.full_rect(root);
-    if dim {
-        let d = tree.add(Some(root), Kind::ColorRect);
-        tree.full_rect(d);
-        tree.m(d).color = theme::MODAL_DIM;
+    if dimmed {
+        dim(tree, root, theme::PANEL_DIM);
     }
-    let margin = margin as f32;
-    let m = tree.add(Some(root), Kind::Margin([margin; 4]));
-    tree.full_rect(m);
-    let center = tree.add(Some(m), Kind::Center);
-    let col = tree.add(Some(center), Kind::VBox { sep: theme::GAP as f32 });
-    let panel = tree.add(Some(col), Kind::Panel);
-    tree.m(panel).h_align = Align::Center;
-    tree.m(panel).style = Some(theme::shadowed(theme::panel_box(alpha, pad)));
-    let inner = tree.add(Some(panel), Kind::VBox { sep: theme::GAP as f32 });
+    let col = tree.add(Some(root), Kind::VBox { sep: 0.0 });
+    tree.full_rect(col);
     if !title.is_empty() {
-        tree.title(inner, title);
+        let top = bar(tree, col, TOP_BAR_H);
+        let sides = tree.add(Some(top), Kind::Sides { top: 8.0, bottom: 8.0 });
+        let line = tree.add(Some(sides), Kind::Flow { sep: 28.0, dots: false, clear_corner: true });
+        let t = tree.title(line, title);
+        if let Kind::Label { center, wrap, .. } = &mut tree.m(t).kind {
+            (*center, *wrap) = (false, true);
+        }
+        for (text, role) in notes {
+            let l = tree.label(line, text, if *role == Role::Ink { Role::Muted } else { *role });
+            wrapped(tree, l);
+        }
+        rule(tree, col);
     }
-    let body = tree.add(Some(inner), Kind::VBox { sep: theme::GAP as f32 });
-    if let Some(w) = width {
-        tree.m(body).min[0] = w;
+    if let Some(s) = strip {
+        let sides = tree.add(Some(col), Kind::Sides { top: CONTENT_GAP, bottom: 0.0 });
+        let n = tree.add(Some(sides), Kind::Strip { stages: s.stages, done: s.done, current: s.current });
+        tree.m(n).min[1] = STRIP_H;
     }
-    let actions = tree.add(Some(col), Kind::HBox { sep: theme::GAP as f32 });
-    tree.m(actions).h_align = Align::Center;
-    Frame { root, body, actions }
+    Frame { root, col }
+}
+
+impl Frame {
+    pub fn content(&self, tree: &mut Tree) -> NodeId {
+        let sides = tree.add(Some(self.col), Kind::Sides { top: CONTENT_GAP, bottom: CONTENT_GAP });
+        tree.m(sides).v_expand = true;
+        tree.add(Some(sides), Kind::VBox { sep: PANEL_GAP })
+    }
+
+    fn wide_content(&self, tree: &mut Tree) -> NodeId {
+        let c = tree.add(Some(self.col), Kind::Center);
+        tree.m(c).v_expand = true;
+        c
+    }
+
+    pub fn actions(&self, tree: &mut Tree, page: &mut Page, left: &[Entry], right: &[Entry], solid: bool) -> Vec<NodeId> {
+        if left.is_empty() && right.is_empty() {
+            return vec![];
+        }
+        let holder = if solid {
+            rule(tree, self.col);
+            bar(tree, self.col, BOTTOM_BAR_H)
+        } else {
+            let open = tree.add(Some(self.col), Kind::Control);
+            tree.m(open).min[1] = BOTTOM_BAR_H;
+            open
+        };
+        let pad = (BOTTOM_BAR_H - BAR_BUTTON_H) * 0.5;
+        let sides = tree.add(Some(holder), Kind::Sides { top: pad, bottom: pad });
+        tree.full_rect(sides);
+        let row = tree.add(Some(sides), Kind::HBox { sep: theme::GAP as f32 });
+        let mut out: Vec<NodeId> = left.iter().map(|e| bar_button(tree, page, row, e)).collect();
+        let spacer = tree.add(Some(row), Kind::Control);
+        tree.m(spacer).h_expand = true;
+        out.extend(right.iter().map(|e| bar_button(tree, page, row, e)));
+        out
+    }
+}
+
+fn bar_button(tree: &mut Tree, page: &mut Page, row: NodeId, e: &Entry) -> NodeId {
+    let title = if e.title == "Back" { "< Back" } else { &e.title };
+    let b = back_button(tree, row, title);
+    tree.m(b).min = [BAR_BUTTON_MIN_W, BAR_BUTTON_H];
+    let sized = |s: BoxStyle| BoxStyle { margin: [BAR_BUTTON_SIDE_PAD, 6.0, BAR_BUTTON_SIDE_PAD, 6.0], ..s };
+    let face = |focused| if e.main && !e.greyed { theme::main_button_box(focused) } else { theme::default_button_box(focused, e.greyed) };
+    tree.m(b).style = Some(sized(face(false)));
+    tree.m(b).focus_style = Some(sized(face(true)));
+    if let Kind::Button { disabled, .. } = &mut tree.m(b).kind {
+        *disabled = e.greyed;
+    }
+    page.key(b, &e.key);
+    b
 }
 
 pub fn back_button(tree: &mut Tree, parent: NodeId, label: &str) -> NodeId {
@@ -210,29 +304,47 @@ pub fn back_button(tree: &mut Tree, parent: NodeId, label: &str) -> NodeId {
     b
 }
 
-pub const TILE_W: f32 = 300.0;
-pub const TILE_H: f32 = 128.0;
-const TILE_ICON: f32 = 40.0;
+pub fn is_way_back(key: &str, back_key: Option<&str>) -> bool {
+    key == "back" || Some(key) == back_key
+}
 
-pub fn action_tile(tree: &mut Tree, parent: NodeId, label: &str, icon: &str, disabled: bool) -> NodeId {
-    let b = tree.add(Some(parent), Kind::Button { text: String::new(), disabled, mult: theme::BODY });
-    tree.m(b).min[1] = TILE_H;
-    tree.m(b).h_expand = true;
-    let col = tree.add(Some(b), Kind::VBox { sep: theme::GAP as f32 });
-    tree.m(col).v_align = ui::layout::Align::Center;
-    let ic = tree.add(Some(col), Kind::Icon { name: icon.into() });
-    tree.m(ic).min = [TILE_ICON, TILE_ICON];
-    tree.m(ic).h_align = ui::layout::Align::Center;
-    let l = centred_label(tree, col, label, theme::Role::Ink, true);
-    if let Kind::Label { mult, .. } = &mut tree.m(l).kind {
-        *mult = theme::TITLE;
+pub fn tagged_panel(tree: &mut Tree, parent: NodeId, heading: &str) -> NodeId {
+    let panel = tree.add(Some(parent), Kind::Panel);
+    tree.m(panel).style = Some(theme::panel_box(1.0, 0));
+    let col = tree.add(Some(panel), Kind::VBox { sep: 0.0 });
+    let t = tree.add(Some(col), Kind::Tag { text: theme::caps(heading), tail: true });
+    tree.m(t).h_align = Align::Begin;
+    let pad = tree.add(Some(col), Kind::Margin([24.0, 20.0, 24.0, 20.0]));
+    tree.m(pad).v_expand = true;
+    tree.add(Some(pad), Kind::VBox { sep: PANEL_GAP })
+}
+
+pub const CHOICE_H: f32 = 124.0;
+const CHOICE_ICON: f32 = 80.0;
+
+pub fn choice_card(tree: &mut Tree, page: &mut Page, parent: NodeId, e: &Entry) -> NodeId {
+    let panel = tree.add(Some(parent), Kind::Panel);
+    tree.m(panel).h_expand = true;
+    tree.m(panel).min[1] = CHOICE_H;
+    tree.m(panel).style = Some(theme::mark_panel_focused(false, 0));
+    tree.m(panel).focus_style = Some(theme::mark_panel_focused(true, 0));
+    let room = tree.add(Some(panel), Kind::Margin([14.0; 4]));
+    let line = tree.add(Some(room), Kind::HBox { sep: 24.0 });
+    let icon = tree.add(Some(line), Kind::Icon { name: e.icon.clone() });
+    tree.m(icon).min = [CHOICE_ICON, CHOICE_ICON];
+    tree.m(icon).v_align = Align::Center;
+    let words = tree.add(Some(line), Kind::VBox { sep: 6.0 });
+    tree.m(words).h_expand = true;
+    tree.m(words).v_align = Align::Center;
+    let name = tree.title(words, &e.title);
+    if let Kind::Label { center, wrap, .. } = &mut tree.m(name).kind {
+        (*center, *wrap) = (false, true);
     }
-    if disabled {
-        for n in [ic, l] {
-            tree.m(n).color = theme::MUTED;
-        }
+    for (text, role) in [(&e.desc, Role::Green), (&e.note, Role::Gold)] {
+        let l = tree.label(words, text, role);
+        wrapped(tree, l);
     }
-    b
+    cover_button(tree, page, panel, e)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -251,6 +363,9 @@ pub struct Entry {
     pub row: Row,
     pub section: String,
     pub role: Option<Role>,
+    pub opens: bool,
+    pub main: bool,
+    pub danger: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -306,6 +421,18 @@ impl Entry {
         self.row = row;
         self
     }
+    pub fn opens(mut self) -> Entry {
+        self.opens = true;
+        self
+    }
+    pub fn danger(mut self) -> Entry {
+        self.danger = true;
+        self
+    }
+    pub fn main(mut self) -> Entry {
+        self.main = true;
+        self
+    }
     pub fn section(mut self, s: &str) -> Entry {
         self.section = s.into();
         self
@@ -321,32 +448,18 @@ pub struct CardSpec {
     pub selected: usize,
     pub back: Option<String>,
     pub back_key: Option<String>,
-    pub backdrop: bool,
     pub actions: Vec<Entry>,
+    pub strip: Option<Strip>,
 }
 
 pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
-    let f = frame_with(tree, &spec.title, None, !spec.backdrop, 0.0, 0, 0);
-    if spec.backdrop {
-        let d = tree.add(Some(f.root), Kind::ColorRect);
-        tree.full_rect(d);
-        tree.m(d).color = theme::PANEL_DIM;
-        tree.m(f.root).children.rotate_right(1);
-    }
+    let notes: Vec<(String, Role)> = spec.header.iter().enumerate().map(|(i, h)| (h.clone(), spec.header_roles.get(i).copied().unwrap_or(Role::Ink))).collect();
+    let f = frame(tree, &spec.title, &notes, spec.strip, true);
     let mut page = Page::new(f.root);
-    let slot = tree.add(Some(f.body), Kind::VBox { sep: 0.0 });
-    tree.m(slot).min = [0.0, HEADER_SLOT_H];
-    let fill = tree.add(Some(slot), Kind::Control);
-    tree.m(fill).v_expand = true;
-    for (i, h) in spec.header.iter().enumerate() {
-        let l = tree.label(slot, h, spec.header_roles.get(i).copied().unwrap_or(Role::Ink));
-        if let Kind::Label { center, .. } = &mut tree.m(l).kind {
-            *center = true;
-        }
-    }
+    let body = f.wide_content(tree);
     let art_h = if spec.entries.iter().any(|e| !e.car.is_empty()) { CAR_ART_H } else { ART_H };
     let card_h = CARD_H + art_h - ART_H;
-    let view = tree.add(Some(f.body), Kind::Control);
+    let view = tree.add(Some(body), Kind::Control);
     tree.m(view).min = [0.0, card_h + 2.0 * CARD_VIEW_PAD];
     let row = tree.add(Some(view), Kind::HBox { sep: CAROUSEL.step - CAROUSEL.card_w });
     tree.m(row).anchors = [0.5, 0.0, 0.5, 0.0];
@@ -355,7 +468,8 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     for e in &spec.entries {
         let card = tree.add(Some(row), Kind::Panel);
         tree.m(card).min = [CAROUSEL.card_w, card_h];
-        tree.m(card).style = Some(theme::shadowed(theme::panel_box(1.0, CARD_PAD)));
+        tree.m(card).style = Some(theme::mark_panel_focused(false, CARD_PAD));
+        tree.m(card).focus_style = Some(theme::mark_panel_focused(true, CARD_PAD));
         tree.m(card).alpha = card_alpha(buttons.len() == spec.selected);
         let col = tree.add(Some(card), Kind::VBox { sep: CARD_COL_SEP });
         let art = tree.add(Some(col), Kind::Control);
@@ -389,14 +503,9 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
         order.push(buttons.clone());
     }
     let mut first = buttons.get(spec.selected.min(buttons.len().saturating_sub(1))).copied();
-    let back = spec.back.iter().map(|label| ("back".to_string(), label.clone()));
-    let mut bottom = vec![];
-    for (key, label) in back.chain(spec.actions.iter().map(|a| (a.key.clone(), a.title.clone()))) {
-        let b = back_button(tree, f.actions, &label);
-        page.key(b, &key);
-        bottom.push(b);
-        first = first.or(Some(b));
-    }
+    let back: Vec<Entry> = spec.back.iter().map(|label| Entry::new("back", label)).collect();
+    let bottom = f.actions(tree, &mut page, &back, &spec.actions, true);
+    first = first.or(bottom.first().copied());
     if !bottom.is_empty() {
         order.push(bottom);
     }
@@ -408,26 +517,86 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     page
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn slider_row(tree: &mut Tree, parent: NodeId, name: &str, value: f32, min: f32, max: f32, step: f32, shown: &str, ends: (&str, &str)) -> (NodeId, NodeId) {
+const ROW_SIDE_PAD: f32 = 24.0;
+pub const ROW_PAD: f32 = 8.0;
+const ROW_STACK_BELOW: f32 = 640.0;
+const SLIDER_NAME_W: f32 = 250.0;
+const SLIDER_VALUE_W: f32 = 64.0;
+const SLIDER_MIN_W: f32 = 64.0;
+
+pub fn row_panel(tree: &mut Tree, parent: NodeId) -> NodeId {
     let panel = tree.add(Some(parent), Kind::Panel);
-    tree.m(panel).style = Some(theme::mark_panel_focused(false, 6));
-    tree.m(panel).focus_style = Some(theme::mark_panel_focused(true, 6));
-    let row = tree.add(Some(panel), Kind::HBox { sep: 16.0 });
-    let names = tree.add(Some(row), Kind::VBox { sep: 2.0 });
-    tree.m(names).min[0] = theme::px(70.0) as f32;
-    tree.label(names, name, Role::Ink);
-    let v = tree.label(names, shown, Role::Dim);
-    let right = tree.add(Some(row), Kind::VBox { sep: 2.0 });
+    tree.m(panel).min[1] = theme::MENU_ROW_H as f32;
+    tree.m(panel).style = Some(theme::row_box(false, [0.0; 4]));
+    tree.m(panel).focus_style = Some(theme::row_box(true, [0.0; 4]));
+    panel
+}
+
+pub fn row_room(tree: &mut Tree, panel: NodeId, pad: f32) -> NodeId {
+    tree.add(Some(panel), Kind::Margin([ROW_SIDE_PAD, pad, ROW_SIDE_PAD, pad]))
+}
+
+fn row_line(tree: &mut Tree, panel: NodeId, e: &Entry) {
+    let room = row_room(tree, panel, ROW_PAD);
+    let line = tree.add(Some(room), Kind::HBox { sep: PANEL_GAP });
+    let role = |r| if e.greyed { Role::Muted } else { r };
+    let value = if e.row == Row::Step { format!("< {} >", e.extra) } else { e.extra.clone() };
+    let left = tree.add(Some(line), Kind::Flow { sep: 28.0, dots: !value.is_empty() || e.opens, clear_corner: false });
+    tree.m(left).h_expand = true;
+    let name = tree.label(left, &e.title, role(if e.danger { Role::Red } else { Role::Ink }));
+    wrapped(tree, name);
+    if !e.desc.is_empty() {
+        let note = tree.label(left, &e.desc, Role::Muted);
+        wrapped(tree, note);
+    }
+    if !value.is_empty() {
+        let v = tree.label(line, &value, role(e.role.unwrap_or(Role::Gold)));
+        tree.m(v).v_align = Align::Center;
+    }
+    if e.opens {
+        tree.add(Some(line), Kind::Chevron);
+    }
+}
+
+pub fn press_row(tree: &mut Tree, page: &mut Page, parent: NodeId, e: &Entry) -> NodeId {
+    let panel = row_panel(tree, parent);
+    row_line(tree, panel, e);
+    cover_button(tree, page, panel, e)
+}
+
+pub fn cover_button(tree: &mut Tree, page: &mut Page, panel: NodeId, e: &Entry) -> NodeId {
+    let b = tree.add(Some(panel), Kind::Button { text: String::new(), disabled: e.greyed, mult: theme::BODY });
+    tree.m(b).style = Some(BoxStyle::EMPTY);
+    tree.m(b).focus_style = Some(BoxStyle::EMPTY);
+    page.key(b, &e.key);
+    b
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn slider_row(tree: &mut Tree, parent: NodeId, name: &str, value: f32, min: f32, max: f32, step: f32, shown: &str, ends: (&str, &str)) -> NodeId {
+    let panel = row_panel(tree, parent);
+    let room = row_room(tree, panel, ROW_PAD);
+    let line = tree.add(Some(room), Kind::Split { sep: 6.0, stack_below: ROW_STACK_BELOW });
+    let label = tree.label(line, name, Role::Ink);
+    tree.m(label).min[0] = SLIDER_NAME_W;
+    tree.m(label).v_align = Align::Center;
+    let right = tree.add(Some(line), Kind::HBox { sep: 8.0 });
     tree.m(right).h_expand = true;
-    tree.m(right).min[0] = theme::px(90.0) as f32;
+    let side = |tree: &mut Tree, text: &str| {
+        if !text.is_empty() {
+            let l = tree.label(right, text, Role::Muted);
+            tree.m(l).v_align = Align::Center;
+        }
+    };
+    side(tree, ends.0);
     let s = tree.add(Some(right), Kind::Slider { value: value.clamp(min, max), min, max, step, editable: true });
-    tree.m(s).min[1] = 36.0;
-    let end = tree.add(Some(right), Kind::HBox { sep: 0.0 });
-    let lo = tree.label(end, ends.0, Role::Dim);
-    tree.m(lo).h_expand = true;
-    tree.label(end, ends.1, Role::Dim);
-    (s, v)
+    tree.m(s).min = [SLIDER_MIN_W, 38.0];
+    tree.m(s).h_expand = true;
+    side(tree, ends.1);
+    let v = tree.label(right, shown, Role::Ink);
+    tree.m(v).min[0] = SLIDER_VALUE_W;
+    tree.m(v).v_align = Align::Center;
+    s
 }
 
 #[derive(Clone, Debug, Default)]
@@ -435,95 +604,100 @@ pub struct ListSpec {
     pub title: String,
     pub header: Vec<(String, Role)>,
     pub rows: Vec<Entry>,
+    pub cells: Vec<(String, bool)>,
     pub keypad: Vec<Vec<Entry>>,
+    pub slots: Vec<Entry>,
     pub selected: usize,
     pub footer: Vec<Entry>,
     pub back_key: Option<String>,
-    pub backdrop: bool,
+    pub strip: Option<Strip>,
 }
 
-const LIST_W: f32 = 620.0;
-const LIST_MARGIN: f32 = 24.0;
-const ROW_PAD: i32 = 6;
-const ROW_SIDE_PAD: f32 = 18.0;
 const KEYPAD_KEY_PAD: f32 = 6.0;
+const CELL: f32 = 112.0;
+const CELL_MULT: u32 = theme::BODY * 4;
+const SLOT: f32 = 52.0;
+const SLOTS_RATIO: f32 = 0.48;
+const SLOTS_STACK_BELOW: f32 = 760.0;
+
+pub fn scroll_list(tree: &mut Tree, parent: NodeId) -> NodeId {
+    let scroll = tree.add(Some(parent), Kind::Scroll { follow_focus: true, scroll_y: 0.0 });
+    tree.m(scroll).v_expand = true;
+    let o = theme::BRACKET_OUT;
+    let inset = tree.add(Some(scroll), Kind::Margin([o, o, o, o]));
+    tree.add(Some(inset), Kind::VBox { sep: theme::GAP_TIGHT as f32 })
+}
+
+pub fn section_tag(tree: &mut Tree, parent: NodeId, text: &str) {
+    let t = tree.add(Some(parent), Kind::Tag { text: theme::caps(text), tail: false });
+    tree.m(t).h_align = Align::Begin;
+}
+
+fn slots_panel(tree: &mut Tree, parent: NodeId, slots: &[Entry]) {
+    let inner = tagged_panel(tree, parent, "Fitted parts");
+    let mut top = inner;
+    while tree.n(top).parent != Some(parent) {
+        top = tree.n(top).parent.unwrap_or(parent);
+    }
+    tree.m(top).h_expand = true;
+    tree.m(top).ratio = SLOTS_RATIO;
+    for e in slots {
+        let line = tree.add(Some(inner), Kind::HBox { sep: PANEL_GAP });
+        let slot = tree.add(Some(line), Kind::Slot { icon: e.icon.clone() });
+        tree.m(slot).min = [SLOT, SLOT];
+        let l = tree.label(line, &e.title, if e.icon.is_empty() { Role::Muted } else { Role::Ink });
+        wrapped(tree, l);
+        tree.m(l).h_expand = true;
+        tree.m(l).v_align = Align::Center;
+    }
+}
 
 pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
-    let root = tree.add(None, Kind::Control);
-    tree.full_rect(root);
-    if spec.backdrop {
-        let d = tree.add(Some(root), Kind::ColorRect);
-        tree.full_rect(d);
-        tree.m(d).color = theme::PANEL_DIM;
+    let f = frame(tree, &spec.title, spec.header.get(..1).unwrap_or(&[]), spec.strip, true);
+    let mut page = Page::new(f.root);
+    let content = f.content(tree);
+    for (text, role) in spec.header.iter().skip(1) {
+        let l = tree.label(content, text, *role);
+        wrapped(tree, l);
     }
-    let col = tree.add(Some(root), Kind::VBox { sep: theme::GAP as f32 });
-    tree.m(col).anchors = [0.0, 0.0, 1.0, 1.0];
-    tree.m(col).offsets = [LIST_MARGIN, LIST_MARGIN, -LIST_MARGIN, -theme::PAGE_BOTTOM_MARGIN];
-    tree.m(col).max_w = LIST_W;
-    let centre = |tree: &mut Tree, l: NodeId| {
-        if let Kind::Label { center, .. } = &mut tree.m(l).kind {
-            *center = true;
+    if !spec.cells.is_empty() {
+        let row = tree.add(Some(content), Kind::HBox { sep: 8.0 });
+        tree.m(row).h_align = Align::Center;
+        for (text, here) in &spec.cells {
+            let cell = tree.add(Some(row), Kind::Panel);
+            tree.m(cell).min = [CELL.min(80.0), CELL];
+            tree.m(cell).style = Some(theme::mark_panel_focused(*here, 8));
+            let l = tree.label(cell, text, Role::Gold);
+            tree.m(l).v_align = Align::Center;
+            if let Kind::Label { mult, center, .. } = &mut tree.m(l).kind {
+                (*mult, *center) = (CELL_MULT, true);
+            }
         }
+    }
+    let list = if spec.slots.is_empty() {
+        scroll_list(tree, content)
+    } else {
+        let split = tree.add(Some(content), Kind::Split { sep: PANEL_GAP, stack_below: SLOTS_STACK_BELOW });
+        tree.m(split).v_expand = true;
+        slots_panel(tree, split, &spec.slots);
+        let list = scroll_list(tree, split);
+        let scroll = tree.ancestors(list).find(|&a| tree.n(a).parent == Some(split)).unwrap_or(list);
+        tree.m(scroll).h_expand = true;
+        list
     };
-    if !spec.title.is_empty() {
-        let t = tree.title(col, &spec.title);
-        centre(tree, t);
-        if let Kind::Label { wrap, .. } = &mut tree.m(t).kind {
-            *wrap = true;
-        }
-    }
-    for (text, role) in &spec.header {
-        let l = tree.label(col, text, *role);
-        centre(tree, l);
-        if let Kind::Label { wrap, .. } = &mut tree.m(l).kind {
-            *wrap = true;
-        }
-    }
-    let scroll = tree.add(Some(col), Kind::Scroll { follow_focus: true, scroll_y: 0.0 });
-    tree.m(scroll).v_expand = true;
-    let s = theme::shadow_offset();
-    let inset = tree.add(Some(scroll), Kind::Margin([s, 0.0, s, s]));
-    let list = tree.add(Some(inset), Kind::VBox { sep: theme::GAP_TIGHT as f32 });
-    let mut page = Page::new(root);
     let mut buttons: Vec<(usize, NodeId)> = vec![];
     let mut section = "";
     for (i, e) in spec.rows.iter().enumerate() {
         if e.section != section {
             section = &e.section;
-            tree.label(list, section, Role::Dim);
-        }
-        let panel = tree.add(Some(list), Kind::Panel);
-        tree.m(panel).min[1] = theme::MENU_ROW_H as f32;
-        let padded = |focused| BoxStyle { margin: [ROW_SIDE_PAD, ROW_PAD as f32, ROW_SIDE_PAD, ROW_PAD as f32], ..theme::mark_panel_focused(focused, ROW_PAD) };
-        tree.m(panel).style = Some(padded(false));
-        tree.m(panel).focus_style = Some(padded(true));
-        let column = tree.add(Some(panel), Kind::VBox { sep: 0.0 });
-        let above = tree.add(Some(column), Kind::Control);
-        tree.m(above).v_expand = true;
-        let lines = tree.add(Some(column), Kind::VBox { sep: 2.0 });
-        let below = tree.add(Some(column), Kind::Control);
-        tree.m(below).v_expand = true;
-        let top = tree.add(Some(lines), Kind::HBox { sep: theme::GAP as f32 });
-        let ink = if e.greyed { Role::Muted } else { Role::Ink };
-        let name = tree.label(top, &e.title, ink);
-        tree.m(name).h_expand = true;
-        if !e.extra.is_empty() {
-            let value = if e.row == Row::Step { format!("< {} >", e.extra) } else { e.extra.clone() };
-            tree.label(top, &value, if e.greyed { Role::Muted } else { e.role.unwrap_or(Role::Gold) });
-        }
-        if !e.desc.is_empty() {
-            let d = tree.label(lines, &e.desc, if e.greyed { Role::Muted } else { Role::Dim });
-            if let Kind::Label { wrap, .. } = &mut tree.m(d).kind {
-                *wrap = true;
-            }
+            section_tag(tree, list, section);
         }
         if e.row == Row::Info {
+            let panel = row_panel(tree, list);
+            row_line(tree, panel, e);
             continue;
         }
-        let b = tree.add(Some(panel), Kind::Button { text: String::new(), disabled: e.greyed, mult: theme::BODY });
-        tree.m(b).style = Some(BoxStyle::EMPTY);
-        tree.m(b).focus_style = Some(BoxStyle::EMPTY);
-        page.key(b, &e.key);
+        let b = press_row(tree, &mut page, list, e);
         page.rows.push(b);
         if e.row == Row::Step {
             page.steps.push(b);
@@ -533,70 +707,38 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
         }
     }
     let mut order: Vec<Vec<NodeId>> = buttons.iter().map(|b| vec![b.1]).collect();
-    if !spec.keypad.is_empty() {
-        let pad = tree.add(Some(list), Kind::VBox { sep: theme::GAP_TIGHT as f32 });
-        for row in &spec.keypad {
-            let line = tree.add(Some(pad), Kind::HBox { sep: theme::GAP_TIGHT as f32 });
-            let mut keys = Vec::new();
-            for e in row {
-                let b = tree.row_button(line, &theme::caps(&e.title));
-                tree.m(b).min[1] = theme::MENU_ROW_H as f32;
-                tree.m(b).h_expand = true;
-                let key_box = |focused| {
-                    let mut s = theme::default_button_box(focused, false);
-                    s.margin = [KEYPAD_KEY_PAD, 6.0, KEYPAD_KEY_PAD, 6.0];
-                    s
-                };
-                tree.m(b).style = Some(key_box(false));
-                tree.m(b).focus_style = Some(key_box(true));
-                page.key(b, &e.key);
-                keys.push(b);
-            }
-            order.push(keys);
+    for row in &spec.keypad {
+        let line = tree.add(Some(list), Kind::HBox { sep: theme::GAP_TIGHT as f32 });
+        let mut keys = Vec::new();
+        for e in row {
+            let b = back_button(tree, line, &e.title);
+            tree.m(b).h_expand = true;
+            let key_box = |focused| BoxStyle { margin: [KEYPAD_KEY_PAD, 6.0, KEYPAD_KEY_PAD, 6.0], corners: Some(theme::MUTED), ..theme::default_button_box(focused, false) };
+            tree.m(b).style = Some(key_box(false));
+            tree.m(b).focus_style = Some(key_box(true));
+            page.key(b, &e.key);
+            keys.push(b);
+        }
+        order.push(keys);
+    }
+    let (left, mut right): (Vec<Entry>, Vec<Entry>) = spec.footer.iter().cloned().partition(|e| is_way_back(&e.key, spec.back_key.as_deref()));
+    if order.is_empty() {
+        if let Some(e) = right.last_mut() {
+            e.main = true;
         }
     }
-    let bar = tree.add(Some(col), Kind::HBox { sep: theme::GAP as f32 });
-    tree.m(bar).h_align = Align::Center;
-    let footer: Vec<NodeId> = spec
-        .footer
-        .iter()
-        .map(|e| {
-            let b = back_button(tree, bar, &e.title);
-            page.key(b, &e.key);
-            b
-        })
-        .collect();
+    let footer = f.actions(tree, &mut page, &left, &right, true);
+    let live = footer.iter().copied().filter(|&b| !tree.n(b).disabled()).collect::<Vec<_>>();
     if !footer.is_empty() {
-        order.push(footer.clone());
+        order.push(footer);
     }
-    let first = buttons.iter().find(|b| b.0 >= spec.selected).or(buttons.last()).map(|b| b.1).or(footer.first().copied());
+    let first = buttons.iter().find(|b| b.0 >= spec.selected).or(buttons.last()).map(|b| b.1).or(live.last().copied().filter(|_| spec.keypad.is_empty())).or(order.iter().flatten().copied().next());
     page.back_key = spec.back_key.clone();
-    Nav::attach(tree, root, Opts { first, has_back: spec.back_key.is_some(), no_grab: false, order });
+    Nav::attach(tree, f.root, Opts { first, has_back: spec.back_key.is_some(), no_grab: false, order });
     page
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct GridSpec {
-    pub title: String,
-    pub slots: Vec<Entry>,
-    pub cards: Vec<Entry>,
-    pub selected: usize,
-    pub footer: Vec<Entry>,
-    pub back_key: Option<String>,
-    pub backdrop: bool,
-}
-
-pub const GRID_COLUMNS: usize = 4;
-const GRID_CARD_W_MAX: f32 = 240.0;
-const GRID_GAP: f32 = 8.0;
-const GRID_CARD_H: f32 = 156.0;
-const GRID_ICON: f32 = 56.0;
-const GRID_SLOT_ICON: f32 = 44.0;
-const GRID_SLOT_W: f32 = 150.0;
-const GRID_SLOT_H: f32 = 96.0;
-const GRID_CARD_PAD: i32 = 6;
-
-fn centred_label(tree: &mut Tree, parent: NodeId, text: &str, role: Role, wrap: bool) -> NodeId {
+pub fn centred_label(tree: &mut Tree, parent: NodeId, text: &str, role: Role, wrap: bool) -> NodeId {
     let l = tree.label(parent, text, role);
     if let Kind::Label { center, wrap: w, .. } = &mut tree.m(l).kind {
         (*center, *w) = (true, wrap);
@@ -604,120 +746,64 @@ fn centred_label(tree: &mut Tree, parent: NodeId, text: &str, role: Role, wrap: 
     l
 }
 
-pub fn grid_page(tree: &mut Tree, spec: &GridSpec) -> Page {
-    let root = tree.add(None, Kind::Control);
-    tree.full_rect(root);
-    if spec.backdrop {
-        let d = tree.add(Some(root), Kind::ColorRect);
-        tree.full_rect(d);
-        tree.m(d).color = theme::PANEL_DIM;
-    }
-    let col = tree.add(Some(root), Kind::VBox { sep: theme::GAP as f32 });
-    tree.m(col).anchors = [0.0, 0.0, 1.0, 1.0];
-    tree.m(col).offsets = [LIST_MARGIN, LIST_MARGIN, -LIST_MARGIN, -theme::PAGE_BOTTOM_MARGIN];
-    tree.m(col).max_w = GRID_CARD_W_MAX * GRID_COLUMNS as f32 + GRID_GAP * (GRID_COLUMNS as f32 - 1.0) + 2.0 * theme::shadow_offset() as f32;
-    tree.m(col).centre_spare_h = true;
-    if !spec.title.is_empty() {
-        let t = tree.title(col, &spec.title);
-        if let Kind::Label { center, wrap, .. } = &mut tree.m(t).kind {
-            (*center, *wrap) = (true, true);
-        }
-    }
-    if !spec.slots.is_empty() {
-        let bar = tree.add(Some(col), Kind::HBox { sep: theme::GAP as f32 });
-        tree.m(bar).max_w = GRID_SLOT_W * spec.slots.len() as f32 + theme::GAP as f32 * (spec.slots.len() as f32 - 1.0);
-        for e in &spec.slots {
-            let tile = tree.add(Some(bar), Kind::Panel);
-            tree.m(tile).min = [theme::px(40.0) as f32, GRID_SLOT_H];
-            tree.m(tile).h_expand = true;
-            tree.m(tile).style = Some(theme::mark_panel_focused(false, GRID_CARD_PAD));
-            let stack = tree.add(Some(tile), Kind::VBox { sep: 2.0 });
-            let above = tree.add(Some(stack), Kind::Control);
-            tree.m(above).v_expand = true;
-            let icon = tree.add(Some(stack), if e.icon.is_empty() { Kind::Control } else { Kind::Icon { name: e.icon.clone() } });
-            tree.m(icon).min = [GRID_SLOT_ICON, GRID_SLOT_ICON];
-            tree.m(icon).h_align = Align::Center;
-            centred_label(tree, stack, &e.title, if e.icon.is_empty() { Role::Muted } else { Role::Ink }, true);
-            let below = tree.add(Some(stack), Kind::Control);
-            tree.m(below).v_expand = true;
-        }
-    }
-    let scroll = tree.add(Some(col), Kind::Scroll { follow_focus: true, scroll_y: 0.0 });
-    tree.m(scroll).v_expand = true;
-    let s = theme::shadow_offset();
-    let inset = tree.add(Some(scroll), Kind::Margin([s, s, s, s]));
-    let grid = tree.add(Some(inset), Kind::VBox { sep: GRID_GAP });
-    let mut page = Page::new(root);
-    let mut order: Vec<Vec<NodeId>> = vec![];
-    let mut first: Option<NodeId> = None;
-    let mut last_enabled: Option<NodeId> = None;
-    for (r, chunk) in spec.cards.chunks(GRID_COLUMNS).enumerate() {
-        let line = tree.add(Some(grid), Kind::HBox { sep: GRID_GAP });
-        tree.m(line).max_w = GRID_CARD_W_MAX * chunk.len() as f32 + GRID_GAP * (chunk.len() as f32 - 1.0);
-        let mut row = vec![];
-        for (c, e) in chunk.iter().enumerate() {
-            let panel = tree.add(Some(line), Kind::Panel);
-            tree.m(panel).h_expand = true;
-            tree.m(panel).min = [theme::px(40.0) as f32, GRID_CARD_H];
-            let padded = |focused| BoxStyle { margin: [ROW_SIDE_PAD * 0.5, GRID_CARD_PAD as f32, ROW_SIDE_PAD * 0.5, GRID_CARD_PAD as f32], ..theme::mark_panel_focused(focused, GRID_CARD_PAD) };
-            tree.m(panel).style = Some(padded(false));
-            tree.m(panel).focus_style = Some(padded(true));
-            let body = tree.add(Some(panel), Kind::VBox { sep: 2.0 });
-            let above = tree.add(Some(body), Kind::Control);
-            tree.m(above).v_expand = true;
-            let icon = tree.add(Some(body), Kind::Icon { name: if e.icon.is_empty() { "generic".into() } else { e.icon.clone() } });
-            tree.m(icon).min = [GRID_ICON, GRID_ICON];
-            tree.m(icon).h_align = Align::Center;
-            let ink = if e.greyed { Role::Muted } else { Role::Ink };
-            centred_label(tree, body, &e.title, ink, true);
-            if !e.desc.is_empty() {
-                centred_label(tree, body, &e.desc, if e.greyed { Role::Muted } else { Role::Dim }, true);
-            }
-            if !e.extra.is_empty() {
-                centred_label(tree, body, &e.extra, if e.greyed { Role::Muted } else { e.role.unwrap_or(Role::Gold) }, true);
-            }
-            let below = tree.add(Some(body), Kind::Control);
-            tree.m(below).v_expand = true;
-            let b = tree.add(Some(panel), Kind::Button { text: String::new(), disabled: e.greyed, mult: theme::BODY });
-            tree.m(b).style = Some(BoxStyle::EMPTY);
-            tree.m(b).focus_style = Some(BoxStyle::EMPTY);
-            page.key(b, &e.key);
-            page.rows.push(b);
-            row.push(b);
-            if !e.greyed {
-                last_enabled = Some(b);
-                if first.is_none() && r * GRID_COLUMNS + c >= spec.selected {
-                    first = Some(b);
-                }
-            }
-        }
-        order.push(row);
-    }
-    let bar = tree.add(Some(col), Kind::HBox { sep: theme::GAP as f32 });
-    tree.m(bar).h_align = Align::Center;
-    let footer: Vec<NodeId> = spec
-        .footer
-        .iter()
-        .map(|e| {
-            let b = back_button(tree, bar, &e.title);
-            page.key(b, &e.key);
-            b
-        })
-        .collect();
-    if !footer.is_empty() {
-        order.push(footer.clone());
-    }
-    let first = first.or(last_enabled).or_else(|| order.iter().flatten().copied().find(|b| !matches!(tree.n(*b).kind, Kind::Button { disabled: true, .. })));
-    page.back_key = spec.back_key.clone();
-    Nav::attach(tree, root, Opts { first, has_back: spec.back_key.is_some(), no_grab: false, order });
-    page
-}
-
 pub fn sample_list() -> ListSpec {
     let rows = (0..14).map(|i| Entry::new(&format!("row:{i}"), &format!("Part {}", i + 1)).value("£1,800", Role::Money).desc("Weight, engine drag").section(if i < 3 { "Fitted" } else { "For sale" }));
-    ListSpec { title: "Car parts".into(), header: vec![("Slots 2 of 3".into(), Role::Ink), ("£4,200".into(), Role::Money)], rows: rows.collect(), footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), backdrop: true, ..Default::default() }
+    ListSpec { title: "Car parts".into(), header: vec![("Slots 2 of 3".into(), Role::Ink), ("£4,200".into(), Role::Money)], rows: rows.collect(), footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() }
 }
 
 pub fn list_default_build(tree: &mut Tree) -> NodeId {
     list_page(tree, &sample_list()).root
+}
+
+pub struct Rows<'a> {
+    pub tree: &'a mut Tree,
+    pub page: Page,
+    pub list: NodeId,
+    frame: Frame,
+    order: Vec<Vec<NodeId>>,
+}
+
+impl<'a> Rows<'a> {
+    pub fn new(tree: &'a mut Tree, title: &str, note: &str) -> Rows<'a> {
+        let notes: Vec<(String, Role)> = Some(note).filter(|n| !n.is_empty()).map(|n| (n.to_string(), Role::Muted)).into_iter().collect();
+        let frame = frame(tree, title, &notes, None, true);
+        let content = frame.content(tree);
+        let list = scroll_list(tree, content);
+        Rows { page: Page::new(frame.root), tree, list, frame, order: vec![] }
+    }
+
+    pub fn row(&mut self, e: Entry) -> NodeId {
+        let b = press_row(self.tree, &mut self.page, self.list, &e);
+        self.order.push(vec![b]);
+        b
+    }
+
+    pub fn info(&mut self, e: &Entry) {
+        let panel = row_panel(self.tree, self.list);
+        row_line(self.tree, panel, e);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn slider(&mut self, key: &str, name: &str, v: f32, range: (f32, f32), step: f32, shown: &str, ends: (&str, &str)) {
+        let s = slider_row(self.tree, self.list, name, v, range.0, range.1, step, shown, ends);
+        self.page.key(s, key);
+        self.order.push(vec![s]);
+    }
+
+    pub fn text(&mut self, text: &str, role: Role) {
+        let l = self.tree.label(self.list, text, role);
+        wrapped(self.tree, l);
+    }
+
+    pub fn stops(&mut self, nodes: Vec<NodeId>) {
+        self.order.push(nodes);
+    }
+
+    pub fn finish(mut self, first: Option<NodeId>) -> Page {
+        let back = self.frame.actions(self.tree, &mut self.page, &[Entry::new("back", "< Back")], &[], true);
+        self.order.push(back);
+        self.page.back_key = Some("back".into());
+        Nav::attach(self.tree, self.page.root, Opts { first, has_back: true, no_grab: false, order: self.order });
+        self.page
+    }
 }

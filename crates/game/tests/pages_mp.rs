@@ -61,12 +61,12 @@ fn the_join_code_page_is_navigable_by_keys_and_pad() {
     assert_eq!(g.systems.run_screen, Screen::JoinCode);
     let mut m = Menus::default();
     show(&mut m, &g, &font);
-    for a in [Nav::Down, Nav::Accept, Nav::Right, Nav::Accept, Nav::Down, Nav::Accept, Nav::Down, Nav::Accept] {
+    for a in [Nav::Accept, Nav::Right, Nav::Accept, Nav::Down, Nav::Accept, Nav::Down, Nav::Accept] {
         press(&mut m, &mut g, &font, a);
     }
     assert_eq!(g.systems.join_code, "QWSX", "the pad moves over the keypad and accepting a key types it");
     assert_eq!(g.systems.net_cmd, None, "typing the code does not join until Join is pressed");
-    for a in [Nav::Left, Nav::Down, Nav::Accept] {
+    for a in [Nav::Down, Nav::Accept] {
         press(&mut m, &mut g, &font, a);
     }
     assert_eq!(g.systems.net_cmd, Some(NetCmd::Join("QWSX".into())));
@@ -240,15 +240,15 @@ fn the_damage_report_buttons_work_by_keyboard_and_pad_and_repair_skips_the_draft
     g.car.damage.hp = g.car.damage.max_hp * 0.5;
     let mut m = Menus::default();
     show(&mut m, &g, &font);
-    assert_eq!(keys(&g), ["damage:upgrade", "damage:repair"]);
+    assert_eq!(keys(&g), ["damage:repair", "damage:upgrade"]);
     let page = g.run_page().unwrap();
     assert_eq!(page.damage.unwrap().percent(), 50);
     press(&mut m, &mut g, &font, Nav::Accept);
-    assert_eq!(g.systems.run_screen, Screen::Draft, "Accept on the first button opens the upgrade draft");
+    assert_eq!(g.systems.run_screen, Screen::Draft, "Accept on the preselected card opens the upgrade draft");
     press(&mut m, &mut g, &font, Nav::Back);
     assert_eq!(g.systems.run_screen, Screen::Damage, "Back on the draft returns to the damage report");
     show(&mut m, &g, &font);
-    press(&mut m, &mut g, &font, Nav::Right);
+    press(&mut m, &mut g, &font, Nav::Left);
     press(&mut m, &mut g, &font, Nav::Accept);
     assert_ne!(g.systems.run_screen, Screen::Draft, "Repair skips the draft");
     assert_eq!(g.car.damage.hp, g.car.damage.max_hp, "Repair mends the car");

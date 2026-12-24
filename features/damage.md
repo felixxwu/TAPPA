@@ -227,20 +227,22 @@ Engine temperature and the cooling warning show on the dial. See [hud.md](hud.md
 ## Damage report
 
 After a cleared stage's pay (and, in a lobby, the leaderboard), `Screen::Damage` (`pages/damage.rs`)
-shows the car on the run page's 3D orbit camera, closer than the other run pages
-(`level_damage_orbit_m`, read by `Shell::start_car_orbit`). Two cards sit either side of it:
+paints two panels. The top bar and the stage strip are the shared frame's:
 
-- **Health** (left): the exact **% health**, counting up over the scan, and the stage's HP over time
-  as 32 bars. `Run::hp_history` is captured in `Game::run_settle` from the stage tape's `CarState`
-  keyframes (`stage_replay::Tape::hp_timeline`), ending at the car's final HP and falling back to the
-  current HP when there is no tape.
-- **Car check** (right): the radiator (**Damaged** once `Damage::cooling_broken` trips, at
-  `cooling_failure_hp_fraction`), then each corner's tyre alignment (`wheel_toe`) and damper wear
-  (`damper_wear`) as words only: Straight / Slightly off / Misaligned / Very misaligned, and OK /
-  Lightly damaged / Damaged / Very damaged. `DamageReport::new` grades the raw values with `Grading`:
-  a value reads light, heavy or severe once it reaches `damage_report_light_frac`,
+- **Car**: the car drawn from above. The radiator is red once `Damage::cooling_broken` trips (at
+  `cooling_failure_hp_fraction`), and each wheel turns by how far its alignment is off and takes the colour of its state.
+  Beside each wheel its alignment (`wheel_toe`) and damper wear (`damper_wear`) are words only: Straight / Slightly off /
+  Misaligned / Very misaligned, and OK / Lightly damaged / Damaged / Very damaged. `DamageReport::new` grades the raw values
+  with `Grading`: a value reads light, heavy or severe once it reaches `damage_report_light_frac`,
   `damage_report_heavy_frac` or `damage_report_severe_frac` of its limit (`damage_wheel_toe_max`,
-  `damage_damper_wear_max`). No angle or wear number is shown.
+  `damage_damper_wear_max`). No angle or wear number is shown. Below `DRAWN_MIN` the drawing becomes a table of the same words.
+- **Health**: the exact **% health**, counting up, and the stage's HP over time as bars. `Run::hp_history` is
+  captured in `Game::run_settle` from the stage tape's `CarState` keyframes (`stage_replay::Tape::hp_timeline`), ending at
+  the car's final HP and falling back to the current HP when there is no tape.
+
+Under them, in place of a bottom bar, are two equal cards (`common::choice_card`, filled by `run/game.rs` `damage_choices`):
+**Repair** on the left and **Upgrade car** on the right, which is focused on open. Each says what you gain in green and what
+it costs in gold; the radiator is only named when it is broken.
 
 **Repair** (`Damage::repair`, engine cooled) advances straight to the next stage, skipping the draft;
 when the car is above 50% HP a confirm modal reminds the player that repairing means no upgrade this
@@ -248,7 +250,7 @@ stage (`Systems::repair_confirm`, Cancel / Repair);
 **Upgrade car** opens the draft with Back returning to the report, so the damage carries into the next
 stage unless repaired. The last stage goes straight to Victory. Tests: `crates/game/tests/run.rs`
 (damage report flow, timeline, final percentage and per-corner grades), `crates/game/tests/damage_report.rs`
-(the two cards fit the frame and every word fits its column), `crates/game/tests/shell.rs` (the orbit
+(the panels fit the frame and every word fits its place), `crates/game/tests/shell.rs` (the orbit
 keeps its radius), `run_level.rs`, `run_lobby.rs`, `pages.rs` (layout) and `pages_mp.rs` (keyboard/pad
 navigation).
 

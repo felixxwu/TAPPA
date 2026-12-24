@@ -5,8 +5,9 @@ use ui::{theme, DrawList, FontMetrics, Rect};
 
 pub const RADIUS: f32 = 96.0;
 pub const BEZEL_W: f32 = 9.0;
+const BEZEL_LIT_W: f32 = 5.0;
 pub const SIZE: f32 = (RADIUS + BEZEL_W + 8.0) * 2.0;
-pub const BEZEL_SEGMENTS: usize = 28;
+pub const BEZEL_SEGMENTS: usize = 56;
 pub const NITROUS_PIPS: usize = 10;
 pub const PIP_RING: f32 = 33.0;
 pub const SWEEP_START: f32 = 0.75 * PI;
@@ -153,9 +154,8 @@ fn line(out: &mut DrawList, a: [f32; 2], b: [f32; 2], w: f32, color: [f32; 4]) {
 }
 
 fn centred(out: &mut DrawList, font: &FontMetrics, s: &str, c: [f32; 2], mult: u32, color: [f32; 4]) {
-    let (x, y) = ((c[0] - font.width(s, mult) / 2.0).round(), (c[1] - font.height(mult) / 2.0).round());
-    out.text(font, s, x + 2.0, y + 2.0, mult, theme::SHADOW);
-    out.text(font, s, x, y, mult, color);
+    let (w, h) = (font.width(s, mult) + 4.0, font.height(mult));
+    out.text_in(font, s, Rect::new(c[0] - w / 2.0, c[1] - h / 2.0, w, h), mult, color);
 }
 
 fn text_mult(base: u32, k: f32) -> u32 {
@@ -180,11 +180,12 @@ impl Dial {
             let step = TAU / BEZEL_SEGMENTS as f32;
             for i in 0..BEZEL_SEGMENTS {
                 let a = PI * 0.5 + i as f32 * step + 0.02;
-                arc(out, c, r + BEZEL_W * k, a, a + step - 0.04, BEZEL_W * k, if i < lit { self.hp_color } else { DEAD_BEZEL });
+                arc(out, c, r + BEZEL_W * k, a, a + step - 0.035, BEZEL_LIT_W * k, if i < lit { self.hp_color } else { DEAD_BEZEL });
             }
         }
+        arc(out, c, r + 3.0 * k, 0.0, TAU, 2.0 * k, theme::LINE);
         let red_from = (self.redline_rpm / self.scale_rpm).clamp(0.0, 1.0);
-        arc(out, c, r - 5.0 * k, angle_at(red_from), angle_at(1.0), 8.0 * k, theme::RED);
+        arc(out, c, r - 5.0 * k, angle_at(red_from), angle_at(1.0), 5.0 * k, theme::RED);
         let thousands = (self.scale_rpm / 1000.0).round() as i32;
         let label_every = if thousands <= 10 { 1 } else { 2 };
         for i in 0..=thousands * 2 {
@@ -192,7 +193,7 @@ impl Dial {
             let (cs, sn) = (a.cos(), a.sin());
             let major = i % 2 == 0;
             let inner = r - if major { 15.0 * k } else { 9.0 * k };
-            line(out, [c[0] + cs * inner, c[1] + sn * inner], [c[0] + cs * (r - 2.0 * k), c[1] + sn * (r - 2.0 * k)], if major { 3.0 } else { 2.0 } * k, if major { theme::INK } else { theme::INK_DIM });
+            line(out, [c[0] + cs * inner, c[1] + sn * inner], [c[0] + cs * (r - 2.0 * k), c[1] + sn * (r - 2.0 * k)], if major { 2.0 } else { 1.0 } * k, if major { theme::INK } else { theme::MUTED });
             let n = i / 2;
             if major && n % label_every == 0 {
                 let red = n as f32 * 1000.0 >= self.redline_rpm;
@@ -211,7 +212,7 @@ impl Dial {
         if self.overheating {
             centred(out, font, "HOT", [c[0], c[1] - 50.0 * k], label, if blink(seconds) { theme::RED } else { theme::GOLD });
         } else {
-            centred(out, font, "x1000", [c[0], c[1] - 50.0 * k], label, theme::INK_DIM);
+            centred(out, font, "X1000", [c[0], c[1] - 50.0 * k], label, theme::MUTED);
         }
         let a = angle_at(self.rpm / self.scale_rpm);
         let d = [a.cos(), a.sin()];
@@ -230,10 +231,9 @@ impl Dial {
         }
         centred(out, font, &self.gear_text, [c[0], c[1] + 2.0 * k], gear, theme::INK);
         let speed = format!("{:.0}", self.speed_mph);
-        let x = (c[0] - font.width("000 mph", label) / 2.0).round();
+        let x = (c[0] - font.width("000 MPH", label) / 2.0).round();
         let y = (c[1] + 50.0 * k - font.height(label) / 2.0).round();
-        for (s, left) in [(speed.as_str(), x + font.width("000", label) - font.width(&speed, label)), ("mph", x + font.width("000 ", label))] {
-            out.text(font, s, left.round() + 2.0, y + 2.0, label, theme::SHADOW);
+        for (s, left) in [(speed.as_str(), x + font.width("000", label) - font.width(&speed, label)), ("MPH", x + font.width("000 ", label))] {
             out.text(font, s, left.round(), y, label, theme::INK);
         }
     }

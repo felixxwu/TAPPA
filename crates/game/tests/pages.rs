@@ -98,7 +98,7 @@ fn the_frame_rate_page_holds_the_fps_cap_options() {
     for (v, _, _) in game::pages::settings::FPS_OPTIONS {
         assert!(page.node(&format!("option:{v}")).is_some(), "{v} FPS option");
     }
-    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press(format!("option:{}", game::pages::settings::FPS_OPTIONS[0].0)));
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press(format!("option:{}", game::pages::settings::SettingsModel::default().fps)), "opens on the option in use");
 }
 
 #[test]
@@ -244,24 +244,6 @@ fn the_display_toggles_are_reachable_by_nav() {
         }
         assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press(key.into()));
     }
-}
-
-#[test]
-fn the_stage_pay_counts_in_and_the_coins_burst_then_go() {
-    use game::pages::results::{paint, Results};
-    let Some(font) = font() else { return };
-    let r = Results { stage: 1, stages: 3, time_s: Some(50.0), penalty_s: 0.0, target_s: 55.0, lines: vec![("a", 100), ("b", 50)], purse: 400 };
-    assert_eq!(r.total(), 150);
-    let quads = |t| {
-        let mut out = ui::DrawList::default();
-        paint(&r, t, Rect::new(0.0, 0.0, 1280.0, 720.0), &font, &mut out);
-        out.quads
-    };
-    let visible = |t| quads(t).iter().filter(|q| q.color[3] > 0.0).count();
-    let (early, settled, burst) = (visible(0.1), visible(10.0), visible(2.5));
-    assert!(early < settled, "lines arrive over time");
-    assert!(quads(0.05)[0].rect[1] < quads(10.0)[0].rect[1], "the title drops in");
-    assert!(burst > settled, "coins fly once the total lands, then go");
 }
 
 mod menus {
@@ -496,14 +478,14 @@ mod menus {
         let mut m = Menus::default();
         let open = |m: &mut Menus| {
             m.open_run(super::ready_page(&super::sample_ready(1)));
-            m.press(Nav::Right);
+            m.press(Nav::Left);
             assert_eq!(m.press(Nav::Accept), vec![]);
             assert!(m.page.as_ref().unwrap().node("grip_balance").is_some(), "the tune page is up");
-            assert!(m.ready().is_none(), "the panels are not drawn over it");
+            assert!(m.painted().is_none(), "the panels are not drawn over it");
         };
         open(&mut m);
         assert_eq!(m.press(Nav::Back), vec![]);
-        assert!(m.ready().is_some());
+        assert!(m.painted().is_some());
         assert_eq!(m.tree.focus, m.page.as_ref().unwrap().node("tune"));
         open(&mut m);
         m.close_run();
@@ -756,7 +738,7 @@ mod menus {
         use game::pages::confirm::{Action, ConfirmSpec};
         let Some(font) = font() else { return };
         let grid = || {
-            let mut p = super::grid_run_page(40);
+            let mut p = super::parts_run_page(40);
             p.selected = 25;
             p
         };
@@ -1186,7 +1168,7 @@ mod menus {
         let mut m = Menus::default();
         open_settings(&mut m, &font);
         let root = m.roots()[0];
-        let small = Rect::new(0.0, 0.0, 1280.0, 240.0);
+        let small = Rect::new(0.0, 0.0, 1280.0, 360.0);
         m.tree.layout(root, small, &font);
         let scroll = m.tree.descendants(root).into_iter().find(|&i| matches!(m.tree.n(i).kind, ui::layout::Kind::Scroll { .. })).unwrap();
         let y = |m: &Menus| match m.tree.n(scroll).kind {
@@ -1473,7 +1455,7 @@ mod menus {
         m.open_run(ready());
         assert!(m.page.as_ref().unwrap().node("grip_balance").is_some(), "another player getting ready does not close the tune page");
         m.press(Nav::Back);
-        assert!(m.ready().is_some());
+        assert!(m.painted().is_some());
     }
 
     #[test]
@@ -1685,7 +1667,7 @@ fn no_menu_elements_overlap_on_any_page() {
     use ui::layout::NodeId;
     let Some(font) = font() else { return };
     let car = |id: &str, name: &str| Entry::new(id, name).car("x1").desc("42 hp, 780 kg, AWD").perf("PI 250").extra("Stock", false);
-    let spec = CardSpec { title: "vs Us Fjord: pick your car".into(), header: vec!["Your cars with the parts fitted".into()], entries: vec![car("car:a", "Honcho Actus"), Entry { greyed: true, note: "Entry is PI 300-480".into(), ..car("car:b", "Fjord P1") }], back: Some("< Back".into()), back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], backdrop: true, ..Default::default() };
+    let spec = CardSpec { title: "vs Us Fjord: pick your car".into(), header: vec!["Your cars with the parts fitted".into()], entries: vec![car("car:a", "Honcho Actus"), Entry { greyed: true, note: "Entry is PI 300-480".into(), ..car("car:b", "Fjord P1") }], back: Some("< Back".into()), back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], ..Default::default() };
     let mut pages: Vec<(String, Tree, NodeId)> = registry().into_iter().map(|d| {
         let mut tree = Tree::new();
         let root = (d.build)(&mut tree);
@@ -1702,7 +1684,7 @@ fn no_menu_elements_overlap_on_any_page() {
     let page = game::pages::run::build(&mut tree, &game::pages::run::RunPage { id: "Damage".into(), damage: Some(game::pages::damage::DamageReport { stage: 1, timeline: vec![1.0, 0.5], health: 0.5, radiator: game::pages::damage::Grade::Ok, tyres: [game::pages::damage::Grade::Ok; 4], dampers: [game::pages::damage::Grade::Light; 4] }), entries: vec![Entry::new("damage:upgrade", "Upgrade car"), Entry::new("damage:repair", "Repair")], ..Default::default() });
     pages.push(("damage".into(), tree, page.root));
     let mut tree = Tree::new();
-    let page = game::pages::run::build(&mut tree, &grid_run_page(14));
+    let page = game::pages::run::build(&mut tree, &parts_run_page(14));
     pages.push(("parts grid".into(), tree, page.root));
     for (w, h) in [(1280.0, 720.0), (500.0, 625.0), (960.0, 540.0)] {
         for (name, tree, root) in &mut pages {
@@ -1983,9 +1965,10 @@ fn the_car_picker_fits_a_short_window_below_the_hud_corner() {
     use game::pages::common::{card_page, CardSpec, Entry};
     let Some(font) = font() else { return };
     let car = |id: &str, name: &str| Entry::new(id, name).car("x1").desc("42 hp, 780 kg, AWD").perf("PI 250").extra("Stock", false);
-    let spec = CardSpec { title: "vs Us Fjord: pick your car".into(), header: vec!["Your cars with the parts fitted".into()], entries: vec![car("car:a", "Honcho Actus"), Entry { greyed: true, note: "Entry is PI 300-480".into(), ..car("car:b", "Fjord P1") }], back: Some("< Back".into()), back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], backdrop: true, ..Default::default() };
+    let spec = CardSpec { title: "vs Us Fjord: pick your car".into(), header: vec!["Your cars with the parts fitted".into()], entries: vec![car("car:a", "Honcho Actus"), Entry { greyed: true, note: "Entry is PI 300-480".into(), ..car("car:b", "Fjord P1") }], back: Some("< Back".into()), back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], ..Default::default() };
     for (w, h) in [(500.0, 625.0), (960.0, 540.0)] {
         let mut tree = Tree::new();
+        tree.corner = [150.0, game::hud::chrome::menu_corner([w, h]).bottom()];
         let page = card_page(&mut tree, &spec);
         for _ in 0..4 {
             tree.layout(page.root, Rect::new(0.0, 0.0, w, h), &font);
@@ -1997,16 +1980,22 @@ fn the_car_picker_fits_a_short_window_below_the_hud_corner() {
         let title = labels.iter().find(|(t, _)| t.starts_with("VS")).map(|(_, r)| *r).unwrap();
         assert!(title.y >= 8.0 && title.bottom() <= h - 8.0, "title {title:?} fits at {w}x{h}");
         if w < 700.0 {
-            let hud = game::hud::chrome::pause_button([w, h]);
+            let hud = game::hud::chrome::menu_corner([w, h]);
             assert!(title.y >= hud.bottom() + 8.0, "title {title:?} clears the HUD chips at {w}x{h}");
         }
         for i in tree.descendants(page.root) {
             let r = tree.n(i).rect;
-            if r.w > 0.0 && r.h > 0.0 && !(r.w == w && r.h == h) {
+            if r.w > 0.0 && r.h > 0.0 && matches!(tree.n(i).kind, ui::layout::Kind::Label { .. } | ui::layout::Kind::Button { .. }) {
                 assert!(r.y >= 8.0 && r.bottom() <= h - 8.0, "{} {r:?} fits at {w}x{h}", tree.n(i).box_name());
             }
         }
     }
+}
+
+#[test]
+fn the_money_and_fullscreen_boxes_sit_in_the_middle_of_the_top_bar() {
+    let r = game::hud::chrome::menu_corner([1280.0, 720.0]);
+    assert_eq!(r.center()[1], game::pages::common::TOP_BAR_H / 2.0);
 }
 
 #[test]
@@ -2029,102 +2018,18 @@ fn the_selected_card_sits_mid_screen_in_any_window_width() {
 }
 
 fn sample_roadmap(opponent: &str) -> game::pages::roadmap::Roadmap {
-    game::pages::roadmap::Roadmap { stages: 6, done: 0, retries: 3, car: "rival".into(), opponent: opponent.into(), target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }
-}
-
-#[test]
-fn the_stage_results_fit_between_the_title_and_the_continue_button() {
-    use game::pages::results::{self, Results};
-    let Some(font) = font() else { return };
-    let mut stacked = Vec::new();
-    for (w, h) in [(400.0, 640.0), (500.0, 625.0), (640.0, 720.0), (800.0, 720.0), (1280.0, 720.0)] {
-        for (time_s, penalty_s, pay) in [(Some(612.4), 0.0, 40), (Some(612.4), 12.5, 1_250_000), (None, 12.5, 40)] {
-            let r = Results { stage: 6, stages: 6, time_s, penalty_s, target_s: 618.0, lines: vec![("Stage pay", pay), ("Speed bonus", pay), ("Coins", pay), ("Stunts", 0)], purse: 9 * pay };
-            let area = Rect::new(0.0, 0.0, w, h);
-            let mut tree = Tree::new();
-            let page = game::pages::run::build(&mut tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("continue", "Continue")], results: Some(r.clone()), ..Default::default() });
-            tree.layout(page.root, area, &font);
-            let button = tree.n(page.node("continue").unwrap()).rect;
-            let lay = results::layout(&r, area, &font);
-            assert!(lay.title_y >= 0.0 && lay.panel.bottom() < button.y, "{w}x{h}: {:?} meets {button:?}", lay.panel);
-            assert!(if lay.stacked { lay.time.bottom() < lay.pay.y } else { lay.time.right() < lay.pay.x }, "{w}x{h}: the columns meet");
-            stacked.push((w, lay.stacked));
-            let mut out = ui::DrawList::default();
-            results::paint(&r, 10.0, area, &font, &mut out);
-            let shadow = ui::theme::shadow_offset();
-            for q in &out.quads {
-                let [x, y, qw, qh] = q.rect;
-                assert!(x >= 0.0 && x + qw <= w && y >= 0.0 && y + qh <= lay.panel.bottom() + shadow, "{w}x{h}: {:?}", q.rect);
-            }
-        }
-    }
-    assert!(stacked.contains(&(1280.0, false)) && stacked.contains(&(400.0, true)), "{stacked:?}");
-}
-
-#[test]
-fn the_stage_briefing_fits_between_the_title_and_the_start_button() {
-    use game::pages::roadmap;
-    let Some(font) = font() else { return };
-    let mut car_shown = Vec::new();
-    for (w, h) in [(400.0, 640.0), (500.0, 625.0), (640.0, 720.0), (800.0, 720.0), (1280.0, 720.0)] {
-        for name in ["Rival", "A Rival With A Long Name"] {
-            let m = sample_roadmap(name);
-            let area = Rect::new(0.0, 0.0, w, h);
-            let mut tree = Tree::new();
-            let page = game::pages::run::build(&mut tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("go", "Start stage 1")], roadmap: Some(m.clone()), ..Default::default() });
-            tree.layout(page.root, area, &font);
-            let button = tree.n(page.node("go").unwrap()).rect;
-            let lay = roadmap::layout(&m, area, &font);
-            assert!(lay.title_y >= 0.0 && lay.panel.bottom() < button.y, "{name} at {w}x{h}: {:?} meets {button:?}", lay.panel);
-            assert!(lay.car.is_none_or(|c| c.right() < lay.details.x), "{name} at {w}x{h}");
-            car_shown.push((w, name, lay.car.is_some()));
-            let mut out = ui::DrawList::default();
-            out.preview_ready = vec![m.car.clone()];
-            roadmap::paint(&m, 10.0, area, &font, &mut out);
-            assert_eq!(out.preview_cells.len(), lay.car.is_some() as usize);
-            let shadow = ui::theme::shadow_offset();
-            for q in out.quads.iter().filter(|q| q.uv[0] != -4.0) {
-                let [x, y, qw, qh] = q.rect;
-                assert!(x >= 0.0 && x + qw <= w && y >= 0.0 && y + qh <= lay.panel.bottom() + shadow, "{name} at {w}x{h}: {:?}", q.rect);
-            }
-        }
-    }
-    assert!(car_shown.contains(&(640.0, "Rival", true)) && car_shown.contains(&(400.0, "Rival", false)), "{car_shown:?}");
+    game::pages::roadmap::Roadmap { stages: 6, done: 0, retries: 3, car: "rival".into(), opponent: opponent.into(), perf: "PI 210".into(), route: vec![[0.0, 0.0], [300.0, 40.0], [420.0, 500.0]], target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }
 }
 
 fn sample_ready(upgrades: usize) -> game::pages::ready::Ready {
     use game::pages::ready::{Part, Ready, Upgrade};
     let up = Upgrade { icon: "aero".into(), name: "Downforce".into(), level: 2, top: 4, change: "+157 kg downforce at 100 km/h, +15 kg".into() };
-    Ready { stage: 6, stages: 6, slots: vec![Some(Part { icon: "gearbox".into(), name: "Sequential gearbox".into() }), None, None], upgrades: vec![up; upgrades] }
+    Ready { stage: 6, stages: 6, car: "rival".into(), name: "A Car With A Long Name".into(), perf: "PI 300".into(), slots: vec![Some(Part { icon: "gearbox".into(), name: "Sequential gearbox".into() }), None, None], upgrades: vec![up; upgrades] }
 }
 
 fn ready_page(m: &game::pages::ready::Ready) -> game::pages::run::RunPage {
     use game::pages::common::Entry;
     game::pages::run::RunPage { entries: vec![Entry::new("go", "Start stage 6"), Entry::new("tune", "Tune car")], selected: 0, ready: Some(m.clone()), ..Default::default() }
-}
-
-#[test]
-fn the_ready_panels_fit_between_the_title_and_the_buttons_without_touching() {
-    use game::pages::ready;
-    let Some(font) = font() else { return };
-    for (w, h) in [(400.0, 720.0), (500.0, 720.0), (640.0, 720.0), (800.0, 720.0), (1280.0, 720.0)] {
-        for n in 0..=5 {
-            let m = sample_ready(n);
-            let area = Rect::new(0.0, 0.0, w, h);
-            let mut tree = Tree::new();
-            let page = game::pages::run::build(&mut tree, &ready_page(&m));
-            tree.layout(page.root, area, &font);
-            let button = tree.n(page.node("go").unwrap()).rect;
-            let lay = ready::layout(&m, area, &font);
-            assert!(lay.parts.right() <= lay.upgrades.x || lay.parts.bottom() <= lay.upgrades.y, "{n} at {w}x{h}");
-            let mut out = ui::DrawList::default();
-            ready::paint(&m, 10.0, area, &font, &mut out);
-            for q in &out.quads {
-                let [x, y, qw, qh] = q.rect;
-                assert!(x >= 0.0 && x + qw <= w && y >= 0.0 && y + qh <= button.y, "{n} at {w}x{h}: {:?} meets {button:?}", q.rect);
-            }
-        }
-    }
 }
 
 #[test]
@@ -2134,36 +2039,6 @@ fn a_long_change_keeps_only_the_whole_pieces_that_fit() {
     assert_eq!(fit(1e6), "+34 hp, +21 hp for 60 s");
     assert_eq!(fit(font.width("+34 HP,", 1) + 4.0), "+34 hp");
     assert_eq!(fit(1.0), "");
-}
-
-#[test]
-fn the_ready_screen_does_not_dim_the_world_and_starts_on_the_start_button() {
-    let mut tree = Tree::new();
-    let page = game::pages::run::build(&mut tree, &ready_page(&sample_ready(1)));
-    assert!(!tree.descendants(page.root).into_iter().any(|n| matches!(tree.n(n).kind, ui::layout::Kind::ColorRect)));
-    let nav = ui::nav::Nav::of(&tree, page.root).unwrap();
-    ui::nav::Nav::update(&mut tree, nav);
-    assert_eq!(tree.focus, page.node("go"));
-    assert_eq!(ui::nav::Nav::handle(&mut tree, nav, ui::nav::Action::Left), Outcome::Ignored);
-    ui::nav::Nav::handle(&mut tree, nav, ui::nav::Action::Right);
-    assert_eq!(tree.focus, page.node("tune"));
-}
-
-#[test]
-fn bottom_buttons_are_raised_further_than_the_side_margin() {
-    let Some(font) = font() else { return };
-    let side = 24.0;
-    let mut tree = Tree::new();
-    let roadmap = sample_roadmap("Rival");
-    let page = game::pages::run::build(&mut tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("go", "Start stage 1")], roadmap: Some(roadmap), ..Default::default() });
-    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-    let r = tree.n(page.node("go").unwrap()).rect;
-    assert!(720.0 - (r.y + r.h) > side, "Start stage");
-    let mut tree = Tree::new();
-    let page = game::pages::tune::build(&mut tree, [0.0; 4], game::pages::tune::Split::Hidden);
-    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-    let r = tree.n(page.node("back").unwrap()).rect;
-    assert!(720.0 - (r.y + r.h) > side, "Back");
 }
 
 #[test]
@@ -2193,89 +2068,19 @@ fn a_performance_index_is_drawn_blue_on_cards_and_in_the_compare_table() {
 }
 
 
-fn grid_run_page(n: usize) -> game::pages::run::RunPage {
+fn parts_run_page(n: usize) -> game::pages::run::RunPage {
     use game::pages::common::Entry;
     use ui::theme::Role;
     let entries = (0..n).map(|i| Entry::new(&format!("part:{i}"), &format!("Part {i}")).icon("tire").desc("Near-instant gear changes and a limited-slip diff.").value("$4,200", Role::Money)).collect();
     let slots = vec![Entry::new("", "Fitted tyres").icon("tire"), Entry::new("", "Nitrous bottle").icon("nitrous"), Entry::new("", "Empty")];
-    game::pages::run::RunPage { id: "Parts".into(), title: "Hatch parts".into(), grid: true, slots, entries, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() }
+    game::pages::run::RunPage { id: "Parts".into(), title: "Hatch parts".into(), list: true, slots, entries, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() }
 }
 
 #[test]
-fn the_parts_grid_moves_by_row_and_column_with_the_pad_and_ends_on_back() {
+fn the_parts_list_opens_on_the_last_enabled_card_when_the_selected_one_is_greyed() {
     let Some(font) = font() else { return };
     let mut tree = Tree::new();
-    let page = game::pages::run::build(&mut tree, &grid_run_page(14));
-    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-    let nav = N::of(&tree, page.root).unwrap();
-    N::update(&mut tree, nav);
-    assert_eq!(tree.focus, page.node("part:0"));
-    let go = |tree: &mut Tree, a: Nav, key: &str| {
-        let o = N::handle(tree, nav, a);
-        assert!(matches!(o, Outcome::Moved(n) if Some(n) == page.node(key)), "{a:?} should land on {key}, got {o:?}");
-    };
-    go(&mut tree, Nav::Right, "part:1");
-    go(&mut tree, Nav::Down, "part:5");
-    go(&mut tree, Nav::Down, "part:9");
-    go(&mut tree, Nav::Down, "part:13");
-    go(&mut tree, Nav::Down, "back");
-    go(&mut tree, Nav::Up, "part:12");
-    go(&mut tree, Nav::Right, "part:13");
-    assert_eq!(N::handle(&mut tree, nav, Nav::Right), Outcome::Ignored, "a short last row stops at its end");
-    go(&mut tree, Nav::Left, "part:12");
-    assert_eq!(N::handle(&mut tree, nav, Nav::Left), Outcome::Ignored, "the row's left end stops");
-    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("part:12".into()));
-    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
-}
-
-#[test]
-fn the_garage_groups_move_with_the_pad_and_open_on_accept() {
-    let Some(font) = font() else { return };
-    let mut run = grid_run_page(4);
-    for (i, e) in run.entries.iter_mut().enumerate() {
-        e.key = format!("group:{i}");
-    }
-    let mut tree = Tree::new();
-    let page = game::pages::run::build(&mut tree, &run);
-    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-    let nav = N::of(&tree, page.root).unwrap();
-    N::update(&mut tree, nav);
-    for (key, to) in [(Nav::Right, "group:1"), (Nav::Down, "back"), (Nav::Up, "group:0"), (Nav::Right, "group:1")] {
-        let o = N::handle(&mut tree, nav, key);
-        assert!(matches!(o, Outcome::Moved(n) if Some(n) == page.node(to)), "{key:?} should land on {to}, got {o:?}");
-    }
-    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("group:1".into()));
-    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
-}
-
-#[test]
-fn a_parts_grid_with_room_to_spare_is_centred_and_so_is_each_card() {
-    use ui::layout::Kind;
-    let Some(font) = font() else { return };
-    let area = Rect::new(0.0, 0.0, 1280.0, 900.0);
-    let mut tree = Tree::new();
-    let page = game::pages::run::build(&mut tree, &grid_run_page(3));
-    for _ in 0..4 {
-        tree.layout(page.root, area, &font);
-    }
-    let even = |what: &str, before: f32, after: f32| assert!((before - after).abs() <= 2.0, "{what}: {before} before, {after} after");
-    let label = |text: &str| tree.descendants(page.root).into_iter().find(|&i| matches!(&tree.n(i).kind, Kind::Label { text: t, .. } if t.eq_ignore_ascii_case(text))).unwrap();
-    even("page", tree.n(label("Hatch parts")).rect.y, area.h - tree.n(page.node("back").unwrap()).rect.bottom());
-    let card = |key: &str| tree.ancestors(page.node(key).unwrap()).into_iter().find(|&a| matches!(tree.n(a).kind, Kind::Panel)).unwrap();
-    let (first, last) = (tree.n(card("part:0")).rect, tree.n(card("part:2")).rect);
-    even("row", first.x, area.w - (last.x + last.w));
-    let inside = |f: &dyn Fn(&Kind) -> bool| tree.n(tree.descendants(card("part:0")).into_iter().find(|&i| f(&tree.n(i).kind)).unwrap()).rect;
-    let (icon, price) = (inside(&|k| matches!(k, Kind::Icon { .. })), inside(&|k| matches!(k, Kind::Label { text, .. } if text == "$4,200")));
-    even("card", icon.y - first.y, first.bottom() - price.bottom());
-    let scroll = tree.descendants(page.root).into_iter().find(|&i| matches!(tree.n(i).kind, Kind::Scroll { .. })).unwrap();
-    assert!(tree.n(scroll).rect.bottom() >= first.bottom(), "nothing is cut off");
-}
-
-#[test]
-fn the_parts_grid_opens_on_the_last_enabled_card_when_the_selected_one_is_greyed() {
-    let Some(font) = font() else { return };
-    let mut tree = Tree::new();
-    let mut run = grid_run_page(14);
+    let mut run = parts_run_page(14);
     run.entries[13].greyed = true;
     run.selected = 13;
     let page = game::pages::run::build(&mut tree, &run);
@@ -2286,17 +2091,17 @@ fn the_parts_grid_opens_on_the_last_enabled_card_when_the_selected_one_is_greyed
 }
 
 #[test]
-fn the_parts_grid_scrolls_to_keep_the_focused_card_in_view() {
+fn the_parts_list_scrolls_to_keep_the_focused_card_in_view() {
     use ui::layout::Kind;
     let Some(font) = font() else { return };
     let mut tree = Tree::new();
-    let page = game::pages::run::build(&mut tree, &grid_run_page(40));
+    let page = game::pages::run::build(&mut tree, &parts_run_page(40));
     let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
     tree.layout(page.root, area, &font);
     let nav = N::of(&tree, page.root).unwrap();
     N::update(&mut tree, nav);
     let scroll = tree.descendants(page.root).into_iter().find(|&i| matches!(tree.n(i).kind, Kind::Scroll { .. })).unwrap();
-    for _ in 0..9 {
+    for _ in 0..36 {
         N::handle(&mut tree, nav, Nav::Down);
     }
     for _ in 0..4 {
@@ -2305,86 +2110,6 @@ fn the_parts_grid_scrolls_to_keep_the_focused_card_in_view() {
     let card = tree.n(page.node("part:36").unwrap()).rect;
     let view = tree.n(scroll).rect;
     assert!(card.y >= view.y && card.y + card.h <= view.y + view.h + 1.0, "card {card:?} outside {view:?}");
-}
-
-#[test]
-fn the_parts_grid_has_four_cards_to_a_row_and_its_slot_tiles_are_not_buttons() {
-    use ui::layout::Kind;
-    let Some(font) = font() else { return };
-    let mut tree = Tree::new();
-    let page = game::pages::run::build(&mut tree, &grid_run_page(14));
-    for _ in 0..4 {
-        tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-    }
-    let ys: Vec<i32> = (0..8).map(|i| tree.n(page.node(&format!("part:{i}")).unwrap()).rect.y.round() as i32).collect();
-    assert!(ys[..4].iter().all(|y| *y == ys[0]) && ys[4..].iter().all(|y| *y == ys[4]) && ys[4] > ys[0], "{ys:?}");
-    let buttons = tree.descendants(page.root).into_iter().filter(|&i| matches!(tree.n(i).kind, Kind::Button { .. })).count();
-    assert_eq!(buttons, 14 + 1, "only the cards and Back take focus");
-}
-
-#[test]
-fn the_parts_grid_slot_tiles_share_one_width_with_the_icon_above_the_name() {
-    use ui::layout::Kind;
-    let Some(font) = font() else { return };
-    let mut tree = Tree::new();
-    let page = game::pages::run::build(&mut tree, &grid_run_page(14));
-    for _ in 0..4 {
-        tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-    }
-    let label = |tree: &Tree, text: &str| tree.descendants(page.root).into_iter().find(|&i| matches!(&tree.n(i).kind, Kind::Label { text: t, .. } if t.eq_ignore_ascii_case(text))).unwrap();
-    let tile = |tree: &Tree, text: &str| {
-        let l = label(tree, text);
-        tree.ancestors(l).into_iter().find(|&a| matches!(tree.n(a).kind, Kind::Panel)).unwrap()
-    };
-    let widths: Vec<i32> = ["Fitted tyres", "Nitrous bottle", "Empty"].iter().map(|t| tree.n(tile(&tree, t)).rect.w.round() as i32).collect();
-    assert!(widths.iter().all(|w| *w == widths[0]), "{widths:?}");
-    let tyres = tile(&tree, "Fitted tyres");
-    let icon = tree.descendants(tyres).into_iter().find(|&i| matches!(tree.n(i).kind, Kind::Icon { .. })).unwrap();
-    assert!(tree.n(icon).rect.y + tree.n(icon).rect.h <= tree.n(label(&tree, "Fitted tyres")).rect.y + 1.0, "icon above the name");
-}
-
-#[test]
-fn the_parts_grid_slot_tile_contents_are_centred_in_the_tile() {
-    use ui::layout::Kind;
-    let Some(font) = font() else { return };
-    let mut tree = Tree::new();
-    let page = game::pages::run::build(&mut tree, &grid_run_page(14));
-    for _ in 0..4 {
-        tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-    }
-    let find = |tree: &Tree, root: ui::NodeId, f: &dyn Fn(&Kind) -> bool| tree.descendants(root).into_iter().find(|&i| f(&tree.n(i).kind)).unwrap();
-    let name = find(&tree, page.root, &|k| matches!(k, Kind::Label { text, .. } if text.eq_ignore_ascii_case("Fitted tyres")));
-    let tile = tree.ancestors(name).into_iter().find(|&a| matches!(tree.n(a).kind, Kind::Panel)).unwrap();
-    let icon = find(&tree, tile, &|k| matches!(k, Kind::Icon { .. }));
-    let (t, i, n) = (tree.n(tile).rect, tree.n(icon).rect, tree.n(name).rect);
-    let (above, below) = (i.y - t.y, t.y + t.h - (n.y + n.h));
-    assert!((above - below).abs() <= 2.0, "space above {above}, below {below}");
-    let (left, right) = (n.x - t.x, t.x + t.w - (n.x + n.w));
-    assert!((left - right).abs() <= 2.0, "label offset left {left}, right {right}");
-    let (il, ir) = (i.x - t.x, t.x + t.w - (i.x + i.w));
-    assert!((il - ir).abs() <= 2.0, "icon offset left {il}, right {ir}");
-}
-
-#[test]
-fn the_victory_gift_text_stays_above_its_buttons() {
-    let Some(font) = font() else { return };
-    let lines = ["Stages cleared 6 of 6", "Earned £149,350", "Money £201,435"].map(|l| (l.to_string(), ui::theme::INK)).to_vec();
-    let gift = game::pages::gift::Gift { car: "mx5".into(), name: "Miot Roadster".into(), beat: "You beat the Miot Roadster".into(), lines };
-    let entries = vec![game::pages::common::Entry::new("garage", "Garage"), game::pages::common::Entry::new("menu", "Main menu")];
-    let page = game::pages::run::RunPage { gift: Some(gift.clone()), entries, ..Default::default() };
-    for (w, h) in [(1280.0, 720.0), (1204.0, 540.0), (960.0, 480.0)] {
-        let mut tree = Tree::new();
-        let built = game::pages::run::build(&mut tree, &page);
-        let area = Rect::new(0.0, 0.0, w, h);
-        for _ in 0..4 {
-            tree.layout(built.root, area, &font);
-        }
-        let buttons = tree.descendants(built.root).into_iter().filter(|&i| matches!(tree.n(i).kind, ui::layout::Kind::Button { .. })).map(|i| tree.n(i).rect.y).fold(h, f32::min);
-        let mut out = ui::DrawList::default();
-        game::pages::gift::paint(&gift, 10.0, area, &font, &mut out);
-        let text = out.quads.iter().filter(|q| q.uv[0] >= 0.0).map(|q| q.rect[1] + q.rect[3]).fold(0.0, f32::max);
-        assert!(text > 0.0 && text <= buttons, "{w}x{h}: text reaches {text}, buttons start at {buttons}");
-    }
 }
 
 #[test]
@@ -2410,165 +2135,137 @@ fn damage_run_page() -> game::pages::run::RunPage {
     use game::pages::common::Entry;
     use game::pages::damage::{DamageReport, Grade};
     let report = DamageReport { stage: 1, timeline: vec![1.0, 0.5], health: 0.5, radiator: Grade::Ok, tyres: [Grade::Ok; 4], dampers: [Grade::Light; 4] };
-    game::pages::run::RunPage { id: "Damage".into(), damage: Some(report), entries: vec![Entry::new("damage:upgrade", "Upgrade car").icon("turbo"), Entry::new("damage:repair", "Repair").icon("repair")], ..Default::default() }
+    game::pages::run::RunPage { id: "Damage".into(), damage: Some(report), entries: vec![Entry::new("damage:repair", "Repair").icon("repair").desc("Health 50% -> 100%, radiator fixed"), Entry::new("damage:upgrade", "Upgrade car").icon("turbo").desc("Pick 1 of 3 upgrades")], ..Default::default() }
+}
+
+
+const FRAMES: [(f32, f32); 8] = [(400.0, 640.0), (400.0, 720.0), (500.0, 625.0), (640.0, 720.0), (800.0, 720.0), (960.0, 540.0), (1280.0, 720.0), (1560.0, 720.0)];
+
+fn painted_pages() -> Vec<(String, game::pages::run::RunPage)> {
+    use game::pages::common::Entry;
+    use game::pages::run::RunPage;
+    use game::pages::{finish::Finish, gift::Gift, results::Results};
+    let one = || vec![Entry::new("continue", "Continue")];
+    let mut out = vec![("damage".to_string(), damage_run_page())];
+    for (time_s, penalty_s, pay) in [(Some(612.4), 0.0, 40), (Some(612.4), 12.5, 1_250_000), (None, 12.5, 40)] {
+        let r = Results { stage: 6, stages: 6, time_s, penalty_s, target_s: 618.0, lines: vec![("Stage pay", pay), ("Speed bonus", pay), ("Coins", pay), ("Stunts", 0)], purse: 9 * pay };
+        out.push((format!("cleared {time_s:?} {pay}"), RunPage { results: Some(r), entries: one(), ..Default::default() }));
+        let f = Finish { stage: 6, time_s, opponent: "A Rival With A Long Name".into(), target_s: 618.0, penalty_s, stopped: time_s.is_none().then(|| "Out of time".into()) };
+        out.push((format!("finish {time_s:?}"), RunPage { finish: Some(f), replay: true, entries: one(), ..Default::default() }));
+    }
+    for name in ["Rival", "A Rival With A Long Name"] {
+        out.push((format!("briefing {name}"), RunPage { roadmap: Some(sample_roadmap(name)), entries: one(), ..Default::default() }));
+    }
+    for n in 0..=5 {
+        out.push((format!("ready {n}"), ready_page(&sample_ready(n))));
+    }
+    let lines = ["Stages cleared", "Earned", "Money"].map(|l| (l.to_string(), "£1,201,435".to_string(), ui::theme::INK)).to_vec();
+    let gift = Gift { car: "rival".into(), name: "A Rival With A Long Name".into(), beat: "You beat the rival".into(), lines };
+    out.push(("victory".into(), RunPage { gift: Some(gift), entries: vec![Entry::new("garage", "Garage"), Entry::new("menu", "Main menu")], ..Default::default() }));
+    out
+}
+
+fn laid(run: &game::pages::run::RunPage, w: f32, h: f32, font: &FontMetrics) -> (Tree, game::pages::common::Page) {
+    let mut tree = Tree::new();
+    let page = game::pages::run::build(&mut tree, run);
+    for _ in 0..4 {
+        tree.layout(page.root, Rect::new(0.0, 0.0, w, h), font);
+    }
+    (tree, page)
 }
 
 #[test]
-fn the_damage_and_ready_buttons_are_tiles_that_take_keys_and_pointer() {
-    use game::pages::common::{TILE_H, TILE_W};
+fn screens_between_stages_draw_inside_the_room_between_the_bars_at_every_size() {
     let Some(font) = font() else { return };
-    let screens = [("damage", damage_run_page(), ["damage:upgrade", "damage:repair"], 0), ("ready", ready_page(&sample_ready(1)), ["go", "tune"], 0)];
-    for (name, run, keys, start) in screens {
-        for (w, h) in [(1280.0, 720.0), (960.0, 540.0)] {
-            let mut tree = Tree::new();
-            let page = game::pages::run::build(&mut tree, &run);
-            tree.layout(page.root, Rect::new(0.0, 0.0, w, h), &font);
-            let tiles: Vec<ui::layout::Rect> = keys.iter().map(|k| tree.n(page.node(k).unwrap()).rect).collect();
-            for r in &tiles {
-                assert_eq!((r.w, r.h), (TILE_W, TILE_H), "{name} at {w}x{h}");
-                assert!(r.x >= 0.0 && r.right() <= w && r.bottom() <= h, "{name} at {w}x{h}: {r:?}");
-            }
-            assert!(tiles.iter().all(|r| r.y == tiles[0].y), "{name} at {w}x{h}: tiles are not one row");
-            for (k, r) in keys.iter().zip(&tiles) {
-                let hit = tree.descendants(page.root).into_iter().rev().find(|&i| ui::nav::is_focusable(&tree, i) && tree.n(i).rect.contains(r.center()));
-                assert_eq!(hit, page.node(k), "{name} at {w}x{h}: pointer at the centre of {k}");
-            }
-            let nav = N::of(&tree, page.root).unwrap();
-            N::update(&mut tree, nav);
-            assert_eq!(tree.focus, page.node(keys[start]), "{name} starts on {}", keys[start]);
-            let other = 1 - start;
-            let moved = if start == 0 { Nav::Right } else { Nav::Left };
-            assert_eq!(N::handle(&mut tree, nav, moved), Outcome::Moved(page.node(keys[other]).unwrap()), "{name}");
-            assert_eq!(N::handle(&mut tree, nav, if start == 0 { Nav::Left } else { Nav::Right }), Outcome::Moved(page.node(keys[start]).unwrap()), "{name}");
-            assert_eq!(N::handle(&mut tree, nav, Nav::Accept), Outcome::Activated(page.node(keys[start]).unwrap()), "{name}");
-        }
-    }
-}
-
-fn tile_label(tree: &Tree, tile: ui::layout::NodeId) -> ui::layout::NodeId {
-    tree.descendants(tile).into_iter().find(|&d| matches!(tree.n(d).kind, ui::layout::Kind::Label { .. })).unwrap()
-}
-
-fn tile_screens() -> [(&'static str, game::pages::run::RunPage, [&'static str; 2]); 2] {
-    [("damage", damage_run_page(), ["damage:upgrade", "damage:repair"]), ("ready", ready_page(&sample_ready(1)), ["go", "tune"])]
-}
-
-#[test]
-fn the_damage_and_ready_tile_pair_is_centred_and_its_labels_stay_on_one_line_at_720p() {
-    use game::pages::common::TILE_W;
-    let Some(font) = font() else { return };
-    for (name, run, keys) in tile_screens() {
-        let mut tree = Tree::new();
-        let page = game::pages::run::build(&mut tree, &run);
-        tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-        let tiles: Vec<Rect> = keys.iter().map(|k| tree.n(page.node(k).unwrap()).rect).collect();
-        assert!(tiles.iter().all(|r| r.w == TILE_W), "{name}: {tiles:?}");
-        assert_eq!(tiles[1].x - tiles[0].right(), ui::theme::GAP as f32, "{name} gap");
-        assert!((tiles[0].x - (1280.0 - tiles[1].right())).abs() <= 1.0, "{name} centred: {tiles:?}");
-        for k in keys {
-            let label = tree.n(tile_label(&tree, page.node(k).unwrap()));
-            let ui::layout::Kind::Label { text, mult, .. } = &label.kind else { unreachable!() };
-            assert_eq!(*mult, ui::theme::TITLE, "{name} {k} label size");
-            assert_eq!(font.wrap(text, *mult, label.rect.w).len(), 1, "{name} {k} label wraps at 1280");
-        }
-    }
-}
-
-#[test]
-fn the_damage_and_ready_tile_labels_fit_their_tiles_at_narrow_widths() {
-    let Some(font) = font() else { return };
-    for (name, run, keys) in tile_screens() {
-        for w in [400.0, 500.0] {
-            let mut tree = Tree::new();
-            let page = game::pages::run::build(&mut tree, &run);
-            tree.layout(page.root, Rect::new(0.0, 0.0, w, 720.0), &font);
-            tree.layout(page.root, Rect::new(0.0, 0.0, w, 720.0), &font);
-            let tiles: Vec<Rect> = keys.iter().map(|k| tree.n(page.node(k).unwrap()).rect).collect();
-            assert!(tiles[0].right() <= tiles[1].x, "{name} at {w}: tiles overlap {tiles:?}");
-            for (k, tile) in keys.iter().zip(&tiles) {
-                assert!(tile.x >= 0.0 && tile.right() <= w && tile.bottom() <= 720.0, "{name} at {w}: {k} {tile:?}");
-                let label_id = tile_label(&tree, page.node(k).unwrap());
-                let label = tree.n(label_id);
-                let ui::layout::Kind::Label { text, mult, .. } = &label.kind else { unreachable!() };
-                assert!(label.rect.x >= tile.x && label.rect.right() <= tile.right() && label.rect.y >= tile.y && label.rect.bottom() <= tile.bottom(), "{name} at {w}: {k} label {:?} leaves {tile:?}", label.rect);
-                for word in text.split_whitespace() {
-                    assert!(font.width(word, *mult) <= label.rect.w, "{name} at {w}: {word} overflows {:?}", label.rect);
-                }
-                let lines = font.wrap(text, *mult, label.rect.w).len();
-                let used = lines as f32 * font.height(*mult) + lines.saturating_sub(1) as f32 * ui::theme::LINE_SPACING;
-                assert!(used <= label.rect.h, "{name} at {w}: {k} wraps to {lines} lines ({used}) in {:?}", label.rect);
-            }
-        }
-    }
-}
-
-#[test]
-fn the_damage_and_ready_open_on_the_leftmost_enabled_tile() {
-    for (name, run, keys) in tile_screens() {
-        let mut tree = Tree::new();
-        let page = game::pages::run::build(&mut tree, &run);
-        let nav = N::of(&tree, page.root).unwrap();
-        N::update(&mut tree, nav);
-        assert_eq!(tree.focus, page.node(keys[0]), "{name} opens on the left tile");
-        assert_eq!(N::handle(&mut tree, nav, Nav::Accept), Outcome::Activated(page.node(keys[0]).unwrap()), "{name}");
-    }
-    for (name, mut run, keys) in tile_screens() {
-        run.entries[0].greyed = true;
-        let mut tree = Tree::new();
-        let page = game::pages::run::build(&mut tree, &run);
-        let nav = N::of(&tree, page.root).unwrap();
-        N::update(&mut tree, nav);
-        assert_eq!(tree.focus, page.node(keys[1]), "{name} skips the disabled left tile");
-    }
-}
-
-#[test]
-fn the_damage_and_ready_cards_stay_above_the_tiles_at_every_test_size() {
-    let Some(font) = font() else { return };
-    for (w, h) in [(400.0, 720.0), (500.0, 720.0), (400.0, 640.0), (500.0, 625.0), (640.0, 720.0), (800.0, 720.0), (1280.0, 720.0), (960.0, 540.0)] {
-        let area = Rect::new(0.0, 0.0, w, h);
-        let ready = sample_ready(3);
-        for (name, run, key) in [("damage", damage_run_page(), "damage:upgrade"), ("ready", ready_page(&ready), "go")] {
+    for (name, run) in painted_pages() {
+        for (w, h) in FRAMES {
+            let (tree, page) = laid(&run, w, h, &font);
+            let area = tree.n(page.area.unwrap()).rect;
             let mut out = ui::DrawList::default();
-            match &run.damage {
-                Some(report) => game::pages::damage::paint(report, 10.0, area, &font, &mut out),
-                None => game::pages::ready::paint(&ready, 10.0, area, &font, &mut out),
-            }
-            let mut tree = Tree::new();
-            let page = game::pages::run::build(&mut tree, &run);
-            tree.layout(page.root, area, &font);
-            let tile_top = tree.n(page.node(key).unwrap()).rect.y;
-            for q in &out.quads {
-                let [x, y, qw, qh] = q.rect;
-                assert!(x >= 0.0 && x + qw <= w && y >= 0.0 && y + qh <= tile_top, "{name} at {w}x{h}: {:?} meets tiles at {tile_top}", q.rect);
+            run.paint(10.0, area, &font, &mut out);
+            assert!(!out.quads.is_empty(), "{name}");
+            let buttons: Vec<Rect> = page.keys.iter().map(|(n, _)| tree.n(*n).rect).collect();
+            for q in out.quads.iter().filter(|q| q.uv[0] != -4.0 && q.color[3] > 0.0) {
+                let r = Rect::new(q.rect[0], q.rect[1], q.rect[2], q.rect[3]);
+                assert!(r.x >= 0.0 && r.right() <= w && r.y >= area.y - 4.0, "{name} at {w}x{h}: {r:?} leaves {area:?}");
+                assert!(buttons.iter().all(|b| r.right() <= b.x || r.x >= b.right() || r.bottom() <= b.y || r.y >= b.bottom()), "{name} at {w}x{h}: {r:?} meets a button");
             }
         }
     }
 }
 
 #[test]
-fn the_damage_and_ready_tiles_share_one_row_inside_the_frame_at_narrow_widths() {
-    use game::pages::common::TILE_H;
+fn the_stage_pay_counts_in_and_the_money_ends_on_the_purse() {
+    let r = game::pages::results::Results { stage: 1, stages: 3, time_s: Some(50.0), penalty_s: 0.0, target_s: 55.0, lines: vec![("a", 100), ("b", 50)], purse: 400 };
+    assert_eq!((r.purse_at(0.0), r.purse_at(20.0)), (250, 400), "the money must not give the total away early");
     let Some(font) = font() else { return };
-    let screens = [("damage", damage_run_page(), ["damage:upgrade", "damage:repair"]), ("ready", ready_page(&sample_ready(1)), ["go", "tune"])];
-    for (name, run, keys) in screens {
-        for w in [400.0, 500.0, 1280.0] {
-            let mut tree = Tree::new();
-            let page = game::pages::run::build(&mut tree, &run);
-            tree.layout(page.root, Rect::new(0.0, 0.0, w, 720.0), &font);
-            let tiles: Vec<ui::layout::Rect> = keys.iter().map(|k| tree.n(page.node(k).unwrap()).rect).collect();
-            for (k, r) in keys.iter().zip(&tiles) {
-                assert!(r.w <= game::pages::common::TILE_W && r.h == TILE_H, "{name} at {w}: {k} is {r:?}");
-                assert!(r.x >= 0.0 && r.right() <= w && r.bottom() <= 720.0, "{name} at {w}: {k} leaves the frame: {r:?}");
-                let page_node = page.node(k).unwrap();
-                for d in tree.descendants(page_node) {
-                    if matches!(tree.n(d).kind, ui::layout::Kind::Label { .. } | ui::layout::Kind::Icon { .. }) {
-                        let c = tree.n(d).rect;
-                        assert!(c.w > 0.0 && c.x >= r.x && c.right() <= r.right() && c.y >= r.y && c.bottom() <= r.bottom(), "{name} at {w}: {k} child {c:?} leaves {r:?}");
-                    }
-                }
+    let visible = |t| {
+        let mut out = ui::DrawList::default();
+        game::pages::results::paint(&r, t, Rect::new(48.0, 100.0, 1184.0, 500.0), &font, &mut out);
+        out.quads.iter().filter(|q| q.color[3] > 0.0).count()
+    };
+    assert!(visible(0.1) < visible(10.0), "lines arrive over time");
+    assert!((20..40).any(|i| visible(i as f32 * 0.1) > visible(10.0)), "coins fly once the total lands, then go");
+}
+
+#[test]
+fn a_frame_keeps_the_way_back_bottom_left_and_the_main_action_bottom_right_and_focused() {
+    let Some(font) = font() else { return };
+    for (w, h) in FRAMES {
+        let (mut tree, page) = laid(&ready_page(&sample_ready(1)), w, h, &font);
+        let rect = |k: &str| tree.n(page.node(k).unwrap()).rect;
+        let (tune, go) = (rect("tune"), rect("go"));
+        assert!(tune.right() <= go.x && go.y == tune.y && go.bottom() <= h, "{w}x{h}");
+        assert_eq!(tune.x, w - go.right(), "both sit the same distance in from their side at {w}x{h}");
+        let nav = N::of(&tree, page.root).unwrap();
+        N::update(&mut tree, nav);
+        assert_eq!(tree.focus, page.node("go"));
+        assert_eq!(N::handle(&mut tree, nav, Nav::Right), Outcome::Ignored);
+        assert_eq!(N::handle(&mut tree, nav, Nav::Left), Outcome::Moved(page.node("tune").unwrap()));
+    }
+}
+
+#[test]
+fn repair_and_upgrade_are_two_equal_cards_reached_by_keys_and_pointer_at_every_size() {
+    use ui::layout::Kind;
+    let Some(font) = font() else { return };
+    let keys = ["damage:repair", "damage:upgrade"];
+    for (w, h) in FRAMES {
+        let (mut tree, page) = laid(&damage_run_page(), w, h, &font);
+        let [a, b] = keys.map(|k| tree.n(page.node(k).unwrap()).rect);
+        assert!((a.w - b.w).abs() <= 1.0 && a.x >= 0.0 && b.right() <= w && b.bottom() <= h, "{w}x{h}: {a:?} {b:?}");
+        for (k, r) in keys.iter().zip([a, b]) {
+            let hit = tree.descendants(page.root).into_iter().rev().find(|&i| ui::nav::is_focusable(&tree, i) && tree.n(i).rect.contains(r.center()));
+            assert_eq!(hit, page.node(k), "{w}x{h}: pointer at the centre of {k}");
+            let panel = tree.n(page.node(k).unwrap()).parent.unwrap();
+            for d in tree.descendants(panel).into_iter().filter(|&d| matches!(tree.n(d).kind, Kind::Label { .. } | Kind::Icon { .. })) {
+                let c = tree.n(d).rect;
+                assert!(c.x >= r.x && c.right() <= r.right() && c.y >= r.y && c.bottom() <= r.bottom(), "{w}x{h}: {k} child {c:?} leaves {r:?}");
             }
-            assert!(tiles[0].right() <= tiles[1].x && tiles.iter().all(|r| r.y == tiles[0].y), "{name} at {w}: tiles overlap or split: {tiles:?}");
         }
+        let nav = N::of(&tree, page.root).unwrap();
+        N::update(&mut tree, nav);
+        assert_eq!(tree.focus, page.node(keys[0]));
+        let (go, back) = if a.y == b.y { (Nav::Right, Nav::Left) } else { (Nav::Down, Nav::Up) };
+        assert_eq!(N::handle(&mut tree, nav, go), Outcome::Moved(page.node(keys[1]).unwrap()), "{w}x{h}");
+        assert_eq!(N::handle(&mut tree, nav, back), Outcome::Moved(page.node(keys[0]).unwrap()), "{w}x{h}");
+        assert_eq!(N::handle(&mut tree, nav, Nav::Accept), Outcome::Activated(page.node(keys[0]).unwrap()));
+    }
+}
+
+#[test]
+fn the_parts_list_moves_up_and_down_past_the_fitted_parts_and_ends_on_back() {
+    let Some(font) = font() else { return };
+    for (w, h) in FRAMES {
+        let (mut tree, page) = laid(&parts_run_page(3), w, h, &font);
+        let nav = N::of(&tree, page.root).unwrap();
+        N::update(&mut tree, nav);
+        assert_eq!(tree.focus, page.node("part:0"));
+        for key in ["part:1", "part:2", "back"] {
+            assert_eq!(N::handle(&mut tree, nav, Nav::Down), Outcome::Moved(page.node(key).unwrap()), "{key} at {w}x{h}");
+        }
+        assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("back".into()));
+        let r = tree.n(page.node("part:0").unwrap()).rect;
+        assert!(r.x >= 0.0 && r.right() <= w && r.h >= ui::theme::MENU_ROW_H as f32 && r.bottom() <= h - 86.0, "{w}x{h}: {r:?}");
     }
 }

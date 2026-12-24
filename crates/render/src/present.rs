@@ -7,6 +7,7 @@ pub struct Present {
     layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     bloom: Option<Bloom>,
+    pub soft: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -118,7 +119,7 @@ impl Present {
             cache: None,
         });
         let bloom = look.is_on().then(|| Bloom::new(device, source, size, format, look));
-        Present { pipeline, layout, bind_group, bloom }
+        Present { pipeline, layout, bind_group, bloom, soft: false }
     }
 
     pub fn set_source(&mut self, device: &wgpu::Device, source: &wgpu::TextureView, size: (u32, u32)) {
@@ -134,7 +135,7 @@ impl Present {
 
     fn draw_frame(&self, pass: &mut wgpu::RenderPass<'_>) {
         if let Some(b) = &self.bloom {
-            return b.draw_frame(pass);
+            return b.draw_frame(pass, self.soft);
         }
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group, &[]);

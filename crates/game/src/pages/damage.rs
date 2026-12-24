@@ -1,13 +1,19 @@
-//! The stage damage report: health over the stage on the left and a car check on the right, drawn either side of the orbiting car.
+//! The stage damage report: the car from above with what is wrong at each corner, beside its health over the stage.
 
-use super::common::TILE_H;
+use super::panels::{centred, columns, ease, fade, lines, panel, under_strip, Line};
 use crate::hud::hud::{gauge_color, HP_HUE_FULL};
 use config::Config;
 use physics::damage::Damage;
 use ui::theme::{self, Color};
 use ui::{DrawList, FontMetrics, Rect};
 
-pub const BLOCKS: usize = 32;
+pub const BLOCKS: usize = 42;
+const DRAWN_MIN: [f32; 2] = [900.0, 380.0];
+const TABLE_MIN_H: f32 = 210.0;
+const BIG: u32 = theme::BODY * 4;
+const TYRE: [f32; 2] = [22.0, 54.0];
+const TYRE_DEG: [f32; 4] = [0.0, 3.0, 9.0, 18.0];
+const LABEL_X: f32 = 124.0;
 pub const SCAN_S: f32 = 1.8;
 const CORNERS: [&str; 4] = ["Front left", "Front right", "Rear left", "Rear right"];
 pub const TYRE_WORDS: [&str; 4] = ["Straight", "Slightly off", "Misaligned", "Very misaligned"];
@@ -102,43 +108,18 @@ impl DamageReport {
 }
 
 pub struct Layout {
-    pub health: Rect,
-    pub check: Rect,
-    pub check_cols: [f32; 3],
+    pub strip: Option<Rect>,
+    pub car: Rect,
+    pub health: Option<Rect>,
 }
 
-pub fn layout(area: Rect, font: &FontMetrics) -> Layout {
-    let pad = theme::PANEL_PAD as f32;
-    let gap = theme::GAP as f32;
-    let widest = |words: &[&str]| words.iter().map(|w| font.width(w, theme::BODY)).fold(0.0, f32::max);
-    let label_w = widest(&CORNERS);
-    let tyre_w = widest(&TYRE_WORDS);
-    let damper_w = widest(&DAMPER_WORDS);
-    let card_w = (2.0 * pad + label_w + gap + tyre_w + gap + damper_w).round();
-    let card_h = check_height(font).round();
-    let margin = (area.w * 0.03).round();
-    let bottom = area.bottom() - theme::PAGE_BOTTOM_MARGIN - TILE_H - gap;
-    let top = (area.y + (bottom - area.y - card_h) * 0.5).round();
-    let health = Rect::new((area.x + margin).round(), top, card_w, card_h);
-    let check = Rect::new((area.x + area.w - margin - card_w).round(), top, card_w, card_h);
-    let x0 = check.x + pad;
-    let check_cols = [x0, x0 + label_w + gap, x0 + label_w + gap + tyre_w + gap];
-    Layout { health, check, check_cols }
-}
-
-fn check_height(font: &FontMetrics) -> f32 {
-    let line = font.height(theme::BODY);
-    let (pad, gap, tight) = (theme::PANEL_PAD as f32, theme::GAP as f32, theme::GAP_TIGHT as f32);
-    2.0 * pad + 7.0 * line + 3.0 * gap + 4.0 * tight + 1.0
-}
-
-fn fade(c: Color, a: f32) -> Color {
-    [c[0], c[1], c[2], c[3] * a]
-}
-
-fn ease(t: f32, start: f32, length: f32) -> f32 {
-    let x = ((t - start) / length).clamp(0.0, 1.0);
-    1.0 - (1.0 - x).powi(3)
+pub fn layout(area: Rect) -> Layout {
+    let (strip, body) = under_strip(area);
+    if body.w >= DRAWN_MIN[0] && body.h >= DRAWN_MIN[1] {
+        let [car, health] = columns(body, [2.0, 1.0]);
+        return Layout { strip: Some(strip), car, health: Some(health) };
+    }
+    if body.h >= TABLE_MIN_H { Layout { strip: Some(strip), car: body, health: None } } else { Layout { strip: None, car: area, health: None } }
 }
 
 pub fn sample(timeline: &[f32], f: f32) -> f32 {
@@ -176,70 +157,112 @@ fn radiator_word(g: Grade) -> &'static str {
     }
 }
 
-pub fn paint(r: &DamageReport, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
-    let lay = layout(area, font);
-    let k = ease(t, 0.0, 0.25);
-    let title = format!("Stage {} damage report", r.stage);
-    let mid = (area.x + area.w * 0.5).round();
-    out.shadowed_text(font, &title, (mid - font.width(&title, theme::TITLE) * 0.5).round(), (area.y + area.h * 0.06).round(), theme::TITLE, fade(theme::GOLD, k));
-    paint_health(r, t, k, lay.health, font, out);
-    paint_check(r, t, k, lay.check, lay.check_cols, font, out);
+pub fn paint(r: &DamageReport, stages: usize, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
+    let lay = layout(area);
+    if let Some(strip) = lay.strip {
+        out.strip(font, strip, |i| if i < r.stage { 1.0 } else { 0.0 }, stages, None);
+    }
+    match lay.health {
+        Some(health) => {
+            paint_car(r, t, lay.car, font, out);
+            paint_health(r, t, health, font, out);
+        }
+        None => paint_table(r, t, lay.car, font, out),
+    }
 }
 
-fn paint_health(r: &DamageReport, t: f32, k: f32, card: Rect, font: &FontMetrics, out: &mut DrawList) {
-    let (pad, gap, tight) = (theme::PANEL_PAD as f32, theme::GAP as f32, theme::GAP_TIGHT as f32);
-    let (body, title_h) = (font.height(theme::BODY), font.height(theme::TITLE));
-    out.solid(card, fade(theme::BLACK, k));
-    let x = card.x + pad;
-    let mut y = card.y + pad;
-    out.shadowed_text(font, "Health", x, y.round(), theme::BODY, fade(theme::MUTED, k));
-    y += body + tight;
-    let col = gauge_color(r.health.clamp(0.0, 1.0) * HP_HUE_FULL);
-    out.shadowed_text(font, &format!("{}%", counted_percent(r, t)), x, y.round(), theme::TITLE, fade(col, ease(t, 0.1, 0.25)));
-    y += title_h + gap;
-    let caption_y = card.y + card.h - pad - body;
-    let spark = Rect::new(x, y.round(), card.w - 2.0 * pad, (caption_y - gap - y).round());
-    paint_sparkline(r, t, k, spark, out);
-    out.shadowed_text(font, "Over the stage", x, caption_y.round(), theme::BODY, fade(theme::MUTED, k));
+fn paint_table(r: &DamageReport, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
+    let inner = panel(out, font, area, "Car");
+    let mut rows = vec![
+        Line::new("Health", format!("{}%", counted_percent(r, t)), health_color(r.health), 0.0),
+        Line::new("Radiator", radiator_word(r.radiator), severity_color(r.radiator), 0.1),
+    ];
+    for (i, name) in CORNERS.iter().enumerate() {
+        let worst = r.tyres[i].max(r.dampers[i]);
+        let words = format!("{} / {}", TYRE_WORDS[r.tyres[i] as usize], DAMPER_WORDS[r.dampers[i] as usize]);
+        rows.push(Line::new(name, words, severity_color(worst), 0.2 + i as f32 * 0.1));
+    }
+    lines(out, font, inner, &rows, t);
 }
 
-fn paint_sparkline(r: &DamageReport, t: f32, k: f32, rect: Rect, out: &mut DrawList) {
-    let step = rect.w / BLOCKS as f32;
-    let bar_w = (step * 0.7).round().max(1.0);
-    let scanned = r.scanned(t);
-    for i in 0..BLOCKS {
-        let x = (rect.x + i as f32 * step).round();
-        out.solid(Rect::new(x, rect.y, bar_w, rect.h), fade([0.0, 0.0, 0.0, 0.55], k));
-        if i < scanned {
-            let hp = r.hp_at(i as f32 / (BLOCKS - 1) as f32).clamp(0.0, 1.0);
-            let h = (hp * rect.h).round().max(2.0);
-            out.solid(Rect::new(x, (rect.y + rect.h - h).round(), bar_w, h), fade(gauge_color(hp * HP_HUE_FULL), k));
+fn health_color(hp: f32) -> Color {
+    gauge_color(hp.clamp(0.0, 1.0) * HP_HUE_FULL)
+}
+
+fn stroke(out: &mut DrawList, a: [f32; 2], b: [f32; 2], c: Color) {
+    let n = ((b[0] - a[0]).abs().max((b[1] - a[1]).abs()) / 2.0).ceil().max(1.0);
+    for i in 0..=n as usize {
+        let k = i as f32 / n;
+        let snap = |a: f32, b: f32| ((a + (b - a) * k) / 2.0).round() * 2.0;
+        out.solid(Rect::new(snap(a[0], b[0]), snap(a[1], b[1]), 2.0, 2.0), c);
+    }
+}
+
+fn paint_tyre(out: &mut DrawList, c: [f32; 2], degrees: f32, color: Color) {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (hw, hh) = (TYRE[0] * 0.5, TYRE[1] * 0.5);
+    let corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(|[x, y]| [c[0] + x * cos - y * sin, c[1] + x * sin + y * cos]);
+    for i in 0..4 {
+        stroke(out, corners[i], corners[(i + 1) % 4], color);
+    }
+    let mut y = -hh + 4.0;
+    while y < hh {
+        let at = |x: f32| [c[0] + x * cos - y * sin, c[1] + x * sin + y * cos];
+        let (a, b) = (at(-hw), at(hw));
+        out.solid(Rect::new(a[0].round(), ((a[1] + b[1]) * 0.5).round(), (b[0] - a[0]).round(), 2.0), color);
+        y += 6.0;
+    }
+}
+
+fn paint_car(r: &DamageReport, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
+    panel(out, font, area, "Car");
+    let mid = area.center();
+    let (cx, cy) = ((mid[0] / 2.0).round() * 2.0, ((mid[1] + 6.0) / 2.0).round() * 2.0);
+    let line = |out: &mut DrawList, pts: &[[f32; 2]], c: Color| {
+        for w in pts.windows(2) {
+            stroke(out, [cx + w[0][0], cy + w[0][1]], [cx + w[1][0], cy + w[1][1]], c);
+        }
+    };
+    line(out, &[[-36.0, -160.0], [36.0, -160.0], [60.0, -136.0], [60.0, 140.0], [40.0, 160.0], [-40.0, 160.0], [-60.0, 140.0], [-60.0, -136.0], [-36.0, -160.0]], theme::INK);
+    line(out, &[[-50.0, -60.0], [50.0, -60.0], [42.0, -28.0], [42.0, 68.0], [-42.0, 68.0], [-42.0, -28.0], [-50.0, -60.0]], theme::MUTED);
+    line(out, &[[-42.0, -28.0], [42.0, -28.0]], theme::MUTED);
+
+    let body = font.height(theme::BODY) + 2.0;
+    let radiator = severity_color(r.radiator);
+    let k = ease(t, 0.15, 0.25);
+    out.checker(Rect::new(cx - 34.0, cy - 152.0, 68.0, 36.0), fade(radiator, k), [1.0, 1.0]);
+    line(out, &[[36.0, -140.0], [LABEL_X - 10.0, -150.0]], fade(radiator, k));
+    out.text(font, &theme::caps("Radiator"), cx + LABEL_X, cy - 162.0, theme::BODY, fade(theme::INK, k));
+    out.text(font, &theme::caps(radiator_word(r.radiator)), cx + LABEL_X, cy - 162.0 + body, theme::BODY, fade(radiator, k));
+
+    for (i, name) in CORNERS.iter().enumerate() {
+        let (sx, sy) = (if i % 2 == 0 { -1.0 } else { 1.0 }, if i < 2 { -1.0 } else { 1.0 });
+        let (tyre, damper) = (r.tyres[i] as usize, r.dampers[i] as usize);
+        let k = ease(t, 0.25 + i as f32 * 0.1, 0.25);
+        let c = severity_color(r.tyres[i]);
+        paint_tyre(out, [cx + sx * 76.0, cy + sy * 92.0], sx * TYRE_DEG[tyre], fade(c, k));
+        let words = [(name.to_string(), theme::INK), (TYRE_WORDS[tyre].into(), c), (format!("Damper {}", crate::fitting::mid_sentence(DAMPER_WORDS[damper])), severity_color(r.dampers[i]))];
+        let y = cy + if sy < 0.0 { -104.0 } else { 62.0 };
+        for (j, (word, color)) in words.iter().enumerate() {
+            let x = if sx < 0.0 { area.x + 28.0 } else { cx + LABEL_X };
+            out.text(font, &theme::caps(word), x, y + j as f32 * body, theme::BODY, fade(*color, k));
         }
     }
 }
 
-fn paint_check(r: &DamageReport, t: f32, k: f32, card: Rect, cols: [f32; 3], font: &FontMetrics, out: &mut DrawList) {
-    let (pad, gap, tight) = (theme::PANEL_PAD as f32, theme::GAP as f32, theme::GAP_TIGHT as f32);
-    let body = font.height(theme::BODY);
-    out.solid(card, fade(theme::BLACK, k));
-    let mut y = card.y + pad;
-    out.shadowed_text(font, "Car check", cols[0], y.round(), theme::BODY, fade(theme::MUTED, k));
-    y += body + gap;
-    let reveal = ease(t, 0.15, 0.25);
-    out.shadowed_text(font, "Radiator", cols[0], y.round(), theme::BODY, fade(theme::INK, reveal));
-    out.shadowed_text(font, radiator_word(r.radiator), cols[1], y.round(), theme::BODY, fade(severity_color(r.radiator), reveal));
-    y += body + gap;
-    out.solid(Rect::new(cols[0], y.round(), card.x + card.w - pad - cols[0], 1.0), fade(theme::MUTED, k));
-    y += 1.0 + gap;
-    out.shadowed_text(font, "Tyres", cols[1], y.round(), theme::BODY, fade(theme::MUTED, k));
-    out.shadowed_text(font, "Dampers", cols[2], y.round(), theme::BODY, fade(theme::MUTED, k));
-    y += body + tight;
-    for i in 0..4 {
-        let reveal = ease(t, 0.25 + i as f32 * 0.1, 0.25);
-        out.shadowed_text(font, CORNERS[i], cols[0], y.round(), theme::BODY, fade(theme::INK, reveal));
-        out.shadowed_text(font, TYRE_WORDS[r.tyres[i] as usize], cols[1], y.round(), theme::BODY, fade(severity_color(r.tyres[i]), reveal));
-        out.shadowed_text(font, DAMPER_WORDS[r.dampers[i] as usize], cols[2], y.round(), theme::BODY, fade(severity_color(r.dampers[i]), reveal));
-        y += body + tight;
+fn paint_health(r: &DamageReport, t: f32, card: Rect, font: &FontMetrics, out: &mut DrawList) {
+    let inner = panel(out, font, card, "Health");
+    centred(out, font, &format!("{}%", counted_percent(r, t)), inner, inner.y, BIG, fade(health_color(r.health), ease(t, 0.1, 0.25)));
+    let line = font.height(theme::BODY);
+    centred(out, font, "Over the stage", inner, inner.bottom() - line, theme::BODY, theme::MUTED);
+    let top = inner.y + font.height(BIG) + 24.0;
+    let bars = Rect::new(inner.x, top, inner.w, inner.bottom() - line - 14.0 - top);
+    let step = bars.w / BLOCKS as f32;
+    let w = (step * 0.5).round().max(1.0);
+    for i in 0..r.scanned(t) {
+        let hp = r.hp_at(i as f32 / (BLOCKS - 1) as f32).clamp(0.0, 1.0);
+        let h = (hp * bars.h).round().max(2.0);
+        out.solid(Rect::new((bars.x + i as f32 * step).round(), (bars.bottom() - h).round(), w, h), health_color(hp));
     }
 }
 

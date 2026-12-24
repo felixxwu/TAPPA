@@ -1,5 +1,7 @@
 //! The victory screen of a run won against a car the player didn't own: the opponent's car becomes theirs.
 
+use super::common::PANEL_GAP;
+use super::panels::{centred, columns, ease, fade, lines, panel, preview_scale, Line};
 use ui::theme::{self, Color};
 use ui::{DrawList, FontMetrics, Rect};
 
@@ -8,75 +10,63 @@ pub struct Gift {
     pub car: String,
     pub name: String,
     pub beat: String,
-    pub lines: Vec<(String, Color)>,
+    pub lines: Vec<(String, String, Color)>,
 }
 
 const RAYS: usize = 16;
+const RAY_HALF: f32 = 0.09;
 const CONFETTI: usize = 70;
 const POP_AT_S: f32 = 0.45;
 const POP_S: f32 = 0.5;
 const CONFETTI_S: f32 = 1.8;
 const MAX_SCALE: f32 = 3.0;
-const HEIGHT_SHARE: f32 = 0.5;
+const STACK_BELOW: f32 = 700.0;
 const COLOURS: [Color; 4] = [theme::GOLD, theme::GREEN, theme::RED, theme::INK];
-
-fn ease(t: f32, start: f32, length: f32) -> f32 {
-    let x = ((t - start) / length).clamp(0.0, 1.0);
-    1.0 - (1.0 - x).powi(3)
-}
 
 fn spring(t: f32, start: f32, length: f32) -> f32 {
     let x = ((t - start) / length).clamp(0.0, 1.0);
     1.0 + 2.7 * (x - 1.0).powi(3) + 1.7 * (x - 1.0).powi(2)
 }
 
-fn fade(c: Color, a: f32) -> Color {
-    [c[0], c[1], c[2], c[3] * a]
-}
-
-pub fn car_scale(area: Rect) -> f32 {
-    ((area.h * HEIGHT_SHARE / ui::PREVIEW_PX * 2.0).floor() / 2.0).clamp(1.0, MAX_SCALE)
+pub fn layout(area: Rect, lines: usize) -> [Rect; 2] {
+    if area.w >= STACK_BELOW {
+        return columns(area, [2.0, 1.0]);
+    }
+    let low = 70.0 + lines as f32 * 26.0;
+    [Rect::new(area.x, area.y, area.w, area.h - low - PANEL_GAP), Rect::new(area.x, area.bottom() - low, area.w, low)]
 }
 
 pub fn paint(g: &Gift, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
-    let mid = (area.x + area.w * 0.5).round();
-    let centred = |out: &mut DrawList, s: &str, y: f32, mult: u32, c: Color| out.shadowed_text(font, s, (mid - font.width(s, mult) * 0.5).round(), y.round(), mult, c);
-    let k = ease(t, 0.0, 0.35);
-    let mut y = (area.y + area.h * 0.05).round();
-    centred(out, "Victory", y - (1.0 - k) * 40.0, theme::TITLE, fade(theme::GOLD, k));
-    y += font.height(theme::TITLE) + 6.0;
-    centred(out, &g.beat, y, theme::BODY, fade(theme::GREEN, ease(t, 0.2, 0.3)));
-    y += font.height(theme::BODY) + 10.0;
-    let line_h = font.height(theme::BODY) + 4.0;
-    let scale = car_scale(Rect::new(area.x, area.y, area.w, (area.h - line_h * g.lines.len() as f32).max(0.0)));
+    let [prize, totals] = layout(area, g.lines.len());
+    let inner = panel(out, font, prize, "Yours to keep");
+    let name_h = font.height(theme::TITLE);
+    let slot = Rect::new(inner.x, inner.y, inner.w, inner.h - name_h - 8.0);
+    let c = slot.center().map(f32::round);
+    let scale = preview_scale(slot).min(MAX_SCALE);
     let size = ui::PREVIEW_PX * scale;
-    let below = 8.0 + font.height(theme::TITLE) + 4.0 + line_h + 8.0 + line_h * g.lines.len() as f32;
-    let buttons_top = area.bottom() - theme::PAGE_BOTTOM_MARGIN - theme::MENU_ROW_H as f32;
-    let slot = size.min(buttons_top - y - below).max(0.0);
-    let c = [mid, (y + slot * 0.5).round()];
     let grow = ease(t, POP_AT_S - 0.1, 0.6);
-    if grow > 0.0 {
+    let glass = Rect::new(prize.x + 2.0, prize.y + 26.0, prize.w - 4.0, prize.h - 28.0);
+    out.clipped(glass, |out| {
         for i in 0..RAYS {
             let a = i as f32 / RAYS as f32 * std::f32::consts::TAU + t * 0.35;
-            let width = 0.09;
-            let r = size * 0.75 * grow;
-            let p = |a: f32, r: f32| [c[0] + a.cos() * r, c[1] + a.sin() * r];
-            let tint = if i % 2 == 0 { theme::GOLD } else { [1.0, 0.95, 0.7, 1.0] };
-            out.triangle([c, p(a - width, r), p(a + width, r)], fade(tint, 0.22 * grow));
+            let r = prize.w * 0.7 * grow;
+            let p = |a: f32| [c[0] + a.cos() * r, c[1] + a.sin() * r];
+            out.triangle([c, p(a - RAY_HALF), p(a + RAY_HALF)], fade(theme::GOLD, if i % 2 == 0 { 0.2 } else { 0.1 }));
         }
-        out.disc(c, size * 0.32 * grow, fade(theme::GOLD, 0.12 * grow));
-    }
-    let pop = spring(t, POP_AT_S, POP_S);
+    });
     if t >= POP_AT_S {
-        let fit = (slot / ui::PREVIEW_PX * 2.0).floor() / 2.0;
-        let k = ((scale * pop * 2.0).round() / 2.0).min(fit).max(1.0);
+        let k = ((scale * spring(t, POP_AT_S, POP_S) * 2.0).round() / 2.0).clamp(0.5, scale);
         out.car_preview_big(&g.car, c, k, [1.0, 1.0, 1.0, ease(t, POP_AT_S, 0.2)]);
     }
+    centred(out, font, &g.name, inner, inner.bottom() - name_h, theme::TITLE, fade(theme::INK, ease(t, POP_AT_S + 0.3, 0.3)));
+    let rows: Vec<Line> = g.lines.iter().enumerate().map(|(i, (label, value, color))| Line::new(label, value.clone(), *color, POP_AT_S + 0.7 + i as f32 * 0.1)).collect();
+    let body = panel(out, font, totals, "This run");
+    lines(out, font, body, &rows, t);
     let age = t - POP_AT_S;
     if (0.0..CONFETTI_S).contains(&age) {
         for i in 0..CONFETTI {
             let spread = |m: f32| (i as f32 * m).fract();
-            let (angle, speed) = (spread(0.618) * std::f32::consts::TAU, 150.0 + spread(0.414) * 380.0);
+            let (angle, speed) = (spread(0.618) * std::f32::consts::TAU, 150.0 + spread(0.414) * size.max(380.0));
             let x = c[0] + angle.cos() * speed * age;
             let py = c[1] + angle.sin() * speed * age - 120.0 * age + 420.0 * age * age;
             let s = 5.0 + spread(0.732) * 7.0;
@@ -84,29 +74,11 @@ pub fn paint(g: &Gift, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawLis
             out.solid(Rect::new((x - s * flip * 0.5).round(), py.round(), (s * flip).round(), s.round()), fade(COLOURS[i % COLOURS.len()], 1.0 - age / CONFETTI_S));
         }
     }
-    let ny = c[1] + slot * 0.5 + 8.0;
-    let nk = ease(t, POP_AT_S + 0.3, 0.3);
-    centred(out, &g.name, ny + (1.0 - nk) * 20.0, theme::TITLE, fade(theme::INK, nk));
-    let mut ly = ny + font.height(theme::TITLE) + 4.0;
-    centred(out, "Yours to keep", ly, theme::BODY, fade(theme::GREEN, ease(t, POP_AT_S + 0.5, 0.3)));
-    ly += line_h + 8.0;
-    for (i, (text, colour)) in g.lines.iter().enumerate() {
-        centred(out, text, ly + line_h * i as f32, theme::BODY, fade(*colour, ease(t, POP_AT_S + 0.7 + i as f32 * 0.1, 0.3)));
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_car_is_drawn_in_half_steps_that_fit_the_screen() {
-        for h in [300.0, 720.0, 1440.0] {
-            let k = car_scale(Rect::new(0.0, 0.0, 1280.0, h));
-            assert_eq!(k * 2.0, (k * 2.0).round());
-            assert!(k >= 1.0 && (k == 1.0 || ui::PREVIEW_PX * k <= h * HEIGHT_SHARE));
-        }
-    }
 
     #[test]
     fn the_pop_settles_at_full_size() {

@@ -1,4 +1,4 @@
-//! The loading screen: its headline, animated dots and rotating tip as plain state stepped by the frame time.
+//! The loading screen: its headline, three blocks that fill in turn and rotating tip as plain state stepped by the frame time.
 
 use super::common::Page;
 use ui::layout::{Align, Kind};
@@ -9,6 +9,7 @@ use ui::{NodeId, Tree};
 pub const TIP_CYCLE_S: f32 = 7.0;
 pub const DOT_STEP_S: f32 = 0.4;
 pub const MAX_DOTS: usize = 3;
+const BLOCK: f32 = 16.0;
 
 pub const TIPS: [&str; 28] = [
     "Free roam lets you drive any car with any upgrade, anywhere. It pays nothing.",
@@ -86,10 +87,6 @@ impl Loading {
         self.step_locked = true;
     }
 
-    pub fn dots_text(&self) -> String {
-        ".".repeat(self.dots)
-    }
-
     pub fn tick(&mut self, dt: f32, pick: &mut dyn FnMut(usize) -> usize) {
         if !self.step_locked {
             self.tip_timer += dt;
@@ -109,7 +106,7 @@ impl Loading {
 pub struct LoadingPage {
     pub page: Page,
     pub title: NodeId,
-    pub dots: NodeId,
+    pub blocks: [NodeId; MAX_DOTS],
     pub step: NodeId,
 }
 
@@ -120,27 +117,30 @@ pub fn build(tree: &mut Tree, l: &Loading) -> LoadingPage {
     tree.full_rect(bg);
     let center = tree.add(Some(root), Kind::Margin([0.0; 4]));
     tree.full_rect(center);
-    let col = tree.add(Some(center), Kind::VBox { sep: 0.0 });
+    let col = tree.add(Some(center), Kind::VBox { sep: BLOCK });
     tree.m(col).v_align = Align::Center;
-    let head = tree.add(Some(col), Kind::HBox { sep: 0.0 });
-    tree.m(head).h_align = Align::Center;
-    let title = tree.title(head, &l.title);
-    let dots = tree.title(head, &l.dots_text());
-    tree.m(dots).min[0] = 33.0;
-    let step = tree.label(col, &l.step, Role::Dim);
-    if let Kind::Label { wrap, center, .. } = &mut tree.m(step).kind {
-        *wrap = true;
-        *center = true;
-    }
+    let title = tree.title(col, &l.title);
+    let row = tree.add(Some(col), Kind::HBox { sep: BLOCK * 0.5 });
+    tree.m(row).h_align = Align::Center;
+    let blocks = std::array::from_fn(|_| {
+        let b = tree.add(Some(row), Kind::ColorRect);
+        tree.m(b).min = [BLOCK, BLOCK];
+        b
+    });
+    let step = super::common::centred_label(tree, col, &l.step, Role::Muted, true);
     let mut page = Page::new(root);
     Nav::attach(tree, root, Opts { no_grab: true, ..Default::default() });
     page.back_key = None;
-    LoadingPage { page, title, dots, step }
+    let p = LoadingPage { page, title, blocks, step };
+    sync(tree, &p, l);
+    p
 }
 
 pub fn sync(tree: &mut Tree, p: &LoadingPage, l: &Loading) {
     tree.set_text(p.title, &l.title);
-    tree.set_text(p.dots, &l.dots_text());
+    for (i, &b) in p.blocks.iter().enumerate() {
+        tree.m(b).color = if i < l.dots { theme::GREEN } else { theme::LINE };
+    }
     tree.set_text(p.step, &l.step);
 }
 

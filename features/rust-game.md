@@ -410,7 +410,7 @@ through `ui::DrawList`. The whole map shows from the start.
   phone" overlay while the window is portrait; a tap requests fullscreen and a landscape
   lock. iPhone Safari tabs are gated behind an install prompt (see
   [mobile-controls.md](mobile-controls.md)), and the page links `manifest.webmanifest`
-  (`display: standalone`) and `icon.png` for Add to Home Screen. An inline `#boot` loading screen shows before the wasm loads; it fetches
+  (`display: standalone`) and `icon.png` for Add to Home Screen. An inline `#boot` loading screen, styled to match the menus (its colours are copied from `crates/ui/src/theme.rs`), shows before the wasm loads; it fetches
   `preload.json` (`tools/web_manifest.py`) and `web/game/loader.js` `preload` downloads the
   files with one progress bar (after 30 s with no bytes from any file it stops with an error and a
   Retry that keeps the finished files); `serveFromCache` hands the held bytes to the game's own

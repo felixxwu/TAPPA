@@ -275,8 +275,8 @@ fn a_player_who_never_reached_the_finish_is_shown_no_time_and_sets_no_margin_rec
         assert_eq!(g.systems.run_screen, Screen::Finish, "wrecked: {wrecked}");
         assert!(h.run_stats().get("best_margin_s") > 0.0);
         assert_eq!(g.run_stats().get("best_margin_s"), 0.0, "wrecked: {wrecked}");
-        let header = g.run_page().unwrap().header.join("\n");
-        assert!(header.contains(if wrecked { "Wrecked" } else { "Out of time" }) && !header.contains("Beat the ghost by"), "{header}");
+        let board = g.run_page().unwrap().finish.unwrap();
+        assert!(board.stopped.as_deref().unwrap().contains(if wrecked { "Wrecked" } else { "Out of time" }) && board.time_s.is_none(), "{board:?}");
         for (x, finished) in [(&mut h, true), (&mut g, false)] {
             while x.systems.run_screen != Screen::Cleared {
                 press(x, "continue");
