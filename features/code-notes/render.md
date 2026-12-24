@@ -220,13 +220,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/render/src/effects.rs`
 
 - `(module)`: Driving effects drawn from the pure emitters in `emitters.rs`: dust and smoke blobs, debris, tyre marks, exhaust flames and weather, rebuilt as two vertex lists each frame (one opaque draw, one blended draw). Blended colours are premultiplied, so alpha 0 with a colour adds light (flames) and alpha with a colour covers (smoke, rain).
-- `Wheel`: What the effects need to know about one wheel this tick, for callers that only track motion.
-- `to_input`: The wheel as a rolling tyre: no scrub beyond what `grip_usage` says.
 - `Weather`: Falling weather around the camera: a box of streaks or flakes that wraps as the camera moves.
 - `spawn`: `kind` is "rain", "snow" or "sand"; `wind_deg` turns 0 toward +X and 90 toward +Z, `None` is no wind; `speed` 0 means the kind's own.
 - `weather_id`: The condition `weather` was built for.
 - `blob`: A lumpy icosahedron, one triangle per face, built from a fixed seed so every run has the same shape.
-- `update`: Advances every effect for a car that only reports wheel motion.
 - `tick`: Advances every effect by `dt` seconds: one engine tick, emitters in a fixed order (dust, marks, debris, smoke, flames) so their random draws repeat.
 - `BLOB_REACH`: The farthest a corner of `blob` lies from its centre, before a puff's own shape and size.
 - `build`: Rebuilds the two vertex lists for one camera. Dust and weather out of its view are left out, so the main view and the mirror each need their own build.

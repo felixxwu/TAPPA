@@ -39,44 +39,6 @@ impl Hash {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct Wheel {
-    pub centre: [f32; 3],
-    pub radius: f32,
-    pub width: f32,
-    pub velocity: [f32; 3],
-    pub in_contact: bool,
-    pub road: f32,
-    pub tarmac: f32,
-    pub grip_usage: f32,
-    pub gravel_force: f32,
-}
-
-impl Wheel {
-    fn to_input(&self, p: &Params) -> WheelIn {
-        let vel = Vec3::from(self.velocity);
-        let flat = Vec3::new(vel.x, 0.0, vel.z);
-        let forward = flat.normalize_or_zero();
-        WheelIn {
-            contact: self.in_contact,
-            radius: self.radius as f64,
-            pos: Vec3::from(self.centre),
-            vel,
-            forward,
-            omega: vel.length() as f64 / self.radius as f64,
-            grip_usage: self.grip_usage as f64,
-            long_grip_usage: 0.0,
-            force_n: self.gravel_force as f64 * p.mark_gravel_full_force,
-            driven: false,
-            front: false,
-            road_weight: self.road,
-            tarmac_weight: self.tarmac,
-            ice_weight: 0.0,
-            snowy: false,
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 struct Particle {
     start: Vec3,
@@ -246,15 +208,6 @@ impl Effects {
 
     pub fn set_weather(&mut self, weather: Option<Weather>) {
         self.weather = weather;
-    }
-
-    pub fn update(&mut self, dt: f32, wheels: &[Wheel], wet: bool) {
-        let inputs: Vec<WheelIn> = wheels.iter().map(|w| w.to_input(&self.params)).collect();
-        let vel = inputs.first().map_or(Vec3::ZERO, |w| w.vel);
-        let mut car = CarIn::at_rest(Vec3::ZERO);
-        car.vel = vel;
-        car.basis = glam::Mat3::from_cols(Vec3::new(0.0, 0.0, 1.0), Vec3::Y, Vec3::X);
-        self.tick(dt as f64, &inputs, &car, wet);
     }
 
     pub fn tick(&mut self, dt: f64, wheels: &[WheelIn], car: &CarIn, wet: bool) {
@@ -644,24 +597,27 @@ mod tests {
         Camera { planes: [[0.0; 4]; 6], pos_radius: eye.extend(0.0).to_array(), view_proj: Default::default(), info: [0; 4] }
     }
 
-    fn wheel(x: f32, speed: f32) -> Wheel {
-        Wheel { centre: [x, 0.35, 0.0], radius: 0.35, width: 0.2, velocity: [0.0, 0.0, speed], in_contact: true, road: 1.0, tarmac: 0.0, grip_usage: 0.0, gravel_force: 1.0 }
+    fn wheel(speed: f32) -> WheelIn {
+        WheelIn { contact: true, radius: 0.35, pos: Vec3::new(0.0, 0.35, 0.0), vel: Vec3::Z * speed, forward: Vec3::Z, omega: speed as f64 / 0.35, grip_usage: 0.0, long_grip_usage: 0.0, force_n: Params::defaults().mark_gravel_full_force, driven: false, front: false, road_weight: 1.0, tarmac_weight: 0.0, ice_weight: 0.0, snowy: false }
+    }
+
+    fn roll(fx: &mut Effects, w: WheelIn, wet: bool) {
+        fx.tick(1.0 / 60.0, &[w], &CarIn { vel: w.vel, ..CarIn::at_rest(w.pos) }, wet);
     }
 
     #[test]
     fn driving_on_gravel_lays_marks_and_dust_but_standing_still_does_not() {
         let mut fx = Effects::new();
         for t in 0..120 {
-            fx.update(1.0 / 60.0, &[wheel(0.0, 20.0)].map(|mut w| {
-                w.centre[2] = t as f32 / 3.0;
-                w
-            }), false);
+            let mut w = wheel(20.0);
+            w.pos.z = t as f32 / 3.0;
+            roll(&mut fx, w, false);
         }
         assert!(fx.dust.live() > 0);
         assert!(fx.marks.ribbons[0].quads() > 0);
         let mut still = Effects::new();
         for _ in 0..120 {
-            still.update(1.0 / 60.0, &[wheel(0.0, 0.0)], false);
+            roll(&mut still, wheel(0.0), false);
         }
         assert_eq!(still.dust.live(), 0);
         assert!(still.marks.ribbons.iter().all(|r| r.quads() == 0));
@@ -682,9 +638,9 @@ mod tests {
         let mut fx = Effects::with(p, 0);
         let mut drive = |ticks: std::ops::Range<usize>| {
             for t in ticks {
-                let mut w = wheel(0.0, 30.0);
-                w.centre[2] = t as f32 * 0.5;
-                fx.update(1.0 / 60.0, &[w], false);
+                let mut w = wheel(30.0);
+                w.pos.z = t as f32 * 0.5;
+                roll(&mut fx, w, false);
             }
             fx.build(&seeing_all(Vec3::new(0.0, 500.0, 0.0)), &Light::default());
             let mut trail: Vec<(f32, f32)> = fx.opaque.chunks(BLOB_VERTS).map(|puff| (puff[0].pos[2], puff[0].color[3])).collect();
@@ -705,9 +661,9 @@ mod tests {
         (p.dust_max, p.dust_spacing, p.dust_lifetime, p.dust_min_speed) = (256, 0.2, 1000.0, 1.0);
         let mut fx = Effects::with(p, 0);
         for t in 0..100 {
-            let mut w = wheel(0.0, 30.0);
-            w.centre[2] = t as f32 * 0.5;
-            fx.update(1.0 / 60.0, &[w], false);
+            let mut w = wheel(30.0);
+            w.pos.z = t as f32 * 0.5;
+            roll(&mut fx, w, false);
         }
         let eye = Vec3::new(0.0, 5.0, 25.0);
         let puffs = |fx: &Effects| fx.opaque.chunks(BLOB_VERTS).map(|c| c.iter().map(|v| v.pos).collect::<Vec<_>>()).collect::<Vec<_>>();
@@ -747,7 +703,7 @@ mod tests {
     fn wet_roads_raise_no_dust() {
         let mut fx = Effects::new();
         for _ in 0..120 {
-            fx.update(1.0 / 60.0, &[wheel(0.0, 20.0)], true);
+            roll(&mut fx, wheel(20.0), true);
         }
         assert_eq!(fx.dust.live(), 0);
     }
