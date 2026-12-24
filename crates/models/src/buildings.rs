@@ -654,7 +654,7 @@ pub fn build(kind: &str, seed: u32, size: Size) -> Option<Mesh> {
             for sx in [-1.0, 1.0] {
                 front(&mut m, d, sx * w / 4.0, 0.8, "arch", None, None);
             }
-            m.decal(V3(-w / 2.0, 0.0, 1.6), Z, Y, "door", None, None);
+            m.decal(V3(-w / 2.0, 0.0, 1.6f64.min(d / 2.0 - 1.1)), Z, Y, "door", None, None);
         }
         "Stone terrace" => {
             let len = size.l;
@@ -762,6 +762,23 @@ mod tests {
         let m = build("Stone garage", 3, Size { l: Some(10.0), w: Some(6.0), h: None }).unwrap();
         let max_x = m.pos.chunks(3).map(|p| p[0]).fold(f32::MIN, f32::max);
         assert!(max_x >= 5.0);
+    }
+
+    #[test]
+    fn doors_stay_on_their_wall_whatever_the_footprint() {
+        for kind in TYPES {
+            for (l, w) in [(None, None), (Some(6.0), Some(3.0)), (Some(12.0), Some(9.0))] {
+                for seed in 0..20 {
+                    let m = build(kind, seed, Size { l, w, h: None }).unwrap();
+                    let ground = || m.pos.chunks(3).zip(m.nrm.chunks(3)).filter(|(p, _)| p[1] == 0.0);
+                    for axis in [0, 2] {
+                        let wall = ground().filter(|(_, n)| n[axis].abs() > 0.99).map(|(p, _)| p[axis].abs()).fold(0.0, f32::max);
+                        let widest = ground().map(|(p, _)| p[axis].abs()).fold(0.0, f32::max);
+                        assert!(widest <= wall + 1e-4, "{kind} {l:?} x {w:?}, seed {seed}: a door reaches {widest} m, past the wall at {wall} m");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
