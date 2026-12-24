@@ -92,7 +92,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `decal`: A cut-out from the detail strip (door, window...) laid 2 cm proud of a wall.
 - `flat`: One upward-facing triangle on the plain white atlas cell, so its vertex-colour tint is all that shows.
 - `append`: Adds another builder's faces turned by `yaw` about Y and moved to (x, y, z).
-- `finish`: Bakes sun shading into vertex colours, for unlit materials.
+- `finish`: Bakes sun shading (`sunlight`) into vertex colours, for unlit materials, as if the model isn't turned; see `Mesh::lit_at_yaw`.
 - `gabled`: A gabled box: ridge along X, footprint W x D centred on (ox, 0, 0), walls H high, ridge `rise` above the eaves.
 - `gabled_roof`: The two roof slopes (and their fascia boards) of a gabled box, without walls.
 - `front`: Puts a door/window centred at x on the front wall (z = +D/2).
@@ -155,6 +155,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/models/src/lib.rs`
 
 - `Mesh`: Every generator returns one of these: flat triangles (3 vertices each, no index), one entry per vertex. `nrm` (3 floats per vertex) and `uv` (2 per vertex) stay empty when a generator has none (spectators). `col` is 3 floats per vertex, baked colour and sun shading.
+- `sunlight`: How brightly the one baked sun lights a face with this normal (0.65 in shade to 1 facing it). Every baked model uses it.
+- `lit_at_yaw`: Moves the baked sun shading to where it belongs once the model stands turned by `yaw` about Y, so all models are lit from the same side of the world. Positions and normals stay unturned.
 - `Rng`: The small seeded generator (mulberry32) every model JS file used, so a seed gives the same numbers as before.
 - `next`: Next value in [0, 1).
 
@@ -181,7 +183,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `shape_geo`: The outline as a flat sheet facing +z, as `ShapeGeometry`.
 - `Node`: --- ear clipping, ported from the earcut three.js ships (outlines without holes, under 80 points) ---
 - `clip`: ponytail: the second filter-and-retry pass of earcut is kept; its last-resort passes (cure self-intersections, split) are not, no outline here needs them.
-- `SUN`: --- the scene: every mesh flattened into the one Mesh the game draws --------------------------
 - `Text`: A label the game draws as its own 3D text: where it sits, which way it faces and how big.
 - `emit`: Adds a mesh at world matrix `world`; vertex `mat` picks its colour. `chain` is the panel's position and yaw, for its see-through atlas cell.
 - `emit`: normal matrix is the transposed inverse of the upper 3x3: multiply by the transpose of `inv`

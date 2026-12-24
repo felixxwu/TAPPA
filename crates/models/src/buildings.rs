@@ -551,10 +551,9 @@ impl Builder {
     }
 
     pub(crate) fn finish(self) -> Mesh {
-        let sun = V3(0.4, 0.8, 0.45).norm();
         let mut col = Vec::with_capacity(self.n.len());
         for (c, t) in self.n.chunks(3).zip(self.c.chunks(3)) {
-            let k = 0.65 + 0.35 * (c[0] * sun.0 + c[1] * sun.1 + c[2] * sun.2).max(0.0);
+            let k = crate::sunlight([c[0], c[1], c[2]]);
             col.extend(t.iter().map(|t| (k * t) as f32));
         }
         let f = |v: Vec<f64>| v.into_iter().map(|x| x as f32).collect();

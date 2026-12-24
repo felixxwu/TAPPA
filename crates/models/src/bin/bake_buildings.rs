@@ -49,7 +49,7 @@ fn main() {
         or_exit(check_placed(b, &META, &format!("buildings[{i}]")));
         let num = |k: &str| b[k].as_f64();
         let size = Size { l: num("L"), w: num("W"), h: num("h") };
-        let mesh = build(b["type"].as_str().unwrap(), b["seed"].as_u64().unwrap() as u32, size).unwrap_or_else(|| panic!("unknown building type {}", b["type"]));
+        let mesh = build(b["type"].as_str().unwrap(), b["seed"].as_u64().unwrap() as u32, size).unwrap_or_else(|| panic!("unknown building type {}", b["type"])).lit_at_yaw(-num("rot").unwrap_or(0.0));
         let mut head: Vec<String> = META.iter().map(|k| format!("\"{k}\":{}", b[*k])).collect();
         head.push(format!("\"h\":{}", if b["h"].is_null() { "0".to_string() } else { b["h"].to_string() }));
         head.push(format!("\"np\":{}", mesh.pos.len()));
@@ -91,7 +91,7 @@ fn main() {
         };
         let s = shops::build(seed as u32, &o);
         let head = json!({ "kind": "shop", "shop": i, "x": m["x"], "z": m["z"], "yaw": if m["yaw"].is_null() { json!(0) } else { m["yaw"].clone() }, "box": s.bounds, "texts": texts(&s.texts), "np": s.mesh.pos.len() });
-        entries.push((head.to_string(), s.mesh));
+        entries.push((head.to_string(), s.mesh.lit_at_yaw(m["yaw"].as_f64().unwrap_or(0.0))));
     }
 
     for m in models::spectators::figures() {

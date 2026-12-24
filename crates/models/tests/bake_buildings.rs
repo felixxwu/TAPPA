@@ -51,3 +51,17 @@ fn the_committed_buildings_and_atlas_are_what_the_generators_make_now() {
     let stale = fresh_atlas.2.chunks(4).zip(px.chunks(4)).filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 2)).count();
     assert_eq!(stale, 0, "{stale} atlas pixels are stale; {REBAKE}");
 }
+
+#[test]
+fn every_building_is_lit_from_the_same_side_of_the_world_whichever_way_it_faces() {
+    let houses: Vec<Building> = entries(levels().join("hafren_5km.buildings.bin")).into_iter().filter(|b| b.head["kind"].is_null()).collect();
+    assert!(!houses.is_empty());
+    for b in houses {
+        let (s, c) = b.head["rot"].as_f64().unwrap().sin_cos();
+        for (n, col) in b.n.chunks(3).zip(b.c.chunks(3)) {
+            let [x, y, z] = [n[0] as f64, n[1] as f64, n[2] as f64];
+            let want = models::sunlight([x * c - z * s, y, x * s + z * c]);
+            assert!((col[0] as f64 - want).abs() < 0.0021, "a wall of the building at {}, {} has light {}, not {want}", b.head["x"], b.head["z"], col[0]);
+        }
+    }
+}

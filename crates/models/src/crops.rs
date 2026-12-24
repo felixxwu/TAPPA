@@ -441,10 +441,9 @@ mod tests {
 
     #[test]
     fn each_row_keeps_its_shade_and_each_plant_its_place_at_every_level_of_detail() {
-        let sun = V3(0.4, 0.8, 0.45).norm();
         let shades = |m: &Mesh| {
             let unlit = |(c, n): (&[f32], &[f32])| {
-                let light = 0.65 + 0.35 * V3(n[0] as f64, n[1] as f64, n[2] as f64).dot(sun).max(0.0);
+                let light = crate::sunlight([n[0] as f64, n[1] as f64, n[2] as f64]);
                 [c[0], c[1], c[2]].map(|v| (v as f64 / light * 1e4).round() as i64)
             };
             m.col.chunks(3).zip(m.nrm.chunks(3)).map(unlit).collect::<std::collections::HashSet<_>>()

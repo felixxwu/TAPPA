@@ -89,7 +89,8 @@ pub struct LinePose {
 
 pub fn dress_line(pose: &LinePose, height: &dyn Fn(f64, f64) -> f64) -> start_lines::StartLine {
     let o = start_lines::Options { width: start_lines::WIDTH, len: start_lines::LEN, ..Default::default() };
-    start_lines::build_on(pose.seed as u32, &o, &line_ground(pose, height))
+    let line = start_lines::build_on(pose.seed as u32, &o, &line_ground(pose, height));
+    start_lines::StartLine { mesh: line.mesh.lit_at_yaw(pose.yaw), ..line }
 }
 
 pub fn line_ground<'a>(pose: &'a LinePose, height: &'a dyn Fn(f64, f64) -> f64) -> impl Fn(f64, f64) -> f64 + 'a {
