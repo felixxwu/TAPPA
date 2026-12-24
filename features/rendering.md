@@ -203,5 +203,5 @@ the crowd are not blended. The replay benchmark and screenshots leave `alpha` at
 
 Frame pacing: under vsync the frame times the CPU measures repeat in uneven groups (15.7, 15.7, 19 ms) while the display
 shows frames at an even refresh interval, so stepping by the raw time made the car jump about 15 % further every third
-frame. `game_loop::Pacer` (`PACE_WINDOW` frames, restarted by a stall over `PACE_RESET_S`) averages the frame time before
-it reaches `Clock::advance`; the average adds up to real time, so the sim does not drift. The FFB and HUD still use the raw time.
+frame. `game_loop::Pacer` (`PACE_WINDOW` frames, restarted by a stall over `PACE_RESET_S`) averages the frame time inside
+`Clock::advance`, so every split-screen player's game and the replay benchmark are paced alike; the average adds up to real time, so the sim does not drift. The FFB and HUD still use the raw time.

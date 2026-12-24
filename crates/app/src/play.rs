@@ -473,7 +473,6 @@ struct Player {
     ffb: Option<platform::ffb::Ffb>,
     ffb_next_try_ms: f64,
     ffb_warned: bool,
-    pacer: game_loop::Pacer,
     monitor_mhz: Option<u32>,
     monitor_checked_ms: f64,
     ffb_error: Option<String>,
@@ -657,7 +656,6 @@ impl Player {
             ffb: None,
             ffb_next_try_ms: 0.0,
             ffb_warned: false,
-            pacer: Default::default(),
             monitor_mhz: None,
             monitor_checked_ms: f64::NEG_INFINITY,
             ffb_error: None,
@@ -1607,7 +1605,7 @@ impl App for Player {
         }
         let started = platform::now_ms();
         let (mut draw_ms, mut timing) = (0.0, present::Timing::default());
-        game_loop::run_frame(&mut self.clock, self.pacer.smooth(dt), play, &mut |s| {
+        game_loop::run_frame(&mut self.clock, dt, play, &mut |s| {
             seats::prepare_scene(&gfx.gpu, &mut gfx.shell, &mut gfx.world, s, dt as f32, seconds);
             gfx.present.soft = gfx.shell.softens_world();
             let shell = &gfx.shell;

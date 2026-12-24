@@ -16,11 +16,12 @@ const WARMUP_FRAMES: usize = 60;
 #[derive(Default)]
 pub struct Clock {
     acc: f64,
+    pacer: Pacer,
 }
 
 impl Clock {
     pub fn advance(&mut self, dt_s: f64) -> u32 {
-        self.acc += dt_s;
+        self.acc += self.pacer.smooth(dt_s);
         let due = (self.acc / TICK_S + 1e-9).floor() as u32;
         if due > MAX_TICKS_PER_FRAME {
             self.acc = 0.0;
@@ -31,7 +32,7 @@ impl Clock {
     }
 
     pub fn reset(&mut self) {
-        self.acc = 0.0;
+        *self = Clock::default();
     }
 
     pub fn alpha(&self) -> f64 {
@@ -39,16 +40,16 @@ impl Clock {
     }
 }
 
-pub const PACE_WINDOW: usize = 6;
-pub const PACE_RESET_S: f64 = 0.1;
+const PACE_WINDOW: usize = 6;
+const PACE_RESET_S: f64 = 0.1;
 
 #[derive(Default)]
-pub struct Pacer {
+struct Pacer {
     recent: std::collections::VecDeque<f64>,
 }
 
 impl Pacer {
-    pub fn smooth(&mut self, dt_s: f64) -> f64 {
+    fn smooth(&mut self, dt_s: f64) -> f64 {
         if dt_s > PACE_RESET_S {
             self.recent.clear();
             return dt_s;
@@ -342,6 +343,21 @@ mod tests {
         let (lo, hi) = used.iter().fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
         assert!(hi - lo < 1e-9, "{lo} {hi}");
         assert!((lo - 0.016_8).abs() < 1e-4);
+    }
+
+    #[test]
+    fn every_clock_moves_its_sim_evenly_through_uneven_frames() {
+        let (mut clock, mut sim) = (Clock::default(), Fake::default());
+        let raw = [0.0157, 0.0157, 0.019];
+        let shown: Vec<f64> = (0..60)
+            .map(|i| {
+                run_frame(&mut clock, raw[i % 3], &mut sim, &mut |_| {});
+                sim.ticks as f64 + sim.alpha
+            })
+            .skip(PACE_WINDOW)
+            .collect();
+        let steps: Vec<f64> = shown.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(steps.iter().all(|s| (s - steps[0]).abs() < 1e-6), "{steps:?}");
     }
 
     #[test]
