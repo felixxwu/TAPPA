@@ -12,6 +12,7 @@ const INTERVAL_SMOOTHING: f64 = 0.1;
 const DELAY_SLEW: f64 = 0.2;
 const START_INTERVAL_S: f64 = 1.0 / 30.0;
 const TIMEOUT: f64 = 0.5;
+const OVERTAKEN_S: f64 = 0.5;
 const KEEP: usize = 10;
 const OFFSET_DRIFT: f64 = 0.02;
 const OFFSET_CATCH_UP: f64 = 0.1;
@@ -24,6 +25,7 @@ pub struct Track {
     pub dents: physics::dents::Dents,
     pub times_moved: u32,
     poses: Vec<(f64, Pose)>,
+    newest_came_s: f64,
     offset_s: f64,
     delay_s: Option<f64>,
     fixed_delay_s: Option<f64>,
@@ -33,6 +35,10 @@ pub struct Track {
 
 impl Track {
     pub fn push(&mut self, pose: Pose, now: f64) {
+        if self.was_overtaken(&pose, now) {
+            return;
+        }
+        self.newest_came_s = now;
         let gap_s = self.poses.last().map_or(0.0, |(_, last)| (pose.t - last.t).max(0.0));
         let sample_s = now - pose.t;
         let restarted = self.poses.last().is_none_or(|(_, last)| pose.stage != last.stage || pose.t < last.t);
@@ -54,6 +60,12 @@ impl Track {
         if self.poses.len() > KEEP {
             self.poses.remove(0);
         }
+    }
+
+    fn was_overtaken(&self, pose: &Pose, now: f64) -> bool {
+        let Some((_, last)) = self.poses.last() else { return false };
+        let behind_s = last.t - pose.t;
+        pose.stage == last.stage && behind_s > 0.0 && behind_s < OVERTAKEN_S && now - self.newest_came_s < OVERTAKEN_S
     }
 
     fn adapt_delay(&mut self, gap_s: f64, lateness_s: f64) {
@@ -328,6 +340,29 @@ mod tests {
             let sent_s = i as f64 / 30.0;
             t.push(timed(pose(i as f32, ID), sent_s), 1.0 + sent_s + late_s(i));
         }
+    }
+
+    #[test]
+    fn a_message_overtaken_by_a_newer_one_changes_nothing() {
+        let (mut in_order, mut swapped) = (Track::default(), Track::default());
+        for t in [&mut in_order, &mut swapped] {
+            stream(t, 30, |_| 0.0);
+        }
+        swapped.push(timed(pose(27.0, ID), 27.0 / 30.0), 2.0);
+        for k in 0..12 {
+            let now = 2.0 + k as f64 / 60.0;
+            assert_eq!(swapped.at(now), in_order.at(now), "at {now}");
+        }
+        assert_eq!(swapped.delay_s(), in_order.delay_s());
+    }
+
+    #[test]
+    fn a_stage_started_again_soon_after_its_start_is_shown_from_the_start() {
+        let mut t = Track::default();
+        stream(&mut t, 10, |_| 0.0);
+        let again_s = 3.0;
+        t.push(timed(pose(0.0, ID), 0.0), again_s);
+        assert_eq!(t.at(again_s).unwrap().pos[0], 0.0);
     }
 
     #[test]
