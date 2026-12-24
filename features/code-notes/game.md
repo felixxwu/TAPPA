@@ -609,6 +609,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pause_up`: Every page but the Wrecked one pauses the game; a wreck keeps rolling behind its page.
 - `set_weathers`: Takes the weather ids the Dev page's weather button steps through, and the one forced now ("" for Auto).
 - `tick_busy`: Once per frame with the clock in seconds: the cloud cover goes up with the account request and stays at least `MIN_COVER_VISIBLE_SEC`.
+- `show_save_failing`: Shows the warning that progress is not being saved; false (nothing shown) while no menu is open or another popup is up, so the caller tries again later.
 - `show_wipe_failed`: Shows the failure notice; false (nothing shown) when another popup is already up: popups don't stack.
 - `busy_text`: Headline and detail for the cover: the wipe has its own words, other cloud calls a generic one.
 - `hit`: The widget under `p` (logical pixels) that can take the cursor, topmost first.
@@ -748,7 +749,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `migrate`: Refuses any schema but the current one (`None`) and backfills keys a correctly versioned file lacks; unknown keys stay.
 - `sanitise`: Drops owned cars whose model is gone; `None` keeps them all. Repoints (or drops) a world whose active car was dropped.
 - `load_or_new`: Primary file, then the `.tmp` of a write whose rename failed, then `.bak`, then a fresh default. An unreadable primary is copied to `.corrupt.bak`, and a newer build's profile to `.newer.bak`, since saving replaces them.
-- `write_profile`: Keeps the previous file as `.bak` for one generation, unless that file is unreadable, so `.bak` stays the last good copy; `Store::set` is itself atomic.
+- `write_profile`: Keeps the previous file as `.bak` for one generation, unless that file is unreadable, so `.bak` stays the last good copy; `Store::set` is itself atomic. A failed backup doesn't stop the save.
 - `iso_utc`: `YYYY-MM-DDTHH:MM:SS` in UTC for a Unix time in seconds.
 
 ## `crates/game/src/shell/fps.rs`

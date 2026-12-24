@@ -197,6 +197,60 @@ fn a_signed_out_wipe_asks_for_a_reboot_once_the_cover_is_down() {
     assert!(p.reboot);
 }
 
+#[derive(Default)]
+struct FullStore {
+    saved: MemStore,
+    full: std::cell::Cell<bool>,
+}
+
+impl Store for FullStore {
+    fn get(&self, key: &str) -> Option<String> {
+        self.saved.get(key)
+    }
+    fn set(&self, key: &str, value: &str) -> Result<(), String> {
+        if self.full.get() { Err("full".into()) } else { self.saved.set(key, value) }
+    }
+    fn remove(&self, key: &str) {
+        self.saved.remove(key)
+    }
+}
+
+#[test]
+fn a_save_that_cannot_be_written_is_said_once_the_next_time_a_menu_is_open() {
+    use game::pages::{account, menus::Menus};
+    let mut g = game().unwrap();
+    let store = Rc::new(FullStore::default());
+    let mut p = Persist::new(store.clone(), Rc::new(Offline), Config::new(false, "linux", false));
+    p.start(&mut g, "");
+    let mut m = Menus::default();
+    let mut now = 0.0;
+    let mut earn = |m: &mut Menus| {
+        for _ in 0..4 {
+            now += 1.0;
+            g.profile.money += 1;
+            p.frame(&mut g, now);
+            account::drive(m, &mut g, &mut p);
+        }
+    };
+    m.open();
+    earn(&mut m);
+    assert_eq!(m.roots().len(), 1, "saving works, so there is nothing to say");
+    m.close();
+    store.full.set(true);
+    earn(&mut m);
+    assert!(!m.is_open(), "driving is not interrupted");
+    m.open();
+    earn(&mut m);
+    assert_eq!(m.roots().len(), 2);
+    m.press(ui::nav::Action::Back);
+    earn(&mut m);
+    assert_eq!(m.roots().len(), 1, "it is not repeated");
+    store.full.set(false);
+    earn(&mut m);
+    let saved: Value = serde_json::from_str(&store.get("profile.json").unwrap()).unwrap();
+    assert!(saved["settings"]["level_money"].as_i64().unwrap() > 12, "saving carries on once there is room: {saved}");
+}
+
 struct OtherDeviceAhead;
 
 impl Transport for OtherDeviceAhead {

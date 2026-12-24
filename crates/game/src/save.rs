@@ -116,7 +116,9 @@ pub fn load_or_new(store: &dyn Store, key: &str, known_models: Option<&HashSet<S
 
 pub fn write_profile(store: &dyn Store, key: &str, p: &Doc) -> Result<(), String> {
     if let Some(old) = store.get(key).filter(|raw| parse_doc(raw).is_some()) {
-        store.set(&format!("{key}.bak"), &old)?;
+        if let Err(e) = store.set(&format!("{key}.bak"), &old) {
+            crate::log::warn(&format!("Save: could not keep a backup: {e}"));
+        }
     }
     store.set(key, &Value::Object(p.clone()).to_string())
 }

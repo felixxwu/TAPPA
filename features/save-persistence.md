@@ -6,8 +6,8 @@
 `crates/platform/src/storage.rs` (`Storage`, `save_dir`), `crates/app/src/link.rs` (`PlatformStore`).
 
 **Tests:** `crates/game/tests/save.rs` (fallbacks, newer and older files, backfill, roster pruning,
-the `.bak`, the new-game reset), `crates/game/tests/persist.rs` (progress, car and pose surviving a
-restart, the wipe, a Godot-written save being picked up), `crates/platform/src/lifecycle.rs`
+the `.bak`, also when it does not fit, the new-game reset), `crates/game/tests/persist.rs` (progress, car and pose surviving a
+restart, the wipe, the warning when saving fails, a Godot-written save being picked up), `crates/platform/src/lifecycle.rs`
 (`going_away_events_flush`).
 
 The profile is one JSON document, `profile.json`, holding everything the player's progress changes
@@ -109,4 +109,10 @@ that have no entry yet, because saves from before that key kept tuning only ther
   `crates/app/src/play.rs`), as do quitting and the post-wipe reboot. Reloading or closing the web page
   counts as closing (`Runner::exiting` in `crates/platform/src/window.rs`; `tools/web_check.mjs play`
   leaves the page mid-drive and checks the save changed).
-- A failed write is printed (`Save: could not write the profile`), never fatal.
+- **A failed write** (site data blocked in the browser, storage full, a folder that can't be written) is
+  never fatal: the game plays on from memory, and the next change, or leaving the game, tries again. The
+  first failure in a row is printed (`Save: could not write the profile`) and sets `Profile::save_failing`.
+  While that is set, `account::drive` shows the "Progress is not being saved" popup once, when a menu is
+  open, so it never interrupts driving. A `.bak` that doesn't fit is printed and doesn't stop the save itself.
+- **Blocked or cleared storage can't wipe the cloud copy:** it takes the sign-in (`auth.json`) with it, and a
+  blank profile that signs in again takes the cloud's progress ([cloud-save.md](cloud-save.md)).

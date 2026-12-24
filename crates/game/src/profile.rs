@@ -14,6 +14,7 @@ pub struct Profile {
     pub key: String,
     pub known_models: Option<HashSet<String>>,
     pub save_disabled: bool,
+    pub save_failing: bool,
     pub changes: u64,
     pub flushes: u64,
     pub replacements: u64,
@@ -32,6 +33,7 @@ impl Default for Profile {
             key: save::PROFILE_KEY.to_string(),
             known_models: None,
             save_disabled: false,
+            save_failing: false,
             changes: 0,
             flushes: 0,
             replacements: 0,
@@ -78,7 +80,9 @@ impl Profile {
             return;
         }
         self.save_due = None;
-        if let Err(e) = save::write_profile(store, &self.key, &self.doc) {
+        let written = save::write_profile(store, &self.key, &self.doc);
+        let was_failing = std::mem::replace(&mut self.save_failing, written.is_err());
+        if let (Err(e), false) = (written, was_failing) {
             crate::log::warn(&format!("Save: could not write the profile: {e}"));
         }
     }

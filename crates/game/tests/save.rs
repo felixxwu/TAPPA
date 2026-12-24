@@ -70,6 +70,31 @@ fn saving_twice_leaves_the_previous_file_as_the_backup() {
     assert_eq!(bak["cars"].as_array().unwrap().len(), 1);
 }
 
+struct NoRoomForBackup(MemStore);
+
+impl Store for NoRoomForBackup {
+    fn get(&self, key: &str) -> Option<String> {
+        self.0.get(key)
+    }
+    fn set(&self, key: &str, value: &str) -> Result<(), String> {
+        if key.ends_with(".bak") { Err("full".into()) } else { self.0.set(key, value) }
+    }
+    fn remove(&self, key: &str) {
+        self.0.remove(key)
+    }
+}
+
+#[test]
+fn a_backup_that_does_not_fit_does_not_stop_the_save_itself() {
+    let store = NoRoomForBackup(MemStore::default());
+    let mut p = Profile::default();
+    p.load_or_new(&store);
+    p.save_now(&store);
+    p.grant_car("x", 1.0);
+    p.save_now(&store);
+    assert_eq!(load_or_new(&store, KEY, None)["cars"].as_array().unwrap().len(), 1);
+}
+
 #[test]
 fn a_granted_car_never_reuses_an_instance_id_already_owned() {
     let store = MemStore::default();

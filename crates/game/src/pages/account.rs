@@ -36,6 +36,18 @@ pub struct Driver {
     ops: Vec<(Tag, Op<Out>)>,
     message: String,
     wipe_done: Option<bool>,
+    told_save_failing: bool,
+}
+
+pub fn save_failing() -> ConfirmSpec {
+    ConfirmSpec {
+        title: "Progress is not being saved".into(),
+        body: "The game can't save on this device, so you may lose your progress when you close it. Free up some space. In a browser, also allow this site to store data.".into(),
+        stats: Vec::new(),
+        actions: vec![Action::new("OK", "ok")],
+        default_index: 0,
+        back_index: 0,
+    }
 }
 
 pub fn wipe_failed() -> ConfirmSpec {
@@ -133,6 +145,10 @@ pub fn drive(menus: &mut Menus, game: &mut Game, persist: &mut Persist) {
             Event::AuthLost(m) | Event::AccountMessage(m) => menus.account.message = m,
             _ => {}
         }
+    }
+
+    if game.profile.save_failing && !menus.account.told_save_failing {
+        menus.account.told_save_failing = menus.show_save_failing();
     }
 
     let cloud = &persist.cloud;

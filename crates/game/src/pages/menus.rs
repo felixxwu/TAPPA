@@ -815,6 +815,14 @@ impl Menus {
         true
     }
 
+    pub fn show_save_failing(&mut self) -> bool {
+        if self.popup.is_some() || !self.is_open() {
+            return false;
+        }
+        self.raise_popup(super::account::save_failing());
+        true
+    }
+
     pub fn show_wipe_failed(&mut self) -> bool {
         if self.popup.is_some() {
             return false;
