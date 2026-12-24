@@ -47,7 +47,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `peak_grip_angle`: The wheel angle, away from the front axle's own direction of travel, that gives the most cornering grip: where full steering points.
 - `steer_assist`: The player's steering choice: on, the wheels chase the asked-for turn rate and catch slides; off, the input only picks a share of grip.
 - `direct_steering`: A racing wheel is driving: the steering input is the front wheel angle as a share of full lock, with no turn-rate request, counter-steer or assists in between.
-- `wheel_roll`: How far each wheel node turned this tick from ground roll (radians, forward positive); the drawn tyre is turned by it.
 - `brake_lamp`: Brake lamp level 0..1: the driver's foot brake before it is scaled for steering, not the automatic hold that parks a stopped car.
 - `hull_points`: The collision hull's corners in body space, [top, bottom] per corner walked round the car.
 - `steer_assist_readout`: This tick's spin-assist yaw torque (N m, positive turns the nose left), for the debug arrows.
@@ -83,7 +82,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `update_steering`: On the power in a slide, AWD fronts pull the way they point, so they turn into the corner while the driven rears keep pushing.
 - `apply_wheel_steering`: Hands the steering angle (and the damage toe and damper wear) to each wheel.
 - `after_step`: What follows the Jolt step: impact damage, regen, thermal and tree felling, then the suspension sync.
-- `update_wheel_roll`: The wheel's turn as Godot's `VehicleBody3D` worked it out: ground speed along the steered wheel's forward over the radius; an airborne wheel keeps its last turn, fading by 1% a tick.
 - `react_to_trees`: Fell every tree the hull touched fast enough, and give back some of the shed forward speed when nothing solid is left. Returns the new linear velocity when it changes.
 - `tick`: One whole game tick: `physics_process`, the Jolt step, then `after_step`.
 - `snapshot`: The car's state as JSON at the top of a tick, for comparing two runs tick by tick (`crates/game/tests/game.rs`).

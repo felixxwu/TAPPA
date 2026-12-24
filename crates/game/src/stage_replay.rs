@@ -30,7 +30,6 @@ pub struct CarState {
     hold: (Vec3, bool, f64),
     suppress_impact_frames: i64,
     approach_velocity: Vec3,
-    wheel_roll: Vec<f32>,
     brake_lamp: f64,
     wind_odometer: f64,
 }
@@ -38,7 +37,7 @@ pub struct CarState {
 impl CarState {
     pub fn of(game: &Game) -> CarState {
         let c = &game.car;
-        CarState { body: game.world.world.body_state(c.id), vehicle: vehicle_of(game), wheels: c.vehicle.wheels.clone(), drivetrain: c.drivetrain.clone(), damage: c.damage.clone(), steering: c.steering, steer_request: c.steer_request, hold: (c.hold_anchor, c.hold_anchor_set, c.hold_anchor_yaw), suppress_impact_frames: c.suppress_impact_frames, approach_velocity: c.approach_velocity, wheel_roll: c.wheel_roll.clone(), brake_lamp: c.brake_lamp, wind_odometer: c.wind_odometer }
+        CarState { body: game.world.world.body_state(c.id), vehicle: vehicle_of(game), wheels: c.vehicle.wheels.clone(), drivetrain: c.drivetrain.clone(), damage: c.damage.clone(), steering: c.steering, steer_request: c.steer_request, hold: (c.hold_anchor, c.hold_anchor_set, c.hold_anchor_yaw), suppress_impact_frames: c.suppress_impact_frames, approach_velocity: c.approach_velocity, brake_lamp: c.brake_lamp, wind_odometer: c.wind_odometer }
     }
 
     pub fn put(&self, game: &mut Game) {
@@ -56,7 +55,6 @@ impl CarState {
         (c.hold_anchor, c.hold_anchor_set, c.hold_anchor_yaw) = self.hold;
         c.suppress_impact_frames = self.suppress_impact_frames;
         c.approach_velocity = self.approach_velocity;
-        c.wheel_roll = self.wheel_roll.clone();
         c.brake_lamp = self.brake_lamp;
         c.wind_odometer = self.wind_odometer;
     }

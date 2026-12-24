@@ -256,7 +256,7 @@ fn a_reset_mid_slide_leaves_nothing_of_the_drive_behind() {
     sim.run(&input(&[BRAKE, STEER_LEFT]), 5);
     let grip_use = |sim: &Sim| (0..4).map(|i| sim.car.drivetrain.wheel_grip_usage(i)).fold(0.0, f64::max);
     let turned = |sim: &Sim| sim.car.vehicle.wheels.iter().map(|w| w.steering.abs()).fold(0.0, f32::max);
-    let rolled = |sim: &Sim| sim.car.wheel_roll.iter().map(|r| r.abs()).fold(0.0, f32::max);
+    let rolled = |sim: &Sim| (0..4).map(|i| sim.car.drivetrain.wheel_omega(i).abs()).fold(0.0, f64::max);
     assert!(grip_use(&sim) > 0.0 && turned(&sim) > 0.0 && rolled(&sim) > 0.0 && sim.car.brake_lamp > 0.0, "precondition: braking in a corner");
     sim.car.reset_to(&mut sim.gw, start);
     assert_eq!(grip_use(&sim), 0.0, "the tyres no longer slide");

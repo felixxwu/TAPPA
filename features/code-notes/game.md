@@ -76,7 +76,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `WheelPose`: One wheel as drawn: hub in car space, steering about y, and spin about the axle in the renderer's sign (forward driving is negative).
 - `lean`: Camber as a lean about the car's forward axis, signed for the wheel's side (positive tips the top towards -x).
-- `wheel_poses`: One pose per physics wheel, in the car's wheel order. A tyre never draws above its authored mount: travel past it (`hidden_bump_travel`) is hidden. What is drawn is the simulated spin minus the tick's ground roll (`Car::wheel_roll`).
+- `wheel_poses`: One pose per physics wheel, in the car's wheel order. A tyre never draws above its authored mount: travel past it (`hidden_bump_travel`) is hidden. Its turn is the drivetrain's `spin_angle` alone, so a locked wheel is drawn still.
 - `wheel_poses`: The same frame the tyre's heading comes from, so the drawn wheel and the simulated one agree.
 - `lean_for`: The drawn lean (rotation about the car's forward axis) for a camber: negative camber (top in) tips a right wheel's top towards -x and a left wheel's towards +x.
 - `exhaust_locals`: Tail pipes as (x, y, z, yaw degrees) in car space: the car's authored `exhaust_offsets`, else two straight-back pipes at the rear axle.

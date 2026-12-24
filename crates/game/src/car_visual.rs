@@ -17,18 +17,16 @@ pub fn wheel_poses(car: &Car, hidden_bump_travel: f64) -> Vec<WheelPose> {
         .iter()
         .zip(&v.params)
         .zip(&car.drivetrain.spin_angle)
-        .zip(car.wheel_roll.iter().copied().chain(std::iter::repeat(0.0)))
         .enumerate()
-        .map(|(i, (((state, params), &spin), roll))| {
+        .map(|(i, ((state, params), &spin))| {
             let visible_top = params.hardpoint.y + state.mount.moved.y - hidden_bump_travel as f32;
             let rise = (state.position.y - visible_top).max(0.0);
-            let shown = spin - roll as f64;
             let frame = wheel_frame(&params.geometry, params.side, v.geometry_travel(i), state.steering, params.radius as f64, params.steers);
             WheelPose {
                 hub: [state.position.x + frame.hub_offset.x, state.position.y - rise + frame.hub_offset.y, state.position.z + frame.hub_offset.z],
                 steer: frame.yaw,
                 lean: lean_for(params.side, frame.camber) - state.mount.lean(),
-                spin: -(shown as f32),
+                spin: -(spin as f32),
             }
         })
         .collect()
@@ -275,6 +273,27 @@ mod tests {
         let bent = wheel_poses(&car, 0.0)[0];
         assert!((bent.hub[0] - straight.hub[0] - 0.1).abs() < 1e-5 && (bent.hub[1] - straight.hub[1] - 0.05).abs() < 1e-5);
         assert!((straight.lean - bent.lean - angle).abs() < 1e-5, "{} {}", straight.lean, bent.lean);
+    }
+
+    #[test]
+    fn a_wheel_the_handbrake_has_locked_is_drawn_still_while_the_car_slides_to_a_stop() {
+        let mut world = physics::world::GameWorld::new();
+        world.add_static(&physics::Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
+        let mut car = Car::spawn(&mut world, &physics::testing::synthetic_setup(&physics::testing::baseline_car(), &physics::testing::template()), [0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0], 0);
+        let tick = |car: &mut Car, world: &mut physics::world::GameWorld| car.tick(world, &physics::car::CarInput::default(), None, None, None);
+        (0..120).for_each(|_| tick(&mut car, &mut world));
+        let state = world.world.body_state(car.id);
+        world.world.set_body_state(car.id, [state[0], state[1], state[2]], [state[3], state[4], state[5], state[6]], [0.0, 0.0, -20.0], [0.0; 3]);
+        car.vehicle.sync(&mut world);
+        car.handbrake_locked = true;
+        (0..10).for_each(|_| tick(&mut car, &mut world));
+        let rear = car.vehicle.params.iter().position(|p| p.traction).unwrap();
+        assert_eq!(car.drivetrain.wheel_omega(rear), 0.0, "precondition: locked");
+        let (speed, spin) = (car.vehicle.linear_velocity.length(), wheel_poses(&car, 0.0)[rear].spin);
+        (0..30).for_each(|_| tick(&mut car, &mut world));
+        assert!(car.vehicle.linear_velocity.length() < speed - 1.0, "precondition: slowing down");
+        assert_eq!(car.drivetrain.wheel_omega(rear), 0.0, "precondition: still locked");
+        assert_eq!(wheel_poses(&car, 0.0)[rear].spin, spin);
     }
 
     #[test]

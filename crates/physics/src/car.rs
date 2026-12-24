@@ -278,7 +278,6 @@ pub struct Car {
     pub direct_steering: bool,
     pub handbrake_locked: bool,
     pub approach_velocity: Vec3,
-    pub wheel_roll: Vec<f32>,
     pub brake_lamp: f64,
     fall: TreeFallConfig,
     pub weather: String,
@@ -468,7 +467,6 @@ impl Car {
             direct_steering: false,
             handbrake_locked: false,
             approach_velocity: Vec3::ZERO,
-            wheel_roll: Vec::new(),
             brake_lamp: 0.0,
             fall: TreeFallConfig { tree_fell_speed_kmh: config["tree_fell_speed_kmh"].as_f64().unwrap(), tree_plough_keep_max: config["tree_plough_keep_max"].as_f64().unwrap() },
             weather: config["weather"].as_str().unwrap_or("dry").to_string(),
@@ -783,7 +781,6 @@ impl Car {
             steer_request,
             hold_anchor_set,
             approach_velocity,
-            wheel_roll,
             brake_lamp,
             steer_assist_readout,
             yaw,
@@ -817,7 +814,6 @@ impl Car {
         (*steering, *steer_request) = (0.0, 0.0);
         *hold_anchor_set = false;
         *approach_velocity = Vec3::ZERO;
-        wheel_roll.fill(0.0);
         *brake_lamp = 0.0;
         *steer_assist_readout = 0.0;
         *yaw = YawReadout::default();
@@ -1001,23 +997,6 @@ impl Car {
             self.damage.thermal_step(step, self.drivetrain.engine.rpm() / red, self.vehicle.linear_velocity.length() as f64, working_mult, ambient_retain, &self.dcfg);
         }
         self.vehicle.sync(gw);
-        self.update_wheel_roll();
-    }
-
-    fn update_wheel_roll(&mut self) {
-        let v = &self.vehicle;
-        self.wheel_roll.resize(v.wheels.len(), 0.0);
-        for ((r, w), p) in self.wheel_roll.iter_mut().zip(&v.wheels).zip(&v.params) {
-            if !w.in_contact {
-                *r *= 0.99;
-                continue;
-            }
-            let (s, c) = w.steering.sin_cos();
-            let mut forward = v.transform.basis.xform(Vec3::new(-s, 0.0, -c));
-            forward = forward - w.contact_normal * forward.dot(w.contact_normal);
-            let velocity = self.approach_velocity + v.angular_velocity.cross(w.contact_point - v.transform.origin);
-            *r = forward.dot(velocity) * STEP / p.radius;
-        }
     }
 
     fn react_to_trees(&mut self, gw: &mut GameWorld, trees: &mut Trees, state_lv: Vec3) -> Option<Vec3> {
