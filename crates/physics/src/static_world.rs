@@ -2,6 +2,7 @@
 
 use crate::world::GameWorld;
 use crate::{BoxPart, Shape};
+use props::{clear_of_road, FenceLine};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
@@ -186,9 +187,6 @@ impl Trees {
 }
 
 const CHUNK_M: f32 = 250.0;
-const POST_STEP: f32 = 2.5;
-const HEDGE_STEP: f32 = 1.0;
-const ROAD_CLEAR_M: f32 = 0.75;
 const FENCE_REACH_M: f32 = 150.0;
 
 pub struct Fences {
@@ -200,38 +198,18 @@ fn lerp2(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
 }
 
-fn dist2(a: [f32; 2], b: [f32; 2]) -> f32 {
-    ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
-}
-
 impl Fences {
     pub fn new(fences: &[Value], height: &dyn Fn(f64, f64) -> f64, road: &dyn Fn(f64, f64) -> (f32, f32)) -> Fences {
         let mut f = Fences { chunks: HashMap::new(), live: HashMap::new() };
-        let clear = |p: [f32; 2]| {
-            let (d, half) = road(p[0] as f64, p[1] as f64);
-            d > half + ROAD_CLEAR_M
+        let clear = |x: f32, z: f32| {
+            let (distance, half_width) = road(x as f64, z as f64);
+            clear_of_road(distance, half_width)
         };
-        let span_clear = |a: [f32; 2], b: [f32; 2]| clear(a) && clear(b) && clear(lerp2(a, b, 0.5));
         let ground = |p: [f32; 2]| height(p[0] as f64, p[1] as f64) as f32;
         for fence in fences {
             let pts: Vec<[f32; 2]> = fence["pts"].as_array().map(|a| a.iter().map(|p| [p[0].as_f64().unwrap() as f32, p[1].as_f64().unwrap() as f32]).collect()).unwrap_or_default();
-            if pts.len() < 2 {
-                continue;
-            }
             let hedge = fence["kind"].as_str() == Some("hedge");
-            let step = if hedge { HEDGE_STEP } else { POST_STEP };
-            let mut line = Vec::new();
-            for w in pts.windows(2) {
-                let n = (dist2(w[0], w[1]) / step).ceil() as i32;
-                for k in 0..n {
-                    line.push(lerp2(w[0], w[1], k as f32 / n as f32));
-                }
-            }
-            line.push(*pts.last().unwrap());
-            for w in line.windows(2) {
-                if !span_clear(w[0], w[1]) {
-                    continue;
-                }
+            for w in FenceLine::new(hedge, &pts, &clear).standing() {
                 let avg = (ground(w[0]) + ground(w[1])) / 2.0;
                 if hedge {
                     f.add(w[0], w[1], 1.4, 1.7, avg);

@@ -122,7 +122,7 @@ height and satellite colour.
 - fences and hedges (`physics::static_world::Fences`: box colliders per span, skipping spans
   within road half-width + 0.75 m of a road; meshes from `crates/props` `fences`, the same code
   the lab's 3D view calls, and a hedge gets a closed end wherever it stops, including both sides of
-  a road);
+  a road; both cut a line into the same spans with `props::FenceLine`);
 - log piles (`crates/game/src/log_piles.rs`, from the save's `logPiles`);
 - spectators ([spectators.md](spectators.md));
 - ground cover streamed by tile (`crates/game/src/cover.rs` `Cover::stream`, placements from

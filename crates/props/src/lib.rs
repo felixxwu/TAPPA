@@ -6,15 +6,14 @@ use glam::{EulerRot, Mat3, Vec2, Vec3};
 use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
+mod fence_line;
 mod lod;
 mod log_pile;
+pub use fence_line::{clear_of_road, FenceLine};
 pub use lod::{big_parts, level_for, PART_ERRORS_M};
 pub use log_pile::{LogPile, RoadPoint};
 
 const FENCE_CHUNK_M: f32 = 250.0;
-const POST_STEP: f32 = 2.5;
-const ROAD_CLEAR_M: f32 = 0.75;
-const HEDGE_STEP: f32 = 1.0;
 const NET_CELL_M: f32 = 40.0;
 const NET_DRAW_M: f32 = 60.0;
 const POST_COL: [f32; 3] = [0.42, 0.36, 0.28];
@@ -133,40 +132,22 @@ struct Fences<'a> {
 }
 
 impl Fences<'_> {
-    fn clear(&self, p: Vec2) -> bool {
-        (self.clear)(p.x, p.y)
-    }
-
-    fn span_clear(&self, a: Vec2, b: Vec2) -> bool {
-        self.clear(a) && self.clear(b) && self.clear((a + b) / 2.0)
-    }
-
     fn y(&self, p: Vec2) -> f32 {
         (self.height)(p.x, p.y)
     }
 
-    fn fence(&mut self, pts: &[Vec2]) {
-        let mut posts = Vec::new();
-        let mut vertex = Vec::new();
-        for w in pts.windows(2) {
-            let n = (w[0].distance(w[1]) / POST_STEP).ceil() as usize;
-            for k in 0..n {
-                posts.push(w[0].lerp(w[1], k as f32 / n as f32));
-                vertex.push(k == 0);
-            }
-        }
-        posts.push(*pts.last().unwrap());
-        vertex.push(true);
-        let drawn: Vec<bool> = posts.windows(2).map(|w| self.span_clear(w[0], w[1])).collect();
+    fn fence(&mut self, corners: &[[f32; 2]]) {
+        let clear = self.clear;
+        let FenceLine { points: posts, corner, stands: drawn } = FenceLine::new(false, corners, clear);
         for i in 0..posts.len() {
             let before = i > 0 && drawn[i - 1];
             let after = i < drawn.len() && drawn[i];
-            if self.coarse || !self.clear(posts[i]) || !(before || after || vertex[i]) {
+            if !clear(posts[i].x, posts[i].y) || !(before || after || corner[i]) {
                 continue;
             }
             let ground = self.y(posts[i]);
             let out = self.solid.entry(cell(posts[i], FENCE_CHUNK_M)).or_default();
-            post(out, posts[i], vertex[i] || !(before && after), ground);
+            post(out, posts[i], corner[i] || !(before && after), ground);
         }
         for i in 0..drawn.len() {
             if !drawn[i] {
@@ -182,15 +163,8 @@ impl Fences<'_> {
         }
     }
 
-    fn hedge(&mut self, pts: &[Vec2]) {
-        let mut line = Vec::new();
-        for w in pts.windows(2) {
-            let n = (w[0].distance(w[1]) / if self.coarse { HEDGE_COARSE_STEP } else { HEDGE_STEP }).ceil() as usize;
-            for k in 0..n {
-                line.push(w[0].lerp(w[1], k as f32 / n as f32));
-            }
-        }
-        line.push(*pts.last().unwrap());
+    fn hedge(&mut self, corners: &[[f32; 2]]) {
+        let FenceLine { points: line, stands: drawn, .. } = if self.coarse { FenceLine::with_span(HEDGE_COARSE_STEP, corners, self.clear) } else { FenceLine::new(true, corners, self.clear) };
         let last = line.len() - 1;
         let mut rings: Vec<[(Vec3, [f32; 3], f32); 7]> = Vec::new();
         for i in 0..line.len() {
@@ -223,7 +197,6 @@ impl Fences<'_> {
                 (Vec3::new(p.x + o.x, y + offs[j][1], p.y + o.y), shade(col, 1.0 + (h - 0.5) * 0.16), offs[j][1] - 0.1)
             }));
         }
-        let drawn: Vec<bool> = line.windows(2).map(|w| self.span_clear(w[0], w[1])).collect();
         for i in 0..last {
             if !drawn[i] {
                 continue;
@@ -284,20 +257,15 @@ pub fn fences(lines: &[(bool, Vec<[f32; 2]>)], height: &dyn Fn(f32, f32) -> f32,
 
 fn lay(f: &mut Fences, lines: &[(bool, Vec<[f32; 2]>)]) {
     for (hedge, pts) in lines {
-        let pts: Vec<Vec2> = pts.iter().map(|p| Vec2::new(p[0], p[1])).collect();
         if pts.len() < 2 {
             continue;
         }
         if *hedge {
-            f.hedge(&pts);
-        } else {
-            f.fence(&pts);
+            f.hedge(pts);
+        } else if !f.coarse {
+            f.fence(pts);
         }
     }
-}
-
-pub fn clear_of_road(distance: f32, half_width: f32) -> bool {
-    distance > half_width + ROAD_CLEAR_M
 }
 
 struct Log {
@@ -499,12 +467,6 @@ mod tests {
         assert_eq!(caps(&|_, _| true), [0, 20]);
         assert_eq!(caps(&|x, _| (x - 10.0).abs() > 3.5), [0, 6, 14, 20], "both sides of a road crossing");
         assert_eq!(caps(&|x, _| (x - 0.5).abs() > 0.4), [1, 20], "no cap left standing beside an undrawn first span");
-    }
-
-    #[test]
-    fn road_clearance_adds_a_margin_to_the_half_width() {
-        assert!(clear_of_road(5.0, 2.0));
-        assert!(!clear_of_road(2.5, 2.0));
     }
 
     #[test]
