@@ -22,7 +22,7 @@ fn the_route_shot_draws_a_route_on_the_minimap() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let (assets, levels) = (format!("{root}/build/neutral"), format!("{root}/tools/levels"));
     let Some(gpu) = or_skip(pollster::block_on(render::Gpu::new(false))) else { return };
-    let shot = |name: &str| or_skip(pollster::block_on(render(&gpu, &assets, &levels, name)));
+    let shot = |name: &str| or_skip(pollster::block_on(render(&gpu, &assets, &levels, name, app::ui_shot::FRAME)));
     let (Some(plain), Some(route)) = (shot("hud_cruise"), shot("hud_route")) else { return };
     let changed = plain.chunks_exact(4).zip(route.chunks_exact(4)).enumerate().filter(|(i, (a, b))| i % 1280 < 640 && a != b).count();
     assert!(changed > 100, "only {changed} pixels of the left half differ");

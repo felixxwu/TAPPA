@@ -1020,6 +1020,43 @@ mod menus {
     }
 
     #[test]
+    fn up_from_the_bottom_bar_goes_back_to_the_card_it_came_from() {
+        use game::pages::{common::Entry, run::RunPage};
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        let entries = (0..5).map(|i| Entry::new(&format!("car:{i}"), &format!("Car {i}"))).collect();
+        m.open_run(RunPage { title: "Cars".into(), entries, selected: 3, back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], ..Default::default() });
+        laid_out(&mut m, &font);
+        for (sideways, bar) in [(None, "fit"), (Some(Nav::Left), "back")] {
+            m.press(Nav::Down);
+            if let Some(a) = sideways {
+                m.press(a);
+            }
+            laid_out(&mut m, &font);
+            assert_eq!(m.tree.focus, m.page.as_ref().unwrap().node(bar));
+            m.press(Nav::Up);
+            laid_out(&mut m, &font);
+            assert_eq!(m.tree.focus, m.page.as_ref().unwrap().node("car:3"));
+        }
+    }
+
+    #[test]
+    fn a_bottom_bar_button_is_touched_over_a_whole_row_height() {
+        use game::pages::{common::Entry, run::RunPage};
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open_run(RunPage { title: "Cars".into(), entries: vec![Entry::new("car", "Car")], back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], ..Default::default() });
+        laid_out(&mut m, &font);
+        let r = m.tree.n(m.page.as_ref().unwrap().node("fit").unwrap()).rect;
+        let reach = ui::theme::MENU_ROW_H as f32 / 2.0 - 0.5;
+        for y in [r.center()[1] - reach, r.center()[1] + reach] {
+            m.pointer_down([r.center()[0], y]);
+            let fx = m.pointer_up([r.center()[0], y]);
+            assert!(matches!(fx.as_slice(), [Effect::RunKey(k)] if k.starts_with("fit")), "a tap at {y} on {r:?} gave {fx:?}");
+        }
+    }
+
+    #[test]
     fn a_popup_takes_the_presses_until_it_is_answered() {
         let Some(font) = font() else { return };
         let mut m = Menus::default();
@@ -1710,6 +1747,9 @@ fn narrow_overflow(tree: &mut Tree, root: ui::NodeId, font: &FontMetrics, w: f32
         }
         let mut r = tree.n(i).rect;
         if let Kind::Label { ref text, mult, wrap: false, center } = tree.n(i).kind {
+            if font.width(text, mult) > r.w + 0.5 {
+                return Some(format!("{name} at {w}x{h}: {text:?} is cut off or runs over its neighbour in {r:?}"));
+            }
             let tw = font.width(text, mult).min(r.w);
             let x = if center { r.x + (r.w - tw) / 2.0 } else { r.x };
             r = Rect::new(x, r.y, tw, r.h);
@@ -1727,6 +1767,63 @@ fn narrow_overflow(tree: &mut Tree, root: ui::NodeId, font: &FontMetrics, w: f32
         }
     }
     None
+}
+
+#[test]
+fn the_before_and_after_popup_fits_every_frame_with_its_columns_lined_up() {
+    use game::pages::confirm::{build, Action, ConfirmSpec};
+    use game::world_systems::run::compare::Stat;
+    use ui::layout::Kind;
+    let Some(font) = font() else { return };
+    let stat = |name: &str, before: &str, after: &str| Stat { name: name.into(), before: before.into(), after: after.into(), better: Some(true) };
+    let mut stats = vec![stat("15 mph crash damage", "40%", "35%"), stat("Nitrous", "+20 hp", "+30 hp, no engine heat")];
+    stats.extend((0..8).map(|i| stat(&format!("Grip at {i}0 mph"), "1,000 kg", "1,050 kg")));
+    let spec = ConfirmSpec { title: "Wheel force feedback failed".into(), body: "The radiator is damaged: without a repair the engine may overheat.".into(), stats, actions: ["Cancel", "Repair", "Take engine"].map(|a| Action::new(a, a)).to_vec(), default_index: 1, back_index: 0 };
+    for (w, h) in FRAMES {
+        let mut tree = Tree::new();
+        let root = build(&mut tree, &spec).root;
+        if let Some(msg) = narrow_overflow(&mut tree, root, &font, w, h, "popup").or_else(|| overlap_in(&mut tree, root, &font, w, h)) {
+            panic!("{w}x{h}: {msg}");
+        }
+        let lefts = |text: &str| -> Vec<f32> { tree.descendants(root).into_iter().filter(|&i| matches!(&tree.n(i).kind, Kind::Label { text: t, .. } if t.eq_ignore_ascii_case(text))).map(|i| tree.n(i).rect.x).collect() };
+        let afters = [lefts("35%"), lefts("+30 hp, no engine heat"), lefts("1,050 kg")].concat();
+        assert_eq!(afters.len(), 10);
+        assert!(afters.iter().all(|x| *x == afters[0]), "{w}x{h}: the new values start at {afters:?}");
+        let outside: Vec<_> = tree.descendants(root).into_iter().filter(|&i| matches!(tree.n(i).kind, Kind::Button { .. })).map(|i| tree.n(i).rect).filter(|r| r.y < 0.0 || r.bottom() > h).collect();
+        assert!(outside.is_empty(), "{w}x{h}: buttons outside the screen {outside:?}");
+    }
+}
+
+#[test]
+fn a_list_with_nothing_to_select_scrolls_with_up_and_down() {
+    use game::pages::common::{Entry, Row};
+    use ui::layout::Kind;
+    let Some(font) = font() else { return };
+    let entries = (1..=8).map(|n| Entry::new("", &format!("Player {n}")).kind(Row::Info)).collect();
+    let run = game::pages::run::RunPage { title: "Results".into(), list: true, entries, footer: vec![Entry::new("continue", "Continue")], ..Default::default() };
+    let mut tree = Tree::new();
+    let page = game::pages::run::build(&mut tree, &run);
+    let area = Rect::new(0.0, 0.0, 1200.0, 540.0);
+    tree.layout(page.root, area, &font);
+    let nav = N::of(&tree, page.root).unwrap();
+    N::update(&mut tree, nav);
+    let find = |tree: &Tree, want: &dyn Fn(&Kind) -> bool| tree.descendants(page.root).into_iter().find(|&i| want(&tree.n(i).kind)).unwrap();
+    let scroll = find(&tree, &|k| matches!(k, Kind::Scroll { .. }));
+    let row = |tree: &Tree, n: usize| find(tree, &|k| matches!(k, Kind::Label { text, .. } if *text == ui::theme::caps(&format!("Player {n}"))));
+    let shown = |tree: &Tree, n: usize| {
+        let (r, view) = (tree.n(row(tree, n)).rect, tree.n(scroll).rect);
+        r.y >= view.y && r.bottom() <= view.bottom()
+    };
+    assert!(shown(&tree, 1) && !shown(&tree, 8));
+    for (action, end) in [(Nav::Down, 8), (Nav::Up, 1)] {
+        for _ in 0..8 {
+            N::handle(&mut tree, nav, action);
+            tree.layout(page.root, area, &font);
+            assert_eq!(tree.focus, page.node("continue"), "the way on keeps the cursor");
+        }
+        assert!(shown(&tree, end), "{action:?} never shows player {end}");
+        assert_eq!(N::handle(&mut tree, nav, action), Outcome::Ignored, "nothing further that way");
+    }
 }
 
 fn overlap_in(tree: &mut Tree, root: ui::NodeId, font: &FontMetrics, w: f32, h: f32) -> Option<String> {
@@ -1910,10 +2007,13 @@ fn runtime_menu_pages_fit_narrow_windows() {
     assert_eq!(cases.len(), 19, "covered {} runtime screens", cases.len());
     assert!(group_cases.len() >= 2, "both parts screens open their groups");
     cases.extend(group_cases);
-    for (w, h) in [(400.0, 640.0), (500.0, 625.0)] {
+    for (w, h) in [(400.0, 640.0), (500.0, 625.0), (1200.0, 540.0)] {
         for (name, page) in &cases {
             let mut tree = Tree::new();
             let built = game::pages::run::build(&mut tree, page);
+            tree.layout(built.root, Rect::new(0.0, 0.0, w, h), &font);
+            let nav = N::of(&tree, built.root).unwrap();
+            assert_eq!(ui::nav::check_navigable(&mut tree, nav), Vec::<String>::new(), "{name} at {w}x{h}");
             if let Some(msg) = narrow_overflow(&mut tree, built.root, &font, w, h, name) {
                 panic!("{msg}");
             }
@@ -1925,7 +2025,7 @@ fn runtime_menu_pages_fit_narrow_windows() {
 fn menu_pages_fit_narrow_windows() {
     use ui::layout::Kind;
     let Some(font) = font() else { return };
-    for (w, h) in [(400.0, 640.0), (500.0, 625.0)] {
+    for (w, h) in [(400.0, 640.0), (500.0, 625.0), (1200.0, 540.0)] {
         for d in registry().into_iter().filter(|d| !matches!(d.id, "run" | "wreck")) {
             let mut tree = Tree::new();
             let root = (d.build)(&mut tree);
@@ -1933,6 +2033,8 @@ fn menu_pages_fit_narrow_windows() {
             for _ in 0..4 {
                 tree.layout(root, area, &font);
             }
+            let nav = N::of(&tree, root).unwrap();
+            assert_eq!(ui::nav::check_navigable(&mut tree, nav), Vec::<String>::new(), "{} at {w}x{h}", d.id);
             for i in tree.descendants(root) {
                 if !tree.control_visible(i) || tree.in_dying_subtree(i) {
                     continue;

@@ -47,15 +47,19 @@ mod native {
         }
         if let Some(name) = args.value("ui-shot") {
             let names = app::ui_shot::names_for(&name)?;
+            let size = match args.value("size") {
+                Some(s) => s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).ok_or_else(|| format!("--size={s}: expected WxH"))?,
+                None => app::ui_shot::FRAME,
+            };
             let assets = args.value("assets").unwrap_or(Paths::default().assets);
             let out = PathBuf::from(args.value("out").unwrap_or_else(|| "build/visual_diff/ui/rust".into()));
             std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
             let levels = args.value("levels").unwrap_or(Paths::default().levels);
             let gpu = pollster::block_on(render::Gpu::new(args.flag("software")))?;
             for n in names {
-                let rgba = pollster::block_on(app::ui_shot::render(&gpu, &assets, &levels, &n))?;
+                let rgba = pollster::block_on(app::ui_shot::render(&gpu, &assets, &levels, &n, size))?;
                 let file = out.join(format!("{n}.png"));
-                std::fs::write(&file, app::shot::encode_png(1280, 720, &rgba)).map_err(|e| format!("{}: {e}", file.display()))?;
+                std::fs::write(&file, app::shot::encode_png(size.0, size.1, &rgba)).map_err(|e| format!("{}: {e}", file.display()))?;
                 println!("wrote {}", file.display());
             }
             return Ok(());
@@ -64,7 +68,7 @@ mod native {
             return pollster::block_on(state_shot(&args, &path));
         }
         if !args.flag("replay") && args.value("game-shot").is_none() {
-            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--wheel-script] [--inputs=file] [--spikes] [--fullscreen] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] | --game-shot=<tick>,... [--rec=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--drive=lock_brake] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped|crash-front|crash-corner|crash-side|crash-rear] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir] | --state=state.json [--out=dir] [--size=WxH]".into());
+            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--wheel-script] [--inputs=file] [--spikes] [--fullscreen] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] | --game-shot=<tick>,... [--rec=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--drive=lock_brake] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped|crash-front|crash-corner|crash-side|crash-rear] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir] [--size=WxH] | --state=state.json [--out=dir] [--size=WxH]".into());
         }
         pollster::block_on(drive(&args))
     }

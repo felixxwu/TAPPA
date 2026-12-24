@@ -345,8 +345,8 @@ through `ui::DrawList`. The whole map shows from the start.
 
 ## UI shots
 
-- `viewer --ui-shot=<name|all> [--out=<dir>] [--software]` (`crates/app/src/ui_shot.rs`,
-  `names()`) renders the real page builders and HUD headlessly at 1280x720 over a flat
+- `viewer --ui-shot=<name|all> [--out=<dir>] [--size=WxH] [--software]` (`crates/app/src/ui_shot.rs`,
+  `names()`) renders the real page builders and HUD headlessly at 1280x720 (or `--size`: 400x720 is a narrow window, 1200x540 a wide phone) over a flat
   colour, through `Present` so the bloom shows; `hud_states` poses the dials (`paint_hud`). A name not in `names()` is an error that
   lists the valid ones (`names_for`, tested in `crates/app/tests/ui_shot.rs`).
 - Card icons: `ui::Kind::Icon`, packed under the glyph atlas by `FontMetrics::add_icon`

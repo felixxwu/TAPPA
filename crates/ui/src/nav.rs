@@ -1,6 +1,7 @@
 //! Keyboard and gamepad navigation of a flat page: focus order, back, sliders, modals, scroll follow.
 
 use crate::layout::{Focus, Kind, NodeId, Tree};
+use crate::theme;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
@@ -139,6 +140,7 @@ impl Nav {
                         tree.dirty_layout |= tree.reveal(to);
                         Outcome::Moved(to)
                     }
+                    None if scroll_unselectable(tree, root, action) => Outcome::Moved(f),
                     None => Outcome::Ignored,
                 }
             }
@@ -189,6 +191,29 @@ fn stacked_step(tree: &Tree, rows: &[Vec<NodeId>], from: NodeId, action: Action)
     let (to, from) = (step(rows, from, sideways)?, tree.n(from).rect);
     let r = tree.n(to).rect;
     (r.y >= from.bottom() || r.bottom() <= from.y).then_some(to)
+}
+
+fn scroll_unselectable(tree: &mut Tree, root: NodeId, action: Action) -> bool {
+    let by = (theme::MENU_ROW_H + theme::GAP_TIGHT) as f32 * if action == Action::Up { -1.0 } else { 1.0 };
+    if !matches!(action, Action::Up | Action::Down) {
+        return false;
+    }
+    for s in tree.descendants(root) {
+        let Kind::Scroll { scroll_y, .. } = tree.n(s).kind else { continue };
+        if tree.descendants(s).into_iter().any(|i| is_focusable(tree, i)) {
+            continue;
+        }
+        let content = tree.n(s).children.iter().map(|&k| tree.n(k).rect.h).fold(0.0, f32::max);
+        let to = (scroll_y + by).clamp(0.0, (content - tree.n(s).rect.h).max(0.0));
+        if to != scroll_y {
+            if let Kind::Scroll { scroll_y, .. } = &mut tree.m(s).kind {
+                *scroll_y = to;
+            }
+            tree.dirty_layout = true;
+            return true;
+        }
+    }
+    false
 }
 
 pub fn is_focusable(tree: &Tree, id: NodeId) -> bool {

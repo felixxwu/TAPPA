@@ -1,8 +1,8 @@
 //! The modal popup (`ConfirmSpec`): a title, a body, and a row of buttons; one at a time, Back picks the back action.
 
-use super::common::Page;
+use super::common::{wrapped, Page};
 use crate::world_systems::run::compare::Stat;
-use ui::layout::Kind;
+use ui::layout::{Align, Kind};
 use ui::nav::{Nav, Opts};
 use ui::theme::{self, Role};
 use ui::{NodeId, Tree};
@@ -39,6 +39,8 @@ pub struct ConfirmSpec {
 pub const PANEL_WIDTH: f32 = 632.0;
 const POPUP_PAD: f32 = 24.0;
 const VALUE_W: f32 = 110.0;
+const VALUE_MIN_W: f32 = 60.0;
+const NAME_W: f32 = 322.0;
 
 pub fn open(tree: &mut Tree, spec: &ConfirmSpec, allow_stack: bool) -> Option<Page> {
     if !allow_stack && tree.modal_open().is_some() {
@@ -61,7 +63,8 @@ pub fn build(tree: &mut Tree, spec: &ConfirmSpec) -> Page {
     let v = tree.add(Some(panel), Kind::VBox { sep: theme::GAP as f32 });
     tree.m(v).min[0] = PANEL_WIDTH;
     tree.m(v).shrink_w = true;
-    tree.title(v, &spec.title);
+    let title = tree.title(v, &spec.title);
+    wrapped(tree, title);
     if !spec.body.is_empty() {
         let body = tree.label(v, &spec.body, Role::Ink);
         if let Kind::Label { wrap, center, .. } = &mut tree.m(body).kind {
@@ -75,9 +78,11 @@ pub fn build(tree: &mut Tree, spec: &ConfirmSpec) -> Page {
             let line = tree.add(Some(table), Kind::HBox { sep: theme::GAP as f32 });
             let left = tree.add(Some(line), Kind::Flow { sep: 0.0, dots: true, clear_corner: false });
             tree.m(left).h_expand = true;
-            tree.label(left, &s.name, Role::Muted);
+            tree.m(left).ratio = NAME_W;
+            let name = tree.label(left, &s.name, Role::Muted);
+            wrapped(tree, name);
             let before = tree.label(line, &s.before, if s.before.starts_with("PI ") { Role::Accent } else { Role::Ink });
-            tree.m(before).min[0] = VALUE_W;
+            value_column(tree, before);
             let role = match s.better {
                 Some(true) => Role::Green,
                 Some(false) => Role::Red,
@@ -86,7 +91,7 @@ pub fn build(tree: &mut Tree, spec: &ConfirmSpec) -> Page {
             let arrow = tree.add(Some(line), Kind::Chevron);
             tree.m(arrow).color = theme::role_color(if s.better.is_some() { role } else { Role::Muted });
             let after = tree.label(line, &s.after, role);
-            tree.m(after).min[0] = VALUE_W;
+            value_column(tree, after);
         }
     }
     let row = tree.add(Some(v), Kind::HBox { sep: theme::GAP as f32 });
@@ -113,6 +118,12 @@ pub fn build(tree: &mut Tree, spec: &ConfirmSpec) -> Page {
     tree.modals.push(root);
     Nav::attach(tree, root, Opts { first, has_back: true, order: vec![buttons], no_grab: false });
     page
+}
+
+fn value_column(tree: &mut Tree, value: NodeId) {
+    wrapped(tree, value);
+    let n = tree.m(value);
+    (n.min[0], n.h_expand, n.ratio, n.v_align) = (VALUE_MIN_W, true, VALUE_W, Align::Center);
 }
 
 pub fn dismiss(tree: &mut Tree, page: &Page) {

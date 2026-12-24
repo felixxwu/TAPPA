@@ -645,7 +645,7 @@ impl Shell {
     }
 
     pub fn fullscreen_button_hit(&self, p: [f32; 2]) -> bool {
-        self.photo.is_none() && self.loading.is_none() && self.menus.model.can_fullscreen && fullscreen_rect(self.menus.is_open() || self.live.as_ref().is_some_and(|l| l.page.open), self.safe_size()).contains(self.hud_logical(p))
+        self.photo.is_none() && self.loading.is_none() && self.menus.model.can_fullscreen && !self.menus.popup_up() && fullscreen_rect(self.menus.is_open() || self.live.as_ref().is_some_and(|l| l.page.open), self.safe_size()).contains(self.hud_logical(p))
     }
 
     pub fn pedal_click(&self, p: [f32; 2]) -> bool {
@@ -718,13 +718,13 @@ impl Shell {
                 shift_quads(&mut self.list.quads[from..], start);
             }
             self.menus.update();
-            for root in self.menus.roots() {
+            for (layer, root) in self.menus.roots().into_iter().enumerate() {
                 self.menus.tree.layout(root, area, &self.font);
                 self.menus.tree.bleed_backdrops(root, Rect::new(0.0, 0.0, screen[0], screen[1]));
                 paint(&self.menus.tree, root, &self.font, &mut self.list);
-            }
-            if let (Some(g), None, false, true) = (game, &self.photo, self.menus.replay_up(), self.menus.is_open()) {
-                self.paint_menu_corner(g, safe, start);
+                if let (0, Some(g), None, false, true) = (layer, game, &self.photo, self.menus.replay_up(), self.menus.is_open()) {
+                    self.paint_menu_corner(g, safe, start);
+                }
             }
             if let Some((page, field)) = self.menus.painted() {
                 self.painted_t = if self.painted == page.id { self.painted_t + dt } else { 0.0 };
@@ -871,6 +871,25 @@ mod tests {
         let gpu = assets::testing::or_skip(pollster::block_on(Gpu::new(false)))?;
         let shell = Shell::with_font(&gpu, font);
         Some((gpu, shell))
+    }
+
+    #[test]
+    fn a_popup_lies_over_the_money_and_fullscreen_boxes_and_keeps_taps_from_them() {
+        let Some((gpu, mut shell)) = shell() else { return };
+        let game = game();
+        shell.menus.model.can_fullscreen = true;
+        shell.menus.open();
+        shell.prepare(&gpu, Some(&game), (400, 720), 0.0, 0.0);
+        let corner = chrome::menu_corner(shell.safe_size());
+        shell.set_window((400, 720));
+        assert!(shell.fullscreen_button_hit(corner.center()));
+        shell.menus.show_notice("Not yet");
+        shell.prepare(&gpu, Some(&game), (400, 720), 0.0, 0.0);
+        let last = |want: &dyn Fn(&Quad) -> bool| shell.list.quads.iter().rposition(|q| want(q)).unwrap();
+        let button = last(&|q| q.rect[0] == corner.x && q.rect[1] == corner.y);
+        let dim = last(&|q| q.color == ui::theme::MODAL_DIM);
+        assert!(button < dim, "the box is quad {button}, the popup's dimming quad {dim}");
+        assert!(!shell.fullscreen_button_hit(corner.center()));
     }
 
     pub(super) fn game() -> Game {

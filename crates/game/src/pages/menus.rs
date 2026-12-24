@@ -17,7 +17,7 @@ use crate::fitting::TUNE_AXES;
 use super::wreck;
 use ui::layout::{Kind, NodeId, Rect};
 use ui::nav::{self, Action, Nav};
-use ui::Tree;
+use ui::{theme, Tree};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
@@ -241,7 +241,11 @@ impl Menus {
         self.note_card();
         let Some(root) = self.top().map(|p| p.root) else { return vec![] };
         let Some(n) = Nav::of(&self.tree, root) else { return vec![] };
+        let was_on_card = self.on_card();
         let out = Nav::handle(&mut self.tree, n, a);
+        if let Some(page) = self.page.as_ref().filter(|_| !was_on_card && self.on_card()) {
+            page.select_card(&mut self.tree, self.last_card);
+        }
         let intent = self.top().map_or(Intent::None, |p| p.intent(out));
         if matches!(out, nav::Outcome::Moved(_)) {
             if let Some(page) = &self.page {
@@ -264,6 +268,10 @@ impl Menus {
         };
         let key = page.keys.iter().find(|(n, _)| *n == f).map(|(_, k)| format!("{k}:{way}"))?;
         Some(self.page_key(&key))
+    }
+
+    fn on_card(&self) -> bool {
+        self.page.as_ref().is_some_and(|p| p.selected_card(&self.tree).is_some())
     }
 
     fn note_card(&mut self) {
@@ -619,6 +627,10 @@ impl Menus {
         let page = self.run_page.as_ref().filter(|p| self.run_up() && p.painted())?;
         let area = self.page.as_ref()?.area?;
         Some((page, self.tree.n(area).rect))
+    }
+
+    pub fn popup_up(&self) -> bool {
+        self.popup.is_some()
     }
 
     pub fn replay_up(&self) -> bool {
@@ -1023,7 +1035,8 @@ impl Menus {
         let root = self.top()?.root;
         let t = &self.tree;
         let clipped = |i: NodeId| t.ancestors(i).any(|a| matches!(t.n(a).kind, Kind::Scroll { .. }) && !t.n(a).rect.contains(p));
-        t.descendants(root).into_iter().rev().find(|&i| nav::is_focusable(t, i) && t.on_screen(i) && t.n(i).rect.contains(p) && !clipped(i))
+        let touched = |reach: &dyn Fn(Rect) -> Rect| t.descendants(root).into_iter().rev().find(|&i| nav::is_focusable(t, i) && t.on_screen(i) && reach(t.n(i).rect).contains(p) && !clipped(i));
+        touched(&|r| r).or_else(|| touched(&row_high))
     }
 
     pub fn pointer_down(&mut self, p: [f32; 2]) -> Vec<Effect> {
@@ -1165,4 +1178,9 @@ impl Menus {
     pub fn roots(&self) -> Vec<NodeId> {
         self.page.iter().map(|p| p.root).chain(self.popup.iter().map(|p| p.0.root)).collect()
     }
+}
+
+fn row_high(r: Rect) -> Rect {
+    let h = r.h.max(theme::MENU_ROW_H as f32);
+    Rect { y: r.y - (h - r.h) * 0.5, h, ..r }
 }

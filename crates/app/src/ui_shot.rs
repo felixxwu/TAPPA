@@ -19,7 +19,7 @@ use ui::nav::Nav;
 use ui::{paint, DrawList, Rect, Tree};
 
 pub const BACKGROUND: [u8; 3] = [64, 77, 89];
-const FRAME: [f32; 2] = [1280.0, 720.0];
+pub const FRAME: (u32, u32) = (1280, 720);
 const HUD_GAP: f32 = 18.0;
 
 const PAGES: [&str; 46] = [
@@ -106,7 +106,7 @@ fn hud_spec() -> HudSpec {
     spec
 }
 
-fn paint_hud(redline: f32, st: &HudState, font: &ui::FontMetrics, list: &mut DrawList) {
+fn paint_hud(frame: [f32; 2], redline: f32, st: &HudState, font: &ui::FontMetrics, list: &mut DrawList) {
     let mut hud = Hud::default();
     let damage = Damage { hp: st.hp, max_hp: 1.0, impact_loss_total: 0.0, thermal: st.temp.is_some(), cooling_broken: st.cooling_broken, temp_fraction: st.temp.unwrap_or(0.0), overheating: st.overheating };
     hud.update_damage(Some(damage), true, config::Config::defaults().f64("hud_low_hp_warn_frac") as f32, 0.0);
@@ -122,7 +122,7 @@ fn paint_hud(redline: f32, st: &HudState, font: &ui::FontMetrics, list: &mut Dra
         ..hud.dial
     };
     hud.impact_flash = st.flash;
-    hud.paint_flash(FRAME, list);
+    hud.paint_flash(frame, list);
     let mut banner = Banner::default();
     if let Some([title, sub]) = &st.banner {
         banner.show(title, sub);
@@ -133,9 +133,9 @@ fn paint_hud(redline: f32, st: &HudState, font: &ui::FontMetrics, list: &mut Dra
         TopText::Warning(t) => TopItem::Warning(t),
     });
     let items: Vec<TopItem> = st.gap.map(TopItem::Gap).into_iter().chain(labels).collect();
-    let top = live::paint_top_stack(FRAME, live::top_label_start(st.mirror_bottom), &items, font, list);
-    banner.paint(FRAME, top, font, list);
-    hud.paint_dial(dial::home_rect(FRAME, HUD_GAP), font, 0.0, list);
+    let top = live::paint_top_stack(frame, live::top_label_start(st.mirror_bottom), &items, font, list);
+    banner.paint(frame, top, font, list);
+    hud.paint_dial(dial::home_rect(frame, HUD_GAP), font, 0.0, list);
 }
 
 fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
@@ -258,7 +258,7 @@ struct MinimapShot {
     left_m: Option<f32>,
 }
 
-async fn spawn_minimap(levels: &str, at_teleport: bool, with_route: bool) -> Result<MinimapShot, String> {
+async fn spawn_minimap(screen: [f32; 2], levels: &str, at_teleport: bool, with_route: bool) -> Result<MinimapShot, String> {
     let (data, json) = level_map_data(levels).await?;
     let node = |i: usize| [json["roads"][31][i]["x"].as_f64().unwrap_or(0.0) as f32, json["roads"][31][i]["z"].as_f64().unwrap_or(0.0) as f32];
     let (mut pos, to) = (node(4), node(3));
@@ -271,7 +271,7 @@ async fn spawn_minimap(levels: &str, at_teleport: bool, with_route: bool) -> Res
         fwd = [h.sin(), -h.cos()];
     }
     let cfg = MinimapCfg::default();
-    let d = minimap::home_rect(FRAME, cfg.size_frac, HUD_GAP)[2] as usize;
+    let d = minimap::home_rect(screen, cfg.size_frac, HUD_GAP)[2] as usize;
     let frame = Minimap::default().refresh(&cfg, pos, fwd, false);
     let route: Vec<[f32; 2]> = if with_route { (0..=4).rev().map(node).collect() } else { vec![] };
     let pic = minimap_paint::paint_picture(&data, &cfg, &frame, pos, d as f32, &route);
@@ -279,36 +279,42 @@ async fn spawn_minimap(levels: &str, at_teleport: bool, with_route: bool) -> Res
     Ok(MinimapShot { rgba: Lens::new(&cfg, d).warp(&pic, &cfg, &frame, [0.0, -1.0], None), side: d, left_m })
 }
 
-pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result<Vec<u8>, String> {
+fn paint_corner(frame: [f32; 2], lobby: Option<(&str, usize)>, font: &ui::FontMetrics, list: &mut DrawList) {
+    chrome::paint_fullscreen_button(chrome::menu_corner(frame), list);
+    chrome::paint_money(frame, MONEY, lobby, font, list);
+}
+
+pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (u32, u32)) -> Result<Vec<u8>, String> {
+    let frame = [w as f32, h as f32];
     let font = crate::shell::load_font(assets).await?;
     let mut list = DrawList::default();
     list.time = 1.2;
     let mut tree = Tree::new();
-    tree.corner = [150.0, chrome::menu_corner(FRAME).bottom()];
+    tree.corner = [150.0, chrome::menu_corner(frame).bottom()];
     let mut minimap = None;
     let mut preview_strip: Option<render::CarPreview> = None;
     if name.starts_with("hud") {
         let spec = hud_spec();
         let st = spec.states.get(name).ok_or_else(|| format!("--ui-shot={name} has no HUD state"))?;
-        paint_hud(spec.redline, st, &font, &mut list);
+        paint_hud(frame, spec.redline, st, &font, &mut list);
         if name == "hud_yaw" {
             let y = physics::car::YawReadout { wants: 9_000.0, requested: 6_500.0, tyres: 4_200.0, assist: -1_100.0, scale: 12_000.0 };
-            chrome::paint_yaw(FRAME, 0.0, &y, &font, &mut list);
+            chrome::paint_yaw(frame, 0.0, &y, &font, &mut list);
             let tyre = |grip_n, slip_peak, slip: f64| Some(chrome::TyreCurve { slip_peak, slide_ratio: 0.72, fall_span: 1.5, grip_n, slip, slip_angle_rad: slip.min(0.9).asin() });
             let tyres = [tyre(2600.0, 0.13, 0.06), tyre(5200.0, 0.16, 0.155), tyre(2000.0, 0.14, 0.34), None];
             chrome::paint_tyre_curves([8.0, 130.0], 8000.0, &tyres, &font, &mut list);
         }
-        let shot = spawn_minimap(levels, false, st.route).await?;
-        chrome::paint_pause_button(FRAME, &mut list);
-        chrome::paint_minimap(FRAME, &mut list);
+        let shot = spawn_minimap(frame, levels, false, st.route).await?;
+        chrome::paint_pause_button(frame, &mut list);
+        chrome::paint_minimap(frame, &mut list);
         if let Some(left) = shot.left_m {
-            chrome::paint_minimap_readout(FRAME, 0.0, &chrome::distance_text(left), ui::theme::INK, &font, &mut list);
+            chrome::paint_minimap_readout(frame, 0.0, &chrome::distance_text(left), ui::theme::INK, &font, &mut list);
         }
         minimap = Some(shot);
     } else if name.starts_with("touch") {
         let mut touch = game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults()));
         touch.active = true;
-        touch.configure(if name == "touch_slider" { game::touch::SCHEME_SLIDER_GAS_BRAKE } else { game::touch::SCHEME_BUTTONS_GAS_BRAKE }, FRAME, true, game::touch::Params::from_config(&config::Config::defaults()));
+        touch.configure(if name == "touch_slider" { game::touch::SCHEME_SLIDER_GAS_BRAKE } else { game::touch::SCHEME_BUTTONS_GAS_BRAKE }, frame, true, game::touch::Params::from_config(&config::Config::defaults()));
         if let Some(gas) = touch.layout().rect(game::touch::Region::Gas) {
             touch.press(1, gas.center());
         }
@@ -319,16 +325,16 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
         let mut hud = live::LiveHud::with_data(data);
         let at = |key: &str| json["teleports"][0][key].as_f64().unwrap_or(0.0) as f32;
         let car = [at("x"), at("z")];
-        hud.open_at(car, FRAME);
-        hud.paint_map((car, [0.0, -1.0]), FRAME, &font, &mut list);
-        chrome::paint_fullscreen_button(chrome::menu_corner(FRAME), &mut list);
+        hud.open_at(car, frame);
+        hud.paint_map((car, [0.0, -1.0]), frame, &font, &mut list);
+        chrome::paint_fullscreen_button(chrome::menu_corner(frame), &mut list);
         minimap = hud.image.take().map(|(rgba, side)| MinimapShot { rgba, side: side as usize, left_m: None });
     } else {
         if name == "wreck" {
             let d = Dial { rpm: 1000.0, scale_rpm: 8000.0, redline_rpm: 7000.0, gear_text: "1".into(), hp: 1.0, hp_color: gauge_color(HP_HUE_FULL), abs: Some(true), ..Dial::default() };
-            minimap = Some(spawn_minimap(levels, true, false).await?);
-            chrome::paint_minimap(FRAME, &mut list);
-            let r = dial::home_rect(FRAME, HUD_GAP);
+            minimap = Some(spawn_minimap(frame, levels, true, false).await?);
+            chrome::paint_minimap(frame, &mut list);
+            let r = dial::home_rect(frame, HUD_GAP);
             d.paint([r[0], r[1]], r[2], &font, 0.0, &mut list);
         }
         let page = page_for(name, &mut tree).ok_or_else(|| format!("--ui-shot={name} has no page builder"))?;
@@ -336,7 +342,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             Nav::update(&mut tree, n);
         }
         for _ in 0..2 {
-            tree.layout(page.root, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font);
+            tree.layout(page.root, Rect::new(0.0, 0.0, frame[0], frame[1]), &font);
         }
         let cars: Vec<String> = match name {
             "gift" => vec![sample_gift().car],
@@ -354,26 +360,28 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             list.preview_ready = strip.ids();
             preview_strip = Some(strip);
         }
+        let money_under_popup = name == "draft_confirm";
+        if money_under_popup {
+            paint_corner(frame, None, &font, &mut list);
+        }
         paint(&tree, page.root, &font, &mut list);
         if let (Some((p, t)), Some(area)) = (painted_sample(name), page.area) {
             p.paint(t, tree.n(area).rect, &font, &mut list);
         }
         if name == "confirm" {
             let c = game::pages::confirm::build(&mut tree, &game::pages::confirm::wipe_progress(game::pages::settings::RESET_WARNING));
-            tree.layout(c.root, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font);
+            tree.layout(c.root, Rect::new(0.0, 0.0, frame[0], frame[1]), &font);
             if let Some(n) = Nav::of(&tree, c.root) {
                 Nav::update(&mut tree, n);
             }
-            tree.layout(c.root, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font);
+            tree.layout(c.root, Rect::new(0.0, 0.0, frame[0], frame[1]), &font);
             list.quads.clear();
             paint(&tree, page.root, &font, &mut list);
-            chrome::paint_fullscreen_button(chrome::menu_corner(FRAME), &mut list);
-            chrome::paint_money(FRAME, MONEY, None, &font, &mut list);
+            paint_corner(frame, None, &font, &mut list);
             paint(&tree, c.root, &font, &mut list);
         }
-        if has_money(name) && name != "confirm" {
-            chrome::paint_fullscreen_button(chrome::menu_corner(FRAME), &mut list);
-            chrome::paint_money(FRAME, MONEY, (name == "main_in_lobby").then_some(LOBBY), &font, &mut list);
+        if has_money(name) && name != "confirm" && !money_under_popup {
+            paint_corner(frame, (name == "main_in_lobby").then_some(LOBBY), &font, &mut list);
         }
         if let Some(strip) = preview_strip.as_mut() {
             let c = config::Config::defaults();
@@ -382,7 +390,6 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             gpu.queue.submit([enc.finish()]);
         }
     }
-    let (w, h) = (FRAME[0] as u32, FRAME[1] as u32);
     let a = &font.atlas;
     let mut pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
     if let Some(m) = &minimap {
@@ -391,7 +398,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
     if let Some(strip) = &preview_strip {
         pass.set_preview(&gpu.device, strip.view());
     }
-    pass.prepare(&gpu.device, &gpu.queue, &list.quads, FRAME);
+    pass.prepare(&gpu.device, &gpu.queue, &list.quads, frame);
     let (scene, target) = (TextureTarget::new(&gpu.device, (w, h)), TextureTarget::new(&gpu.device, (w, h)));
     let present = render::present::Present::new(&gpu.device, scene.view(), (w, h), wgpu::TextureFormat::Rgba8Unorm);
     let mut enc = gpu.device.create_command_encoder(&Default::default());

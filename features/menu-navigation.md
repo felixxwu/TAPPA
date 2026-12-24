@@ -56,6 +56,9 @@ Each page is a `ui::Tree` subtree. After building it, the page calls
    and disabled rows next to it that the cursor cannot rest on. A page that opens with
    its cursor further down opens scrolled to it (`Tree::reveal_due`).
 
+6. **Lists with nothing to select** (the stage results): when up or down has nowhere to go, it scrolls such a list
+   by a row, and the cursor stays on the button below it (`scroll_unselectable`).
+
 `Nav::handle(tree, nav, action)` returns an `Outcome` (`Moved`, `Activated`, `Adjusted`,
 `StartedTyping`, `StoppedTyping`, `Back`, `Ignored`); the host turns it into an intent.
 **On a slider** left/right adjust the value by its step instead of moving focus. A page
@@ -64,7 +67,8 @@ that is not on screen, or is behind an open modal (`input_blocked`, see
 
 **Card pages** (`common::card_page`, see [card-carousel.md](card-carousel.md)) put all
 cards in one order row, so left/right move between cards and the carousel follows the
-focused card (`Page::sync_carousel`); down leaves the row for the bottom bar.
+focused card (`Page::sync_carousel`); down leaves the row for the bottom bar, and up goes back to the card it left
+(`Menus::press`).
 
 **Keys that aren't plain focus moves** are handled by `Menus::press` before `Nav`:
 `Menus::step_press` turns left/right on a `Row::Step` list row into `<key>:-` / `<key>:+`
@@ -97,7 +101,8 @@ step rebuilds the page. Closing the menu drops whatever was held (`Menus::releas
 scrolls without pressing. `Shell::logical` maps window pixels to UI pixels per axis
 (the 3D target can be narrower than the window, so x and y scales differ). `Menus::hit`
 only searches the topmost page (the popup if one is up) and skips nodes hidden by a
-`Layer` (`Tree::on_screen`) or scrolled out of their `Scroll`. `Menus::wheel` scrolls the list in
+`Layer` (`Tree::on_screen`) or scrolled out of their `Scroll`. Anything lower than a menu row (the bottom bar's buttons, sliders)
+takes touches over a full row's height (`row_high`). `Menus::wheel` scrolls the list in
 proportion to the wheel or touchpad movement, so a slow two-finger swipe moves it slowly.
 
 On the drive screen the pause button (top right, `crates/game/src/hud/chrome.rs`

@@ -114,7 +114,7 @@ only the darkening. The cost on a phone has not been measured.
 `pages::common::frame` builds every menu page, so they all have the same parts:
 
 - **Top bar** (`TOP_BAR_H`): the title on the left with short notes after it. The money and fullscreen boxes sit centred
-  in it on the right (`hud::chrome::menu_corner`); the notes keep clear of them (`Tree::corner`).
+  in it on the right (`hud::chrome::menu_corner`), under any popup, which also blocks them; the notes keep clear of them (`Tree::corner`).
 - **Strip** (`Kind::Strip`, `STRIP_H`): the run's stages as numbered blocks, on the screens between stages.
 - **Content** in tagged panels (`tagged_panel`) or rows (`Rows`, `scroll_list`).
 - **Bottom bar** (`BOTTOM_BAR_H`): `< Back` and anything else that leaves on the left, the way on at the far right.

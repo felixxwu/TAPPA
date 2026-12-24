@@ -52,6 +52,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `attach`: Makes `root`'s buttons, sliders and fields focusable (unless `skip_nav`), turns on scroll follow, and queues the opening grab. Attaching twice to one root reconfigures the same nav.
 - `update`: Once per frame: carries out the opening grab, and re-grabs when the page is shown again.
 - `adjust`: Left/right on a slider change its value (one step, or a twentieth of its range) instead of moving the cursor.
+- `scroll_unselectable`: Lets a keyboard or pad read a list of plain rows that is longer than the screen.
 - `focus_grab`: Gives `id` the cursor if it is in the control chain and can take focus, and has the next layout scroll it into view. A hidden layer above it does not stop this.
 - `input_blocked`: Should `node` ignore menu input right now: a modal is up and `node` is outside it, or the player is typing. A node inside the open modal is never blocked by it, so the modal keeps its own Back and cursor.
 - `check_navigable`: Every focusable widget under `root` can be reached from the opening cursor with direction presses alone, and a page with a Back handler reports it. Returns what is wrong, empty when the page is navigable.

@@ -613,7 +613,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `show_save_failing`: Shows the warning that progress is not being saved, unless no menu is open or another popup is up. `account::drive` asks every frame until the player has read it (`save_warning_read`), because starting a run both saves and changes the screen, which closes a popup raised in that frame.
 - `show_wipe_failed`: Shows the failure notice; false (nothing shown) when another popup is already up: popups don't stack.
 - `busy_text`: Headline and detail for the cover: the wipe has its own words, other cloud calls a generic one.
-- `hit`: The widget under `p` (logical pixels) that can take the cursor, topmost first.
+- `hit`: The widget under `p` (logical pixels) that can take the cursor, topmost first; if none is, one whose row-high touch area holds `p`.
 - `pointer_down`: A press: starts a card drag on a card page (unless it lands on a button outside the cards, like Back), else puts the cursor on the widget under `p` (a slider also jumps to `p`).
 - `wheel`: Scrolls the page's list by mouse wheel notches (positive is down); a touchpad sends many small fractions of one.
 - `pointer_up`: A release: ends a card drag (snapping to a card), presses the card or button that was tapped.
