@@ -1600,6 +1600,25 @@ fn every_car_is_geared_to_reach_the_redline_at_its_top_speed_however_it_is_upgra
 }
 
 #[test]
+fn a_part_that_leaves_the_gearing_alone_does_not_promise_a_speed_past_the_rev_limiter() {
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    g.catalogue.parts = config::Value::from_json(&json!({"boosts": [
+        {"id": "streamline", "label": "S", "system": "drag", "step": "run_drag_level_step"},
+        {"id": "nitrous", "label": "N", "system": "nitrous", "max": 4}
+    ]}));
+    for (key, v) in [("run_drag_level_step", 0.5), ("run_nitrous_gain", 0.5), ("run_nitrous_level_tank_s", 30.0), ("run_sim_nitrous_full_s", 30.0)] {
+        g.config.set_num(key, v).unwrap();
+    }
+    let stock = game::fitting::record(&car, &[]);
+    for part in ["streamline", "nitrous"] {
+        let sheet = game::world_systems::run::compare::sheet(&g, &stock, &game::fitting::with_part(&stock, part, 2));
+        let top = sheet.iter().find(|s| s.name == "Top speed").unwrap();
+        assert_eq!((&top.after, top.better), (&top.before, None), "{part}");
+    }
+}
+
+#[test]
 fn a_one_step_upgrade_goes_straight_to_max_and_is_never_offered_again() {
     let Some(mut g) = game() else { return };
     let car = first_car(&g);

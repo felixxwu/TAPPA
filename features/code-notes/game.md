@@ -211,6 +211,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `crank_nm`: What the engine puts into the clutch flat out at `rpm`: its torque curve and boost, less its own friction.
 - `top_speed_mps`: The fastest the car can still be pulling at its redline: that power against drag and rolling resistance.
 - `top_speed_mps`: Just under the redline, where the torque curve cuts off.
+- `limiter_mps`: The road speed at which top gear meets the redline.
 - `gear_for_top_speed`: Sets the final drive so top gear reaches the redline at the car's top speed, whatever has been done to the engine. Streamlining (`drag_mult`, the share of drag it leaves) is left out, so it never lengthens the gears it should be helping.
 - `streamlined`: The share of drag the Streamlining upgrade leaves on this car (1 without it).
 - `drag_left`: The share of drag Streamlining leaves after `steps` picks: each takes its `step` share of what is left, so drag never reaches zero.

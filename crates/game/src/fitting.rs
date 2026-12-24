@@ -491,6 +491,11 @@ pub fn top_speed_mps(cfg: &Config) -> f64 {
     lo
 }
 
+pub fn limiter_mps(cfg: &Config) -> f64 {
+    let Some(top_gear) = cfg.get("gear_ratios").and_then(C::as_list).and_then(|g| g.last()).and_then(C::as_f64) else { return f64::INFINITY };
+    cfg.f64("redline_rpm") * RPM_TO_RAD_S / (top_gear * cfg.f64("final_drive")) * cfg.f64("wheel_radius")
+}
+
 fn gear_for_top_speed(cfg: &mut Config, drag_mult: f64) {
     let Some(top_gear) = cfg.get("gear_ratios").and_then(C::as_list).and_then(|g| g.last()).and_then(C::as_f64) else { return };
     let mut geared = cfg.clone();

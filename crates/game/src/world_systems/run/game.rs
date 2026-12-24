@@ -229,7 +229,7 @@ pub fn sim_fielded(c: &config::Config, cfg: &config::Config) -> super::target::C
             _ => 1.0 - cfg.f64("weight_front") + WEIGHT_TRANSFER,
         }
         .clamp(0.3, 1.0),
-        top_mps: fitting::top_speed_mps(cfg) * cfg.f64("gearing_headroom"),
+        top_mps: fitting::top_speed_mps(cfg).min(fitting::limiter_mps(cfg)),
         roll: cfg.f64("rolling_resistance"),
         pull: pull_table(c, cfg),
         shift_s: cfg.f64("shift_time"),
