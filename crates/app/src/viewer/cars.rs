@@ -392,7 +392,7 @@ mod tests {
             world.show_dents(&game);
             frames += 1;
             rebent += usize::from(world.shown_dents != before);
-            game.car.damage.heal(step);
+            game.car.damage.heal(step, &game.car.dcfg);
         }
         world.show_dents(&game);
         assert!(rebent > 10 && rebent * 4 < frames, "{rebent} of {frames} frames");

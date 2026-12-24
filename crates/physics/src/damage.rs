@@ -381,7 +381,7 @@ impl Damage {
         self.damper_wear = [0.0; 4];
     }
 
-    pub fn heal(&mut self, amount: f64) -> f64 {
+    pub fn heal(&mut self, amount: f64, cfg: &DamageConfig) -> f64 {
         let before = self.hp;
         let missing_before = self.max_hp - self.hp;
         self.hp = self.max_hp.min(self.hp + amount);
@@ -391,9 +391,7 @@ impl Damage {
                 *t *= keep;
             }
             self.dents.ease(keep as f32);
-            for m in self.mounts.iter_mut() {
-                *m = m.eased(keep as f32);
-            }
+            self.bend_wheels(cfg);
         }
         self.hp - before
     }
@@ -402,7 +400,7 @@ impl Damage {
         if dt <= 0.0 || cfg.damage_regen_hp_per_s <= 0.0 || self.gave_up {
             return 0.0;
         }
-        self.heal(cfg.damage_regen_hp_per_s * dt)
+        self.heal(cfg.damage_regen_hp_per_s * dt, cfg)
     }
 }
 
@@ -705,11 +703,25 @@ mod tests {
         d.wear_dampers(500.0, [1.0; 4], &DamageConfig::default());
         let worn = d.damper_wear;
         assert!(worn.iter().all(|w| *w > 0.0));
-        d.heal(250.0);
+        d.heal(250.0, &DamageConfig::default());
         assert_eq!(d.wheel_toe, [0.1; 4]);
         assert_eq!(d.damper_wear, worn.map(|w| w * 0.5));
-        d.heal(1000.0);
+        d.heal(1000.0, &DamageConfig::default());
         assert_eq!((d.hp, d.wheel_toe), (1000.0, [0.0; 4]));
+    }
+
+    #[test]
+    fn a_half_healed_wheel_stays_where_its_body_is_when_another_corner_is_knocked() {
+        let cfg = DamageConfig { damage_wheel_toe_max: 0.05, damage_wheel_move_max_m: 0.02, ..Default::default() };
+        let mut d = bodied();
+        d.register_deceleration(30.0, DT, Some(LEFT_WING), &cfg);
+        assert!((d.mounts[0].moved.length() - 0.02).abs() < 1e-6, "the crash bends the wheel to its limit");
+        d.heal((d.max_hp - d.hp) * 0.5, &cfg);
+        let healed = (d.wheel_toe[0], d.mounts[0]);
+        d.dent(Hit { at: Vec3::new(0.9, 0.0, 1.9), push: Vec3::new(-1.0, 0.0, 0.0) }, 1.0, &cfg);
+        assert_eq!((d.wheel_toe[0], d.mounts[0]), healed);
+        d.heal(d.max_hp, &cfg);
+        assert_eq!((d.wheel_toe, d.mounts, d.dents.any()), ([0.0; 4], [Mount::STRAIGHT; 4], false));
     }
 
     #[test]
@@ -1009,7 +1021,7 @@ mod tests {
         assert_eq!((d.gave_up, d.gave_up_count), (true, 1));
         d.apply_loss(1.0);
         assert_eq!((d.gave_up, d.gave_up_count), (true, 1));
-        d.heal(100.0);
+        d.heal(100.0, &DamageConfig::default());
         d.apply_loss(50.0);
         assert_eq!((d.gave_up, d.gave_up_count), (false, 1));
         d.apply_loss(50.0);
@@ -1061,7 +1073,7 @@ mod tests {
     fn healing_a_car_at_full_health_leaves_its_wheels_as_they_are() {
         let mut d = Damage::new(1);
         d.field(1000.0, 1000.0, &[0.1]);
-        assert_eq!(d.heal(10.0), 0.0);
+        assert_eq!(d.heal(10.0, &DamageConfig::default()), 0.0);
         assert_eq!(d.wheel_toe, [0.1, 0.0, 0.0, 0.0]);
     }
 }

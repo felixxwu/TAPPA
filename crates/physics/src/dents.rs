@@ -30,10 +30,6 @@ impl Mount {
     pub fn lean(&self) -> f32 {
         if self.down.x == 0.0 { 0.0 } else { libm::atan2f(-self.down.x, -self.down.y) }
     }
-
-    pub fn eased(&self, keep: f32) -> Mount {
-        Mount { moved: self.moved * keep, down: Mount::STRAIGHT.down.lerp(self.down, keep).normalized() }
-    }
 }
 
 impl Default for Mount {

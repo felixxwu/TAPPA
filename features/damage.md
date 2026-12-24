@@ -206,8 +206,9 @@ keeps driving at the worst misfire and rev cap.
 ## The self-heal trickle (`Damage::regen`)
 
 `regen` adds `damage_regen_hp_per_s × dt` (capped at `max_hp`) every tick, outside the
-reset suppression. `heal` scales the dents, each wheel's bend and damper wear by missing-HP-after over
-missing-HP-before, so they are straight exactly when HP is full. A given-up car doesn't heal.
+reset suppression. `heal` scales the dents and damper wear by missing-HP-after over
+missing-HP-before, then bends the wheels to the eased dents, so all are straight exactly when HP is full.
+A wheel bent to its limit starts to straighten once the body around it is back within that limit. A given-up car doesn't heal.
 The authored rate is 0, so this is a no-op unless retuned.
 
 ## HP is not a damage oracle

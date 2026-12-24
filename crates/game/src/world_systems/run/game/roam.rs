@@ -54,10 +54,9 @@ impl Game {
 
     pub(crate) fn roam_tick(&mut self) {
         let heal = self.config.f64("free_roam_heal_hp_per_s") * TICK_DT;
-        let cooling_fails_at = self.car.dcfg.cooling_failure_hp_fraction;
-        let d = &mut self.car.damage;
-        d.heal(heal);
-        if d.health_fraction() > cooling_fails_at {
+        let physics::car::Car { damage: d, dcfg, .. } = &mut self.car;
+        d.heal(heal, dcfg);
+        if d.health_fraction() > dcfg.cooling_failure_hp_fraction {
             d.cooling_broken = false;
         }
         let e = &mut self.car.drivetrain.engine;
