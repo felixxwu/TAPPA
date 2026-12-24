@@ -7,7 +7,6 @@
    "label": "Engine",
    "blurb": "More power.",
    "icon": "engine_swap",
-   "price": 15000,
    "system": "power",
    "step": "run_engine_level_step"
   },
@@ -19,7 +18,6 @@
    "shop_label": "Rally tyres",
    "shop_blurb": "Stickier rubber.",
    "icon": "tire",
-   "price": 12500,
    "system": "grip",
    "step": "run_tyre_level_step"
   },
@@ -31,7 +29,6 @@
    "shop_label": "Big brake kit",
    "shop_blurb": "Larger discs and calipers.",
    "icon": "brakes",
-   "price": 10000,
    "system": "brake",
    "step": "run_brake_level_step",
    "max": 2
@@ -44,7 +41,7 @@
    "shop_label": "Roll cage and armour",
    "shop_blurb": "The car never takes damage.",
    "icon": "shield",
-   "price": 25000,
+   "price_pi": 80,
    "system": "hp",
    "max": 2
   },
@@ -56,7 +53,6 @@
    "shop_label": "Strip-out kit",
    "shop_blurb": "Stripped interior, lighter car.",
    "icon": "lightweight",
-   "price": 12500,
    "system": "weight",
    "step": "run_weight_level_step"
   },
@@ -67,7 +63,6 @@
    "label": "Downforce",
    "blurb": "Grip at speed.",
    "icon": "aero",
-   "price": 15000,
    "system": "downforce",
    "step": "run_downforce_level_step"
   },
@@ -79,7 +74,6 @@
    "shop_label": "Sequential gearbox",
    "shop_blurb": "Near-instant gear changes and a limited-slip diff.",
    "icon": "gearbox",
-   "price": 12500,
    "system": "gearbox",
    "step": "run_gearbox_shift_s",
    "max": 2
@@ -92,7 +86,6 @@
    "shop_label": "Underbody tray",
    "shop_blurb": "Smooths airflow, less drag.",
    "icon": "streamline",
-   "price": 10000,
    "system": "drag",
    "step": "run_drag_level_step",
    "max": 2
@@ -102,7 +95,6 @@
    "category": "Engine",
    "label": "Turbo",
    "blurb": "Boost once it spools up.",
-   "price": 22500,
    "mass_kg": 25,
    "enable": "turbo_enabled",
    "levelled": {
@@ -123,7 +115,6 @@
    "category": "Engine",
    "label": "Supercharger",
    "blurb": "Boost with no lag.",
-   "price": 22500,
    "mass_kg": 30,
    "enable": "supercharger_enabled",
    "levelled": {
@@ -144,7 +135,6 @@
    "shop_label": "Nitrous bottle",
    "shop_blurb": "Hold for a burst of power, one tank a stage.",
    "icon": "nitrous",
-   "price": 15000,
    "system": "nitrous",
    "max": 4
   },
@@ -154,7 +144,6 @@
    "sold": false,
    "label": "Lightweight panels",
    "blurb": "Sheds weight.",
-   "price": 17500,
    "levelled": {
     "mass_saved": "run_boost_mass_saved"
    },
@@ -165,7 +154,6 @@
    "category": "Handling",
    "label": "Aero kit",
    "blurb": "Grip at high speed.",
-   "price": 12500,
    "mass_kg": 15,
    "levelled": {
     "downforce": "run_boost_downforce_n"
@@ -187,13 +175,11 @@
    "mass_kg": 0
   }
  ],
- "kit_price": 20000,
  "kit_category": "Transmission",
  "swap": {
   "category": "Engine",
   "label": "Engine swap",
   "blurb": "The engine and gearbox from another car you own.",
-  "icon": "engine_swap",
-  "price": 20000
+  "icon": "engine_swap"
  }
 }

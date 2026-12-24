@@ -785,9 +785,12 @@ run_boost_lightweight_hp_mult = 0.8
 run_boost_aero_drag_mult = 1.08
 # Bought parts a car can have fitted at once.
 run_part_slots = 3
-# A car's price (never below the floor) over the floor, to this power, scales its stage pay as an opponent and its part prices.
+# A car's price (never below the floor) over the floor, to this power, scales its stage pay as an opponent.
 run_price_floor = 3000.0
 run_pay_price_exponent = 0.7
+# A part costs this share of the car's price (never below the floor) for each PI point it adds to the stock car, counting at least `run_part_min_pi` points.
+run_part_price_per_pi = 0.04
+run_part_min_pi = 10.0
 # A rally's minimum PI is its opponent's stock PI minus this; any owned car at or above it can enter.
 run_entry_below = 135.0
 # Stage weather is drawn per run from this pool, easiest first: stage 1 gets the first, later stages lean harder, and the last `run_weather_hard_last` never get the first.

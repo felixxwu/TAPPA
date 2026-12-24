@@ -128,9 +128,8 @@ pub fn part_type(id: &str) -> &str {
     }
 }
 
-pub fn base_price(cat: &Catalogue, id: &str) -> f64 {
-    let row = if kit_mode(id).is_some() { cat.parts.get("kit_price") } else { boost(cat, id).and_then(|b| b.get("price")) };
-    row.and_then(C::as_f64).unwrap_or(0.0)
+pub fn price_pi(cat: &Catalogue, id: &str) -> Option<f64> {
+    boost(cat, id)?.get("price_pi")?.as_f64()
 }
 
 const CATEGORIES: [(&str, &str); 4] = [("Engine", "engine_swap"), ("Transmission", "gearbox"), ("Handling", "tire"), ("Body", "shield")];

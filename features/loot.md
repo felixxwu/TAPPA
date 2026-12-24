@@ -18,12 +18,12 @@ draft use parts is in [rally-runs.md](rally-runs.md); this page is the part math
 - **`boosts`**: one row per upgrade. A row with a `system` (engine `power`, tyres `grip`, brakes,
   `chassis` (`hp`), weight, downforce, gearbox, streamline (`drag`), nitrous) is a stock system every
   car has, levelled by draft cards (`fitting::systems`). A row without one is a bought part (turbo,
-  supercharger, aero kit; lightweight panels is no longer sold) with a `price`, `mass_kg`, and the config fields it
+  supercharger, aero kit; lightweight panels is no longer sold) with a `mass_kg`, and the config fields it
   changes: `levelled` (grows with the part's level by `run_part_level_step`), `set` (set once,
   when the part switches a feature on through `enable`) and `mult`. Its `follows` names the system
   it levels with. `max` caps a system's level.
 - **`kits`**: one drivetrain conversion per drive mode with its `mass_kg`; part id
-  `drivetrain:<mode>` (`fitting::kit_mode`, `AWD_KIT`), all priced at `kit_price`. A car is never
+  `drivetrain:<mode>` (`fitting::kit_mode`, `AWD_KIT`). A car is never
   sold a kit for its own layout (`fitting::shop_parts`).
 
 All kits are one part type (`fitting::part_type`), so a car holds at most one, and fitting another

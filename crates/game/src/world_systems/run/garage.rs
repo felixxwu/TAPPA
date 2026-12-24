@@ -53,7 +53,20 @@ impl Game {
     }
 
     pub fn part_price(&self, car: &str, part: &str) -> i64 {
-        (fitting::base_price(&self.catalogue, part) * self.price_scale(car) / 100.0).round() as i64 * 100
+        let value = (self.car_price(car) as f64).max(self.config.f64("run_price_floor"));
+        let points = fitting::price_pi(&self.catalogue, part).unwrap_or_else(|| self.stock_gain(car, part) as f64).max(self.config.f64("run_part_min_pi"));
+        (points * self.config.f64("run_part_price_per_pi") * value / 100.0).round() as i64 * 100
+    }
+
+    fn stock_gain(&self, car: &str, part: &str) -> i64 {
+        let score = |parts: &[(String, i64)]| self.perf_of(&fitting::record(car, parts));
+        let with = |id: String| score(&[(id, self.part_level(part))]);
+        let best = if part == fitting::SWAP {
+            self.catalogue_ids().iter().filter_map(|donor| with(fitting::swap_part(donor))).max()
+        } else {
+            with(part.to_string())
+        };
+        best.zip(score(&[])).map_or(0, |(new, stock)| new - stock)
     }
 
     pub fn has_free_slot(&self, car: &str, part: &str) -> bool {

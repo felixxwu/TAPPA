@@ -296,7 +296,12 @@ fn the_buy_confirmation_shows_how_the_part_changes_the_performance_index() {
 #[test]
 fn a_dearer_car_pays_more_to_beat_and_charges_more_for_parts() {
     let Some(mut g) = game() else { return };
-    g.catalogue.cars = ["cheap", "dear"].iter().zip([5_000, 500_000]).map(|(id, price)| config::Value::from_json(&json!({"id": id, "price": price}))).collect();
+    g.catalogue.cars = ["cheap", "dear"].iter().zip([5_000, 500_000]).map(|(id, price)| {
+        let config::Value::Map(mut car) = g.catalogue.cars[0].clone() else { panic!("a car is a map") };
+        car.retain(|(k, _)| k != "id" && k != "price");
+        car.extend([("id".into(), config::Value::Str(id.to_string())), ("price".into(), config::Value::Int(price))]);
+        config::Value::Map(car)
+    }).collect();
     let part = game::fitting::shop_parts(&g.catalogue, "cheap")[0].clone();
     assert!(g.price_scale("dear") > g.price_scale("cheap"));
     assert!(g.part_price("dear", &part) > g.part_price("cheap", &part));

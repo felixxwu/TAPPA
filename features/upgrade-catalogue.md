@@ -25,7 +25,7 @@ levels from those (`fitting::starting_taken`), so the draft can still raise it t
 ## `parts.json`
 
 - **`boosts`**: one row per part or upgrade, looked up by `id`. Shown with `label`, `blurb`, `icon` on draft cards; the garage, part confirm and sandbox use `shop_label` / `shop_blurb` when set (`fitting::shop_label`); `sold: false` keeps a row out of the garage and, for a plain part, out of free roam (`fitting::off_sale`), while the draft still offers a system, and a car that already bought it has it taken off and refunded at today's price when the save loads (`Game::refund_off_sale_parts`);
-  bought for `price`; `max` caps its level (default `run_level_max`).
+  prices are worked out from PI gain, or from `price_pi` where a row sets it ([rally-runs.md](rally-runs.md), Garage); `max` caps its level (default `run_level_max`).
   - A row with a **`system`** is a stock upgrade every car has (a draft card) and is also sold in
     the Garage at its first upgrade level, using a part slot like a bought part (`fitting::shop_items`
     returns every system plus `shop_parts`). `step` names the
@@ -45,13 +45,13 @@ levels from those (`fitting::starting_taken`), so the draft can still raise it t
 - **`category`** (on every `boosts` row and `swap`; **`kit_category`** for the kits): the group the part sits in on the garage and free-roam upgrade menus, in the order of `CATEGORIES` in `fitting.rs`, which also gives each group its icon (`fitting::groups`); a row without a known one goes in a last group, Other.
 - **`kits`**: the drivetrain conversions, one per `mode` (0 RWD, 1 AWD, 2 FWD) with its `mass_kg`.
   In a record a kit is the part id `drivetrain:<mode>` (`kit_mode`); its mass counts against the
-  stock layout's kit. **`kit_price`** is their shared price.
+  stock layout's kit.
 
 A part row names its config fields as data, and nothing checks them: an unknown field in `set` or
 `levelled` is dropped without a word (`put` ignores the error), while an unknown key in `mult`, or
 an unknown `step`/value key, panics when the part is fitted.
 
-- **`swap`**: the engine swap's label, blurb, icon and price. It is one part to buy; the fitted id `swap:<donor car>` says which engine ([engine-swap.md](engine-swap.md)).
+- **`swap`**: the engine swap's label, blurb and icon. It is one part to buy; the fitted id `swap:<donor car>` says which engine ([engine-swap.md](engine-swap.md)).
 
 ## The order (`fitting::field`)
 

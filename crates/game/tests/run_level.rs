@@ -544,7 +544,8 @@ fn measure_engine_swaps() {
         let score = |parts: &[(String, i64)]| g.perf_of(&game::fitting::record(car, parts)).unwrap();
         let swaps: Vec<String> = ids.iter().filter(|d| *d != car).map(|d| format!("{d} {}", score(&[(game::fitting::swap_part(d), 1)]))).collect();
         let parts: Vec<String> = game::fitting::shop_items(&g.catalogue, car).into_iter().filter(|p| p != game::fitting::SWAP).map(|p| format!("{p} {}", score(&[(p.clone(), g.part_level(&p))]))).collect();
-        eprintln!("MEASURE {car} stock {}\n   swaps: {}\n   parts: {}", score(&[]), swaps.join(", "), parts.join(", "));
+        let prices: Vec<String> = game::fitting::shop_items(&g.catalogue, car).iter().map(|p| format!("{p} {}", g.part_price(car, p))).collect();
+        eprintln!("MEASURE {car} stock {}\n   swaps: {}\n   parts: {}\n   prices: {}", score(&[]), swaps.join(", "), parts.join(", "), prices.join(", "));
     }
 }
 

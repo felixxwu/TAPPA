@@ -31,8 +31,8 @@ fn game() -> Option<Game> {
         "boosts": [
             {"id": "t", "label": "T", "enable": "turbo_enabled", "levelled": {"turbo_boost_gain": "run_boost_turbo_boost_gain"}},
             {"id": "lw", "label": "LW", "levelled": {"mass_saved": "run_boost_mass_saved"}},
-            {"id": "gearbox", "label": "Gearbox", "system": "gearbox", "step": "run_gearbox_shift_s", "max": 2, "price": 2000},
-            {"id": "eng", "label": "Engine", "system": "power", "step": "run_engine_level_step", "price": 3000}
+            {"id": "gearbox", "label": "Gearbox", "system": "gearbox", "step": "run_gearbox_shift_s", "max": 2},
+            {"id": "eng", "label": "Engine", "system": "power", "step": "run_engine_level_step"}
         ],
         "kits": [{"mode": 0, "mass_kg": 0}, {"mode": 1, "mass_kg": 0}]
     });
@@ -586,8 +586,8 @@ fn with_rows(g: &mut Game, rows: serde_json::Value) {
 fn the_shop_names_a_part_by_its_shop_label_while_the_draft_keeps_the_card_label() {
     let Some(mut g) = game() else { return };
     with_rows(&mut g, json!([
-        {"id": "tyres", "label": "Tyres", "blurb": "More grip.", "shop_label": "Rally tyres", "shop_blurb": "Stickier rubber.", "system": "grip", "step": "run_tyre_level_step", "price": 1},
-        {"id": "brakes", "label": "Brakes", "blurb": "Stronger braking.", "system": "brake", "step": "run_brake_level_step", "price": 1}
+        {"id": "tyres", "label": "Tyres", "blurb": "More grip.", "shop_label": "Rally tyres", "shop_blurb": "Stickier rubber.", "system": "grip", "step": "run_tyre_level_step"},
+        {"id": "brakes", "label": "Brakes", "blurb": "Stronger braking.", "system": "brake", "step": "run_brake_level_step"}
     ]));
     assert_eq!(fitting::part_label(&g.catalogue, "tyres"), ("Tyres".to_string(), "More grip.".to_string()));
     assert_eq!(fitting::shop_label(&g.catalogue, "tyres"), ("Rally tyres".to_string(), "Stickier rubber.".to_string()));
@@ -632,8 +632,8 @@ fn the_garage_opens_a_group_to_show_its_parts_and_back_returns_to_that_group() {
 fn a_system_not_sold_is_still_a_draft_card_but_is_not_in_the_garage() {
     let Some(mut g) = game() else { return };
     with_rows(&mut g, json!([
-        {"id": "eng", "label": "Engine", "system": "power", "step": "run_engine_level_step", "price": 3000, "sold": false},
-        {"id": "tyres", "label": "Tyres", "system": "grip", "step": "run_tyre_level_step", "price": 1000}
+        {"id": "eng", "label": "Engine", "system": "power", "step": "run_engine_level_step", "sold": false},
+        {"id": "tyres", "label": "Tyres", "system": "grip", "step": "run_tyre_level_step"}
     ]));
     let id = fitting::car_id(&g);
     assert!(fitting::systems(&g.catalogue).contains(&"eng".to_string()), "still levelled in a run");
@@ -715,7 +715,7 @@ fn swap_game() -> Option<Game> {
     g.catalogue.engines = engines.iter().map(|(id, torque, turbo)| named(&engine, &[("id", text(id)), ("name", text(&format!("The {id}"))), ("peak_torque", num(*torque)), ("mass", num(*torque)), ("turbo_enabled", config::Value::Bool(*turbo)), ("turbo_boost_gain", num(if *turbo { 0.5 } else { 0.0 })), ("supercharger_enabled", config::Value::Bool(false))])).collect();
     g.catalogue.cars = SWAP_CARS.iter().zip(["small", "small", "large", "turboed"]).map(|(id, e)| named(&car, &[("id", text(id)), ("name", text(&format!("Car {id}"))), ("engine", text(e)), ("mass", num(1000.0))])).collect();
     let config::Value::Map(mut parts) = g.catalogue.parts.clone() else { panic!("parts is not a map") };
-    parts.push(("swap".into(), config::Value::from_json(&json!({"label": "Engine swap", "blurb": "Another car's engine.", "icon": "engine_swap", "price": 1000}))));
+    parts.push(("swap".into(), config::Value::from_json(&json!({"label": "Engine swap", "blurb": "Another car's engine.", "icon": "engine_swap"}))));
     g.catalogue.parts = config::Value::Map(parts);
     let _ = g.config.set("level_car_id", text("own"));
     g.profile.cars = SWAP_CARS.iter().map(|c| json!(c)).collect();
@@ -862,10 +862,54 @@ fn the_swap_card_is_shut_without_a_donor_or_a_free_slot() {
 }
 
 #[test]
+fn a_part_costs_its_gain_over_the_stock_car_times_the_car_price() {
+    let mut g = game().unwrap();
+    with_rows(&mut g, json!([
+        {"id": "eng", "label": "Engine", "system": "power", "step": "run_engine_level_step"},
+        {"id": "armour", "label": "Armour", "system": "hp"},
+        {"id": "valued", "label": "Valued", "system": "hp", "price_pi": 40}
+    ]));
+    for (k, v) in [("run_part_price_per_pi", 0.5), ("run_part_min_pi", 1.0), ("run_price_floor", 1000.0), ("run_engine_level_step", 0.5), ("perf_ref_time_s", 40.0), ("perf_scale", 0.5), ("perf_offset", 0.0)] {
+        g.config.set(k, config::Value::Float(v)).unwrap();
+    }
+    let id = fitting::car_id(&g);
+    let value = g.car_price(&id).max(1000) as f64;
+    let pi = |parts: &[(String, i64)]| g.perf_of(&fitting::record(&id, parts)).unwrap();
+    let gain = pi(&[("eng".into(), 2)]) - pi(&[]);
+    assert!(gain > 1, "the engine upgrade is worth something");
+    let near = |part: &str, points: f64| (g.part_price(&id, part) as f64 - points * 0.5 * value).abs() <= 50.0;
+    assert!(near("eng", gain as f64));
+    assert!(near("armour", 1.0), "a part the score can't see still costs the least gain");
+    assert!(near("valued", 40.0), "a part can name the points it is priced at");
+    let before = g.part_price(&id, "eng");
+    g.profile.cars = vec![json!(id)];
+    g.profile.money = i64::MAX / 4;
+    assert!(g.buy_part(&id, "eng"));
+    assert_eq!(g.part_price(&id, "eng"), before, "what is fitted doesn't move the price");
+}
+
+#[test]
+fn an_engine_swap_is_priced_on_the_best_engine_there_is_whoever_owns_it() {
+    let mut g = swap_game().unwrap();
+    for (k, v) in [("perf_ref_time_s", 40.0), ("perf_scale", 0.5), ("perf_offset", 0.0)] {
+        g.config.set(k, config::Value::Float(v)).unwrap();
+    }
+    let pi = |donor: &str| g.perf_of(&fitting::record("own", &[(fitting::swap_part(donor), 1)])).unwrap();
+    let best = SWAP_CARS.iter().map(|d| pi(d)).max().unwrap() - g.perf_of(&fitting::record("own", &[])).unwrap();
+    assert!(best as f64 > g.config.f64("run_part_min_pi"), "some engine beats the car's own: {best}");
+    let points = (best as f64).max(g.config.f64("run_part_min_pi"));
+    let value = (g.car_price("own") as f64).max(g.config.f64("run_price_floor"));
+    let price = g.part_price("own", "swap");
+    assert!((price as f64 - points * g.config.f64("run_part_price_per_pi") * value).abs() <= 50.0);
+    g.profile.cars = vec![json!("own")];
+    assert_eq!(g.part_price("own", "swap"), price);
+}
+
+#[test]
 fn a_part_the_garage_stopped_selling_is_taken_off_and_refunded_when_the_save_loads() {
     let rows = |sold: bool| json!([
-        {"id": "eng", "label": "Engine", "system": "power", "step": "run_engine_level_step", "price": 3000, "sold": sold},
-        {"id": "tyres", "label": "Tyres", "system": "grip", "step": "run_tyre_level_step", "price": 1000}
+        {"id": "eng", "label": "Engine", "system": "power", "step": "run_engine_level_step", "sold": sold},
+        {"id": "tyres", "label": "Tyres", "system": "grip", "step": "run_tyre_level_step"}
     ]);
     let store = Rc::new(MemStore::default());
     let persist = || Persist::new(store.clone(), Rc::new(Offline), CloudConfig::new(false, "linux", false));
@@ -900,8 +944,8 @@ fn a_part_the_garage_stopped_selling_is_taken_off_and_refunded_when_the_save_loa
 fn a_plain_part_can_be_off_sale_too() {
     let mut g = game().unwrap();
     with_rows(&mut g, json!([
-        {"id": "gone", "label": "Gone", "levelled": {"mass_saved": "run_boost_mass_saved"}, "price": 1000, "sold": false},
-        {"id": "kept", "label": "Kept", "levelled": {"mass_saved": "run_boost_mass_saved"}, "price": 1000}
+        {"id": "gone", "label": "Gone", "levelled": {"mass_saved": "run_boost_mass_saved"}, "sold": false},
+        {"id": "kept", "label": "Kept", "levelled": {"mass_saved": "run_boost_mass_saved"}}
     ]));
     let id = fitting::car_id(&g);
     for list in [fitting::shop_parts(&g.catalogue, &id), fitting::shop_items(&g.catalogue, &id)] {

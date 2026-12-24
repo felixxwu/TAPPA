@@ -198,7 +198,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `starting_taken`: A run's starting taken levels from an owned record's fitted systems above stock, so the draft starts at their bought level.
 - `groups`: The parts sorted into the upgrade menus' groups; empty groups are left out.
 - `part_type`: A car holds one part of each type: every conversion is the same type.
-- `base_price`: What part `id` costs before the car's own price scale.
+- `price_pi`: The PI points a part is priced at when its row sets them, for a part whose worth the score can't measure.
 - `mid_sentence`: A part label in lower case for the middle of a sentence, with AWD, RWD and FWD left in capitals.
 - `drawback`: The fixed cost of having part `id` fitted, in a few words.
 - `invulnerable`: The car takes no damage at all (the Indestructible upgrade).
@@ -1215,8 +1215,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `GARAGE_KEY`: Profile setting: `{car id: {"bought": [part ids], "fitted": [part ids]}}`.
 - `garage_model`: The model of an owned car as the garage keeps it, wearing its aero kit if one is fitted.
-- `price_scale`: How much a car's price scales its stage pay as an opponent and the price of its parts.
-- `part_price`: To the nearest £100.
+- `price_scale`: How much a car's price scales its stage pay as an opponent.
+- `part_price`: To the nearest £100. Measured on the stock car, so it never depends on what is fitted or owned.
+- `stock_gain`: PI points a part adds to the stock car. An engine swap counts its best engine in the catalogue, because one purchase fits any of them.
 - `can_fit`: Whether bought part `part` can go on `car`: a slot is free and no part of its type is on (a conversion swaps for another).
 - `refund_off_sale_parts`: Runs at the end of `Persist::apply`, after `written` is noted, so the next frame sees the new money and saves it with the garage.
 - `fit_engine`: Fits the engine of `donor`, a car the player owns; naming the car itself puts its own engine back.
