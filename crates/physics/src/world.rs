@@ -189,4 +189,21 @@ mod tests {
             .sum();
         assert!(up > 50.0, "impulse on the box {up}");
     }
+
+    #[test]
+    fn only_bodies_that_ask_for_contacts_get_them_recorded() {
+        let mut w = GameWorld::new();
+        w.add_static(&flat(17, 0.0), REST, 1, 1);
+        let cube = Shape::boxed([0.5; 3]);
+        let spec = BodySpec { mass: 50.0, ..BodySpec::default() };
+        let quiet = w.add_dynamic(&cube, [-3.0, 0.52, 0.0], [0.0, 0.0, 0.0, 1.0], spec, DynamicRules::default());
+        let reporting = w.add_dynamic(&cube, [3.0, 0.52, 0.0], [0.0, 0.0, 0.0, 1.0], BodySpec { reports_contacts: true, ..spec }, DynamicRules::default());
+        for _ in 0..30 {
+            w.step(1.0 / 60.0);
+        }
+        assert!((w.world.body_state(quiet)[1] - 0.5).abs() < 0.05, "the quiet box still lands");
+        let (contacts, points) = (w.world.contacts(), w.world.contact_points());
+        assert!(!contacts.is_empty() && contacts.iter().all(|c| c.a == reporting || c.b == reporting), "{contacts:?}");
+        assert!(!points.is_empty() && points.iter().all(|p| p.a == reporting || p.b == reporting), "{points:?}");
+    }
 }

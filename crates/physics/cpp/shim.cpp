@@ -95,6 +95,9 @@ public:
 
 private:
 	void push(const Body &a, const Body &b, const ContactManifold &m, const ContactSettings &s) {
+		if (a.GetUseManifoldReductionWithBody(b)) {
+			return;
+		}
 		CollisionEstimationResult est;
 		EstimateCollisionResponse(a, b, m, est, s.mCombinedFriction, s.mCombinedRestitution, 1.0f, 5);
 		for (uint i = 0; i < m.mRelativeContactPointsOn1.size(); i++) {
