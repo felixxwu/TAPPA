@@ -53,6 +53,31 @@ impl CarSource {
     fn lowest(&self) -> f32 {
         self.points().map(|p| p.y).reduce(f32::min).unwrap_or(0.0)
     }
+
+    pub fn space_above_wheels(&self) -> Option<[Vec3; 2]> {
+        let wheel_top = self.wheels.iter().map(|w| w.hub[1] + w.radius).reduce(f32::max)?;
+        let mut body = self.parts.iter().filter(|p| !p.wheel).flat_map(|p| &p.vertices).map(|v| Vec3::from(v.pos));
+        let first = body.next()?;
+        let (lo, hi) = body.fold((first, first), |(lo, hi), p| (lo.min(p), hi.max(p)));
+        (hi.y > wheel_top).then(|| [lo.with_y(lo.y.max(wheel_top)), hi])
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct NoDustBox {
+    from_world: Mat4,
+    bounds: [Vec3; 2],
+}
+
+impl NoDustBox {
+    pub fn new(pose: &[f32; 12], bounds: [Vec3; 2]) -> NoDustBox {
+        NoDustBox { from_world: pose_matrix(pose).inverse(), bounds }
+    }
+
+    pub fn distance(&self, point: Vec3) -> f32 {
+        let p = self.from_world.transform_point3(point);
+        p.distance(p.clamp(self.bounds[0], self.bounds[1]))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -520,6 +545,7 @@ pub struct Car {
     pub cone: Option<Cone>,
     ghost: Option<f32>,
     pub min_y: f32,
+    space_above_wheels: Option<[Vec3; 2]>,
     pub label: Option<&'static str>,
     pipes: Arc<CarPipes>,
     flare_buffer: wgpu::Buffer,
@@ -787,6 +813,7 @@ impl Car {
         Ok(Car {
             ghost,
             min_y: source.lowest(),
+            space_above_wheels: source.space_above_wheels(),
             label: None,
             wheels_hidden: false,
             lamps: Lamps::default(),
@@ -816,6 +843,10 @@ impl Car {
             rigged: source.rig.as_ref().map(|r| Rigged { pose: r.pose.clone(), first_vertex: rig_vertex, moved: vec![Vec3::ZERO; source.wheels.len()], shown: Default::default() }),
             _textures: textures,
         })
+    }
+
+    pub fn no_dust_box(&self) -> Option<NoDustBox> {
+        self.space_above_wheels.map(|bounds| NoDustBox::new(&self.pose, bounds))
     }
 
     pub fn set_dents(&mut self, queue: &wgpu::Queue, wheels: &[(WheelMount, Vec3)], push: Option<&dyn Fn(Vec3) -> Vec3>) {
@@ -1003,6 +1034,20 @@ mod tests {
         let car = CarSource { parts: vec![part(-0.4, false), part(-0.3, true)], wheels: vec![mount], rig: None };
         assert!((car.lowest() + 0.55).abs() < 1e-6, "{}", car.lowest());
         assert_eq!(CarSource::default().lowest(), 0.0);
+    }
+
+    #[test]
+    fn dust_is_kept_out_of_the_body_from_the_wheel_tops_up() {
+        let part = |ys: [f32; 2], wheel: bool| CarPart { vertices: ys.map(|y| Vertex { pos: [y, y, 2.0 * y], ..Default::default() }).to_vec(), indices: vec![], texture: None, color: [1.0; 4], wheel, wheel_index: 0 };
+        let mount = WheelMount { hub: [0.7, -0.25, -1.2], radius: 0.5, width: 0.2, front: true };
+        let car = |top: f32| CarSource { parts: vec![part([-0.5, top], false), part([-9.0, 9.0], true)], wheels: vec![mount], rig: None };
+        assert_eq!(car(1.0).space_above_wheels(), Some([Vec3::new(-0.5, 0.25, -1.0), Vec3::new(1.0, 1.0, 2.0)]));
+        assert_eq!(car(0.2).space_above_wheels(), None, "a body below its wheel tops has no such space");
+        let sideways = [0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 10.0, 0.0, 0.0];
+        let space = NoDustBox::new(&sideways, [Vec3::new(-1.0, 0.25, -2.0), Vec3::new(1.0, 1.0, 2.0)]);
+        assert!(space.distance(Vec3::new(11.9, 0.5, 0.0)) < 1e-5, "the box turns and moves with the car");
+        assert!((space.distance(Vec3::new(13.0, 0.5, 0.0)) - 1.0).abs() < 1e-5);
+        assert!((space.distance(Vec3::new(10.0, 0.0, 0.0)) - 0.25).abs() < 1e-5);
     }
 
     #[test]

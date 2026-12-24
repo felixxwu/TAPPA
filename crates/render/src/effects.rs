@@ -1,6 +1,6 @@
 //! Driving effects drawn from the pure emitters in `emitters.rs`: dust and smoke blobs, debris, tyre marks, exhaust flames and weather, rebuilt as two vertex lists each frame (one opaque draw, one blended draw).
 
-use crate::car::Light;
+use crate::car::{Light, NoDustBox};
 use crate::cull::Camera;
 use crate::emitters::{flame_frame, puff_size, CarIn, Dust, EngineSmoke, Flames, Marks, Params, WheelDebris, WheelIn};
 use crate::frame::{COLOR, DEPTH};
@@ -140,6 +140,7 @@ pub struct Effects {
     pub pipes: Vec<Vec4>,
     pub smoke_local: Vec3,
     pub ghosts: Vec<GhostFx>,
+    pub no_dust: Vec<NoDustBox>,
     pub ghost_opaque: usize,
     pub ghost_blend: usize,
     pub weather: Option<Weather>,
@@ -209,6 +210,7 @@ impl Effects {
             pipes: Vec::new(),
             smoke_local,
             ghosts: Vec::new(),
+            no_dust: Vec::new(),
             ghost_opaque: 0,
             ghost_blend: 0,
             weather: None,
@@ -309,7 +311,7 @@ impl Effects {
         if need_frames && self.frames.is_empty() {
             self.frames = (0..self.params.flame_frames).map(|i| flame_frame(&self.params, i)).collect();
         }
-        push_dust(&mut self.opaque, &self.params, &self.dust, &self.blob, camera, light);
+        push_dust(&mut self.opaque, &self.params, &self.dust, &self.blob, camera, light, &self.no_dust);
         self.build_debris(eye, light);
         if let Some(smoke) = &self.smoke {
             push_smoke(&mut self.blend, &self.params, smoke, &self.blob, light);
@@ -319,7 +321,7 @@ impl Effects {
         }
         for g in &self.ghosts {
             let o = self.opaque.len();
-            push_dust(&mut self.opaque, &self.params, &g.dust, &self.blob, camera, light);
+            push_dust(&mut self.opaque, &self.params, &g.dust, &self.blob, camera, light, &self.no_dust);
             let b = self.blend.len();
             push_smoke(&mut self.blend, &self.params, &g.smoke, &self.blob, light);
             push_flames(&mut self.blend, &self.params, &self.frames, &g.flames, g.car_pose);
@@ -384,15 +386,17 @@ impl Effects {
 
 }
 
-fn push_dust(opaque: &mut Vec<Vert>, p: &Params, dust: &Dust, blob: &[Facet], camera: &Camera, l: &Light) {
+fn push_dust(opaque: &mut Vec<Vert>, p: &Params, dust: &Dust, blob: &[Facet], camera: &Camera, l: &Light, no_dust: &[NoDustBox]) {
     let eye = camera.eye();
     let (sun, sky, ground) = (Vec3::from(l.sun), Vec3::from(l.sky), Vec3::from(l.ground));
     let to_sun = Vec3::from(l.dir).normalize_or_zero();
     let world = Vec3::from(l.world);
     for (slot, puff) in dust.pool.items.iter().enumerate().filter(|(_, q)| q.life > 0.0) {
         let dissolve = dust.dissolve(slot);
-        let scale = smoothstep(p.dust_hide_m, p.dust_show_m, puff.pos.distance(eye)) * puff_size(p, puff.age());
-        let reach = BLOB_REACH * scale * puff.shape.x_axis.length().max(puff.shape.y_axis.length()).max(puff.shape.z_axis.length());
+        let stretch = BLOB_REACH * puff.shape.x_axis.length().max(puff.shape.y_axis.length()).max(puff.shape.z_axis.length());
+        let room = no_dust.iter().map(|b| b.distance(puff.pos)).fold(f32::INFINITY, f32::min);
+        let scale = (smoothstep(p.dust_hide_m, p.dust_show_m, puff.pos.distance(eye)) * puff_size(p, puff.age())).min(room / stretch);
+        let reach = stretch * scale;
         if scale <= 0.0 || !camera.sees(puff.pos, reach) {
             continue;
         }
@@ -598,6 +602,7 @@ impl EffectsPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::emitters::Puff;
 
     fn seeing_all(eye: Vec3) -> Camera {
         Camera { planes: [[0.0; 4]; 6], pos_radius: eye.extend(0.0).to_array(), view_proj: Default::default(), info: [0; 4] }
@@ -679,6 +684,27 @@ mod tests {
         let in_view = |puff: &&Vec<[f32; 3]>| puff.iter().any(|v| v[2] > eye.z);
         assert!(all.iter().filter(in_view).all(|puff| drawn.contains(puff)), "every puff with a corner in view is drawn");
         assert!(drawn.len() < all.len() * 3 / 4, "{} of {} puffs drawn with half the trail behind the camera", drawn.len(), all.len());
+    }
+
+    #[test]
+    fn dust_stays_out_of_the_body_it_is_under_and_keeps_its_size_clear_of_it() {
+        let mut fx = Effects::new();
+        let puff = |x: f32| Puff { pos: Vec3::new(x, 0.3, 0.0), vel: Vec3::ZERO, life: 0.5, max_life: 1.0, shape: Mat3::from_diagonal(Vec3::new(1.2, 0.9, 0.8)), color: Vec3::ONE };
+        fx.dust.pool.emit(puff(0.0));
+        fx.dust.pool.emit(puff(20.0));
+        let mut drawn = |no_dust: Vec<NoDustBox>| {
+            fx.no_dust = no_dust;
+            fx.build(&seeing_all(Vec3::new(0.0, 500.0, 0.0)), &Light::default());
+            fx.opaque.chunks(BLOB_VERTS).map(|c| c.iter().map(|v| Vec3::from(v.pos)).collect::<Vec<_>>()).collect::<Vec<_>>()
+        };
+        let at = |x: f32| NoDustBox::new(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, x, 0.0, 0.0], [Vec3::new(-0.8, 0.6, -1.7), Vec3::new(0.8, 1.7, 1.7)]);
+        let top = |puff: &[Vec3]| puff.iter().map(|v| v.y).fold(f32::MIN, f32::max);
+        let open = drawn(vec![]);
+        assert!(top(&open[0]) > 0.6, "with no car above, the puff is taller than the bed floor");
+        let under = drawn(vec![at(100.0), at(0.0)]);
+        assert!(top(&under[0]) <= 0.6 && top(&under[0]) > 0.4, "dust under a car stops at its floor: {}", top(&under[0]));
+        assert_eq!(under[1], open[1], "dust away from the cars is untouched");
+        assert_eq!(drawn(vec![NoDustBox::new(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, -0.5, 0.0], [Vec3::new(-0.8, 0.6, -1.7), Vec3::new(0.8, 1.7, 1.7)])]).len(), 1, "dust inside a body is not drawn");
     }
 
     #[test]

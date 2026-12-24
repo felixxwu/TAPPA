@@ -8,7 +8,8 @@ throws grass and clods off-road.
 
 **Tests:** `crates/render/src/effects.rs`
 (`driving_on_gravel_lays_marks_and_dust_but_standing_still_does_not`,
-`wet_roads_raise_no_dust`, `dust_out_of_view_is_left_out_and_dust_at_the_edge_of_the_view_is_not`, `a_trail_longer_than_the_pool_dissolves_at_its_end_instead_of_popping`, `icy_ground_raises_no_dust_but_snowy_gravel_does`, `ghost_cars_keep_their_own_dust_smoke_and_flames`),
+`wet_roads_raise_no_dust`, `dust_out_of_view_is_left_out_and_dust_at_the_edge_of_the_view_is_not`, `dust_stays_out_of_the_body_it_is_under_and_keeps_its_size_clear_of_it`, `a_trail_longer_than_the_pool_dissolves_at_its_end_instead_of_popping`, `icy_ground_raises_no_dust_but_snowy_gravel_does`, `ghost_cars_keep_their_own_dust_smoke_and_flames`),
+`crates/render/src/car.rs` (`dust_is_kept_out_of_the_body_from_the_wheel_tops_up`),
 `crates/app/src/viewer/effects.rs` (`road_edge_dust_turns_white_when_snow_falls_and_brown_again_when_it_goes`). **Look check:** `viewer --game-shot=<tick>,...` on a gravel
 stretch of the replay, with ticks at most 8 apart: a longer jump starts the effects afresh, with no dust.
 
@@ -66,6 +67,13 @@ The chase camera drives straight through the trail, and a solid polygon sliding 
 the lens would black out the screen, so `push_dust` scales each puff by
 `smoothstep(dust_puff_camera_hide_m, dust_puff_camera_show_m, distance to the eye)`:
 puffs near the lens shrink to nothing.
+
+A puff can also grow up through a car standing or sliding over it, which shows in an open truck
+bed. So `push_dust` caps each puff at the room between its centre and the nearest car body
+(`NoDustBox` in `crates/render/src/car.rs`, one per visible car, ghosts included, set by
+`Renderer::upload_scene`). The box spans the body model from the wheel tops up
+(`CarSource::space_above_wheels`): a bed floor or cabin floor sits above that, while the dust
+round the wheels is only made a little smaller. A capped puff grows to full size as the car moves off.
 
 Most of the trail lies behind the chase camera. `push_dust` leaves out every puff that
 `Camera::sees` says is out of view, so it is neither lit nor uploaded. The mirror builds its own

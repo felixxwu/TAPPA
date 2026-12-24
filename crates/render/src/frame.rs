@@ -729,6 +729,7 @@ impl Renderer {
         }
         if let Some(fx) = &mut self.effects {
             let light = self.car.as_ref().map(|c| c.light).unwrap_or_default();
+            fx.fx.no_dust = self.car.iter().chain(&self.ghost).chain(self.players.iter().map(|(_, c)| c)).filter(|c| c.visible).filter_map(Car::no_dust_box).collect();
             fx.upload(&self.queue, &cam, &light, &headlights);
         }
         if let Some(labels) = &mut self.labels {
