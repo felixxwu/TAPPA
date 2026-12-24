@@ -419,6 +419,19 @@ fn saved_volumes_are_clamped_to_the_slider_range() {
     assert_eq!(game::persist::saved_volumes(&g), (1.0, 0.0));
 }
 
+#[test]
+fn a_centre_deadzone_saved_while_it_had_a_slider_no_longer_numbs_the_wheel() {
+    let Some(mut g) = game() else { return };
+    g.profile.set_setting(game::persist::WHEEL_LOCK_KEY, json!(0.5), 0.0);
+    g.profile.set_setting(game::persist::WHEEL_LINEARITY_KEY, json!(1.5), 0.0);
+    g.profile.set_setting("wheel_deadzone", json!(0.2), 0.0);
+    let mut wheel = game::input::wheel::WheelConfig::default();
+    let calibrated = wheel.deadzone;
+    game::persist::apply_wheel_feel(&g, &mut wheel);
+    assert_eq!((wheel.lock_share, wheel.linearity), (0.5, 1.5), "the sliders still on the page apply");
+    assert_eq!(wheel.deadzone, calibrated, "no page can change the old value back");
+}
+
 fn cloud_save_arrives(p: &mut Persist, g: &mut Game, car: &str, now: f64) {
     p.frame(g, now);
     let mut incoming = g.profile.doc.clone();

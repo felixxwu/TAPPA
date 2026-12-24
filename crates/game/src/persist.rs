@@ -90,7 +90,6 @@ pub fn saved_ffb_rumble(game: &Game) -> f64 {
 
 pub const FFB_INVERT_KEY: &str = "ffb_invert";
 pub const WHEEL_LOCK_KEY: &str = "wheel_lock";
-pub const WHEEL_DEADZONE_KEY: &str = "wheel_deadzone";
 pub const PEDAL_DEADZONE_KEY: &str = "pedal_deadzone";
 pub const WHEEL_LINEARITY_KEY: &str = "wheel_linearity";
 
@@ -100,6 +99,14 @@ pub fn saved_ffb_invert(game: &Game) -> bool {
 
 pub fn saved_wheel_feel(game: &Game, key: &str) -> Option<f32> {
     game.profile.get_setting(key).and_then(Value::as_f64).map(|v| v as f32)
+}
+
+pub fn apply_wheel_feel(game: &Game, wheel: &mut crate::input::wheel::WheelConfig) {
+    for (key, field) in [(WHEEL_LOCK_KEY, &mut wheel.lock_share), (WHEEL_LINEARITY_KEY, &mut wheel.linearity)] {
+        if let Some(v) = saved_wheel_feel(game, key) {
+            *field = v;
+        }
+    }
 }
 
 fn restore_device_settings(game: &mut Game) {

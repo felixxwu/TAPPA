@@ -45,7 +45,6 @@ impl Shell {
                 Effect::FfbScale(v) => save(game, game::persist::FFB_SCALE_KEY, (v as f64).into()),
                 Effect::FfbInvert(on) => save(game, game::persist::FFB_INVERT_KEY, on.into()),
                 Effect::WheelLock(v) => save(game, game::persist::WHEEL_LOCK_KEY, (v as f64).into()),
-                Effect::WheelDeadzone(v) => save(game, game::persist::WHEEL_DEADZONE_KEY, (v as f64).into()),
                 Effect::PedalDeadzone(v) => save(game, game::persist::PEDAL_DEADZONE_KEY, (v as f64).into()),
                 Effect::WheelLinearity(v) => save(game, game::persist::WHEEL_LINEARITY_KEY, (v as f64).into()),
                 Effect::FfbRumble(v) => save(game, game::persist::FFB_RUMBLE_KEY, (v as f64).into()),
@@ -92,7 +91,6 @@ impl Shell {
         m.ffb_rumble = game::persist::saved_ffb_rumble(game) as f32;
         m.ffb_invert = game::persist::saved_ffb_invert(game);
         m.wheel_lock = game::persist::saved_wheel_feel(game, game::persist::WHEEL_LOCK_KEY).unwrap_or(m.wheel_lock);
-        m.wheel_deadzone = game::persist::saved_wheel_feel(game, game::persist::WHEEL_DEADZONE_KEY).unwrap_or(m.wheel_deadzone);
         m.wheel_linearity = game::persist::saved_wheel_feel(game, game::persist::WHEEL_LINEARITY_KEY).unwrap_or(m.wheel_linearity);
         m.pedal_deadzone = game::persist::saved_wheel_feel(game, game::persist::PEDAL_DEADZONE_KEY).unwrap_or(m.pedal_deadzone);
         m.fps = game::shell::fps::saved_or_default(&game.profile, &game.config, self.touch.active);
@@ -120,14 +118,13 @@ mod tests {
         let mut game = game();
         type Slider = (fn(f32) -> Effect, fn(&Shell) -> f32);
         type Switch = (fn(bool) -> Effect, fn(&Shell) -> bool);
-        let sliders: [Slider; 9] = [
+        let sliders: [Slider; 8] = [
             (Effect::Master, |s| s.menus.model.master),
             (Effect::Music, |s| s.menus.model.music),
             (Effect::FfbScale, |s| s.menus.model.ffb),
             (Effect::FfbDamper, |s| s.menus.model.ffb_damper),
             (Effect::FfbRumble, |s| s.menus.model.ffb_rumble),
             (Effect::WheelLock, |s| s.menus.model.wheel_lock),
-            (Effect::WheelDeadzone, |s| s.menus.model.wheel_deadzone),
             (Effect::PedalDeadzone, |s| s.menus.model.pedal_deadzone),
             (Effect::WheelLinearity, |s| s.menus.model.wheel_linearity),
         ];

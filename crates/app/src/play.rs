@@ -1328,15 +1328,7 @@ impl Player {
                 }
             }
         }
-        for (key, field) in [
-            (game::persist::WHEEL_LOCK_KEY, &mut self.wheel.config.lock_share),
-            (game::persist::WHEEL_DEADZONE_KEY, &mut self.wheel.config.deadzone),
-            (game::persist::WHEEL_LINEARITY_KEY, &mut self.wheel.config.linearity),
-        ] {
-            if let Some(v) = game::persist::saved_wheel_feel(&play.game, key) {
-                *field = v;
-            }
-        }
+        game::persist::apply_wheel_feel(&play.game, &mut self.wheel.config);
     }
 
     fn open_force_feedback(&mut self) {

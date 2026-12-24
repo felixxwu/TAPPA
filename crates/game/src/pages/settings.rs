@@ -117,7 +117,6 @@ pub const BINDINGS: [(&str, &str, &str); 9] = [
 ];
 
 pub const WHEEL_LOCK_RANGE: (f32, f32) = (0.3, 1.0);
-pub const WHEEL_DEADZONE_RANGE: (f32, f32) = (0.0, 0.2);
 pub const PEDAL_DEADZONE_RANGE: (f32, f32) = (0.0, 0.2);
 pub const WHEEL_LINEARITY_RANGE: (f32, f32) = (0.5, 2.0);
 
@@ -135,7 +134,6 @@ pub struct SettingsModel {
     pub ffb_rumble: f32,
     pub ffb_invert: bool,
     pub wheel_lock: f32,
-    pub wheel_deadzone: f32,
     pub pedal_deadzone: f32,
     pub wheel_linearity: f32,
     pub music: f32,
@@ -183,7 +181,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { ffb: 0.3464, ffb_damper: 0.35, ffb_rumble: 1.0, ffb_invert: true, wheel_lock: 1.0, wheel_deadzone: 0.0, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, mirror: false, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, dev_teleport_anywhere: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
+        SettingsModel { ffb: 0.3464, ffb_damper: 0.35, ffb_rumble: 1.0, ffb_invert: true, wheel_lock: 1.0, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, mirror: false, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, dev_teleport_anywhere: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
     }
 }
 
