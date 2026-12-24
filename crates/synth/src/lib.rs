@@ -323,7 +323,7 @@ impl Synth {
         s.build_whistle_table();
         let mut rng = gdcompat::Rng::new(1);
         s.noise_table = (0..NOISE_TABLE_SIZE).map(|_| (rng.randf() as f64 * 2.0 - 1.0) as f32).collect();
-        s.build_voice_bank(&cfg.firing_phases(), cfg.engine_harmonics.max(0) as usize);
+        s.voice_bank = voice_bank(&cfg.firing_phases(), cfg.engine_harmonics.max(0) as usize);
         s
     }
 
@@ -503,18 +503,6 @@ impl Synth {
         clampf(shaped * self.soft_clip_post_gain, -1.0, 1.0)
     }
 
-    fn build_voice_bank(&mut self, firing_phases: &[f64], harmonics: usize) {
-        self.voice_bank = (0..VOICE_LOAD_TABLES)
-            .map(|k| {
-                let load = k as f64 / (VOICE_LOAD_TABLES - 1) as f64;
-                let weights = harmonic_weights(load, harmonics);
-                (0..VOICE_TABLE_SIZE)
-                    .map(|i| voice(i as f64 / VOICE_TABLE_SIZE as f64, &weights, firing_phases) as f32)
-                    .collect()
-            })
-            .collect();
-    }
-
     fn build_whistle_table(&mut self) {
         self.whistle_table = (0..WHISTLE_TABLE_SIZE)
             .map(|i| {
@@ -561,19 +549,27 @@ fn harmonic_weights(load_factor: f64, harmonics: usize) -> Vec<f64> {
     (1..=harmonics).map(|h| libm::pow(base, h as f64) / h as f64).collect()
 }
 
-fn voice(phase: f64, weights: &[f64], firing_phases: &[f64]) -> f64 {
-    let mut out = 0.0;
-    for fp in firing_phases {
-        let d = fposmod(phase - fp, 1.0);
-        let window = libm::exp(-d * 18.0);
-        let local = d * TAU;
-        let mut pulse = 0.0;
-        for (h, w) in weights.iter().enumerate() {
-            pulse += libm::sin(local * (h + 1) as f64) * w;
+fn voice_bank(firing_phases: &[f64], harmonics: usize) -> Vec<Vec<f32>> {
+    let weights: Vec<Vec<f64>> = (0..VOICE_LOAD_TABLES).map(|k| harmonic_weights(k as f64 / (VOICE_LOAD_TABLES - 1) as f64, harmonics)).collect();
+    let mut bank = vec![vec![0.0; VOICE_TABLE_SIZE]; VOICE_LOAD_TABLES];
+    let mut sines = vec![0.0; harmonics];
+    for i in 0..VOICE_TABLE_SIZE {
+        let mut sums = [0.0; VOICE_LOAD_TABLES];
+        for fp in firing_phases {
+            let d = fposmod(i as f64 / VOICE_TABLE_SIZE as f64 - fp, 1.0);
+            let window = libm::exp(-d * 18.0);
+            for (h, s) in sines.iter_mut().enumerate() {
+                *s = libm::sin(d * TAU * (h + 1) as f64);
+            }
+            for (sum, w) in sums.iter_mut().zip(&weights) {
+                *sum += sines.iter().zip(w).fold(0.0, |pulse, (s, w)| pulse + s * w) * window;
+            }
         }
-        out += pulse * window;
+        for (table, sum) in bank.iter_mut().zip(sums) {
+            table[i] = (sum / firing_phases.len().max(1) as f64) as f32;
+        }
     }
-    out / firing_phases.len().max(1) as f64
+    bank
 }
 
 #[cfg(test)]
@@ -606,6 +602,24 @@ mod tests {
         assert_eq!(cfg.firing_phases(), vec![0.0, 0.25, 0.5, 0.75]);
         let cfg = SynthConfig { engine_firing_angles: vec![0.0, 90.0, 810.0], ..Default::default() };
         assert_eq!(cfg.firing_phases(), vec![0.0, 0.125, 0.125]);
+    }
+
+    #[test]
+    fn each_load_table_sums_every_firing_pulse_at_its_own_load() {
+        let phases = [0.0, 0.3];
+        let bank = voice_bank(&phases, 3);
+        assert_eq!(bank.len(), VOICE_LOAD_TABLES);
+        for (k, table) in bank.iter().enumerate() {
+            let weights = harmonic_weights(k as f64 / (VOICE_LOAD_TABLES - 1) as f64, 3);
+            for i in [0, 1, 500, 700, 2047] {
+                let pulse = |fp: &f64| {
+                    let d = fposmod(i as f64 / VOICE_TABLE_SIZE as f64 - fp, 1.0);
+                    (1..=3).map(|h| libm::sin(d * TAU * h as f64) * weights[h - 1]).sum::<f64>() * libm::exp(-d * 18.0)
+                };
+                let want = phases.iter().map(pulse).sum::<f64>() / 2.0;
+                assert!((table[i] as f64 - want).abs() < 1e-6, "load {k} sample {i}: {} is not {want}", table[i]);
+            }
+        }
     }
 
     #[test]

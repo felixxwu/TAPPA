@@ -71,11 +71,12 @@ Per sample:
 6. apply the envelope (`lerp(engine_idle_gain, 1, throttle)`, ×0.8 during a shift),
    DC-block, soft-clip, add the gear whine, apply `engine_master_volume_db`, clamp to ±1.
 
-`voice(phase, weights, firing_phases)`: each firing emits a decaying pulse
+The voice: each firing emits a decaying pulse
 (`exp(-18·d)`) of harmonics weighted by `weights`, which `harmonic_weights(load, harmonics)`
 gives as `(0.6 + 0.4·load)^h / h` for `engine_harmonics` harmonics.
-`Synth::new` bakes it once over one crank cycle into `VOICE_LOAD_TABLES` tables (one per
-load level, weights computed once per table), read back per sample with interpolation in phase and load, so the per-sample
+`voice_bank` bakes it in `Synth::new` over one crank cycle into `VOICE_LOAD_TABLES` tables (one
+per load level), working out each pulse's sines once for all of them because only the weights
+depend on load: a car change or a player leaving a lobby builds synths mid-frame. It is read back per sample with interpolation in phase and load, so the per-sample
 cost does not grow with cylinder count.
 
 The firing phases come from `SynthConfig::firing_phases`: the fitted config's
