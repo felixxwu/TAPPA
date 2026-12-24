@@ -33,7 +33,7 @@ Menus don't use the action table: `crates/app/src/shell/keys.rs` `action` maps a
 Enter / Space, Backspace / E and the D-pad, A and B straight to nav actions, and Esc /
 Start toggle the pause menu ([menu-navigation.md](menu-navigation.md)).
 
-When the window loses focus, `App::lifecycle` in `crates/app/src/play.rs` calls `Input::release_all` on the primary controls and every split-screen seat, because key-up events sent while unfocused never arrive and would leave the action held.
+When the window loses focus, `App::lifecycle` in `crates/app/src/play.rs` calls `Input::release_all` on the primary controls and every split-screen seat, because key-up events sent while unfocused never arrive and would leave the action held. The seats are released again whenever the split starts or ends (`Player::split_changed` in `play/local_players.rs`): between rallies they hear nothing, so a key let go there would still be held at the next start.
 
 All actions use a 0.2 deadzone. Triggers and the stick give proportional throttle,
 brake and steering (`Input::strength`). Steering input is a demand on the front tyres'

@@ -45,6 +45,18 @@ impl Player {
         !self.seats.is_empty() && self.play.as_ref().is_some_and(|p| p.game.systems.run.is_some() || p.game.systems.lobby_offer.is_some())
     }
 
+    fn split_changed(&mut self) -> bool {
+        let split = self.split_active();
+        if split == self.was_split {
+            return false;
+        }
+        self.was_split = split;
+        for s in &mut self.seats {
+            s.controls.release_all();
+        }
+        true
+    }
+
     pub(super) fn relayout(&mut self) {
         let panes = if self.split_active() { 1 + self.seats.len() } else { 1 };
         let rects = seats::pane_rects(panes, self.window_size());
@@ -124,9 +136,7 @@ impl Player {
         for s in &mut self.seats {
             s.sync(&gfx.gpu, &self.opts.paths, now_s);
         }
-        let split = self.split_active();
-        if changed || split != self.was_split {
-            self.was_split = split;
+        if self.split_changed() || changed {
             if let Some(p) = self.play.as_mut() {
                 p.game.systems.run_rev += 1;
             }
@@ -198,6 +208,28 @@ mod local_slot_tests {
         assert_eq!(player.primary_dev, Some(seats::Device::Pad(1)));
         assert!(player.claim_seat(&press), "a second press is still not an ordinary one");
         assert!(player.seat_rx.is_none(), "and brings in nobody else");
+    }
+
+    #[test]
+    fn a_key_let_go_after_the_rally_ended_is_not_still_held_in_the_next_one() {
+        use game::input::ACCELERATE;
+        let Some((_gpu, seat)) = seats::test_seat(seats::Device::Keyboard) else { return };
+        let mut player = idle_player();
+        player.primary_dev = Some(seats::Device::Pad(0));
+        player.seats.push(seat);
+        player.play = Some(Play::new(test_game()));
+        let offer = |player: &mut Player, on: bool| {
+            player.play.as_mut().unwrap().game.systems.lobby_offer = on.then(Default::default);
+            assert!(player.split_changed());
+        };
+        let key = |pressed| DeviceEvent::Key { code: "KeyW".into(), pressed };
+        offer(&mut player, true);
+        player.hear(key(true));
+        assert_eq!(player.seats[0].controls.strength(ACCELERATE), 1.0);
+        offer(&mut player, false);
+        player.hear(key(false));
+        offer(&mut player, true);
+        assert_eq!(player.seats[0].controls.strength(ACCELERATE), 0.0);
     }
 
     #[test]

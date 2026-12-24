@@ -364,6 +364,20 @@ pub fn pump_streaming(game: &mut Game, jobs: &mut Vec<Job<(JobId, Chunk)>>) {
 }
 
 #[cfg(test)]
+pub(crate) fn test_seat(device: Device) -> Option<(Gpu, Seat)> {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
+    let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
+    let gpu = assets::testing::or_skip(pollster::block_on(Gpu::new(false)))?;
+    let host = assets::testing::or_skip(pollster::block_on(game_loop::load_game(&files)))?;
+    let car = game::fitting::car_id(&host);
+    let Ok(parts) = load_parts(paths, files, car.clone(), host.shared.clone()).recv() else { panic!("the loader stopped without an answer") };
+    let parts = assets::testing::or_skip(parts)?;
+    let seat = Seat::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, parts, "local2".into(), device, &car, [640, 0, 640, 720]).unwrap();
+    Some((gpu, seat))
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -526,15 +540,7 @@ mod tests {
 
     #[test]
     fn a_split_screen_guests_own_bindings_reach_the_pause_menu() {
-        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-        let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
-        let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
-        let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
-        let Some(host) = assets::testing::or_skip(pollster::block_on(game_loop::load_game(&files))) else { return };
-        let car = game::fitting::car_id(&host);
-        let Ok(parts) = load_parts(paths, files, car.clone(), host.shared.clone()).recv() else { panic!("the loader stopped without an answer") };
-        let Some(parts) = assets::testing::or_skip(parts) else { return };
-        let mut seat = Seat::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, parts, "local2".into(), Device::Pad(0), &car, [640, 0, 640, 720]).unwrap();
+        let Some((_gpu, mut seat)) = test_seat(Device::Pad(0)) else { return };
         seat.play.game.menu_up = false;
         let mut remap = Remap::default();
         let trigger = game::input::actions::Ev::Motion { axis: 5, value: 1.0 };
