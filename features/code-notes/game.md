@@ -1103,7 +1103,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `sim_fielded`: A fielded car (`fitting::field`'s config) as the speed profile sees it, dry.
 - `sim_fielded`: The pace model has no button to hold, so the tank counts as a little extra torque spread over the whole stage.
 - `sim_fielded`: A lighter car presses each tyre less, which the tyres reward with more grip per newton.
-- `brake_n`: `brake_torque` works on each front wheel by the bias twice over, and once on the rear axle (`Drivetrain::step`).
+- `brake_n`: `brake_torque` counts twice, once per axle; the bias only shares it out (`Drivetrain::step`).
 - `WEIGHT_TRANSFER`: The share of the car's weight that pulling away shifts from the front wheels to the rear.
 - `LAUNCH_REVS`: The share of peak-torque revs a launch is held at on the slipping clutch.
 - `pull_table`: The best gear's drive at each whole m/s up to the car's top speed, from the same engine figures the driven car runs on.

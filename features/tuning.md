@@ -38,7 +38,7 @@ sliders, default `0` = neutral. `fitting::TUNE_AXES` says how far each one reach
 | Axis | Range | Maps to |
 |------|-------|---------|
 | `grip_balance` | −0.2 understeer ↔ +0.2 oversteer | `wheel_friction_slip_front × (1 + t·tuning_grip_authority)`, `_rear × (1 − t·tuning_grip_authority)` |
-| `brake_bias` | −1 rearward ↔ +1 forward | `brake_bias_front + t·tuning_brake_authority` |
+| `brake_bias` | −1 rearward ↔ +1 forward | `brake_bias_front + t·tuning_brake_authority` (clamped 0..1) |
 | `aero_balance` | −1 front ↔ +1 rear | `downforce_front × (1 − t·tuning_aero_authority)`, `downforce_rear × (1 + t·tuning_aero_authority)` |
 | `torque_split` | −0.3 rear ↔ +0.3 front (all-wheel drive only) | `diff_center_split_front + t` (clamped 0..1; the base 0.4 = 60% rear, for stock and upgraded AWD alike), only with the Gearbox upgrade (`fitting::gearbox_upgraded`); `tune::Split` decides the row: hidden on non-AWD cars, a "unlock it with the Gearbox upgrade" hint on AWD cars without it, otherwise the slider reading "n% front" |
 | `engine_detune` | 0–1 | `peak_torque × detune` |
@@ -62,10 +62,11 @@ that baseline.
 
 ## The brake-bias split
 
-`brake_bias_front` is the front axle's share (0.45 = 45% of braking at the front, 55% at the rear) of foot-brake torque. In the drivetrain step the
+`brake_bias_front` is the front axle's share (0.6 = 60% of braking at the front, 40% at the rear) of foot-brake torque. In the drivetrain step the
 foot brake is `total = brake × brake_torque × 2`, split `front = total × brake_bias_front`,
 `rear = total × (1 − brake_bias_front)` plus the handbrake's `handbrake_torque`. The `× 2`
-makes `brake_bias_front = 0.5` an even split of `brake_torque` per axle.
+makes `brake_bias_front = 0.5` an even split of `brake_torque` per axle. Each axle's share is halved between
+its wheels, so the bias moves braking between the axles and never changes how much there is.
 
 ## Config knobs
 

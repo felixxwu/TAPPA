@@ -349,6 +349,12 @@ fn tuning_a_driven_car_changes_its_handling_and_is_kept_on_the_record() {
     let before = g.car.drivetrain.cfg.brake_bias_front;
     fitting::set_tuning(&mut g, "brake_bias", 1.0);
     assert!(g.car.drivetrain.cfg.brake_bias_front > before);
+    g.config.set_num("tuning_brake_authority", 5.0).unwrap();
+    for (slider, front_share) in [(1.0, 1.0), (-1.0, 0.0)] {
+        fitting::set_tuning(&mut g, "brake_bias", slider);
+        assert_eq!(g.car.drivetrain.cfg.brake_bias_front, front_share, "neither axle can get less than no brakes");
+    }
+    fitting::set_tuning(&mut g, "brake_bias", 1.0);
     assert_eq!(fitting::tuning_of(&g.catalogue, &g.profile.owned)[1], 1.0);
     fitting::set_tuning(&mut g, "brake_bias", 0.0);
     assert_eq!(g.car.drivetrain.cfg.brake_bias_front, neutral.car.drivetrain.cfg.brake_bias_front);

@@ -407,7 +407,7 @@ impl Drivetrain {
         let total_brake = ctl.brake * self.cfg.brake_torque * 2.0;
         self.braking = ctl.brake > 0.0;
         self.burnout = self.braking && ctl.throttle > 0.0;
-        let front_brake = total_brake * self.cfg.brake_bias_front;
+        let front_brake_foot = total_brake * self.cfg.brake_bias_front;
         let rear_brake_foot = total_brake * (1.0 - self.cfg.brake_bias_front);
         let rear_brake_hb = if ctl.handbrake { self.cfg.handbrake_torque } else { 0.0 };
         let fronts: Vec<usize> = self.front_indices().collect();
@@ -447,7 +447,7 @@ impl Drivetrain {
                 let share = if front_driven { t_front / front_n } else { 0.0 };
                 let abs = if front_driven { front_abs_scale } else if self.contacts[i].abs_active { release } else { 1.0 };
                 let omega = self.wheel_w[i] + (share - react[i]) / front_inertia * h;
-                self.wheel_w[i] = move_toward(omega, 0.0, front_brake * abs / front_inertia * h);
+                self.wheel_w[i] = move_toward(omega, 0.0, front_brake_foot * abs / front_n / front_inertia * h);
             }
             let (lock, preload) = (self.cfg.diff_lock_axle, self.cfg.diff_preload_nm);
             if rear_driven {

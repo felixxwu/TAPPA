@@ -357,6 +357,7 @@ fn brake_bias_shares_the_pedal_between_the_axles_and_the_handbrake_holds_only_th
     close(rear, 200.0 / AXLE_INERTIA * DT, 1e-9);
     let (all_front, none_rear) = lost(1.0, BRAKE);
     assert_eq!(none_rear, 0.0);
+    close(all_front, rear, 1e-9);
     close(lost(0.25, BRAKE).0, all_front * 0.25, 1e-9);
     close(lost(0.25, BRAKE).1, rear * 0.75, 1e-9);
     close(lost(0.25, Controls { brake: 0.5, ..BRAKE }).0, all_front * 0.125, 1e-9);
