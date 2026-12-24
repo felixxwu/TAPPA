@@ -88,6 +88,12 @@ impl Cloud {
         self.fresh_token(&auth).ok().flatten()
     }
 
+    pub fn forget_finished_sign_in(&mut self) {
+        if self.mp_sign_in.as_ref().is_some_and(|op| op.take().is_some()) {
+            self.mp_sign_in = None;
+        }
+    }
+
     fn fresh_token(&mut self, auth: &Rc<Auth>) -> Result<Option<String>, String> {
         if auth.is_signed_in() && auth.token_fresh() {
             return Ok(Some(auth.id_token()));

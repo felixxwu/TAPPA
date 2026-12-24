@@ -170,10 +170,6 @@ impl Lobby {
         &self.me
     }
 
-    pub fn host_id(&self) -> &str {
-        &self.host
-    }
-
     pub fn joined(&mut self, peer: &str) -> Vec<Out> {
         if !self.is_host() && peer == self.host {
             return vec![send(Some(peer), Msg::Hello { version: PROTOCOL, bake: self.bake.clone() })];
@@ -201,7 +197,16 @@ impl Lobby {
         out
     }
 
+    pub fn takes_car_update(&self, from: &str, id: &str) -> bool {
+        id != self.me && (from == id || from == self.host) && self.player_number(id) > 0
+    }
+
     pub fn receive(&mut self, from: &str, msg: Msg, now: f64) -> Vec<Out> {
+        if let Msg::Pose(Pose { id, .. }) | Msg::Dents(CarDents { id, .. }) = &msg {
+            if !self.takes_car_update(from, id) {
+                return vec![];
+            }
+        }
         if self.is_host() {
             self.host_receive(from, msg, now)
         } else {
@@ -246,9 +251,6 @@ impl Lobby {
                 out
             }
             Msg::Pose(pose) => {
-                if pose.id != from || pose.id == self.me || !self.members.iter().any(|m| *m == from) {
-                    return vec![];
-                }
                 let out = self
                     .members
                     .iter()
@@ -259,9 +261,6 @@ impl Lobby {
                 out
             }
             Msg::Dents(dents) => {
-                if dents.id != from || dents.id == self.me || !self.members.iter().any(|m| *m == from) {
-                    return vec![];
-                }
                 self.members.iter().filter(|m| **m != self.me && **m != from).map(|m| send(Some(m), Msg::Dents(dents.clone()))).collect()
             }
             Msg::QuitRally { stage, .. } => self.drop_racer(from, stage, now),
@@ -333,9 +332,7 @@ impl Lobby {
                 Event::Over
             }
             Msg::Pose(pose) => {
-                if pose.id != self.me {
-                    self.poses.insert(pose.id.clone(), pose);
-                }
+                self.poses.insert(pose.id.clone(), pose);
                 return vec![];
             }
             Msg::QuitRally { id, .. } => {

@@ -123,6 +123,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `guest`: The multiplayer guest session, kept apart from the cloud-save account.
 - `multiplayer_auth`: The Firebase config, id token and uid a lobby signs its room messages with. Not signed in: starts a guest (anonymous) sign-in and returns `Ok(None)` until it lands; call again each frame. A failed sign-in is returned once as `Err` with player-facing text.
 - `multiplayer_auth`: Calling again after a failure waits a few seconds rather than asking the server again every frame.
+- `forget_finished_sign_in`: Called each frame no lobby command is waiting, so a failure nobody waited for is not reported to the next attempt; a sign-in still running is kept and reused.
 - `fresh_token`: A guest whose session the server refuses gets a new guest account; an expired cloud-save account is reported instead.
 - `boot`: Restores the stored session and starts the first pull, or finishes a sign-in whose code came in on the page URL.
 - `open_link`: A sign-in link, or a page query holding its `oobCode`, reached the app (an app link, or the web page's own URL); anything else is ignored.
@@ -1246,6 +1247,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `racers`: Who the stage waits for: the members at `Start`, minus anyone who left.
 - `done`: Each player done with the stage, and whether they beat the target.
 - `quit_rally`: This player quits the rally but stays in the lobby. The host quitting ends the rally for everyone.
+- `takes_car_update`: Whether a pose or dents for `id` sent by `from` count: only the player or the host may move a member's car, and never this side's own.
 - `player_number`: 1-based, in the order players joined; the host is 1.
 - `Standing`: One row of the stage leaderboard: a player and their finishing time (`None` when they gave up, wrecked or timed out).
 - `drop_racer`: Host only: a player left the rally; the stage and later starts stop waiting for them.
