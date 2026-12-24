@@ -1130,10 +1130,8 @@ impl Game {
             self.systems.run = Some(run);
             return;
         }
-        if let Some(line) = run.stage.as_ref().map(|s| s.line.clone()) {
-            let (a, b) = (line[0], line[HEADING_LOOKAHEAD.min(line.len() - 1)]);
-            let dir = [b[0] - a[0], b[1] - a[1]];
-            self.stand_at_start(&run, run.ghost_line.first().copied().unwrap_or(a), dir);
+        if let Some((ghost, dir)) = ghost_start(&run) {
+            self.stand_at_start(&run, ghost, dir);
         }
         self.respawn_mend();
         self.systems.run = Some(run);
@@ -1196,12 +1194,22 @@ impl Game {
     }
 
     pub(crate) fn run_reset_to_checkpoint(&mut self) -> bool {
-        let Some(run) = self.systems.run.as_mut().filter(|r| r.phase == Phase::Driving) else { return false };
-        let Some(line) = run.stage.as_ref().map(|s| s.line.clone()) else { return false };
+        if !self.run_active() {
+            return false;
+        }
+        let Some(run) = self.systems.run.as_mut() else { return false };
         let i = run.back_to_checkpoint();
-        let (a, b) = (line[i], line[(i + HEADING_LOOKAHEAD).min(line.len() - 1)]);
+        let Some((ghost, start_dir)) = ghost_start(run) else { return false };
+        let (at, dir) = if i == 0 {
+            let car = run.car.clone();
+            (self.behind_ghost(ghost, start_dir, &car), start_dir)
+        } else {
+            let Some(line) = run.stage.as_ref().map(|s| &s.line) else { return false };
+            let (a, b) = (line[i], line[(i + HEADING_LOOKAHEAD).min(line.len() - 1)]);
+            (a, [b[0] - a[0], b[1] - a[1]])
+        };
         let charge = self.car.drivetrain.engine.nitrous_charge;
-        self.place_car_facing([a[0] as f64, a[1] as f64], [b[0] - a[0], b[1] - a[1]]);
+        self.place_car_facing([at[0] as f64, at[1] as f64], dir);
         self.car.drivetrain.engine.nitrous_charge = charge;
         true
     }
@@ -1225,6 +1233,12 @@ impl Game {
             _ => self.run_countdown().map(|n| format!("00:{n:02}")),
         }
     }
+}
+
+fn ghost_start(run: &Run) -> Option<([f32; 2], [f32; 2])> {
+    let line = &run.stage.as_ref()?.line;
+    let (a, b) = (*line.first()?, line[HEADING_LOOKAHEAD.min(line.len() - 1)]);
+    Some((run.ghost_line.first().copied().unwrap_or(a), [b[0] - a[0], b[1] - a[1]]))
 }
 
 pub fn stage_pay_text(p: &Params, mult: f64) -> String {

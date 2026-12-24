@@ -742,6 +742,24 @@ fn a_reset_during_a_stage_goes_back_to_the_last_checkpoint() {
 }
 
 #[test]
+fn a_reset_before_the_first_checkpoint_goes_back_behind_the_ghosts_start_not_ahead_to_the_line() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    for phase in [Phase::Countdown, Phase::Driving] {
+        let mut p = Params::from_config(&g.config);
+        p.checkpoint_m = 30.0;
+        let mut run = Run::new(&car, "o", 1.0, 3, p);
+        run.begin_stage(straight(), (0..12).map(f64::from).collect());
+        run.ghost_line = vec![[-5.0, 0.0], [0.0, 0.0]];
+        run.phase = phase;
+        g.systems.run = Some(run);
+        g.reset_to_road();
+        let o = g.car.vehicle.transform.origin;
+        assert!((-50.0..=-5.0).contains(&o.x) && o.z.abs() < 0.5, "{phase:?}: car at {o:?}");
+    }
+}
+
+#[test]
 fn the_main_screen_offers_quit_game_only_where_the_host_can_close() {
     let Some(mut g) = game() else { return };
     g.run_menu_boot();

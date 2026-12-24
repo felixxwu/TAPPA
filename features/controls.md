@@ -61,7 +61,7 @@ not offered for rebinding.
 
 **Reset.** R / right stick click and the pause menu's "Reset to road"
 (`crates/game/src/pages/pause.rs`, `PauseEffect::ResetToRoad`) both put the car on the
-nearest road.
+nearest road, or on a stage back at the last checkpoint or the start ([rally-runs.md](rally-runs.md)).
 
 ## Rebinding (Settings → Controls → Key bindings)
 
