@@ -21,11 +21,13 @@ pub fn wheel_poses(car: &Car, hidden_bump_travel: f64) -> Vec<WheelPose> {
         .map(|(i, ((state, params), &spin))| {
             let visible_top = params.hardpoint.y + state.mount.moved.y - hidden_bump_travel as f32;
             let rise = (state.position.y - visible_top).max(0.0);
-            let frame = wheel_frame(&params.geometry, params.side, v.geometry_travel(i), state.steering, params.radius as f64, params.steers);
+            let frame_at = |travel: f64| wheel_frame(&params.geometry, params.side, travel, state.steering, params.radius as f64, params.steers);
+            let frame = frame_at(v.geometry_travel(i));
+            let own_camber = if params.geometry.solid_axle { frame_at(0.0).camber } else { frame.camber };
             WheelPose {
                 hub: [state.position.x + frame.hub_offset.x, state.position.y - rise + frame.hub_offset.y, state.position.z + frame.hub_offset.z],
                 steer: frame.yaw,
-                lean: lean_for(params.side, frame.camber) - state.mount.lean(),
+                lean: lean_for(params.side, own_camber) - state.mount.lean(),
                 spin: -(spin as f32),
             }
         })
@@ -246,6 +248,21 @@ mod tests {
         let bent = wheel_poses(&car, 0.0)[0];
         assert!((bent.hub[0] - straight.hub[0] - 0.1).abs() < 1e-5 && (bent.hub[1] - straight.hub[1] - 0.05).abs() < 1e-5);
         assert!((straight.lean - bent.lean - angle).abs() < 1e-5, "{} {}", straight.lean, bent.lean);
+    }
+
+    #[test]
+    fn a_solid_axles_tilt_is_left_for_the_drawn_axle_to_add_but_its_bent_wheel_still_leans() {
+        let mut world = physics::world::GameWorld::new();
+        let mut setup = physics::testing::synthetic_setup(&physics::testing::baseline_car(), &physics::testing::template());
+        setup["wheels"].as_array_mut().unwrap().iter_mut().for_each(|w| w["props"]["solid_axle"] = true.into());
+        let mut car = Car::spawn(&mut world, &setup, [0.0; 3], [0.0, 0.0, 0.0, 1.0], 0);
+        car.vehicle.wheels[2].suspension_length -= 0.1;
+        assert!(car.vehicle.geometry_travel(2) > 0.04, "precondition: the axle is tilted");
+        let level = wheel_poses(&car, 0.0);
+        assert_eq!((level[2].lean, level[3].lean), (0.0, 0.0));
+        car.vehicle.wheels[2].mount.down = gdcompat::Vec3::new(-0.2f32.sin(), -0.2f32.cos(), 0.0);
+        let bent = wheel_poses(&car, 0.0);
+        assert!((bent[2].lean + 0.2).abs() < 1e-5 && bent[3].lean == 0.0, "{} {}", bent[2].lean, bent[3].lean);
     }
 
     #[test]

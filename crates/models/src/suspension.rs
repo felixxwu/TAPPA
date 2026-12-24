@@ -444,7 +444,7 @@ impl Rig {
             if axle.spec.kind.solid_axle() {
                 let across = pair[1].hub - pair[0].hub;
                 let tilt = across.y.atan2(across.x);
-                pair.iter_mut().for_each(|c| c.lean = tilt);
+                pair.iter_mut().for_each(|c| c.lean += tilt);
             }
         }
     }
@@ -623,6 +623,18 @@ mod tests {
         rig.settle(&mut at);
         assert_eq!(at[0], front);
         assert!(at[1][0].lean < -0.1 && at[1][0].lean == at[1][1].lean, "{:?}", at[1]);
+    }
+
+    #[test]
+    fn a_wheel_bent_on_a_solid_axle_keeps_its_own_lean_on_top_of_the_axles() {
+        let rig = rig(spec(Kind::Macpherson, Kind::LeafAxle, [false, true]));
+        let mut straight = corners([0.0, 0.0, 0.1, -0.1], 0.0);
+        let mut bent = straight;
+        bent[1][0].lean = 0.2;
+        rig.settle(&mut straight);
+        rig.settle(&mut bent);
+        assert!((bent[1][0].lean - straight[1][0].lean - 0.2).abs() < 1e-6, "{:?}", bent[1]);
+        assert_eq!(bent[1][1], straight[1][1]);
     }
 
     #[test]
