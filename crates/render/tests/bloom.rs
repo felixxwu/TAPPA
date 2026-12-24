@@ -41,6 +41,23 @@ fn a_bright_patch_glows_onto_the_black_beside_it_but_not_across_the_picture() {
 }
 
 #[test]
+fn a_saved_picture_fills_the_window_with_the_frames_own_unblended_pixels() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let (scene, white) = (TextureTarget::new(&gpu.device, (7, 4)), TextureTarget::new(&gpu.device, (7, 4)));
+    let look = Look { threshold: 0.5, strength: 0.0, darken: 0.0 };
+    let stamp = Present::with_look(&gpu.device, white.view(), (7, 4), wgpu::TextureFormat::Rgba8Unorm, look);
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    drop(white.pass(&mut enc, Some(wgpu::Color::WHITE)));
+    let nothing = |_: &mut wgpu::RenderPass<'_>| {};
+    render::present::draw_panes(&mut enc, scene.view(), &[render::present::Pane { present: &stamp, rect: [3, 0, 1, 4], ui: &nothing }]);
+    gpu.queue.submit([enc.finish()]);
+    let px = pollster::block_on(render::present::picture(&gpu, scene.view(), (7, 4), (16, 8), look));
+    assert_eq!(px.len(), 16 * 8 * 4);
+    let row: Vec<u8> = px[..16 * 4].chunks(4).map(|p| p[0]).collect();
+    assert_eq!(row, [0, 0, 0, 0, 0, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0]);
+}
+
+#[test]
 fn the_curve_darkens_the_middle_and_keeps_black_and_white() {
     let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let look = Look { threshold: 0.9, strength: 0.5, darken: 0.4 };

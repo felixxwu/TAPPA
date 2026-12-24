@@ -354,6 +354,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `configure`: Configures `surface` for `width` x `height` and returns the format to build `Present` for.
 - `set_source`: Points the blit at a new source texture, after the renderer re-made its colour target.
 - `draw`: Blits the frame to `target`, then lets `ui` draw in the same pass at the target's own pixels, so UI text lands on whole device pixels instead of being stretched with the scene.
+- `picture`: The frame as RGBA8 pixels of what a window of that size shows, without the UI. The draw is queued by the call itself, so awaiting it later still gives that frame.
 
 ## `crates/render/src/bloom.rs`
 

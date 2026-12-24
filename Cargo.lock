@@ -163,6 +163,7 @@ dependencies = [
  "net",
  "physics",
  "platform",
+ "png 0.18.1",
  "pollster",
  "render",
  "serde",

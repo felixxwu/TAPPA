@@ -166,6 +166,7 @@ Each step leaves the game playable and has its tests written first.
   Extend the nav tests, and keep touch targets as large as today's.
 - **Blur cost on phones.** Not measured. The bloom already makes small blurred copies of the picture that could be
   reused; darkening alone is the fallback. See [2026-12-23-hot-phone-slowdown.md](2026-12-23-hot-phone-slowdown.md).
+- **Pause menu order.** `tools/web_check.mjs` reaches Photo Mode by counting Down presses in the pause menu (`DOWN_TO_PHOTO_MODE`), so update it if the restyle reorders that menu.
 
 ## Open questions
 

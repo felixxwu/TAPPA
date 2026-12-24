@@ -86,7 +86,7 @@ pub struct Shell {
     hud: Hud,
     live: Option<LiveHud>,
     mouse: [f32; 2],
-    window: (u32, u32),
+    pub(crate) window: (u32, u32),
     screen: [f32; 2],
     perf: Perf,
     photo: Option<Photo>,

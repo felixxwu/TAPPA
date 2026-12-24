@@ -164,6 +164,15 @@ impl Present {
     }
 }
 
+pub fn picture(gpu: &crate::Gpu, source: &wgpu::TextureView, source_size: (u32, u32), window: (u32, u32), look: Look) -> impl std::future::Future<Output = Vec<u8>> + 'static {
+    let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
+    let target = crate::TextureTarget::new(&device, window);
+    let mut enc = device.create_command_encoder(&Default::default());
+    Present::with_look(&device, source, source_size, crate::frame::COLOR, look).draw(&mut enc, target.view(), &mut |_| {});
+    queue.submit([enc.finish()]);
+    async move { target.read(&device, &queue).await }
+}
+
 pub struct Pane<'a> {
     pub present: &'a Present,
     pub rect: [u32; 4],

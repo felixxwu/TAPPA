@@ -848,8 +848,9 @@ impl Player {
 
     fn save_photo(&mut self) {
         let Some(g) = &self.gfx else { return };
-        let (width, height) = g.world.size;
-        let pixels = g.world.renderer.read_color();
+        let (width, height) = g.shell.window;
+        let look = render::bloom::Look::from_config(&config::Config::defaults());
+        let pixels = render::present::picture(&g.gpu, g.world.renderer.color_view(), g.world.size, (width, height), look);
         self.photo_rx = Some(later(async move { platform::pictures::save(&crate::shot::encode_png(width, height, &pixels.await)) }));
     }
 

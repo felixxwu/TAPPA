@@ -210,7 +210,9 @@ reopens the pause menu at "Photo Mode".
   `photo_move_speed`. Zoom clamps the FOV to `photo_fov_min` / `photo_fov_max`; the opening FOV is not
   clamped, so the shot opens exactly as seen. Looking is slowed by `zoom_look_scale` when zoomed in, so a
   drag moves the picture by the same share of the screen.
-- **Taking a photo** (`play.rs` `save_photo`, `platform::pictures::save`) saves the frame as
+- **Taking a photo** (`play.rs` `save_photo`, `platform::pictures::save`) saves what the window shows as
   `~/Pictures/Rally Photos/rally_<unix time in ms>.png`, or downloads it under that name on web, then shows a
   "Photo saved" (or "Photo failed") banner. The legend, buttons and banner are left out of the picture.
+  `render::present::picture` draws the frame the way `Present` does, glow included, at the window's own size in device
+  pixels, because the frame itself is narrower ([rendering.md](rendering.md), "Logical size and horizontal stretch").
   `node tools/web_check.mjs play` takes one in the browser.

@@ -60,6 +60,10 @@ async function takePhoto(page, shoot) {
   const download = page.waitForEvent('download', { timeout: 10000 }).catch(() => { throw new Error('P in photo mode saved no picture (see play-9-pause.png: the cursor should be on Photo Mode)'); });
   await press('KeyP');
   await (await download).saveAs(`${SHOTS}/play-10-photo.png`);
+  const png = readFileSync(`${SHOTS}/play-10-photo.png`);
+  const saved = `${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`;
+  const shown = await page.evaluate(() => { const c = document.querySelector('canvas'); return `${c.width}x${c.height}`; });
+  if (saved !== shown) throw new Error(`the photo is ${saved} but the game shows ${shown}`);
   await page.waitForTimeout(600);
   await shoot('play-11-photo-saved');
   await press('Escape');
