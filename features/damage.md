@@ -235,7 +235,7 @@ paints two panels. The top bar and the stage strip are the shared frame's:
   Misaligned / Very misaligned, and OK / Lightly damaged / Damaged / Very damaged. `DamageReport::new` grades the raw values
   with `Grading`: a value reads light, heavy or severe once it reaches `damage_report_light_frac`,
   `damage_report_heavy_frac` or `damage_report_severe_frac` of its limit (`damage_wheel_toe_max`,
-  `damage_damper_wear_max`). No angle or wear number is shown. Below `DRAWN_MIN` the drawing becomes a table of the same words.
+  `damage_damper_wear_max`). No angle or wear number is shown. The drawing shrinks to fit a phone held sideways (`car_scale`); below `DRAWN_MIN`, as on an upright phone, it becomes a table of the same words.
 - **Health**: the exact **% health**, counting up, and the stage's HP over time as bars. `Run::hp_history` is
   captured in `Game::run_settle` from the stage tape's `CarState` keyframes (`stage_replay::Tape::hp_timeline`), ending at
   the car's final HP and falling back to the current HP when there is no tape.

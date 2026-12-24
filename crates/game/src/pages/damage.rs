@@ -8,7 +8,9 @@ use ui::theme::{self, Color};
 use ui::{DrawList, FontMetrics, Rect};
 
 pub const BLOCKS: usize = 42;
-const DRAWN_MIN: [f32; 2] = [900.0, 380.0];
+const DRAWN_MIN: [f32; 2] = [840.0, 215.0];
+const FULL_CAR_H: f32 = 348.0;
+const WORDS_GAP: f32 = 6.0;
 const TABLE_MIN_H: f32 = 210.0;
 const BIG: u32 = theme::BODY * 4;
 const TYRE: [f32; 2] = [22.0, 54.0];
@@ -198,9 +200,9 @@ fn stroke(out: &mut DrawList, a: [f32; 2], b: [f32; 2], c: Color) {
     }
 }
 
-fn paint_tyre(out: &mut DrawList, c: [f32; 2], degrees: f32, color: Color) {
+fn paint_tyre(out: &mut DrawList, c: [f32; 2], k: f32, degrees: f32, color: Color) {
     let (sin, cos) = degrees.to_radians().sin_cos();
-    let (hw, hh) = (TYRE[0] * 0.5, TYRE[1] * 0.5);
+    let (hw, hh) = (TYRE[0] * 0.5 * k, TYRE[1] * 0.5 * k);
     let corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(|[x, y]| [c[0] + x * cos - y * sin, c[1] + x * sin + y * cos]);
     for i in 0..4 {
         stroke(out, corners[i], corners[(i + 1) % 4], color);
@@ -214,13 +216,30 @@ fn paint_tyre(out: &mut DrawList, c: [f32; 2], degrees: f32, color: Color) {
     }
 }
 
+fn car_scale(h: f32) -> f32 {
+    ((h - 28.0) / (FULL_CAR_H - 28.0)).min(1.0)
+}
+
+fn car_centre(area: Rect, k: f32) -> [f32; 2] {
+    let mid = area.center();
+    [(mid[0] / 2.0).round() * 2.0, ((mid[1] + 6.0 * k) / 2.0).round() * 2.0]
+}
+
+fn word_rows(area: Rect, cy: f32, k: f32, line: f32) -> [f32; 3] {
+    let radiator = (cy - 162.0 * k).max(area.y + WORDS_GAP);
+    let front = (cy - 104.0 * k).max(radiator + 2.0 * line + WORDS_GAP);
+    let rear = (cy + 62.0 * k).min(area.bottom() - 3.0 * line - WORDS_GAP);
+    [radiator, front, rear].map(f32::round)
+}
+
 fn paint_car(r: &DamageReport, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
     panel(out, font, area, "Car");
-    let mid = area.center();
-    let (cx, cy) = ((mid[0] / 2.0).round() * 2.0, ((mid[1] + 6.0) / 2.0).round() * 2.0);
+    let k = car_scale(area.h);
+    let [cx, cy] = car_centre(area, k);
+    let at = |[x, y]: [f32; 2]| [cx + x * k, cy + y * k];
     let line = |out: &mut DrawList, pts: &[[f32; 2]], c: Color| {
         for w in pts.windows(2) {
-            stroke(out, [cx + w[0][0], cy + w[0][1]], [cx + w[1][0], cy + w[1][1]], c);
+            stroke(out, at(w[0]), at(w[1]), c);
         }
     };
     line(out, &[[-36.0, -160.0], [36.0, -160.0], [60.0, -136.0], [60.0, 140.0], [40.0, 160.0], [-40.0, 160.0], [-60.0, 140.0], [-60.0, -136.0], [-36.0, -160.0]], theme::INK);
@@ -228,24 +247,27 @@ fn paint_car(r: &DamageReport, t: f32, area: Rect, font: &FontMetrics, out: &mut
     line(out, &[[-42.0, -28.0], [42.0, -28.0]], theme::MUTED);
 
     let body = font.height(theme::BODY) + 2.0;
+    let [radiator_y, front_y, rear_y] = word_rows(area, cy, k, body);
+    let words_x = (cx + LABEL_X * k).round();
     let radiator = severity_color(r.radiator);
-    let k = ease(t, 0.15, 0.25);
-    out.checker(Rect::new(cx - 34.0, cy - 152.0, 68.0, 36.0), fade(radiator, k), [1.0, 1.0]);
-    line(out, &[[36.0, -140.0], [LABEL_X - 10.0, -150.0]], fade(radiator, k));
-    out.text(font, &theme::caps("Radiator"), cx + LABEL_X, cy - 162.0, theme::BODY, fade(theme::INK, k));
-    out.text(font, &theme::caps(radiator_word(r.radiator)), cx + LABEL_X, cy - 162.0 + body, theme::BODY, fade(radiator, k));
+    let shown = ease(t, 0.15, 0.25);
+    let [x, y] = at([-34.0, -152.0]).map(f32::round);
+    out.checker(Rect::new(x, y, (68.0 * k).round(), (36.0 * k).round()), fade(radiator, shown), [1.0, 1.0]);
+    stroke(out, at([36.0, -140.0]), [words_x - 10.0, radiator_y + 12.0], fade(radiator, shown));
+    out.text(font, &theme::caps("Radiator"), words_x, radiator_y, theme::BODY, fade(theme::INK, shown));
+    out.text(font, &theme::caps(radiator_word(r.radiator)), words_x, radiator_y + body, theme::BODY, fade(radiator, shown));
 
     for (i, name) in CORNERS.iter().enumerate() {
         let (sx, sy) = (if i % 2 == 0 { -1.0 } else { 1.0 }, if i < 2 { -1.0 } else { 1.0 });
         let (tyre, damper) = (r.tyres[i] as usize, r.dampers[i] as usize);
-        let k = ease(t, 0.25 + i as f32 * 0.1, 0.25);
+        let shown = ease(t, 0.25 + i as f32 * 0.1, 0.25);
         let c = severity_color(r.tyres[i]);
-        paint_tyre(out, [cx + sx * 76.0, cy + sy * 92.0], sx * TYRE_DEG[tyre], fade(c, k));
+        paint_tyre(out, at([sx * 76.0, sy * 92.0]), k, sx * TYRE_DEG[tyre], fade(c, shown));
         let words = [(name.to_string(), theme::INK), (TYRE_WORDS[tyre].into(), c), (format!("Damper {}", crate::fitting::mid_sentence(DAMPER_WORDS[damper])), severity_color(r.dampers[i]))];
-        let y = cy + if sy < 0.0 { -104.0 } else { 62.0 };
+        let y = if sy < 0.0 { front_y } else { rear_y };
         for (j, (word, color)) in words.iter().enumerate() {
-            let x = if sx < 0.0 { area.x + 28.0 } else { cx + LABEL_X };
-            out.text(font, &theme::caps(word), x, y + j as f32 * body, theme::BODY, fade(*color, k));
+            let x = if sx < 0.0 { area.x + 28.0 } else { words_x };
+            out.text(font, &theme::caps(word), x, y + j as f32 * body, theme::BODY, fade(*color, shown));
         }
     }
 }
@@ -280,6 +302,25 @@ mod tests {
         assert_eq!(sample(&line, 1.0), 0.0);
         assert!((sample(&line, 0.25) - 0.75).abs() < 1e-6);
         assert_eq!(sample(&line, 2.0), 0.0);
+    }
+
+    #[test]
+    fn a_phone_on_its_side_gets_the_drawn_car_and_an_upright_one_the_table() {
+        let drawn = |w, h| layout(Rect::new(0.0, 0.0, w, h)).health.is_some();
+        assert!(drawn(1110.0, 278.0) && drawn(1184.0, 458.0));
+        assert!(!drawn(368.0, 400.0));
+    }
+
+    #[test]
+    fn the_drawn_car_and_its_words_stay_apart_and_inside_the_panel_at_every_height() {
+        for h in DRAWN_MIN[1] as i32..500 {
+            let area = Rect::new(0.0, 0.0, 700.0, h as f32);
+            let (k, line) = (car_scale(area.h), 22.0);
+            let cy = car_centre(area, k)[1];
+            assert!(cy - 160.0 * k >= area.y && cy + 160.0 * k <= area.bottom(), "{h}");
+            let [radiator, front, rear] = word_rows(area, cy, k, line);
+            assert!(radiator >= area.y && front >= radiator + 2.0 * line && rear >= front + 3.0 * line && rear + 3.0 * line <= area.bottom(), "{h}");
+        }
     }
 
     #[test]
