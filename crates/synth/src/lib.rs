@@ -7,8 +7,8 @@ use std::f64::consts::{PI, TAU};
 
 const RPM_TO_REV_PER_SEC: f64 = 1.0 / 60.0;
 const CUT_SMOOTH_RATE: f64 = 1500.0;
-const CRACKLE_DECAY: f64 = 0.99;
-const DC_BLOCK_R: f64 = 0.995;
+const CRACKLE_DECAY_AT_48K: f64 = 0.99;
+const DC_BLOCK_R_AT_48K: f64 = 0.995;
 const VOICE_TABLE_SIZE: usize = 2048;
 const VOICE_LOAD_TABLES: usize = 8;
 const WHISTLE_TABLE_SIZE: usize = 1024;
@@ -190,6 +190,8 @@ pub struct Synth {
     cut_gain: f64,
     prev_crackle_cut: bool,
     crackle_env: f64,
+    crackle_decay: f64,
+    dc_block_r: f64,
     dc_x_prev: f64,
     dc_y_prev: f64,
     noise_table: Vec<f32>,
@@ -261,6 +263,8 @@ impl Synth {
             cut_gain: 1.0,
             prev_crackle_cut: false,
             crackle_env: 0.0,
+            crackle_decay: per_sample_at_rate(CRACKLE_DECAY_AT_48K, mix_rate),
+            dc_block_r: per_sample_at_rate(DC_BLOCK_R_AT_48K, mix_rate),
             dc_x_prev: 0.0,
             dc_y_prev: 0.0,
             noise_table: Vec::new(),
@@ -386,7 +390,7 @@ impl Synth {
             self.sm_rpm = lerpf(self.sm_rpm, inp.rpm, smooth);
             self.sm_throttle = lerpf(self.sm_throttle, target_throttle, smooth);
             self.cut_gain = lerpf(self.cut_gain, cut_target, cut_smooth);
-            self.crackle_env *= CRACKLE_DECAY;
+            self.crackle_env *= self.crackle_decay;
             let cycles_per_sec = self.sm_rpm * RPM_TO_REV_PER_SEC * 0.5;
             self.crank_phase = fposmod(self.crank_phase + cycles_per_sec * dt, 1.0);
             self.crank_phase_low = fposmod(self.crank_phase_low + cycles_per_sec * 0.5 * dt, 1.0);
@@ -476,7 +480,7 @@ impl Synth {
             }
             let env = lerpf(self.idle_gain, 1.0, self.sm_throttle) * cut;
             let combined = (voice + noise) * env;
-            let blocked = combined - self.dc_x_prev + DC_BLOCK_R * self.dc_y_prev;
+            let blocked = combined - self.dc_x_prev + self.dc_block_r * self.dc_y_prev;
             self.dc_x_prev = combined;
             self.dc_y_prev = blocked;
             let whine = gear * env * self.soft_clip_drive * (PI * 0.5) * self.soft_clip_post_gain;
@@ -537,6 +541,10 @@ impl Synth {
 fn decay_factor(decay_ms: f64, mix_rate: f64) -> f64 {
     let tau_samples = maxf(decay_ms / 1000.0 * mix_rate, 1.0);
     libm::exp(-1.0 / tau_samples)
+}
+
+fn per_sample_at_rate(factor_at_48k: f64, mix_rate: f64) -> f64 {
+    libm::pow(factor_at_48k, 48_000.0 / mix_rate)
 }
 
 fn harmonic_weights(load_factor: f64, harmonics: usize) -> Vec<f64> {
@@ -603,6 +611,30 @@ mod tests {
         let out = run(&mut Synth::new(&clean(), RATE), 4096, &revving());
         assert!(rms(&out) > 0.01);
         assert!(out.iter().all(|x| x.abs() <= 1.0));
+    }
+
+    #[test]
+    fn a_faster_device_keeps_the_bass_of_an_idling_engine() {
+        let cfg = SynthConfig { engine_soft_clip_drive: 1.0, ..clean() };
+        let idle = Inputs { rpm: 700.0, ..Default::default() };
+        let level = |rate: f64| {
+            let out = run(&mut Synth::new(&cfg, rate), rate as usize, &idle);
+            rms(&out[out.len() / 2..])
+        };
+        let ratio = level(192_000.0) / level(48_000.0);
+        assert!((ratio - 1.0).abs() < 0.03, "{ratio}");
+    }
+
+    #[test]
+    fn the_limiter_crackle_lasts_as_long_on_a_faster_device() {
+        let cfg = SynthConfig { engine_volume_db: -200.0, engine_noise_level: 0.0, engine_limiter_crackle: 0.01, ..Default::default() };
+        let seconds = |rate: f64| {
+            let out = run(&mut Synth::new(&cfg, rate), rate as usize / 10, &Inputs { limiting: true, ..revving() });
+            let loudest = out.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+            out.iter().rposition(|x| x.abs() > loudest * 0.1).unwrap() as f64 / rate
+        };
+        let ratio = seconds(192_000.0) / seconds(48_000.0);
+        assert!((0.8..1.25).contains(&ratio), "{ratio}");
     }
 
     #[test]

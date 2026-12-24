@@ -100,8 +100,10 @@ is global.
 
 **DC blocker.** The firing-pulse voice is strongly positive (each firing is a one-sided
 decaying bump), so fed straight into the clipper it would pin to the +1 rail and collapse
-into silent DC. A one-pole DC blocker (`DC_BLOCK_R`) centres the combined signal before the
-clipper: `y = x - x_prev + R·y_prev`.
+into silent DC. A one-pole DC blocker (`DC_BLOCK_R_AT_48K`) centres the combined signal before the
+clipper: `y = x - x_prev + R·y_prev`. `per_sample_at_rate` converts `R` and the limiter
+crackle's decay, both given at 48 kHz, to the device's rate, so a 96 or 192 kHz device
+keeps the same bass and the same pops (`a_faster_device_keeps_the_bass_of_an_idling_engine`).
 
 ## Rev limiter and misfires
 
@@ -113,7 +115,7 @@ a stutter. `engine.fuel_cut` is the limiter or a damage misfire ([damage.md](dam
   envelope (`CUT_SMOOTH_RATE`), so each bounce edge stays crisp however slowly a car tracks
   rpm.
 - On each limiter onset a short decaying noise burst (`engine_limiter_crackle`,
-  `CRACKLE_DECAY`) stands in for overrun pops. A misfire ducks but does not crackle.
+  `CRACKLE_DECAY_AT_48K`) stands in for overrun pops. A misfire ducks but does not crackle.
 
 ## Per-engine voicing
 
