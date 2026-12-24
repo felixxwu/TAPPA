@@ -102,7 +102,7 @@ fn a_start_line_stands_no_colliders() {
     let level = game.level.as_ref().unwrap().json.clone();
     let seeds = game::world::line_seeds();
     let Some((seed, x, z, yaw)) = game::world::rally_lines(&level, level["rallies"][0]["name"].as_str().unwrap(), &seeds).into_iter().next() else { return };
-    game.show_lines(&[(seed, x, z, yaw)]);
+    game.show_lines(&[(seed, x, z, yaw)], None);
     let pose = game.level.as_ref().unwrap().active[0].clone();
     let (s, c) = pose.yaw.sin_cos();
     let mut hits = 0;

@@ -32,6 +32,11 @@ fn load_car(index: usize, wide_entry: bool) -> Option<Game> {
     Some(Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).unwrap())
 }
 
+fn boards(game: &Game) -> Vec<String> {
+    let lines = &game.level.as_ref().unwrap().active;
+    lines.iter().flat_map(|p| game::world::line_signs(p, &|_, _| 0.0)).map(|l| l.text).filter(|t| t.starts_with("SS")).collect()
+}
+
 #[test]
 fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven() {
     let Some(mut game) = load() else { return };
@@ -53,6 +58,7 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     assert!(to_ghost > 1.0 && to_line > (ghost[0] - line[0][0]).hypot(ghost[1] - line[0][1]), "the car waits behind the ghost, which waits behind the line");
     assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown);
     assert!(game.systems.run_tapes.len() < 40);
+    assert_eq!(boards(&game), ["SS1", "SS1"], "the boards at both ends name the stage");
     assert_eq!(game.systems.run_screen, Screen::Roadmap, "the roadmap shows before the stage");
     assert_eq!(game.systems.run.as_ref().unwrap().opponent, opponent);
     game.run_key("go");
@@ -108,6 +114,7 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     game.run_key(&card);
     game.run_key("run:take");
     assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown, "the next stage is on");
+    assert_eq!(boards(&game), ["SS2", "SS2"]);
     assert_eq!((game.car.damage.damper_wear, game.car.damage.engine_temp), ([0.0; 4], 0.0), "a new stage starts with fresh dampers and a cool engine");
     let bend_kept = game.car.damage.wheel_toe.iter().zip(toe).all(|(now, was)| (now - was).abs() < 1e-6);
     assert!(game.car.damage.dents == dents && bend_kept, "an unrepaired car starts the next stage as dented and bent as it finished the last");

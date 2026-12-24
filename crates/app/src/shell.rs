@@ -1073,7 +1073,7 @@ mod tests {
 
     #[test]
     fn the_start_clock_counts_on_the_nearest_line_without_building_the_lines_again() {
-        let pose = |x: f64| game::world::LinePose { seed: models::start_lines::SEEDS[0] as i64, x, y: 0.0, z: 0.0, yaw: 0.0 };
+        let pose = |x: f64| game::world::LinePose { seed: models::start_lines::SEEDS[0] as i64, x, y: 0.0, z: 0.0, yaw: 0.0, stage: None };
         let (near, far) = (pose(0.0), pose(900.0));
         let asked = std::cell::Cell::new(0);
         let height = |_: f64, _: f64| { asked.set(asked.get() + 1); 0.0 };

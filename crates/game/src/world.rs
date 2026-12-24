@@ -85,10 +85,11 @@ pub struct LinePose {
     pub y: f64,
     pub z: f64,
     pub yaw: f64,
+    pub stage: Option<usize>,
 }
 
 pub fn dress_line(pose: &LinePose, height: &dyn Fn(f64, f64) -> f64) -> start_lines::StartLine {
-    let o = start_lines::Options { width: start_lines::WIDTH, len: start_lines::LEN, ..Default::default() };
+    let o = start_lines::Options { width: start_lines::WIDTH, len: start_lines::LEN, stage: pose.stage, ..Default::default() };
     let line = start_lines::build_on(pose.seed as u32, &o, &line_ground(pose, height));
     start_lines::StartLine { mesh: line.mesh.lit_at_yaw(pose.yaw), ..line }
 }
@@ -129,13 +130,13 @@ impl crate::Game {
         let name = self.rally.clone();
         let Some(level) = self.level.as_ref() else { return };
         let lines = rally_lines(&level.json, &name, &line_seeds());
-        let crowd = self.show_lines(&lines);
+        let crowd = self.show_lines(&lines, None);
         if let Some(s) = self.spectators.as_mut() {
             s.set_extra(crowd, &mut self.world);
         }
     }
 
-    pub fn show_lines(&mut self, lines: &[(i64, f64, f64, f64)]) -> Vec<crate::spectators::GroupDef> {
+    pub fn show_lines(&mut self, lines: &[(i64, f64, f64, f64)], stage: Option<usize>) -> Vec<crate::spectators::GroupDef> {
         let Some(level) = self.level.as_mut() else { return Vec::new() };
         level.active.clear();
         let terrain = self.streamer.as_ref().map(|s| s.terrain.clone());
@@ -143,7 +144,7 @@ impl crate::Game {
         for &(seed, x, z, yaw) in lines {
             crowd.extend(crate::world_systems::rallies::crowd_defs(x, z, yaw));
             let y = terrain.as_ref().map_or(0.0, |t| t.bake.height(x, z));
-            level.active.push(LinePose { seed, x, y, z, yaw });
+            level.active.push(LinePose { seed, x, y, z, yaw, stage });
         }
         crowd
     }

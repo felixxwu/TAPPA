@@ -93,6 +93,7 @@ pub fn start_line(seed: u32, opts_json: &str) -> LabScenery {
         len: v["len"].as_f64().unwrap_or(start_lines::LEN),
         arch: v["arch"].as_str().unwrap_or("").to_string(),
         event: v["event"].as_str().unwrap_or("").to_string(),
+        stage: None,
     };
     let s = start_lines::build(seed, &o);
     let ads: Vec<_> = s

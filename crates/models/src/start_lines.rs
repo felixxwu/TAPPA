@@ -289,6 +289,7 @@ pub struct Options {
     pub len: f64,
     pub arch: String,
     pub event: String,
+    pub stage: Option<usize>,
 }
 
 pub struct StartLine {
@@ -338,7 +339,8 @@ pub fn build_on(seed: u32, o: &Options, ground: Ground) -> StartLine {
     board(&mut s, &g, ground, cs * (edge + 0.5), l * 0.35, 0.0, &Face { flat: "#f0c419", text: None }, 0.7);
     board(&mut s, &g, ground, cs * (edge + 0.5), 7.0, 0.0, &Face { flat: "#d02020", text: None }, 0.7);
     board(&mut s, &g, ground, cs * (edge + 0.5), -l * 0.3, 0.0, &Face { flat: "#d8ccb0", text: None }, 0.7);
-    let ss = format!("SS{}", 1 + (r.next() * 9.0).floor() as i32);
+    let any_stage = 1 + (r.next() * 9.0).floor() as usize;
+    let ss = format!("SS{}", o.stage.unwrap_or(any_stage));
     board(&mut s, &g, ground, -cs * (edge + 0.5), 6.0, 0.0, &Face { flat: "#fff", text: Some((&ss, "#111")) }, 0.8);
     let mut z = 1.5;
     while z < 9.0 {
@@ -465,6 +467,19 @@ mod tests {
     fn a_chosen_arch_and_event_are_kept() {
         let b = build(5, &Options { arch: "inflatable".into(), event: "my rally".into(), ..opts() });
         assert_eq!((b.arch.as_str(), b.event.as_str()), ("inflatable", "MY RALLY"));
+    }
+
+    #[test]
+    fn the_board_names_the_stage_given_and_nothing_else_moves() {
+        for seed in SEEDS {
+            let any = build(seed, &opts());
+            for stage in [1, 6, 12] {
+                let b = build(seed, &Options { stage: Some(stage), ..opts() });
+                let boards: Vec<&str> = b.texts.iter().map(|t| t.text.as_str()).filter(|t| t.starts_with("SS")).collect();
+                assert_eq!(boards, [format!("SS{stage}")]);
+                assert_eq!(b.mesh.pos, any.mesh.pos);
+            }
+        }
     }
 
     #[test]

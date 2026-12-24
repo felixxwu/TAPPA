@@ -148,7 +148,7 @@ fn rally_lines_cover_both_ends_of_the_named_rally_only() {
 
 #[test]
 fn a_start_line_is_lit_from_the_same_side_of_the_world_whichever_way_it_faces() {
-    let lit = |yaw: f64| game::world::dress_line(&game::world::LinePose { seed: game::world::line_seeds()[0], x: 0.0, y: 0.0, z: 0.0, yaw }, &|_, _| 0.0).mesh;
+    let lit = |yaw: f64| game::world::dress_line(&game::world::LinePose { seed: game::world::line_seeds()[0], x: 0.0, y: 0.0, z: 0.0, yaw, stage: None }, &|_, _| 0.0).mesh;
     let (ahead, back) = (lit(0.0), lit(std::f64::consts::PI));
     let mut fronts = 0;
     for (n, (a, b)) in ahead.nrm.chunks(3).zip(ahead.col.iter().step_by(3).zip(back.col.iter().step_by(3))) {

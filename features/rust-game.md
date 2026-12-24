@@ -150,7 +150,8 @@ removed by `physics::Trees::fell`); `crowd.rs` is a spectator group's steering
 `Persist`, the trace `set_rally` step); see [rallies.md](rallies.md). `Game::show_lines`
 records each line in `LevelState::active` (`world::LinePose`, built on its ground by
 `world::dress_line`) for the renderer and feeds `rallies::crowd_defs` to
-`Spectators::set_extra`; start/finish lines have no colliders. `world::rally_lines` picks each end of the named rally.
+`Spectators::set_extra`; start/finish lines have no colliders. A run passes its stage number, so the "SS n" board at both ends
+names the stage being driven; a rally's own lines have no stage and keep a seeded number. `world::rally_lines` picks each end of the named rally.
 
 Drawing: `viewer/layout.rs` `Layout::sync_lines` turns `LevelState::active` into one instance per
 line (two rewritable meshes filled by `show_line`, with coarse levels, so two draw calls
