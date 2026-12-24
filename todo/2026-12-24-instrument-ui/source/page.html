@@ -1,0 +1,9 @@
+<!doctype html><meta charset=utf-8><title>TAPPA instrument UI mockups</title><style>@font-face{font-family:Jersey;src:url(@FONT@)}
+body{margin:0;background:#050605;color:#f6f9e2;font:22px Jersey,monospace;padding:28px}h1{font-size:44px;font-weight:400;margin:0 0 8px}p{color:#8d9682;margin:0 0 20px;max-width:1100px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(560px,1fr));gap:28px;margin-top:24px}figure{margin:0}canvas{width:100%;display:block;cursor:zoom-in}figcaption{margin:0 0 8px}figure.big{position:fixed;inset:0;background:#000;z-index:2;display:grid;place-items:center}figure.big canvas{width:min(100vw,177.7vh);cursor:zoom-out}figure.big figcaption{display:none}</style>
+<h1>INSTRUMENT UI</h1><p>One frame, one card, one list row, one way to show what is selected. The numbers are made up. Click one to fill the window.</p><main></main><script>@JS@
+const SRC=@IMAGES@,IMG={};
+async function boot(){await document.fonts.load('18px Jersey');for(const k in SRC){const i=new Image();i.src=SRC[k];await i.decode();IMG[k]=i}window.ready=1}
+const cvs=[];for(const n in SCREENS){const f=document.createElement('figure');f.innerHTML='<figcaption>'+n+'</figcaption>';const c=document.createElement('canvas');c.width=1280;c.height=720;f.append(c);document.querySelector('main').append(f);c.onclick=()=>f.classList.toggle('big');c.seen=true;new IntersectionObserver(e=>c.seen=e[0].isIntersecting).observe(c);cvs.push([n,c])}
+addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelector('.big')?.classList.remove('big')});
+let last=0;boot().then(()=>{if(location.hash==='#still')return;const f=t=>{if(t-last>66){last=t;for(const[n,c]of cvs)if(c.seen)render(n,c,t/1000)}requestAnimationFrame(f)};requestAnimationFrame(f)});
+</script>
