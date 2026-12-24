@@ -4,7 +4,6 @@ use crate::ground::{chains, parse_patches, parse_yards, Ground, Terrain};
 use assets::bake::{LevelBake, TREE_TILE_M, VIS_KEY};
 use assets::container;
 use assets::level_json;
-use level::lerpf;
 use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -95,21 +94,6 @@ fn tree_height(kind: &str) -> Result<f64, String> {
     TREE_HEIGHT.iter().find(|(k, _)| *k == kind).map(|t| t.1).ok_or_else(|| format!("no height for tree kind {kind}"))
 }
 
-fn grid_height(b: &LevelBake, x: f64, z: f64) -> f64 {
-    let n = b.n;
-    let cell = b.size / (n - 1) as f64;
-    let at = |ix: i64, iz: i64| {
-        let i = ((iz.clamp(0, n - 1) * n + ix.clamp(0, n - 1)) * 2) as usize;
-        b.height_base + u16::from_le_bytes([b.heights[i], b.heights[i + 1]]) as f64 / 100.0
-    };
-    let fc = ((x + b.size / 2.0) / cell).clamp(0.0, n as f64 - 1.0);
-    let fr = ((z + b.size / 2.0) / cell).clamp(0.0, n as f64 - 1.0);
-    let c = (fc as i64).min(n - 2);
-    let r = (fr as i64).min(n - 2);
-    let (u, v) = (fc - c as f64, fr - r as f64);
-    lerpf(lerpf(at(c, r), at(c + 1, r), u), lerpf(at(c, r + 1), at(c + 1, r + 1), u), v)
-}
-
 fn tree_transform(rot_deg: f64, w: f64, h: f64, o: [f64; 3]) -> [f32; 12] {
     let angle = rot_deg.to_radians() as f32;
     let (c, s) = (angle.cos(), angle.sin());
@@ -150,7 +134,7 @@ fn bake_trees(b: &mut LevelBake, d: &Value, root: &Path) -> Result<(), String> {
         for t in list {
             let h = h0 * t[4];
             let w = h0 * aspect[ki] * t[3];
-            let oy = grid_height(b, t[0], t[1]) - 0.2;
+            let oy = b.height(t[0], t[1]) - 0.2;
             b.tree_xf.extend(tree_transform(t[2], w, h, [t[0], oy, t[1]]));
             b.tree_kind.push(ki as u8);
         }

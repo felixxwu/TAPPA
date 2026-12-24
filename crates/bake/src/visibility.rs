@@ -53,20 +53,7 @@ struct Ground {
 }
 
 fn height(b: &LevelBake, x: f32, z: f32) -> f32 {
-    let (x, z) = (x as f64, z as f64);
-    let n = b.n;
-    let cell = b.size / (n - 1) as f64;
-    let at = |ix: i64, iz: i64| {
-        let o = ((iz.clamp(0, n - 1) * n + ix.clamp(0, n - 1)) * 2) as usize;
-        b.height_base + u16::from_le_bytes([b.heights[o], b.heights[o + 1]]) as f64 / 100.0
-    };
-    let fc = ((x + b.size / 2.0) / cell).clamp(0.0, n as f64 - 1.0);
-    let fr = ((z + b.size / 2.0) / cell).clamp(0.0, n as f64 - 1.0);
-    let c = (fc as i64).min(n - 2);
-    let r = (fr as i64).min(n - 2);
-    let (u, v) = (fc - c as f64, fr - r as f64);
-    let l = |a: f64, b: f64, t: f64| a + (b - a) * t;
-    l(l(at(c, r), at(c + 1, r), u), l(at(c, r + 1), at(c + 1, r + 1), u), v) as f32
+    b.height(x as f64, z as f64) as f32
 }
 
 impl<'a> Scene<'a> {
