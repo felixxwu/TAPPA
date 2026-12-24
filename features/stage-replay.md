@@ -9,7 +9,7 @@ Config: `replay_*` in `config/game.toml`.
 When a stage is cleared the car first runs on past the line (`Screen::Finish`): the game keeps running, `step_car`
 replaces the player's input with full brake and handbrake (`run_finishing`; just the handbrake under 1 m/s, so the brake
 pedal can't select reverse), and the page shows only a timing board (`pages/finish.rs`: you and the opponent, the faster on top, with the gap between them and any cut penalty; in a lobby, a player who never finished
-is last with DNF, why, and "Cleared by another player") and Continue. The run-off isn't recorded and does no damage (`step_car` puts the damage back after the tick), and a throttle still held once the car has stopped doesn't count as stuck (`step_road_recovery`). Continue starts the replay: the stage just driven plays back on a loop under a director camera, with no HUD and only a
+is last with DNF, why, and "Cleared by another player") and Continue. The run-off isn't recorded and does no damage (`step_car` puts the damage back after the tick), and the car is left where it stopped, never reset to the road (`tick_road_recovery`). Continue starts the replay: the stage just driven plays back on a loop under a director camera, with no HUD and only a
 **Continue** button at the bottom. Continue puts the car back as it finished and opens the results (`Screen::Cleared`).
 
 ## Recording

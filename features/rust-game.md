@@ -193,8 +193,8 @@ within `REACH_M`); no shadow. Fence banners and gazebo valances with a designed 
 - `step_weather` (`tick_weather`, `show_weather`: config, tyres, crosswind), `step_road_recovery`
   (`tick_road_recovery`: stuck / off-road / void timers, `reset_to_road`; throttle held at a standstill
   counts as stuck, but not with the brake also held, which is a burnout, nor in neutral or with the clutch
-  pressed (`Engine::in_gear`), nor while a stage's countdown holds the car or the game parks it past the
-  finish line). `LiveHud::paint`
+  pressed (`Engine::in_gear`), nor while a stage's countdown holds the car; a car that is done with its
+  stage is never put back, by the timers, the button or the pause menu). `LiveHud::paint`
   shows `chrome::off_road_text` once `systems.off_road_s` passes `off_road_warning_after_s`
   (`Game::off_road_hud`; nothing while wrecked or spectating).
 - `Game::respawn_at_spawn` puts the car on the bake's spawn pose (`level::Bake::spawn_pose`:

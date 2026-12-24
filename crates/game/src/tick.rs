@@ -271,7 +271,7 @@ impl Game {
         if self.menu_up {
             return;
         }
-        let locked = self.car.controls_locked || self.car.handbrake_locked || self.run_held() || self.run_finishing();
+        let locked = self.car.controls_locked || self.car.handbrake_locked || self.run_held();
         let burnout = input.0[1] > 0.0;
         let in_gear = self.car.drivetrain.engine.in_gear();
         self.tick_road_recovery(input.0[0] > 0.5 && in_gear && !burnout && !locked);

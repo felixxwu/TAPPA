@@ -533,7 +533,7 @@ impl Game {
     pub fn reset_to_road(&mut self) {
         self.systems.stuck_s = 0.0;
         self.systems.off_road_s = 0.0;
-        if self.car.damage.thermal && self.car.damage.hp <= 0.0 {
+        if self.run_finishing() || self.car.damage.thermal && self.car.damage.hp <= 0.0 {
             return;
         }
         if self.run_reset_to_checkpoint() {
@@ -556,6 +556,11 @@ impl Game {
     }
 
     pub(crate) fn tick_road_recovery(&mut self, throttling: bool) {
+        if self.run_finishing() {
+            self.systems.stuck_s = 0.0;
+            self.systems.off_road_s = 0.0;
+            return;
+        }
         if self.car.damage.thermal && self.car.damage.hp <= 0.0 {
             self.systems.stuck_s = 0.0;
             return;

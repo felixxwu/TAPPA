@@ -1036,9 +1036,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `place_car_on`: The ground around `p` is built before the car lands there.
 - `place_car_on_road`: Places the car on the nearest road point to `p`, facing along the road the way nearest its current heading (`level::Bake::road_pose`); falls back to `place_car_on` with no streamer.
 - `respawn`: A wreck goes back to the spawn, mended and cold.
-- `reset_to_road`: Onto the nearest road point, facing along it the way the car pointed; the nitrous charge is kept.
-- `off_road_hud`: The off-road countdown for the top of the screen. The clock stops where it was in a wreck and keeps running on the parked car while spectating, so both hide it.
-- `tick_road_recovery`: A stuck, off-road or fallen car goes back on the road; `throttling` is the driver's pedal.
+- `reset_to_road`: Onto the nearest road point, facing along it the way the car pointed; the nitrous charge is kept. Does nothing once the car is done with its stage (`run_finishing`): its player may be watching someone else, and moving the parked car would jerk that camera and rebuild the ground around the wrong car.
+- `off_road_hud`: The off-road countdown for the top of the screen. The clock stops where it was in a wreck, and while spectating it is not about the car on screen, so both hide it.
+- `tick_road_recovery`: A stuck, off-road or fallen car goes back on the road, unless it is done with its stage; `throttling` is the driver's pedal.
 
 ## `crates/game/src/world_systems/rallies.rs`
 

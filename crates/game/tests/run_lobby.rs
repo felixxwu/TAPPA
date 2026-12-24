@@ -650,6 +650,29 @@ fn a_host_that_is_done_with_the_stage_can_still_end_the_rally_for_everyone() {
 }
 
 #[test]
+fn a_car_that_is_done_with_the_stage_stays_put_while_its_player_watches_the_others() {
+    let Some(mut g) = level_game() else { return };
+    let at = g.car.vehicle.transform.origin;
+    g.place_car_on([at.x as f64 + 60.0, at.z as f64 + 60.0]);
+    g.tick(&TickInput::default());
+    assert!(g.systems.off_road_s > 0.0, "the car is off the road");
+    g.systems.run_screen = Screen::Waiting;
+    let parked = g.car.vehicle.transform.origin;
+    let moved = |g: &Game| {
+        let o = g.car.vehicle.transform.origin;
+        (o.x - parked.x).hypot(o.z - parked.z)
+    };
+    g.systems.off_road_s = g.config.f64("off_road_reset_timeout_s");
+    g.tick(&TickInput::default());
+    assert!(moved(&g) < 1.0, "the off-road clock moved it {} m", moved(&g));
+    assert_eq!(g.systems.off_road_s, 0.0, "nothing is counted down to");
+    g.tick(&TickInput::pack(&[0.0; 10], &[game::tick::TICK_RESET]));
+    assert!(moved(&g) < 1.0, "the reset button moved it {} m", moved(&g));
+    g.reset_to_road();
+    assert!(moved(&g) < 1.0, "the pause menu's reset moved it {} m", moved(&g));
+}
+
+#[test]
 fn a_host_quitting_while_the_last_stage_is_still_driven_keeps_its_victory() {
     let Some((mut h, mut g)) = racing() else { return };
     for x in [&mut h, &mut g] {
