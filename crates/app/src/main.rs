@@ -1,20 +1,9 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
+    use app::args::Args;
     use app::game_loop::{self, GameFiles};
     use app::viewer::{self, Options, Paths, World};
     use std::path::PathBuf;
-
-    struct Args(Vec<String>);
-
-    impl Args {
-        fn value(&self, name: &str) -> Option<String> {
-            self.0.iter().find_map(|a| a.strip_prefix(&format!("--{name}=")).map(str::to_string))
-        }
-
-        fn flag(&self, name: &str) -> bool {
-            self.0.iter().any(|a| *a == format!("--{name}"))
-        }
-    }
 
     pub fn run() -> Result<(), String> {
         let args = Args(std::env::args().skip(1).collect());
@@ -24,7 +13,7 @@ mod native {
             return if out.ok { Ok(()) } else { Err(out.detail) };
         }
         if args.flag("pads") || args.value("pads").is_some() {
-            return platform::pads::monitor(args.value("pads").and_then(|s| s.parse().ok()));
+            return platform::pads::monitor(args.number("pads")?);
         }
         if args.flag("setup-wheel") {
             return app::wheel_setup::run();
@@ -34,7 +23,7 @@ mod native {
             return app::play::run(app::play::PlayOptions {
                 paths: Paths { assets: args.value("assets").unwrap_or(d.assets), levels: args.value("levels").unwrap_or(d.levels) },
                 files: GameFiles { rec: args.value("rec").unwrap_or(f.rec), levels: args.value("levels").unwrap_or(f.levels), car: args.value("car") },
-                frames: args.value("frames").and_then(|n| n.parse().ok()).unwrap_or(0),
+                frames: args.number("frames")?.unwrap_or(0),
                 screenshot: args.value("screenshot"),
                 autodrive: args.flag("autodrive"),
                 inputs: args.value("inputs"),
@@ -47,10 +36,7 @@ mod native {
         }
         if let Some(name) = args.value("ui-shot") {
             let names = app::ui_shot::names_for(&name)?;
-            let size = match args.value("size") {
-                Some(s) => s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).ok_or_else(|| format!("--size={s}: expected WxH"))?,
-                None => app::ui_shot::FRAME,
-            };
+            let size = args.size()?.unwrap_or(app::ui_shot::FRAME);
             let assets = args.value("assets").unwrap_or(Paths::default().assets);
             let out = PathBuf::from(args.value("out").unwrap_or_else(|| "build/visual_diff/ui/rust".into()));
             std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
@@ -68,7 +54,7 @@ mod native {
             return pollster::block_on(state_shot(&args, &path));
         }
         if !args.flag("replay") && args.value("game-shot").is_none() {
-            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--wheel-script] [--inputs=file] [--spikes] [--fullscreen] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] | --game-shot=<tick>,... [--rec=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--drive=lock_brake] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped|crash-front|crash-corner|crash-side|crash-rear] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir] [--size=WxH] | --state=state.json [--out=dir] [--size=WxH]".into());
+            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--wheel-script] [--inputs=file] [--spikes] [--fullscreen] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] | --game-shot=<tick>,... [--rec=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--drive=lock_brake] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped|crash-front|crash-corner|crash-side|crash-rear] [--label=name] [--software] [--ui=hud|pause|loading|damage|ready] | --ui-shot=<name|all> [--out=dir] [--size=WxH] | --state=state.json [--out=dir] [--size=WxH]".into());
         }
         pollster::block_on(drive(&args))
     }
@@ -78,7 +64,7 @@ mod native {
         let paths = Paths { assets: args.value("assets").unwrap_or(d.assets), levels: args.value("levels").unwrap_or(d.levels) };
         let d = GameFiles::default();
         let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec),levels: args.value("levels").unwrap_or(d.levels), car: None };
-        let size = args.value("size").and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).unwrap_or((0, 0));
+        let size = args.size()?.unwrap_or((0, 0));
         let gpu = render::Gpu::new(args.flag("software")).await?;
         let (mut world, game) = app::state::load(&gpu, &paths, &files, path, size).await?;
         world.settle_game(&gpu, &game);
@@ -92,14 +78,12 @@ mod native {
     }
 
     async fn drive(args: &Args) -> Result<(), String> {
+        let (w, h) = args.size()?.unwrap_or((0, 0));
+        let opts = Options { fixed: args.flag("fixed"), ticks: args.number("ticks")?.unwrap_or(0) };
         let defaults = Paths::default();
         let paths = Paths { assets: args.value("assets").unwrap_or(defaults.assets), levels: args.value("levels").unwrap_or(defaults.levels) };
         let gpu = render::Gpu::new(args.flag("software")).await?;
         let inputs = viewer::load_car_as(&paths, args.value("car").as_deref()).await?;
-        let (w, h) = match args.value("size").and_then(|s| s.split_once('x').map(|(a, b)| (a.parse().ok(), b.parse().ok()))) {
-            Some((Some(w), Some(h))) => (w, h),
-            _ => (0, 0),
-        };
         let mut world = World::new(&gpu, inputs, w, h)?;
         world.cam = args.value("cam");
         let out = PathBuf::from(args.value("out").unwrap_or_else(|| "build/bench-results".into()));
@@ -152,8 +136,8 @@ mod native {
                         Some("loading") => shell.begin_loading(),
                         Some("damage") => shell.preview_run_page(app::ui_shot::damage_page()),
                         Some("ready") => shell.preview_run_page(app::ui_shot::ready_page()),
+                        Some("hud") | None => {}
                         Some(other) => return Err(format!("--ui: unknown page {other}")),
-                        None => {}
                     }
                     shell.overlay(&gpu, &world.renderer, &game, world.size);
                 }
@@ -167,7 +151,6 @@ mod native {
             }
             return Ok(());
         }
-        let opts = Options { fixed: args.flag("fixed"), ticks: args.value("ticks").and_then(|t| t.parse().ok()).unwrap_or(0) };
         let d = GameFiles::default();
         let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec),levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
         let perf = game_loop::replay_game(&gpu, &mut world, &files, None, &opts).await?;

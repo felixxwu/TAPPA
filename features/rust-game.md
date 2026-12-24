@@ -358,7 +358,7 @@ through `ui::DrawList`. The whole map shows from the start.
 ## app: frame loop, play and replay
 
 `crates/app/src/`: `game_loop.rs`, `present.rs`, `viewer.rs` (and `viewer/`), `play.rs`, `shell.rs` (and `shell/`),
-`main.rs` (command line).
+`main.rs` (command line, options read by `args.rs`).
 
 - `game_loop::Clock` is the fixed 60 Hz accumulator: whole ticks per frame, at most
   `MAX_TICKS_PER_FRAME`, a bigger backlog is dropped. `run_frame` runs the due ticks (none

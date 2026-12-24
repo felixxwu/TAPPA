@@ -1,5 +1,7 @@
 //! The app: the playable game (`viewer --play`, the web page with no query), the whole-game Hafren replay (`viewer --replay`, `?replay=1` on web) and the platform checks (`--check=<name>`, `?check=<name>`).
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod args;
 pub mod checks;
 pub mod debug_log;
 pub mod game_loop;
