@@ -4,6 +4,7 @@ pub mod room;
 pub mod signaller;
 
 use matchbox_socket::{PeerState, WebRtcSocket};
+use platform::http::Pending;
 use signaller::{FirestoreSignallerBuilder, Shared, Token};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -11,6 +12,7 @@ use std::sync::{Arc, Mutex};
 const RELIABLE: usize = 0;
 const UNRELIABLE: usize = 1;
 const CONNECT_TIMEOUT_MS: f64 = 30_000.0;
+const REWRITE_WAIT_MS: f64 = 2_000.0;
 
 pub struct FireAuth {
     pub cfg: game::cloud::codec::Config,
@@ -33,6 +35,9 @@ pub struct Net {
     shared: Arc<Mutex<Shared>>,
     end_reason: Arc<Mutex<Option<String>>>,
     open: Arc<AtomicBool>,
+    room_open: bool,
+    open_write: Option<(bool, Pending)>,
+    rewrite_ms: Option<f64>,
     ready: bool,
     started_ms: f64,
 }
@@ -61,6 +66,9 @@ impl Net {
             shared: Arc::default(),
             end_reason: Arc::default(),
             open: Arc::new(AtomicBool::new(true)),
+            room_open: true,
+            open_write: None,
+            rewrite_ms: None,
             ready: false,
             started_ms: platform::now_ms(),
         }
@@ -121,10 +129,6 @@ impl Net {
         if let (false, true, Some(me), Some(host)) = (self.ready, self.hosting, &me, host) {
             ready(&mut out, me, host);
             self.ready = true;
-            if !self.open.load(Ordering::Relaxed) {
-                let (url, body) = open_patch(&format!("{}/rooms/{}", room::documents_url(&self.auth.cfg), code), false);
-                signaller::fire("PATCH", &url, &self.auth.token, Some(body));
-            }
         }
         for (peer, state) in socket.try_update_peers().unwrap_or_default() {
             let peer = peer.to_string();
@@ -154,12 +158,33 @@ impl Net {
         let _ = socket.channel_mut(if reliable { RELIABLE } else { UNRELIABLE }).try_send(bytes.into(), peer);
     }
 
-    pub fn set_open(&self, open: bool) {
-        if self.open.swap(open, Ordering::Relaxed) == open || !self.hosting || !self.ready {
+    pub fn set_open(&mut self, open: bool) {
+        self.open.store(open, Ordering::Relaxed);
+        if !self.hosting || !self.ready {
+            return;
+        }
+        if let Some((written, pending)) = &self.open_write {
+            let Some(reply) = pending.try_take() else { return };
+            let problem = match reply {
+                Ok(r) if (200..=299).contains(&r.status) => None,
+                Ok(r) => Some(format!("status {}", r.status)),
+                Err(e) => Some(e),
+            };
+            match problem {
+                None => (self.room_open, self.rewrite_ms) = (*written, None),
+                Some(problem) => {
+                    if self.rewrite_ms.replace(platform::now_ms() + REWRITE_WAIT_MS).is_none() {
+                        platform::warn(&format!("lobby: could not mark the room open: {written}, still trying: {problem}"));
+                    }
+                }
+            }
+            self.open_write = None;
+        }
+        if self.room_open == open || self.rewrite_ms.is_some_and(|at| platform::now_ms() < at) {
             return;
         }
         let (url, body) = open_patch(&self.room_url(), open);
-        signaller::fire("PATCH", &url, &self.auth.token, Some(body));
+        self.open_write = Some((open, signaller::fire("PATCH", &url, &self.auth.token, Some(body))));
     }
 
     pub fn leave(mut self) {
@@ -249,6 +274,34 @@ pub(crate) mod tests {
         wait_for("a poll with the new token", || sent("POST", "new"));
         net.leave();
         wait_for("the room is deleted with the new token", || sent("DELETE", "new"));
+    }
+
+    #[test]
+    fn a_failed_open_write_is_sent_again_until_it_is_stored_and_then_no_more() {
+        let (address, requests) = fake_firestore(&["200 OK", "503 Busy", "503 Busy", "503 Busy"]);
+        let mut cfg = game::cloud::codec::Config::new(false, "linux", false);
+        cfg.firestore_emulator = Some(address);
+        let mut net = Net::host(FireAuth { cfg, token: Token::new("token"), uid: "uid-a".into() });
+        let writes = || requests.lock().unwrap().iter().filter(|r| r.method == "PATCH").count();
+        net.set_open(false);
+        assert_eq!(writes(), 0, "no room to write to yet");
+        wait_for("the room is ready", || net.poll().iter().any(|e| matches!(e, NetEvent::Ready { .. })));
+        wait_for("the failed write is sent again", || {
+            net.set_open(false);
+            writes() >= 2
+        });
+        wait_for("the write is stored", || {
+            net.set_open(false);
+            !net.room_open
+        });
+        let stored = writes();
+        net.set_open(false);
+        assert!(net.open_write.is_none(), "nothing left to write");
+        wait_for("opening again is written", || {
+            net.set_open(true);
+            net.room_open
+        });
+        assert_eq!(writes(), stored + 1);
     }
 
     #[test]

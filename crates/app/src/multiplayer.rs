@@ -101,7 +101,7 @@ impl Mp {
         }
         self.emit_pose(game, now_s);
         self.pump(game, seats, now_s);
-        if let Some(net) = &self.net {
+        if let Some(net) = &mut self.net {
             net.set_open(game.systems.run.is_none());
         }
     }
