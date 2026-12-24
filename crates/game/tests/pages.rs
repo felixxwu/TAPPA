@@ -1823,18 +1823,46 @@ mod car_cards {
 }
 
 #[test]
-fn every_card_icon_file_is_packed() {
+fn the_packed_icons_are_the_ones_the_importer_ships() {
     use game::pages::common::CARD_ICONS;
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../icons/cards");
-    let Ok(read) = std::fs::read_dir(&dir) else { return };
-    for f in read.flatten() {
-        let name = f.file_name().to_string_lossy().to_string();
-        if let Some(stem) = name.strip_suffix(".png") {
-            assert!(CARD_ICONS.contains(&stem), "icons/cards/{name} is not in CARD_ICONS, so it would draw blank");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let listed: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root.join("assets.json")).unwrap()).unwrap();
+    let mut shipped: Vec<&str> = listed.as_object().unwrap().keys().filter_map(|k| k.strip_prefix("icons/cards/")?.strip_suffix(".png")).collect();
+    let mut packed = CARD_ICONS.to_vec();
+    shipped.sort_unstable();
+    packed.sort_unstable();
+    assert_eq!(packed, shipped, "CARD_ICONS and the icons/cards lines of assets.json differ");
+    for name in packed {
+        assert!(root.join(format!("icons/cards/{name}.png")).exists(), "CARD_ICONS names {name} but icons/cards has no such png");
+    }
+}
+
+fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let entries = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
+    entries.flat_map(|p| if p.is_dir() { rust_files(&p) } else { vec![p] }).filter(|p| p.extension().is_some_and(|e| e == "rs")).collect()
+}
+
+#[test]
+fn every_icon_a_page_names_is_packed() {
+    use game::pages::common::CARD_ICONS;
+    let mut named = 0;
+    for file in rust_files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")) {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for before in [".icon(\"", ".icon = \""] {
+            for rest in text.split(before).skip(1) {
+                let icon = rest.split('"').next().unwrap();
+                assert!(CARD_ICONS.contains(&icon), "{} names icon {icon}, which is not packed, so it would draw blank", file.display());
+                named += 1;
+            }
         }
     }
-    for name in CARD_ICONS {
-        assert!(dir.join(format!("{name}.png")).exists(), "CARD_ICONS names {name} but icons/cards has no such png");
+    assert!(named > 0, "found no icon names, so the pattern no longer matches the code");
+    let cat = config::Catalogue::authored();
+    for car in &cat.cars {
+        let car = car.get("id").and_then(config::Value::as_str).unwrap();
+        for g in game::fitting::groups(&cat, &game::fitting::shop_items(&cat, car)) {
+            assert!(CARD_ICONS.contains(&g.icon.as_str()), "part group {} names icon {}, which is not packed", g.name, g.icon);
+        }
     }
 }
 

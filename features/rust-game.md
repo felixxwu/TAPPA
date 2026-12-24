@@ -351,8 +351,8 @@ through `ui::DrawList`. The whole map shows from the start.
   lists the valid ones. The resume, failed and lobby waiting pages come from a real `Game` put in that state (`game_page`). See `names_for`, tested in `crates/app/tests/ui_shot.rs`.
 - Card icons: `ui::Kind::Icon`, packed under the glyph atlas by `FontMetrics::add_icon`
   (loaded in `app::shell::load_font` from `icons/cards/*.png.tapn`; the names are
-  `game::pages::common::CARD_ICONS` and must list every `icons/cards/*.png`, guarded by a
-  `tests/pages.rs` test). The font atlas holds the 18 px and 36 px glyphs
+  `game::pages::common::CARD_ICONS`, the same set as `assets.json` lists, guarded by
+  `tests/pages.rs` tests). The font atlas holds the 18 px and 36 px glyphs
   (`FontMetrics::glyph(c, mult)`).
 
 ## app: frame loop, play and replay

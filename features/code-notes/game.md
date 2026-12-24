@@ -506,7 +506,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Glide`: The row's slide between two offsets, eased out cubically (`TRANS_CUBIC`, `EASE_OUT`).
 - `step`: Advances by `dt` seconds; returns the offset now and whether the slide is over.
 - `card_alpha`: The selected card is opaque; the others fade back (`card_carousel_unselected_alpha`).
-- `CARD_ICONS`: Three lines of body text, the fixed header slot every card page reserves so its cards sit at the same height. Every `icons/cards/*.png` a card can name (`Entry::icon`); the app packs each into the font atlas, so one missing here draws nothing.
+- `CARD_ICONS`: Every `icons/cards/*.png` the game can name (`Entry::icon`, a part's icon); the app loads each at start and packs it into the font atlas, so one missing here draws nothing.
 - `CARD_VIEW_PAD`: How far the icon sits in from the art slot's edges; the card scroll view is this much taller than the cards, so they sit this far in.
 - `carousel_x`: The row offset that puts card `i`'s middle on the screen's middle; cards can be wider than `CAROUSEL.card_w`, so it reads where layout put them.
 - `back_button`: A `< Back` action button at the row height.

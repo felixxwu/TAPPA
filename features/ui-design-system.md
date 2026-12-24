@@ -171,7 +171,9 @@ A card names its icon with `Entry::icon` at the call site (`run/game.rs`, `pages
 `pages/wreck.rs`); upgrade cards take it from `parts.json`'s `icon` (the part id when
 absent) through `fitting::part_icon`, which gives drivetrain conversions `drive_rwd` /
 `drive_awd` / `drive_fwd`. Every name must be in `CARD_ICONS` (`pages/common.rs`), or it
-draws blank; `crates/game/tests/pages.rs` (`every_card_icon_file_is_packed`,
-`every_part_icon_is_packed`) checks the files and every part's icon. After running the
+draws blank; `crates/game/tests/pages.rs` checks that every icon named in the game's code
+(`every_icon_a_page_names_is_packed`) and every part's icon (`every_part_icon_is_packed`) is there, and that
+the list matches `assets.json` (`the_packed_icons_are_the_ones_the_importer_ships`). `rest_stop` and `shop`
+are in neither: only the level editor draws them, straight from the PNGs. After running the
 script, re-import (`cargo run --release -p import --bin import -- --out build/neutral`);
-a new icon also needs its line in `assets.json`, copied from its neighbours.
+a new game icon also needs its line in `assets.json`, copied from its neighbours.
