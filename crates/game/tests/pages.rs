@@ -431,6 +431,19 @@ mod menus {
     }
 
     #[test]
+    fn pressing_on_at_the_end_of_a_tune_slider_does_not_refit_the_car_again() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        open_tune(&mut m, &font);
+        focus(&mut m, "brake_bias");
+        let refits = (0..100).filter(|_| !m.press(Nav::Right).is_empty()).count();
+        assert!((1..100).contains(&refits), "{refits} refits in 100 presses");
+        assert_eq!(m.press(Nav::Right), vec![]);
+    }
+
+    #[test]
     fn a_locked_torque_split_shows_a_hint_instead_of_a_slider() {
         let Some(font) = font() else { return };
         let mut m = Menus::default();

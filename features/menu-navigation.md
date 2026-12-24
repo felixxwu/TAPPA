@@ -61,7 +61,8 @@ Each page is a `ui::Tree` subtree. After building it, the page calls
 
 `Nav::handle(tree, nav, action)` returns an `Outcome` (`Moved`, `Activated`, `Adjusted`,
 `StartedTyping`, `StoppedTyping`, `Back`, `Ignored`); the host turns it into an intent.
-**On a slider** left/right adjust the value by its step instead of moving focus. A page
+**On a slider** left/right adjust the value by its step instead of moving focus, landing on the
+same stops as the pointer (`nav::slider_stop`); a press past the end is `Ignored`. A page
 that is not on screen, or is behind an open modal (`input_blocked`, see
 [modals.md](modals.md)), ignores every action.
 

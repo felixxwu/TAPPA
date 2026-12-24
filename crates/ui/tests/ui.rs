@@ -454,6 +454,43 @@ fn left_right_on_a_slider_adjusts_it_and_up_down_leave_it() {
     assert_eq!(Nav::handle(&mut t, nav, Action::Down), Outcome::Moved(b));
 }
 
+fn slider_page(value: f32, min: f32, max: f32, step: f32) -> (Tree, usize, NodeId) {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let s = t.add(Some(root), Kind::Slider { value, min, max, step, editable: true });
+    let nav = attached(&mut t, root, Opts::default());
+    (t, nav, s)
+}
+
+#[test]
+fn a_press_past_the_end_of_a_slider_changes_nothing() {
+    for (value, action) in [(1.0, Action::Right), (-1.0, Action::Left)] {
+        let (mut t, nav, _) = slider_page(value, -1.0, 1.0, 0.05);
+        assert_eq!(Nav::handle(&mut t, nav, action), Outcome::Ignored);
+    }
+}
+
+#[test]
+fn a_slider_stepped_to_its_end_and_back_returns_to_exactly_where_it_was() {
+    for (reach, step) in [(1.0, 0.05), (0.2, 0.01), (0.3, 0.01)] {
+        let (mut t, nav, s) = slider_page(0.0, -reach, reach, step);
+        let presses = (0..100).take_while(|_| Nav::handle(&mut t, nav, Action::Right) != Outcome::Ignored).count();
+        assert_eq!(presses, (reach / step).round() as usize);
+        for _ in 0..presses {
+            Nav::handle(&mut t, nav, Action::Left);
+        }
+        assert!(matches!(t.n(s).kind, Kind::Slider { value, .. } if value == 0.0), "reach {reach}, step {step}");
+    }
+}
+
+#[test]
+fn a_slider_that_starts_between_two_stops_steps_onto_a_stop() {
+    for (action, stop) in [(Action::Right, 0.4), (Action::Left, 0.3)] {
+        let (mut t, nav, s) = slider_page(0.3464, 0.0, 1.0, 0.05);
+        assert_eq!(Nav::handle(&mut t, nav, action), Outcome::Adjusted(s, stop));
+    }
+}
+
 #[test]
 fn a_page_behind_a_modal_is_deaf_and_the_modal_is_not() {
     let mut t = Tree::new();

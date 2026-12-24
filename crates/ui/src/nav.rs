@@ -168,9 +168,23 @@ fn adjust(tree: &mut Tree, f: NodeId, up: bool) -> Outcome {
     if !*editable {
         return Outcome::Ignored;
     }
-    let s = if *step > 0.0 { *step } else { (*max - *min) / 20.0 };
-    *value = (*value + if up { s } else { -s }).clamp(*min, *max);
-    Outcome::Adjusted(f, *value)
+    let by = (*max - *min) / slider_steps(*min, *max, *step);
+    let to = slider_stop(*value + if up { by } else { -by }, *min, *max, *step);
+    if to == *value {
+        return Outcome::Ignored;
+    }
+    *value = to;
+    Outcome::Adjusted(f, to)
+}
+
+fn slider_steps(min: f32, max: f32, step: f32) -> f32 {
+    if step > 0.0 { ((max - min) / step).round().max(1.0) } else { 20.0 }
+}
+
+pub fn slider_stop(v: f32, min: f32, max: f32, step: f32) -> f32 {
+    let steps = slider_steps(min, max, step);
+    let at = ((v - min) / (max - min) * steps).round().clamp(0.0, steps);
+    (min + (max - min) * at / steps).clamp(min, max)
 }
 
 fn step(rows: &[Vec<NodeId>], from: NodeId, action: Action) -> Option<NodeId> {

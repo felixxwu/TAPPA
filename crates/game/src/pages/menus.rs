@@ -1129,10 +1129,7 @@ impl Menus {
         let Some(n) = self.page.as_ref().and_then(|pg| pg.node(&key)) else { return vec![] };
         let Kind::Slider { value, min, max, step, editable: true } = self.tree.n(n).kind else { return vec![] };
         let t = ((p[0] - track.x) / track.w.max(1.0)).clamp(0.0, 1.0);
-        let mut v = min + (max - min) * t;
-        if step > 0.0 {
-            v = (min + ((v - min) / step).round() * step).clamp(min, max);
-        }
+        let v = nav::slider_stop(min + (max - min) * t, min, max, step);
         let fx = if v == value { vec![] } else { self.set(&key, v) };
         self.slider = Some(SliderDrag { key, track });
         fx

@@ -54,7 +54,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `order`: Focus rows, top to bottom, each left to right. Empty means one column in tree order.
 - `attach`: Makes `root`'s buttons, sliders and fields focusable (unless `skip_nav`), turns on scroll follow, and queues the opening grab. Attaching twice to one root reconfigures the same nav.
 - `update`: Once per frame: carries out the opening grab, and re-grabs when the page is shown again.
-- `adjust`: Left/right on a slider change its value (one step, or a twentieth of its range) instead of moving the cursor.
+- `adjust`: Left/right on a slider change its value (one step, or a twentieth of its range) instead of moving the cursor. At the end of the slider it reports `Ignored`, because every `Adjusted` saves the profile and a tune slider also refits the car.
+- `slider_stop`: The stop nearest `v`. Keyboard, pad and pointer all land on these stops. They are counted from the slider's ends, not added up step by step, so the middle of a two-way slider is exactly 0.
 - `scroll_unselectable`: Lets a keyboard or pad read a list of plain rows that is longer than the screen.
 - `focus_grab`: Gives `id` the cursor if it is in the control chain and can take focus, and has the next layout scroll it into view. A hidden layer above it does not stop this.
 - `input_blocked`: Should `node` ignore menu input right now: a modal is up and `node` is outside it, or the player is typing. A node inside the open modal is never blocked by it, so the modal keeps its own Back and cursor.
