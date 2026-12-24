@@ -230,7 +230,7 @@ After a cleared stage's pay (and, in a lobby, the leaderboard), `Screen::Damage`
 paints two panels. The top bar and the stage strip are the shared frame's:
 
 - **Car**: the car drawn from above. The radiator is red once `Damage::cooling_broken` trips (at
-  `cooling_failure_hp_fraction`), and each wheel turns by how far its alignment is off and takes the colour of its state.
+  `cooling_failure_hp_fraction`), and each wheel turns the way it is bent (`DamageReport::nose_left`), by how far its alignment is off, and takes the colour of its state.
   Beside each wheel its alignment (`wheel_toe`) and damper wear (`damper_wear`) are words only: Straight / Slightly off /
   Misaligned / Very misaligned, and OK / Lightly damaged / Damaged / Very damaged. `DamageReport::new` grades the raw values
   with `Grading`: a value reads light, heavy or severe once it reaches `damage_report_light_frac`,

@@ -14,7 +14,7 @@ fn every_word_of_the_worst_damage_stays_inside_its_panel_and_off_the_drawn_car()
     for (w, h) in [(368.0, 420.0), (600.0, 300.0), (912.0, 460.0), (1184.0, 440.0), (1500.0, 440.0)] {
         let area = Rect::new(20.0, 100.0, w, h);
         for grade in [Grade::Ok, Grade::Light, Grade::Heavy, Grade::Severe] {
-            let r = DamageReport { stage: 1, timeline: vec![1.0, 0.5], health: 0.5, radiator: grade, tyres: [grade; 4], dampers: [grade; 4] };
+            let r = DamageReport { stage: 1, timeline: vec![1.0, 0.5], health: 0.5, radiator: grade, tyres: [grade; 4], nose_left: [false; 4], dampers: [grade; 4] };
             let mut out = DrawList::default();
             paint(&r, 6, 10.0, area, &font, &mut out);
             let lay = layout(area);

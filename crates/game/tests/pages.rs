@@ -1847,7 +1847,7 @@ fn no_menu_elements_overlap_on_any_page() {
     let page = game::pages::run::build(&mut tree, &game::pages::run::RunPage { id: "Leaderboard".into(), title: "Stage 1 results".into(), header: vec!["Target 1:20.0".into()], list: true, entries: rows, footer: vec![Entry::new("continue", "Continue")], ..Default::default() });
     pages.push(("leaderboard".into(), tree, page.root));
     let mut tree = Tree::new();
-    let page = game::pages::run::build(&mut tree, &game::pages::run::RunPage { id: "Damage".into(), damage: Some(game::pages::damage::DamageReport { stage: 1, timeline: vec![1.0, 0.5], health: 0.5, radiator: game::pages::damage::Grade::Ok, tyres: [game::pages::damage::Grade::Ok; 4], dampers: [game::pages::damage::Grade::Light; 4] }), entries: vec![Entry::new("damage:upgrade", "Upgrade car"), Entry::new("damage:repair", "Repair")], ..Default::default() });
+    let page = game::pages::run::build(&mut tree, &game::pages::run::RunPage { id: "Damage".into(), damage: Some(game::pages::damage::DamageReport { stage: 1, timeline: vec![1.0, 0.5], health: 0.5, radiator: game::pages::damage::Grade::Ok, tyres: [game::pages::damage::Grade::Ok; 4], nose_left: [false; 4], dampers: [game::pages::damage::Grade::Light; 4] }), entries: vec![Entry::new("damage:upgrade", "Upgrade car"), Entry::new("damage:repair", "Repair")], ..Default::default() });
     pages.push(("damage".into(), tree, page.root));
     let mut tree = Tree::new();
     let page = game::pages::run::build(&mut tree, &parts_run_page(14));
@@ -2421,7 +2421,7 @@ fn the_engine_cards_open_on_the_fitted_engine_and_move_with_the_pad() {
 fn damage_run_page() -> game::pages::run::RunPage {
     use game::pages::common::Entry;
     use game::pages::damage::{DamageReport, Grade};
-    let report = DamageReport { stage: 1, timeline: vec![1.0, 0.5], health: 0.5, radiator: Grade::Ok, tyres: [Grade::Ok; 4], dampers: [Grade::Light; 4] };
+    let report = DamageReport { stage: 1, timeline: vec![1.0, 0.5], health: 0.5, radiator: Grade::Ok, tyres: [Grade::Ok; 4], nose_left: [false; 4], dampers: [Grade::Light; 4] };
     game::pages::run::RunPage { id: "Damage".into(), damage: Some(report), entries: vec![Entry::new("damage:repair", "Repair").icon("repair").desc("Health 50% -> 100%, radiator fixed"), Entry::new("damage:upgrade", "Upgrade car").icon("turbo").desc("Pick 1 of 3 upgrades")], ..Default::default() }
 }
 

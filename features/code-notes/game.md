@@ -540,6 +540,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/pages/damage.rs`
 
 - `DamageReport::new`: Grades each corner's alignment and damper wear, and the cooling, into `Grade` levels; a timeline with no samples falls back to the current health.
+- `DamageReport::nose_left`: Which wheels point left of straight, seen from above: positive toe, the same sign as steering left.
 - `Grading::from_config`: The grade shares and the wear limits the grades are measured against.
 - `layout`: The two cards and the check card's column positions, sized from the font so every grade word fits.
 - `counted_percent`: The percentage shown during the scan, counting up to the exact final value.

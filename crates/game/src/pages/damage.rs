@@ -80,6 +80,7 @@ pub struct DamageReport {
     pub health: f32,
     pub radiator: Grade,
     pub tyres: [Grade; 4],
+    pub nose_left: [bool; 4],
     pub dampers: [Grade; 4],
 }
 
@@ -92,12 +93,18 @@ impl DamageReport {
             health,
             radiator: if damage.cooling_broken { Grade::Severe } else { Grade::Ok },
             tyres: std::array::from_fn(|i| grading.grade(damage.wheel_toe[i], grading.toe_max)),
+            nose_left: damage.wheel_toe.map(|toe| toe > 0.0),
             dampers: std::array::from_fn(|i| grading.grade(damage.damper_wear[i], grading.damper_max)),
         }
     }
 
     pub fn percent(&self) -> i32 {
         (self.health.clamp(0.0, 1.0) * 100.0).round() as i32
+    }
+
+    fn tyre_degrees_clockwise(&self, i: usize) -> f32 {
+        let turn = TYRE_DEG[self.tyres[i] as usize];
+        if self.nose_left[i] { -turn } else { turn }
     }
 
     pub fn hp_at(&self, f: f32) -> f32 {
@@ -262,7 +269,7 @@ fn paint_car(r: &DamageReport, t: f32, area: Rect, font: &FontMetrics, out: &mut
         let (tyre, damper) = (r.tyres[i] as usize, r.dampers[i] as usize);
         let shown = ease(t, 0.25 + i as f32 * 0.1, 0.25);
         let c = severity_color(r.tyres[i]);
-        paint_tyre(out, at([sx * 76.0, sy * 92.0]), k, sx * TYRE_DEG[tyre], fade(c, shown));
+        paint_tyre(out, at([sx * 76.0, sy * 92.0]), k, r.tyre_degrees_clockwise(i), fade(c, shown));
         let words = [(name.to_string(), theme::INK), (TYRE_WORDS[tyre].into(), c), (format!("Damper {}", crate::fitting::mid_sentence(DAMPER_WORDS[damper])), severity_color(r.dampers[i]))];
         let y = if sy < 0.0 { front_y } else { rear_y };
         for (j, (word, color)) in words.iter().enumerate() {
@@ -291,6 +298,8 @@ fn paint_health(r: &DamageReport, t: f32, card: Rect, font: &FontMetrics, out: &
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gdcompat::Vec3;
+    use physics::dents::{Dents, Hit, Hub};
 
     #[test]
     fn the_timeline_samples_interpolate_between_keyframes() {
@@ -382,6 +391,18 @@ mod tests {
         assert_eq!(DamageReport::new(1, Vec::new(), &d, &grading()).radiator, Grade::Ok);
         d.cooling_broken = true;
         assert_eq!(DamageReport::new(1, Vec::new(), &d, &grading()).radiator, Grade::Severe);
+    }
+
+    #[test]
+    fn a_wheel_knocked_in_at_its_front_is_drawn_with_its_nose_towards_the_car() {
+        for (i, side) in [(0, -1.0), (1, 1.0)] {
+            let mut dents = Dents::new(Vec3::new(-0.8, 0.0, -2.0), Vec3::new(0.8, 1.2, 2.0));
+            dents.push(Hit { at: Vec3::new(side * 0.8, 0.3, -2.0), push: Vec3::new(-side, 0.0, 0.0) }, 0.4, 0.8, 0.4);
+            let mut d = car(1.0, 1.0);
+            d.wheel_toe[i] = dents.bend(Hub { at: Vec3::new(side * 0.7, 0.3, -1.4), radius: 0.3 }, 1.0, 1.0).0;
+            let turned = DamageReport::new(1, Vec::new(), &d, &Grading { toe_max: 0.1, ..grading() }).tyre_degrees_clockwise(i);
+            assert!(turned * side < 0.0, "corner {i}: {turned}");
+        }
     }
 
     #[test]

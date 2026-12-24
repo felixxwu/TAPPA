@@ -518,7 +518,7 @@ fn painted_sample(name: &str) -> Option<(game::pages::run::RunPage, f32)> {
 
 fn sample_damage() -> game::pages::damage::DamageReport {
     use game::pages::damage::Grade::{Heavy, Light, Ok as Fine, Severe};
-    game::pages::damage::DamageReport { stage: 3, timeline: vec![1.0, 0.8, 0.5, 0.2], health: 0.2, radiator: Severe, tyres: [Light, Fine, Heavy, Severe], dampers: [Fine, Light, Heavy, Severe] }
+    game::pages::damage::DamageReport { stage: 3, timeline: vec![1.0, 0.8, 0.5, 0.2], health: 0.2, radiator: Severe, tyres: [Light, Fine, Heavy, Severe], nose_left: [false, false, true, true], dampers: [Fine, Light, Heavy, Severe] }
 }
 
 fn sample_standings() -> Vec<game::pages::common::Entry> {
