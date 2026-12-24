@@ -948,4 +948,117 @@ mod tests {
         moving.thermal_step(1.0, 0.0, cfg.engine_cooling_ref_mps, 1.0, 1.0, &cfg);
         assert!(moving.engine_temp < still.engine_temp && still.engine_temp < 100.0);
     }
+
+    #[test]
+    fn airflow_cools_in_proportion_to_speed_on_top_of_the_standing_share() {
+        let cfg = DamageConfig { engine_cooling_still_share: 0.4, ..thermal_cfg() };
+        let mut d = thermal_model();
+        d.engine_temp = 100.0;
+        d.thermal_step(1.0, 0.0, cfg.engine_cooling_ref_mps * 0.5, 1.0, 1.0, &cfg);
+        assert!((d.engine_temp - 100.0 * cfg.engine_cooling_retain_per_s.powf(0.7)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn overheating_drains_health_only_above_the_threshold() {
+        let cfg = thermal_cfg();
+        let lost = |temp: f64, thermal: bool| {
+            let mut d = thermal_model();
+            (d.engine_temp, d.thermal, d.cooling_broken) = (temp, thermal, true);
+            let reported = d.thermal_step(0.5, 0.0, 0.0, 1.0, 1.0, &cfg);
+            assert_eq!(reported, 1000.0 - d.hp);
+            reported
+        };
+        assert_eq!(lost(cfg.overheat_temp_threshold_c + 1.0, true), cfg.overheat_hp_drain_per_s * 0.5);
+        assert_eq!(lost(cfg.overheat_temp_threshold_c, true), 0.0);
+        assert_eq!(lost(cfg.overheat_temp_threshold_c + 1.0, false), 0.0);
+    }
+
+    #[test]
+    fn overheating_weakens_the_engine_from_the_threshold_to_the_hottest_it_gets() {
+        let cfg = thermal_cfg();
+        let (threshold, max) = (cfg.overheat_temp_threshold_c, cfg.engine_temp_max_c);
+        let mut d = thermal_model();
+        for (temp, ramp, overheating) in [(threshold * 0.5, 0.0, false), (threshold, 0.0, false), ((threshold + max) * 0.5, 0.5, true), (max, 1.0, true)] {
+            d.engine_temp = temp;
+            assert!((d.damage_ramp(&cfg) - ramp).abs() < 1e-9, "{temp}");
+            assert_eq!(d.is_overheating(&cfg), overheating, "{temp}");
+        }
+        d.thermal = false;
+        assert_eq!((d.damage_ramp(&cfg), d.is_overheating(&cfg)), (0.0, false));
+    }
+
+    #[test]
+    fn the_temperature_gauge_fills_up_to_the_overheat_threshold() {
+        let cfg = thermal_cfg();
+        let mut d = thermal_model();
+        for (share, shown) in [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0), (1.1, 1.0)] {
+            d.engine_temp = cfg.overheat_temp_threshold_c * share;
+            assert!((d.temp_fraction(&cfg) - shown).abs() < 1e-9, "{share}");
+        }
+    }
+
+    #[test]
+    fn a_car_gives_up_once_each_time_its_health_runs_out() {
+        let mut d = thermal_model();
+        d.apply_loss(999.0);
+        assert_eq!((d.gave_up, d.gave_up_count), (false, 0));
+        d.apply_loss(1.0);
+        assert_eq!((d.gave_up, d.gave_up_count), (true, 1));
+        d.apply_loss(1.0);
+        assert_eq!((d.gave_up, d.gave_up_count), (true, 1));
+        d.heal(100.0);
+        d.apply_loss(50.0);
+        assert_eq!((d.gave_up, d.gave_up_count), (false, 1));
+        d.apply_loss(50.0);
+        assert_eq!((d.gave_up, d.gave_up_count), (true, 2));
+    }
+
+    #[test]
+    fn damper_wear_scales_with_the_hit_the_corner_and_the_gain_up_to_a_cap() {
+        let worn = |hp_loss: f64, hurt: f64, gain: f64, max: f64| {
+            let cfg = DamageConfig { damage_damper_wear_gain: gain, damage_damper_wear_max: max, ..Default::default() };
+            let mut d = model();
+            d.wear_dampers(hp_loss, [hurt; 4], &cfg);
+            d.damper_wear
+        };
+        let full = worn(500.0, 1.0, 0.2, 100.0);
+        assert!(full.iter().all(|w| (0.025..=0.1).contains(w)), "{full:?}");
+        for halved in [worn(250.0, 1.0, 0.2, 100.0), worn(500.0, 0.5, 0.2, 100.0), worn(500.0, 1.0, 0.1, 100.0)] {
+            assert!(halved.iter().zip(full).all(|(h, f)| (h * 2.0 - f).abs() < 1e-9), "{halved:?} {full:?}");
+        }
+        assert_eq!(worn(500.0, 1.0, 0.2, 0.01), [0.01; 4]);
+    }
+
+    #[test]
+    fn a_corner_is_hurt_by_how_far_this_hit_moved_it_and_not_by_older_dents() {
+        let cfg = DamageConfig { damage_wheel_move_max_m: 10.0, ..Default::default() };
+        let mut d = bodied();
+        let straight = d.corner_pushes();
+        d.dent(LEFT_WING, 300.0, &cfg);
+        let pushed = d.corner_pushes();
+        let moved = pushed[0].length() as f64;
+        assert!(moved > 0.0);
+        assert!((d.corners_hurt(&straight, &cfg)[0] - moved / 10.0).abs() < 1e-9);
+        assert_eq!(d.corners_hurt(&pushed, &cfg), [0.0; 4]);
+    }
+
+    #[test]
+    fn carried_health_stays_in_range_and_an_invulnerable_car_starts_fresh() {
+        let mut d = thermal_model();
+        for (carried, hp) in [(400.0, 400.0), (5000.0, 1000.0), (-5.0, 0.0)] {
+            d.carry_hp(carried);
+            assert_eq!(d.hp, hp);
+        }
+        (d.invulnerable, d.engine_temp, d.cooling_broken) = (true, 100.0, true);
+        d.carry_hp(400.0);
+        assert_eq!((d.hp, d.engine_temp, d.cooling_broken), (1000.0, 0.0, false));
+    }
+
+    #[test]
+    fn healing_a_car_at_full_health_leaves_its_wheels_as_they_are() {
+        let mut d = Damage::new(1);
+        d.field(1000.0, 1000.0, &[0.1]);
+        assert_eq!(d.heal(10.0), 0.0);
+        assert_eq!(d.wheel_toe, [0.1, 0.0, 0.0, 0.0]);
+    }
 }
