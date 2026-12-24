@@ -259,7 +259,8 @@ impl Game {
         }
         let locked = self.car.controls_locked || self.car.handbrake_locked || self.run_held() || self.run_finishing();
         let burnout = input.0[1] > 0.0;
-        self.tick_road_recovery(input.0[0] > 0.5 && !burnout && !locked);
+        let in_gear = self.car.drivetrain.engine.in_gear();
+        self.tick_road_recovery(input.0[0] > 0.5 && in_gear && !burnout && !locked);
     }
 }
 
@@ -297,7 +298,7 @@ mod tests {
     use physics::world::GameWorld;
     use physics::Shape;
 
-    fn stuck_after(throttle: f32, brake: f32, handbrake: f32) -> f64 {
+    fn stuck_holding(pedals: [f32; 10], manual_gear: Option<i32>) -> f64 {
         let setup = synthetic_setup(&baseline_car(), &physics::testing::template());
         let mut gw = GameWorld::new();
         gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
@@ -306,11 +307,23 @@ mod tests {
         for _ in 0..150 {
             game.tick(&TickInput::default());
         }
-        let held = TickInput::pack(&[throttle, brake, 0.0, 0.0, handbrake, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+        if let Some(gear) = manual_gear {
+            game.profile.set_setting(super::MANUAL_GEARBOX_KEY, serde_json::json!(true), 0.0);
+            game.car.drivetrain.engine.gear = gear;
+        }
+        let held = TickInput::pack(&pedals, &[]);
         for _ in 0..30 {
             game.tick(&held);
         }
         game.systems.stuck_s
+    }
+
+    fn stuck_after(throttle: f32, brake: f32, handbrake: f32) -> f64 {
+        stuck_holding([throttle, brake, 0.0, 0.0, handbrake, 0.0, 0.0, 0.0, 0.0, 0.0], None)
+    }
+
+    fn stuck_in_manual(gear: i32, clutch: f32) -> f64 {
+        stuck_holding([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, clutch], Some(gear))
     }
 
     #[test]
@@ -326,5 +339,12 @@ mod tests {
     fn throttle_held_at_a_standstill_counts_toward_the_road_reset_but_a_burnout_does_not() {
         assert!(stuck_after(1.0, 0.0, 1.0) > 0.0);
         assert_eq!(stuck_after(1.0, 1.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn revving_out_of_gear_does_not_count_toward_the_road_reset() {
+        assert!(stuck_in_manual(1, 0.0) > 0.0);
+        assert_eq!(stuck_in_manual(0, 0.0), 0.0, "in neutral");
+        assert_eq!(stuck_in_manual(1, 1.0), 0.0, "clutch pressed");
     }
 }

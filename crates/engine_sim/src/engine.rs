@@ -136,6 +136,10 @@ impl Engine {
         c.gear_ratios[self.gear as usize - 1] * c.final_drive
     }
 
+    pub fn in_gear(&self) -> bool {
+        self.gear != 0 && self.clutch_pedal < CLUTCH_OPEN_PEDAL
+    }
+
     pub fn request_shift(&mut self, direction: i32) {
         if self.shift_timer > 0.0 {
             return;
@@ -309,9 +313,8 @@ impl Engine {
         let c = &self.config;
         let gr = self.ratio();
         let input_omega = driveline_omega * gr;
-        let engaged = self.gear != 0
+        let engaged = self.in_gear()
             && !declutch
-            && self.clutch_pedal < CLUTCH_OPEN_PEDAL
             && self.shift_timer <= 0.0
             && input_omega.abs() < self.redline_omega() * 1.05
             && (throttle_in > 0.001 || driveline_omega.abs() * c.wheel_radius > c.clutch_engage_speed);

@@ -888,7 +888,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `view`: The camera the player sees through, after this tick; `None` for a game made without cameras.
 - `in_cockpit`: Whether the player is looking from the driver's seat, so the renderer draws the cockpit and hides the body. Never during a stage replay, whose director camera films the whole car from outside.
 - `step_weather`: The weather clock (`tick_weather`) and the shop yard, only on a level.
-- `step_road_recovery`: A car left standing behind a menu is not put back on the road under the player's feet. Revving through the countdown is not being stuck, or the car would be reset to the start line at the green light. Nor is holding the throttle past the finish line, where the game keeps the car stopped.
+- `step_road_recovery`: A car left standing behind a menu is not put back on the road under the player's feet. Revving through the countdown is not being stuck, or the car would be reset to the start line at the green light. Nor is revving a manual car in neutral or with the clutch down, or holding the throttle past the finish line, where the game keeps the car stopped.
 - `STEER_ASSIST_KEY`: The profile setting that turns the steering assist off when false.
 - `steer_assist_on`: Whether steering chases a turn rate and catches slides (on unless switched off).
 

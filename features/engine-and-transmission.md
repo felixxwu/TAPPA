@@ -33,6 +33,8 @@ bouncing rev limiter.
 - `redline_omega()`: **the** redline every consumer reads: `redline_rpm × rev_limit_scale`, floored at
   `idle_omega() × MIN_REDLINE_IDLE_RATIO`.
 - `ratio()`: total engine→axle ratio (gear × final drive), 0 in neutral.
+- `in_gear()`: a gear is selected and the clutch pedal isn't pressed. The clutch only engages then, and revving
+  otherwise doesn't count as being stuck (`Game::step_road_recovery`).
 - `request_shift(direction)`: sequential ±1 shift unless already shifting; starts `shift_timer`.
 - `update_auto(throttle, airspeed)`: upshift past the gear's `shift_up_speeds` entry with throttle above
   0.1, downshift below the previous gear's upshift speed × (1 − `shift_hysteresis`). Driven by **ground
