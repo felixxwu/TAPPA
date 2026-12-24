@@ -258,10 +258,37 @@ impl MusicVoice {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+struct Fader {
+    now: f32,
+    target: f32,
+    step: f32,
+}
+
+impl Fader {
+    fn aim(&mut self, target: f32) {
+        if target != self.target {
+            self.target = target;
+            self.step = (target - self.now) / FADE_FRAMES as f32;
+        }
+    }
+
+    fn next(&mut self) -> f32 {
+        let left = self.target - self.now;
+        self.now = if left.abs() <= self.step.abs() * 1.5 { self.target } else { self.now + self.step };
+        self.now
+    }
+
+    fn is_silent(&self) -> bool {
+        self.now == 0.0 && self.target == 0.0
+    }
+}
+
 pub struct Mixer {
     rate: f64,
     synths: [Option<Box<Synth>>; ENGINES],
     frames: [EngineFrame; ENGINES],
+    engine_faders: [Fader; ENGINES],
     cues: [[bool; 3]; ENGINES],
     beeps: [BeepVoice; BEEPS],
     voices: [MusicVoice; VOICES],
@@ -283,6 +310,7 @@ impl Mixer {
             rate,
             synths: std::array::from_fn(|_| None),
             frames: silent_frames(),
+            engine_faders: [Fader::default(); ENGINES],
             cues: [[false; 3]; ENGINES],
             beeps: [BeepVoice::default(); BEEPS],
             voices: Default::default(),
@@ -368,14 +396,19 @@ impl Mixer {
             let bov = std::mem::take(&mut self.cues[v][Cue::BlowOff as usize]);
             let nitrous_trigger = std::mem::take(&mut self.cues[v][Cue::NitrousTrigger as usize]);
             let nitrous_empty = std::mem::take(&mut self.cues[v][Cue::NitrousEmpty as usize]);
-            if let (Some(synth), false) = (self.synths[v].as_mut(), frame.silent) {
-                let inp = Inputs { bov, nitrous_trigger, nitrous_empty, ..frame.inputs };
-                synth.fill(&mut self.scratch, n, &inp);
-                let g = engine * db_to_linear(frame.volume_db) as f32;
-                for (o, s) in out.iter_mut().zip(&self.scratch) {
-                    o[0] += s[0] * g;
-                    o[1] += s[1] * g;
-                }
+            let volume = db_to_linear(frame.volume_db) as f32;
+            let fader = &mut self.engine_faders[v];
+            fader.aim(if frame.silent || !volume.is_finite() { 0.0 } else { volume });
+            let Some(synth) = self.synths[v].as_mut() else { continue };
+            if fader.is_silent() {
+                continue;
+            }
+            let inp = if frame.silent { frame.inputs } else { Inputs { bov, nitrous_trigger, nitrous_empty, ..frame.inputs } };
+            synth.fill(&mut self.scratch, n, &inp);
+            for (o, s) in out.iter_mut().zip(&self.scratch) {
+                let g = fader.next() * engine;
+                o[0] += s[0] * g;
+                o[1] += s[1] * g;
             }
         }
         for b in self.beeps.iter_mut().filter(|b| b.left > 0) {
@@ -676,7 +709,47 @@ mod tests {
         frames[0] = EngineFrame { silent: true, ..frame };
         slot.write(&frames);
         m.render(&mut out);
-        assert_eq!(peak(&out), 0.0);
+        assert_eq!(peak(&out[FADE_FRAMES..]), 0.0);
+    }
+
+    #[test]
+    fn an_engine_fades_out_and_back_in_instead_of_clicking() {
+        let frame = EngineFrame { inputs: Inputs { rpm: 3000.0, throttle: 1.0, ..Default::default() }, volume_db: -20.0, silent: false };
+        let play = |silences: &[bool]| {
+            let (mut tx, slot, mut m) = mixer();
+            tx.push(Command::Engine { voice: 0, synth: Box::new(Synth::new(&SynthConfig::default(), 22050.0)) }).ok();
+            let mut out = vec![[0.0; 2]; 2048];
+            for &silent in silences {
+                let mut frames = silent_frames();
+                frames[0] = EngineFrame { silent, ..frame };
+                slot.write(&frames);
+                m.render(&mut out);
+            }
+            out
+        };
+        let (steady, stopping, back) = (play(&[false, false]), play(&[false, true]), play(&[false, true, false]));
+        let loud = peak(&steady);
+        for i in 0..FADE_FRAMES {
+            let left = 1.0 - (i + 1) as f32 / FADE_FRAMES as f32;
+            assert!((stopping[i][0] - steady[i][0] * left).abs() < loud * 0.01, "sample {i}");
+            assert!(back[i][0].abs() <= loud * (1.1 - left), "sample {i}");
+        }
+        assert_eq!(peak(&stopping[FADE_FRAMES..]), 0.0);
+        assert!(peak(&back[FADE_FRAMES..]) > loud * 0.5);
+    }
+
+    #[test]
+    fn an_engine_with_a_bad_volume_sounds_again_once_it_is_good() {
+        let (mut tx, slot, mut m) = mixer();
+        tx.push(Command::Engine { voice: 0, synth: Box::new(Synth::new(&SynthConfig::default(), 22050.0)) }).ok();
+        let mut out = vec![[0.0; 2]; 1024];
+        for volume_db in [f64::NAN, -20.0] {
+            let mut frames = silent_frames();
+            frames[0] = EngineFrame { inputs: Inputs { rpm: 3000.0, throttle: 1.0, ..Default::default() }, volume_db, silent: false };
+            slot.write(&frames);
+            m.render(&mut out);
+        }
+        assert!(peak(&out) > 0.0);
     }
 
     #[test]
