@@ -29,7 +29,8 @@ throttle, shift, fuel cut, boost and nitrous state.
   never counted twice. Cues are sent as `Command::Cue { voice, cue }`. The array of frames
   (unused slots silent) is published as one slot write. `EngineMix::slot_voices` remembers the
   `SynthConfig` each slot last got and sends a new one only when it differs: after a car,
-  engine or part change, or when players joining or leaving move a car to another slot.
+  engine or part change, or when a slot passes to another player. A network peer keeps its slot
+  while others join and leave (`EngineMix::slot_for`) and moves only when a local player needs it.
 - **`crates/synth/src/mix.rs`**: the audio thread. The engine frames reach it through a
   seqlock (`Slot`, written only by the single `SlotWriter`): the reader gets all slots or
   nothing and never waits. Cues and other commands come through the SPSC `ring`.
@@ -53,7 +54,7 @@ fuel-cut duck, blow-off, silent nitrous,
 `a_full_mixed_lobby_gives_each_player_a_voice`,
 `every_local_game_gets_its_own_voice_at_normal_volume`,
 `a_car_gets_a_new_voice_when_its_engine_changes_and_only_then`,
-`a_peer_keeps_its_own_engine_when_the_players_before_it_change`,
+`a_peer_keeps_its_voice_when_the_players_before_it_change`,
 `a_seat_keeps_sounding_while_the_host_menu_is_open`,
 `a_remote_peer_gets_a_voice_from_its_pose_and_a_local_ghost_does_not`).
 
