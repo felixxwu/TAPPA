@@ -455,7 +455,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/render/src/ui.rs`
 
 - `new`: `coverage` is the font atlas as one byte per texel, `width` x `height`; `format` is the target's.
-- `set_image`: The picture that `DrawList::image` quads show (the live minimap), `width` x `height` RGBA texels drawn at one texel per pixel.
+- `set_image`: The picture that `DrawList::image` quads show (the live minimap), `width` x `height` RGBA texels drawn at one texel per pixel. The minimap changes every frame, so a picture of the same size is written into the existing texture.
 - `set_preview`: The strip of car pictures that `DrawList::preview` quads show, drawn into by `CarPreview` (rebind it whenever that strip is recreated).
 - `prepare`: Uploads this frame's quads, laid out for a target of `logical` pixels.
 - `draw`: One draw for every quad given to `prepare`; nothing when there are none.

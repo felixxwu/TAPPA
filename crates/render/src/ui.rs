@@ -6,6 +6,7 @@ pub struct UiPass {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     atlas_view: wgpu::TextureView,
+    image_texture: wgpu::Texture,
     image: wgpu::TextureView,
     portrait: wgpu::TextureView,
     preview: wgpu::TextureView,
@@ -96,9 +97,10 @@ impl UiPass {
             ],
         });
         let atlas_view = atlas.create_view(&Default::default());
-        let image = image_texture(device, queue, 1, 1, &[0, 0, 0, 0]);
-        let portrait = image_texture(device, queue, 1, 1, &[0, 0, 0, 0]);
-        let preview = image_texture(device, queue, 1, 1, &[0, 0, 0, 0]);
+        let image_texture = new_image(device, queue, 1, 1, &[0, 0, 0, 0]);
+        let image = image_texture.create_view(&Default::default());
+        let portrait = new_image(device, queue, 1, 1, &[0, 0, 0, 0]).create_view(&Default::default());
+        let preview = new_image(device, queue, 1, 1, &[0, 0, 0, 0]).create_view(&Default::default());
         let bind_group = make_bind_group(device, &layout, &screen, &atlas_view, &image, &portrait, &preview);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("ui"), bind_group_layouts: &[&layout], push_constant_ranges: &[] });
         let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
@@ -131,14 +133,19 @@ impl UiPass {
             cache: None,
         });
         let capacity = 1024;
-        UiPass { pipeline, layout, atlas_view, image, portrait, preview, bind_group, screen, instances: instance_buffer(device, capacity), capacity, count: 0 }
+        UiPass { pipeline, layout, atlas_view, image_texture, image, portrait, preview, bind_group, screen, instances: instance_buffer(device, capacity), capacity, count: 0 }
     }
 
     pub fn set_image(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
         if width == 0 || height == 0 {
             return;
         }
-        self.image = image_texture(device, queue, width, height, rgba);
+        if (self.image_texture.width(), self.image_texture.height()) == (width, height) {
+            write_image(queue, &self.image_texture, rgba);
+            return;
+        }
+        self.image_texture = new_image(device, queue, width, height, rgba);
+        self.image = self.image_texture.create_view(&Default::default());
         self.bind_group = make_bind_group(device, &self.layout, &self.screen, &self.atlas_view, &self.image, &self.portrait, &self.preview);
     }
 
@@ -177,7 +184,7 @@ fn instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
     })
 }
 
-fn image_texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) -> wgpu::TextureView {
+fn new_image(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) -> wgpu::Texture {
     let tex = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("ui image"),
         size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
@@ -188,13 +195,17 @@ fn image_texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height:
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
+    write_image(queue, &tex, rgba);
+    tex
+}
+
+fn write_image(queue: &wgpu::Queue, tex: &wgpu::Texture, rgba: &[u8]) {
     queue.write_texture(
-        wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
         rgba,
-        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: Some(height) },
-        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(tex.width() * 4), rows_per_image: Some(tex.height()) },
+        tex.size(),
     );
-    tex.create_view(&Default::default())
 }
 
 fn make_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, screen: &wgpu::Buffer, atlas: &wgpu::TextureView, image: &wgpu::TextureView, portrait: &wgpu::TextureView, preview: &wgpu::TextureView) -> wgpu::BindGroup {
@@ -209,4 +220,21 @@ fn make_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, screen
             wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(preview) },
         ],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_of_the_same_size_reuses_the_texture() {
+        let Some(gpu) = assets::testing::or_skip(pollster::block_on(crate::Gpu::new(false))) else { return };
+        let mut pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, 1, 1, &[255]);
+        pass.set_image(&gpu.device, &gpu.queue, 2, 2, &[10; 16]);
+        let first = pass.image_texture.clone();
+        pass.set_image(&gpu.device, &gpu.queue, 2, 2, &[20; 16]);
+        assert_eq!(pass.image_texture, first);
+        pass.set_image(&gpu.device, &gpu.queue, 3, 1, &[30; 12]);
+        assert_ne!(pass.image_texture, first);
+    }
 }

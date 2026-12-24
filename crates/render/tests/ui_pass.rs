@@ -76,3 +76,25 @@ fn patterns_leave_gaps_and_fade_across() {
     assert!((1..30).contains(&lit(6)) && lit(6) == lit(9));
     assert_ne!((0..32).map(|x| red_at(x, 6)).collect::<Vec<_>>(), (0..32).map(|x| red_at(x, 8)).collect::<Vec<_>>(), "the hatch slants");
 }
+
+#[test]
+fn a_new_picture_replaces_the_old_one_at_the_same_size_and_at_another() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let target = TextureTarget::new(&gpu.device, (4, 4));
+    let mut pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, 1, 1, &[255]);
+    let (red, green, blue) = ([255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]);
+    for (side, color) in [(2, red), (2, green), (4, blue), (2, red)] {
+        pass.set_image(&gpu.device, &gpu.queue, side, side, &color.repeat((side * side) as usize));
+        let mut list = ui::DrawList::default();
+        list.image(ui::Rect::new(0.0, 0.0, side as f32, side as f32));
+        pass.prepare(&gpu.device, &gpu.queue, &list.quads, [4.0, 4.0]);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        {
+            let mut p = target.pass(&mut enc, Some(wgpu::Color::BLACK));
+            pass.draw(&mut p);
+        }
+        gpu.queue.submit([enc.finish()]);
+        let px = pollster::block_on(target.read(&gpu.device, &gpu.queue));
+        assert_eq!(px[..4], color, "{side} px");
+    }
+}
