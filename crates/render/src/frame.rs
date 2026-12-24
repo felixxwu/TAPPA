@@ -95,6 +95,7 @@ pub(crate) fn bind(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<
 }
 
 const CLUSTER_GAP: u32 = 64;
+const GHOST_REACH_M: f32 = 3.0;
 
 fn frame_targets(device: &wgpu::Device, (width, height): (u32, u32)) -> (wgpu::Texture, wgpu::TextureView, wgpu::TextureView) {
     let target = |label, format| {
@@ -730,9 +731,19 @@ impl Renderer {
         let mut bodies: Vec<_> = self.car.iter().chain(&self.ghost).chain(self.players.iter().map(|(_, c)| c)).filter(|c| c.visible).filter_map(Car::body_box).collect();
         bodies.sort_by(|a, b| a.distance(eye.into()).total_cmp(&b.distance(eye.into())));
         self.materials.set_body_boxes(&self.queue, &bodies);
+        let nearest_ghost_m = self
+            .ghost
+            .iter()
+            .chain(self.players.iter().map(|(_, c)| c))
+            .filter(|c| c.visible)
+            .map(|c| glam::Vec3::from_slice(&c.pose[9..]))
+            .filter(|&centre| cam.sees(centre, GHOST_REACH_M))
+            .map(|centre| centre.distance(eye.into()))
+            .reduce(f32::min);
         if let Some(fx) = &mut self.effects {
             let light = self.car.as_ref().map(|c| c.light).unwrap_or_default();
             fx.fx.no_dust = bodies;
+            fx.fx.nearest_ghost_m = nearest_ghost_m;
             fx.upload(&self.queue, &cam, &light, &headlights);
         }
         if let Some(labels) = &mut self.labels {
@@ -791,13 +802,16 @@ impl Renderer {
             car.draw(pass);
         }
         if let Some(fx) = &self.effects {
-            fx.draw(pass);
+            fx.draw_behind_ghosts(pass);
         }
         if let Some(g) = &self.ghost {
             g.draw(pass);
         }
         for (_, p) in &self.players {
             p.draw(pass);
+        }
+        if let Some(fx) = &self.effects {
+            fx.draw_before_ghosts(pass);
         }
         if main {
             if let Some(c) = &self.cockpit {

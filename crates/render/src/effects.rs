@@ -154,6 +154,7 @@ pub struct Effects {
     pub smoke_local: Vec3,
     pub ghosts: Vec<GhostFx>,
     pub no_dust: Vec<BodyBox>,
+    pub nearest_ghost_m: Option<f32>,
     pub ghost_opaque: usize,
     pub ghost_blend: usize,
     pub weather: Option<Weather>,
@@ -166,6 +167,7 @@ pub struct Effects {
     blob: Vec<Facet>,
     pub opaque: Vec<Vert>,
     pub blend: Vec<Vert>,
+    pub blend_behind_ghosts: usize,
 }
 
 fn ghost_params(p: &Params) -> Params {
@@ -224,6 +226,7 @@ impl Effects {
             smoke_local,
             ghosts: Vec::new(),
             no_dust: Vec::new(),
+            nearest_ghost_m: None,
             ghost_opaque: 0,
             ghost_blend: 0,
             weather: None,
@@ -236,6 +239,7 @@ impl Effects {
             blob: blob(),
             opaque: Vec::new(),
             blend: Vec::new(),
+            blend_behind_ghosts: 0,
             params,
         }
     }
@@ -316,9 +320,9 @@ impl Effects {
         self.ghost_opaque = 0;
         self.ghost_blend = 0;
         self.build_marks();
-        let before = self.blend.len();
+        let marks = self.blend.len();
         self.build_weather(camera, light);
-        self.weather_drawn = (self.blend.len() - before) / 6;
+        self.weather_drawn = (self.blend.len() - marks) / 6;
         let lit = |f: &Flames| f.lit && !f.pipes.is_empty();
         let need_frames = self.flames.as_ref().is_some_and(lit) || self.ghosts.iter().any(|g| lit(&g.flames));
         if need_frames && self.frames.is_empty() {
@@ -341,6 +345,17 @@ impl Effects {
             self.ghost_opaque += self.opaque.len() - o;
             self.ghost_blend += self.blend.len() - b;
         }
+        self.split_blend_at_ghost(eye, marks);
+    }
+
+    fn split_blend_at_ghost(&mut self, eye: Vec3, marks: usize) {
+        self.blend_behind_ghosts = self.blend.len();
+        let Some(ghost_m) = self.nearest_ghost_m else { return };
+        let (behind, before): (Vec<&[Vert]>, Vec<&[Vert]>) = self.blend[marks..].chunks_exact(3).partition(|t| eye.distance(t[0].pos.into()) > ghost_m);
+        self.blend_behind_ghosts = marks + behind.len() * 3;
+        let sorted = [behind.concat(), before.concat()].concat();
+        self.blend.truncate(marks);
+        self.blend.extend(sorted);
     }
 
     fn build_marks(&mut self) {
@@ -496,6 +511,7 @@ pub struct EffectsPass {
     opaque_buf: wgpu::Buffer,
     blend_buf: wgpu::Buffer,
     counts: [u32; 2],
+    blend_split: u32,
 }
 
 impl EffectsPass {
@@ -554,6 +570,7 @@ impl EffectsPass {
             opaque_buf,
             blend_buf,
             counts: [0; 2],
+            blend_split: 0,
         }
     }
 
@@ -567,6 +584,7 @@ impl EffectsPass {
         queue.write_buffer(&self.opaque_buf, 0, cast_slice(opaque));
         queue.write_buffer(&self.blend_buf, 0, cast_slice(blend));
         self.counts = [opaque.len() as u32, blend.len() as u32];
+        self.blend_split = self.counts[1].min(self.fx.blend_behind_ghosts as u32);
     }
 
     pub fn warm(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -578,17 +596,26 @@ impl EffectsPass {
         }
     }
 
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub fn draw_behind_ghosts(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_bind_group(0, &self.bind_group, &[]);
         if self.counts[0] > 0 {
             pass.set_pipeline(&self.opaque_pipe);
             pass.set_vertex_buffer(0, self.opaque_buf.slice(..));
             pass.draw(0..self.counts[0], 0..1);
         }
-        if self.counts[1] > 0 {
+        self.draw_blend(pass, 0..self.blend_split);
+    }
+
+    pub fn draw_before_ghosts(&self, pass: &mut wgpu::RenderPass<'_>) {
+        self.draw_blend(pass, self.blend_split..self.counts[1]);
+    }
+
+    fn draw_blend(&self, pass: &mut wgpu::RenderPass<'_>, vertices: std::ops::Range<u32>) {
+        if !vertices.is_empty() {
+            pass.set_bind_group(0, &self.bind_group, &[]);
             pass.set_pipeline(&self.blend_pipe);
             pass.set_vertex_buffer(0, self.blend_buf.slice(..));
-            pass.draw(0..self.counts[1], 0..1);
+            pass.draw(vertices, 0..1);
         }
     }
 
@@ -596,18 +623,15 @@ impl EffectsPass {
         let drops = self.fx.weather_drawn as u64;
         crate::stats::add(rows, "weather particles", (0, 0), drops, drops * 2, 0);
         let (ghost_o, ghost_b) = (self.fx.ghost_opaque as u64 / 3, self.fx.ghost_blend as u64 / 3);
-        for (name, verts) in ["fx solid", "fx blended"].into_iter().zip(self.counts) {
+        let blend_draws = (self.blend_split > 0) as u32 + (self.counts[1] > self.blend_split) as u32;
+        for (name, verts, draws) in [("fx solid", self.counts[0], (self.counts[0] > 0) as u32), ("fx blended", self.counts[1], blend_draws)] {
             let own = if name == "fx blended" { drops * 2 + ghost_b } else { ghost_o };
             let tris = (verts as u64 / 3).saturating_sub(own);
-            crate::stats::add(rows, name, (0, 0), (verts > 0) as u64, tris, (verts > 0) as u32);
+            crate::stats::add(rows, name, (0, 0), (verts > 0) as u64, tris, draws);
         }
         if ghost_o + ghost_b > 0 {
             crate::stats::add(rows, "ghost effects", (0, 0), self.fx.ghosts.len() as u64, ghost_o + ghost_b, 0);
         }
-    }
-
-    pub fn draw_calls(&self) -> usize {
-        self.counts.iter().filter(|&&c| c > 0).count()
     }
 }
 

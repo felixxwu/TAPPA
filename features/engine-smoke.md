@@ -2,7 +2,7 @@
 
 **Source:** `crates/render/src/emitters.rs` (`EngineSmoke`, `Smoke`), `crates/render/src/effects.rs` (`Effects::tick`, `tick_others`, `push_smoke`), `crates/game/src/car_visual.rs` (`smoke_local`).
 
-**Tests:** `smoke_between_the_camera_and_the_car_covers_the_car` in `crates/render/tests/renderer.rs`, `ghost_cars_keep_their_own_dust_smoke_and_flames` and `engine_smoke_and_flung_grass_darken_with_the_world_light` in `crates/render/src/effects.rs`; the misfire counter in `crates/engine_sim/src/engine.rs` (`healthy_engine_never_cuts`, `damaged_engine_cuts_intermittently_and_counts_onsets`).
+**Tests:** `smoke_between_the_camera_and_the_car_covers_the_car` and `smoke_in_front_of_a_ghost_car_is_not_tinted_by_it_and_smoke_behind_shows_through` in `crates/render/tests/renderer.rs`, `ghost_cars_keep_their_own_dust_smoke_and_flames` and `engine_smoke_and_flung_grass_darken_with_the_world_light` in `crates/render/src/effects.rs`; the misfire counter in `crates/engine_sim/src/engine.rs` (`healthy_engine_never_cuts`, `damaged_engine_cuts_intermittently_and_counts_onsets`).
 
 Grey smoke that puffs from the bonnet each time a **damaged engine misfires**, a
 visual companion to the [damage misfire](damage.md) fuel cut. A healthy engine never
@@ -40,7 +40,8 @@ smoke adds no draw call of its own (P overlay rows "fx solid" / "fx blended", fr
   (`Smoke::scale`, `Smoke::alpha`), over `engine_smoke_lifetime_s`. `push_smoke` draws
   each live puff as a small lumpy icosahedron (`blob`) in `engine_smoke_color`, dimmed
   by the weather's world light (`Light::world`), into the blended list, which is drawn after the car so
-  puffs in front of it cover it.
+  puffs in front of it cover it. Puffs nearer than the nearest ghost car are drawn after the ghosts too
+  ([renderer.md](renderer.md), "Driving effects").
 
 Ghost cars smoke too: `Effects::tick_others` keeps one `EngineSmoke` per ghost id
 (`GhostFx`, pools sized by `GHOST_SMOKE_SHARE`), with the car-local smoke point looked up

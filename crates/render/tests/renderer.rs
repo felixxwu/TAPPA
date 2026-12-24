@@ -185,6 +185,51 @@ fn smoke_between_the_camera_and_the_car_covers_the_car() {
 }
 
 #[test]
+fn smoke_in_front_of_a_ghost_car_is_not_tinted_by_it_and_smoke_behind_shows_through() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let cfg = Config { width: 64, height: 64, ..Default::default() };
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
+    let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [1.0; 4], ..Default::default() };
+    let wall = render::car::CarPart {
+        vertices: vec![corner(-5.0, -5.0), corner(5.0, -5.0), corner(5.0, 5.0), corner(-5.0, 5.0)],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        texture: None,
+        color: [0.0, 1.0, 0.0, 1.0],
+        wheel: false,
+        wheel_index: 0,
+    };
+    let source = render::CarSource { parts: vec![wall], ..Default::default() };
+    r.set_ghost(Some(&source), 0.5).unwrap();
+    r.set_player_ghost("p", Some(&source), 0.5).unwrap();
+    r.set_effects();
+    let cam = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
+    let mut centre = |player: Option<bool>, smoke_z: Option<f32>| {
+        r.ghost_mut().unwrap().visible = player == Some(false);
+        r.player_ghost_mut("p").unwrap().visible = player == Some(true);
+        let fx = &mut r.effects_mut().unwrap().fx;
+        fx.params.smoke_color = [1.0, 0.0, 0.0, 1.0];
+        fx.params.smoke_size = 2.0;
+        let mut smoke = render::emitters::EngineSmoke::new(&fx.params, 0, 0);
+        if let Some(z) = smoke_z {
+            smoke.pool.emit(render::emitters::Smoke { pos: Vec3::new(0.0, 0.0, z), vel: Vec3::ZERO, life: 1.0, max_life: 1.0 });
+        }
+        fx.smoke = Some(smoke);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.frame(&cam, &[], &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        let px = pollster::block_on(r.read_color());
+        px[(32 * 64 + 32) * 4..][..3].to_vec()
+    };
+    let smoke_alone = centre(None, Some(3.0));
+    for player in [false, true] {
+        let bare = centre(Some(player), None);
+        assert!(bare[1] > 0, "the ghost is not in view: {bare:?}");
+        assert_eq!(centre(Some(player), Some(3.0)), smoke_alone, "player {player}: the ghost is painted over smoke in front of it");
+        assert_ne!(centre(Some(player), Some(-6.0)), bare, "player {player}: smoke behind the see-through ghost is hidden");
+    }
+}
+
+#[test]
 fn the_draped_shadow_darkens_the_ground_under_the_car_and_not_beyond_it() {
     let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let cfg = Config { width: 64, height: 64, ..Default::default() };

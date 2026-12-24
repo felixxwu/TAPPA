@@ -30,7 +30,7 @@ car's +Z turned by the pipe's optional yaw (4th value of the offset, degrees). E
 a 12 × 12 grid (`FLAME_GRID`) whose vertex colours are sampled from the current frame, so
 no texture is bound.
 
-The quads go into the effects' blended vertex list (one draw for all blended effects,
+The quads go into the effects' blended vertex list (one draw for all blended effects, two while a ghost car is in view,
 "fx blended" in the P overlay), premultiplied with zero alpha so they add light,
 with no depth write and no culling. Being lit only by their own colour, they do not dim
 at night or in snow; fire emits light, so they read brighter at night, the right

@@ -47,7 +47,8 @@ in `tests/renderer.rs`.
 ## Frame order and conventions
 
 `Renderer::frame` draws, in one main pass: sky, the culled batches, props and crowds, world
-labels, the car, the driving effects, ghost and other players' cars, the cockpit, the lamp
+labels, the car, the driving effects, ghost and other players' cars, the blended effects nearer than
+the nearest of those (`Effects::split_blend_at_ghost`), the cockpit, the lamp
 flares, the debug view; then `Post::run`. Effects leave no depth, so anything solid drawn after
 them would paint over them.
 
@@ -156,7 +157,9 @@ from `gdcompat::streams::make_stream`. They take `WheelIn` (hub, contact velocit
 direction, omega, grip usage, force, driven, front, surface) and `CarIn` (pose, velocity,
 misfire and limiter counts, nitrous). `effects.rs` `Effects::tick` runs them and rebuilds two
 vertex lists: opaque (dust blobs, debris, with a Bayer dither on age) and premultiplied blend
-(marks, rain / snow / sand, smoke, flames). Two draws in all. `viewer/effects.rs`
+(marks, rain / snow / sand, smoke, flames). Two draws in all, three while a ghost or another player's car is in view: these cars
+are see-through but write depth, so blended effects behind the nearest one are drawn before it and those
+in front after it. `viewer/effects.rs`
 `game_effect_inputs` / `run_game_effects` feed them from the car. Wet roads (`Params::wet`) are on while the shown weather is `storm`. Weather particles
 (`Weather::spawn`) are a hashed, wrapping field in the blended draw. Pages:
 [dust-puffs.md](dust-puffs.md), [tire-marks.md](tire-marks.md), [wheel-dust.md](wheel-dust.md),

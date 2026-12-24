@@ -73,7 +73,8 @@ A point is the tyre's contact centre, spread half the mark's width either side (
 
 `Effects::build_marks` turns each connected pair of points into a quad in the effects' blended vertex
 list. All blended effects (marks, dust, smoke, flames, weather) go out in one draw
-(`EffectsPass`, premultiplied alpha, no depth write), so marks add no draw calls. With depth write off,
+(`EffectsPass`, premultiplied alpha, no depth write), or two while a ghost car is in view, where marks are
+always in the first, so they show through the ghost. Marks add no draw calls. With depth write off,
 crossing ribbons (four trails through a hairpin, a trail over itself in a spin) don't fight in the
 depth buffer. In the P overlay they are part of the "fx blended" row.
 

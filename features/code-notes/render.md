@@ -229,6 +229,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `BLOB_REACH`: The farthest a corner of `blob` lies from its centre, before a puff's own shape and size.
 - `build`: Rebuilds the two vertex lists for one camera. Dust and weather out of its view are left out, so the main view and the mirror each need their own build.
 - `build_weather`: Lit like a dust puff seen side-on, so drops outside the headlights darken with the scene.
+- `nearest_ghost_m`: How far the camera is from the nearest see-through car in view (pace ghost or other player), `None` without one. `Renderer::upload_scene` sets it for each view.
+- `split_blend_at_ghost`: Puts the blended triangles farther than that car first, so they are drawn before the ghosts and show through them, and the nearer ones after. Tyre marks always stay first. With several ghosts, effects between two of them are still painted over by the farther one.
 - `wheel_layout`: Where the car's wheels rest in car space: one centre, radius and width per wheel mount.
 - `EffectsPass`: The GPU half: two pipelines over one vertex buffer each.
 - `warm`: One triangle per pipeline, as `draw` skips a list that is empty.
@@ -267,6 +269,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `players`: Other players' cars, drawn see-through like the pace ghost.
 - `cockpit`: The cockpit camera's interior, posed at the eye; hidden unless that camera is in use.
 - `stats_on`: Set while the P overlay's perf page is up: each frame then copies the draw arguments for `poll_stats` when no read is in flight.
+- `GHOST_REACH_M`: No part of a car is farther than this from its origin, so a ghost out of view by this much does not split the blended effects.
 - `CLUSTER_GAP`: Instance slots closer than this go up in one write, the gap re-sent from the mirror.
 - `size`: WebGL needs uniforms in multiples of 16 bytes
 - `warm`: One tiny offscreen draw, on a target of its own, so no driver compiles a pipeline mid-game. Every setter that builds pipelines warms them there and then, whatever order the setters run in; cars only borrow `CarPipes`, warmed once in `with_config`; debug shapes are the exception, as they are only made to be drawn at once.
