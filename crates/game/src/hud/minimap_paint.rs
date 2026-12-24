@@ -8,9 +8,9 @@ use std::sync::Arc;
 use terrain::cover::tints;
 
 const GROUND: [f32; 3] = [0.02, 0.03, 0.02];
-const TREE: [f32; 3] = [0.17, 0.48, 0.2];
+const TREE: [f32; 3] = [0.1, 0.29, 0.12];
 const SNOW: [f32; 3] = [0.12, 0.13, 0.15];
-const SNOW_TREE: [f32; 3] = [0.3, 0.44, 0.34];
+const SNOW_TREE: [f32; 3] = [0.18, 0.26, 0.2];
 const BUILDING: [f32; 3] = [0.1, 0.08, 0.02];
 const BUILDING_EDGE: [f32; 3] = [1.0, 0.82, 0.16];
 const ROAD: [f32; 3] = [0.84, 0.86, 0.75];
@@ -25,7 +25,8 @@ const COVER_TINT: f32 = 0.06;
 const RING: [u8; 3] = [160, 172, 138];
 const RING_W: f32 = 0.011;
 const DOTTED_FROM_PX: f32 = 2.5;
-const SMALL_TREE: f32 = 0.6;
+const DOT: i64 = 4;
+const DOT_PITCH: i64 = 10;
 const ROUTE_PX: f32 = 4.0;
 const BORDER_PX: f32 = 2.0;
 const MIN_MARK_PX: f32 = 7.0;
@@ -173,20 +174,22 @@ impl Picture {
         }
     }
 
-    fn disc(&mut self, c: V, r: f32, col: [f32; 3]) {
-        self.disc_where(c, r, col, |_, _| true);
-    }
-
     fn dotted_disc(&mut self, c: V, r: f32, col: [f32; 3]) {
-        let first = self.first_dot();
-        self.disc_where(c, r, col, |x, y| (x + first[0]) % 3 == 0 && (y + first[1]) % 3 == 0);
+        let from = self.at.map(|m| -((m * self.zm).round() as i64).rem_euclid(DOT_PITCH));
+        let first = |axis: usize| from[axis] + ((c[axis] - r - from[axis] as f32) / DOT_PITCH as f32).floor() as i64 * DOT_PITCH;
+        let half = DOT as f32 / 2.0;
+        for y in (first(1)..=(c[1] + r) as i64).step_by(DOT_PITCH as usize) {
+            for x in (first(0)..=(c[0] + r) as i64).step_by(DOT_PITCH as usize) {
+                if (x as f32 + half - c[0]).hypot(y as f32 + half - c[1]) <= r {
+                    for i in 0..DOT * DOT {
+                        self.blend(x + i % DOT, y + i / DOT, col, 1.0);
+                    }
+                }
+            }
+        }
     }
 
-    fn first_dot(&self) -> [i64; 2] {
-        self.at.map(|m| ((m * self.zm).round() as i64).rem_euclid(3))
-    }
-
-    fn disc_where(&mut self, c: V, r: f32, col: [f32; 3], on: impl Fn(i64, i64) -> bool) {
+    fn disc(&mut self, c: V, r: f32, col: [f32; 3]) {
         let (y0, y1) = ((c[1] - r).floor() as i64, (c[1] + r).ceil() as i64);
         for y in y0.max(0)..=y1.min(self.px as i64 - 1) {
             let dy = y as f32 + 0.5 - c[1];
@@ -195,9 +198,7 @@ impl Picture {
             }
             let half = (r * r - dy * dy).sqrt();
             for x in ((c[0] - half - 0.5).ceil() as i64).max(0)..=((c[0] + half - 0.5).floor() as i64).min(self.px as i64 - 1) {
-                if on(x, y) {
-                    self.blend(x, y, col, 1.0);
-                }
+                self.blend(x, y, col, 1.0);
             }
         }
     }
@@ -254,6 +255,11 @@ impl Picture {
     }
 }
 
+pub fn pixel_centre(pos: V, zm: f32) -> V {
+    let step = DOT_PITCH as f32 / zm;
+    pos.map(|m| (m / step).round() * step)
+}
+
 pub fn paint_picture(data: &MapData, cfg: &MinimapCfg, frame: &Frame, at: V, size_px: f32, route: &[V]) -> Vec<[f32; 3]> {
     let px = cfg.texture_px as usize;
     let zm = frame.xf[0];
@@ -274,8 +280,8 @@ pub fn paint_picture(data: &MapData, cfg: &MinimapCfg, frame: &Frame, at: V, siz
         if c[0] < -r || c[1] < -r || c[0] > px as f32 + r || c[1] > px as f32 + r {
             continue;
         }
-        let base = if data.snow(t[0], t[1]) { SNOW_TREE } else { TREE };
-        if r > DOTTED_FROM_PX { p.dotted_disc(c, r, base) } else { p.disc(c, r, base.map(|v| v * SMALL_TREE)) }
+        let col = if data.snow(t[0], t[1]) { SNOW_TREE } else { TREE };
+        if r > DOTTED_FROM_PX { p.dotted_disc(c, r, col) } else { p.disc(c, r, col) }
     }
     for poly in &data.patches {
         let pts: Vec<V> = poly.iter().map(|&q| p.to_px(q)).collect();
@@ -463,6 +469,52 @@ pub(super) mod tests {
 
     pub(crate) fn blank() -> MapData {
         MapData { size_m: 1000.0, cover: Arc::default(), cover_grid: 0, palette: vec![GROUND; 256], snow: false, trees: vec![], patches: vec![], fences: vec![], chains: vec![([[0.0, 0.0], [0.0, -200.0]].to_vec(), true, 4.0)], buildings: vec![], log_piles: vec![], road_pts: vec![[0.0, 0.0]] }
+    }
+
+    #[test]
+    fn a_wood_is_whole_dots_that_stay_put_on_the_ground_when_the_picture_moves() {
+        let dots = |at: V| {
+            let mut p = Picture { px: 120, zm: 1.0, at, pix: vec![[0.0; 3]; 120 * 120] };
+            let c = p.to_px([3.0, -4.0]);
+            p.dotted_disc(c, 30.0, TREE);
+            let lit = |x: usize, y: usize| p.pix[y * 120 + x] == TREE;
+            let corner = |x: usize, y: usize| lit(x, y) && !lit(x - 1, y) && !lit(x, y - 1);
+            let found: Vec<V> = (0..120 * 120).map(|i| (i % 120, i / 120)).filter(|&(x, y)| x > 0 && y > 0 && corner(x, y)).map(|(x, y)| [x as f32 - 60.0 + at[0], y as f32 - 60.0 + at[1]]).collect();
+            assert_eq!(p.pix.iter().filter(|&&c| c == TREE).count(), found.len() * (DOT * DOT) as usize, "no dot is cut by the wood's edge");
+            found
+        };
+        let still = dots([0.0, 0.0]);
+        assert!(still.len() > 20);
+        assert_eq!(dots(pixel_centre([17.3, -21.6], 1.0)), still);
+    }
+
+    #[test]
+    fn the_dots_of_a_wood_never_fade_out_while_the_car_drives_and_turns() {
+        let cfg = MinimapCfg::default();
+        let data = MapData { chains: vec![], trees: vec![[0.0, 0.0, 480.0]], ..blank() };
+        let (lens, mut mini) = (Lens::new(&cfg, 216), Minimap::default());
+        let (mut at, mut pic) = ([0.0, 0.0], vec![]);
+        for step in 0..100 {
+            let pos = [step as f32 * 0.1, step as f32 * -0.5];
+            let (s, c) = (step as f32 * 0.006).sin_cos();
+            let frame = mini.refresh(&cfg, pos, [s, -c], false);
+            if frame.redraw {
+                at = pixel_centre(pos, frame.xf[0]);
+                pic = paint_picture(&data, &cfg, &frame, at, 216.0, &[]);
+            }
+            let frame = Frame { car_uv: [0, 1].map(|i| 0.5 + (pos[i] - at[i]) / frame.pic_m), ..frame };
+            let img = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], None);
+            let first = (-cfg.texture_px as i64 / 2).rem_euclid(DOT_PITCH);
+            let dot = |i: i64| ((i * DOT_PITCH + first) as f32 + DOT as f32 / 2.0) / frame.xf[0];
+            for (i, j) in (-20..20).flat_map(|i| (-45..8).map(move |j| (i, j))) {
+                let uv = map_uv(&cfg, &frame, [dot(i) - pos[0], dot(j) - pos[1]]);
+                if (uv[0] - 0.5).hypot(uv[1] - 0.5) < 0.44 {
+                    let [x, y] = uv.map(|v| (v * 216.0) as usize);
+                    let green = (y - 1..=y + 1).flat_map(|y| (x - 1..=x + 1).map(move |x| (y * 216 + x) * 4 + 1)).map(|k| img[k]).max().unwrap();
+                    assert!(green as f32 > TREE[1] * 255.0 * 0.5, "step {step}: the dot at {uv:?} is down to {green}");
+                }
+            }
+        }
     }
 
     #[test]

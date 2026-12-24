@@ -92,7 +92,7 @@ a bar never teleports (`chrome::on_map_bars`). Look check: `--ui-shot=map`. The 
 controls are hidden while it is up.
 
 Both maps are painted by `hud/minimap_paint.rs` in the menus' look: near-black ground, trees as green dots
-(`Picture::dotted_disc`), pale dirt roads, grey tarmac and gold building outlines. The minimap has a thin light ring.
+(`Picture::dotted_disc`, big enough (`DOT`) and far enough apart (`DOT_PITCH`) that turning and tilting the picture draws no bands and hides none; `pixel_centre` keeps them on the same ground at every redraw), pale dirt roads, grey tarmac and gold building outlines. The minimap has a thin light ring.
 
 ## Money (menus only)
 

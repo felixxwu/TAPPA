@@ -266,7 +266,8 @@ impl LiveHud {
         }
         self.mini_due = false;
         let (data, cfg, route) = (self.data.clone(), self.cfg, self.nav.line.clone());
-        let paint = move || Picture { pix: minimap_paint::paint_picture(&data, &cfg, &frame, pos, d, &route), at: pos, pic_m: frame.pic_m };
+        let at = minimap_paint::pixel_centre(pos, frame.xf[0]);
+        let paint = move || Picture { pix: minimap_paint::paint_picture(&data, &cfg, &frame, at, d, &route), at, pic_m: frame.pic_m };
         if self.picture.pix.is_empty() {
             self.picture = paint();
             return;
@@ -402,7 +403,6 @@ mod tests {
     fn only_the_first_minimap_picture_is_painted_on_the_calling_thread() {
         let data = minimap_paint::tests::blank();
         let mut hud = LiveHud::with_data(data);
-        hud.cfg.texture_px = 16;
         let drive = |hud: &mut LiveHud, x: f32| {
             let frame = hud.mini.refresh(&hud.cfg, [x, 0.0], [0.0, -1.0], false);
             hud.repaint_minimap(frame, [x, 0.0], 16.0);
@@ -414,7 +414,7 @@ mod tests {
         assert_eq!(hud.picture.at, [0.0, 0.0], "the old picture stays up meanwhile");
         job();
         drive(&mut hud, 101.0);
-        assert_eq!(hud.picture.at, [100.0, 0.0]);
+        assert!((hud.picture.at[0] - 100.0).abs() < 10.0, "the new picture is centred near the car");
         drive(&mut hud, 200.0);
         drop(hud.take_job());
         drive(&mut hud, 201.0);
