@@ -41,8 +41,8 @@ impl Shell {
             chrome::paint_yaw(screen, lift, &game.car.yaw, &self.font, &mut self.list);
         }
         let wrong = game.wrong_way();
-        if wrong && !self.wrong_way {
-            self.banner.show("Wrong way", "This road is closed");
+        if let Some(why) = wrong.filter(|_| wrong != self.wrong_way) {
+            self.banner.show("Wrong way", why.advice());
         }
         self.wrong_way = wrong;
         self.banner.tick(dt);

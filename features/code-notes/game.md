@@ -1388,6 +1388,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `route_dir`: Which way the route runs from its sample `k`, read `MIN_EXIT_M` back (`ahead` false) or forward along it. A junction's roads can join on a sample next to the route's own, so this catches an "exit" that is really the route.
 - `progress`: How far along the route (as a sample index) the car is: the nearest sample within `window` of the last one, never going back. A car that left the route (a reset, a wrong turn) and rejoins it further on is picked up there.
 - `on_route`: Whether `p` is on the route around sample `i`: within `REJOIN_M` of the stretch either side of it.
+- `dir_on_passed`: Which way the route runs at `p`, if `p` is on the part of it before `progress`.
 - `REJOIN_M`: How close to the route a car off its expected stretch must come to be picked up again; well under the gap the route keeps from itself, so it can't latch onto the wrong part.
 - `lattice`: A square lattice of samples `step` metres apart, 4-connected.
 - `a_second_chain_along_the_road_the_route_came_in_on_is_not_an_exit`: The route runs along x; at its middle sample a side road leaves along z and another chain doubles back alongside the incoming road.

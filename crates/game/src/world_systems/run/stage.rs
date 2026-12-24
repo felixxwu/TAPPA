@@ -349,6 +349,12 @@ pub fn on_route(line: &[V], i: usize, p: V) -> bool {
     })
 }
 
+pub fn dir_on_passed(line: &[V], progress: usize, p: V) -> Option<V> {
+    let passed = &line[..progress.min(line.len().saturating_sub(1))];
+    let i = (0..passed.len()).min_by(|&a, &b| dist(line[a], p).total_cmp(&dist(line[b], p)))?;
+    (dist(line[i], p) <= REJOIN_M).then(|| unit(line[i], line[i + 1]))
+}
+
 const REJOIN_M: f32 = 7.0;
 
 #[cfg(test)]

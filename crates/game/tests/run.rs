@@ -1,7 +1,7 @@
 //! The rally-run screens and money flow on a game with no level: what each screen offers and what its cards do.
 
 use game::world_systems::run::game::Screen;
-use game::world_systems::run::{stage::Stage, Params, Phase, Run, REPAIR};
+use game::world_systems::run::{stage::Stage, Params, Phase, Run, WrongWay, REPAIR};
 use game::{Game, TickInput};
 use physics::car::Car;
 use physics::testing::{baseline_car, synthetic_setup};
@@ -1890,13 +1890,13 @@ fn driving_a_road_off_the_stage_route_is_wrong_way() {
     g.systems.run_screen = Screen::Stage;
     g.place_car_on([30.0, 0.0]);
     g.tick(&TickInput::default());
-    assert!(!g.wrong_way(), "on the route");
+    assert_eq!(g.wrong_way(), None, "on the route");
     g.place_car_on([30.0, 60.0]);
     g.tick(&TickInput::default());
-    assert!(g.wrong_way(), "off the route on a road");
+    assert_eq!(g.wrong_way(), Some(WrongWay::ClosedRoad), "off the route on a road");
     g.surface = None;
     g.systems.run.as_mut().unwrap().phase = Phase::Countdown;
-    assert!(!g.wrong_way(), "only while driving the stage");
+    assert_eq!(g.wrong_way(), None, "only while driving the stage");
 }
 
 #[test]

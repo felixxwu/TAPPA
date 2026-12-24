@@ -91,7 +91,7 @@ pub struct Shell {
     command: bool,
     alt: bool,
     pub banner: Banner,
-    wrong_way: bool,
+    wrong_way: Option<game::world_systems::run::WrongWay>,
     hud: Hud,
     live: Option<LiveHud>,
     mouse: [f32; 2],
@@ -139,7 +139,7 @@ impl Shell {
     pub fn with_font(gpu: &Gpu, font: FontMetrics) -> Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, shown_bindings: None, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], command: false, alt: false, banner: Banner::default(), wrong_way: false, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, painted: String::new(), painted_t: 0.0, ready_quads: None, leaving: None, arrivals: Arrivals::default(), map_touch: Default::default() }
+        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, shown_bindings: None, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], command: false, alt: false, banner: Banner::default(), wrong_way: None, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, painted: String::new(), painted_t: 0.0, ready_quads: None, leaving: None, arrivals: Arrivals::default(), map_touch: Default::default() }
     }
 
     pub fn missing_previews(&self) -> Vec<String> {

@@ -38,6 +38,21 @@ impl Reason {
 const PAY_STEP: f64 = 500.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WrongWay {
+    ClosedRoad,
+    Backwards,
+}
+
+impl WrongWay {
+    pub fn advice(self) -> &'static str {
+        match self {
+            WrongWay::ClosedRoad => "This road is closed",
+            WrongWay::Backwards => "Turn around",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Phase {
     Countdown,
     Driving,
@@ -425,6 +440,14 @@ impl Run {
         self.phase == Phase::Driving && self.left_route.is_some()
     }
 
+    pub fn wrong_way(&self, forward: [f32; 2]) -> Option<WrongWay> {
+        let line = &self.stage.as_ref().filter(|_| self.off_route())?.line;
+        match stage::dir_on_passed(line, self.progress, self.at) {
+            None => Some(WrongWay::ClosedRoad),
+            Some(dir) => (dir[0] * forward[0] + dir[1] * forward[1] < 0.0).then_some(WrongWay::Backwards),
+        }
+    }
+
     pub fn coin_value(&self) -> i64 {
         (self.params.coin_pay * self.pay_mult).round() as i64
     }
@@ -724,6 +747,20 @@ mod tests {
         assert_eq!(r.back_to_checkpoint(), 3);
         r.tick(0.1, [30.0, 0.0], false, || 0);
         assert_eq!((r.progress, r.off_route(), r.penalty_s), (3, false, 0.0));
+    }
+
+    #[test]
+    fn turning_back_on_the_stage_is_told_apart_from_a_closed_road() {
+        let mut r = Run::new("x", "o", 1.0, 1, params());
+        r.begin_stage(straight(31), steady(32));
+        drive_through(&mut r, &[[20.0, 0.0], [40.0, 0.0], [60.0, 0.0]]);
+        let (ahead, back) = ([1.0, 0.0], [-1.0, 0.0]);
+        assert_eq!(r.wrong_way(back), None, "still at the furthest point");
+        drive_through(&mut r, &[[30.0, 0.0]]);
+        assert_eq!(r.wrong_way(back), Some(WrongWay::Backwards));
+        assert_eq!(r.wrong_way(ahead), None, "driving the stage again after turning round");
+        drive_through(&mut r, &[[30.0, 40.0]]);
+        assert_eq!(r.wrong_way(ahead), Some(WrongWay::ClosedRoad));
     }
 
     #[test]

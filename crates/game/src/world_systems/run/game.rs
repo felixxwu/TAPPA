@@ -1,7 +1,7 @@
 //! Ties a `Run` to the game: starting it against an opponent, building each stage on the roads, the per-tick clock, pay, the draft and the screens.
 
 use super::stage::{self, Graph};
-use super::{Params, Phase, Reason, Run, REPAIR};
+use super::{Params, Phase, Reason, Run, WrongWay, REPAIR};
 use crate::fitting;
 use crate::pages::common::{Entry, Row, Strip};
 use crate::pages::confirm::{Action, ConfirmSpec};
@@ -1514,13 +1514,12 @@ impl Game {
         (r.phase == Phase::Countdown).then(|| r.countdown_s.ceil() as i64)
     }
 
-    pub fn wrong_way(&self) -> bool {
-        if !self.systems.run.as_ref().is_some_and(|r| r.off_route()) {
-            return false;
-        }
+    pub fn wrong_way(&self) -> Option<WrongWay> {
+        let z = self.car.vehicle.transform.basis.column(2);
+        let wrong = self.systems.run.as_ref()?.wrong_way([-z.x, -z.z])?;
         let t = self.car.vehicle.transform.origin;
         let surface = self.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(t.x as f64, t.z as f64));
-        surface.road > WRONG_WAY_ROAD_MIN
+        (surface.road > WRONG_WAY_ROAD_MIN).then_some(wrong)
     }
 
     pub fn start_clock_text(&self) -> Option<String> {
