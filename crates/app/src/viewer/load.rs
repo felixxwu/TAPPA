@@ -36,20 +36,32 @@ impl Default for Paths {
 }
 
 pub struct Inputs {
+    pub(super) kept: Kept,
+    pub(super) upload: Upload,
+}
+
+pub(super) struct Kept {
     pub(super) bake: Arc<level::Bake>,
     pub(super) path: CameraPath,
-    pub(super) buildings: Vec<Building>,
-    pub(super) textures: Vec<Texture>,
     pub(super) sheets: Vec<Texture>,
     pub(super) tree_layers: Vec<String>,
     pub(super) tree_layer_of: [Vec<f32>; 2],
     pub(super) season_layers: [Vec<usize>; 2],
+    pub(super) car: CarSource,
+    pub(super) yard: Vec<game::yard::YardCar>,
+}
+
+pub(super) struct Upload {
+    pub(super) level: LevelSource,
     pub(super) sky: Texture,
     pub(super) night_sky: Texture,
-    pub(super) car: CarSource,
     pub(super) props: PropsSource,
+}
+
+pub(super) struct LevelSource {
+    pub(super) buildings: Vec<Building>,
+    pub(super) textures: Vec<Texture>,
     pub(super) ground_ao: Texture,
-    pub(super) yard: Vec<game::yard::YardCar>,
     pub(super) cover_kinds: Value,
     pub(super) plots: Value,
 }
@@ -129,7 +141,10 @@ pub async fn load_car_on(paths: &Paths, car: Option<&str>, bake: Option<Arc<leve
     props.atlases = yard.2;
     let ground_ao = ground_ao(&level, &buildings, level_json.as_ref());
     let (cover_kinds, plots) = level_json.map(|mut j| (j["coverKinds"].take(), j["plots"].take())).unwrap_or_default();
-    Ok(Inputs { bake: level, path, buildings, textures, sheets, tree_layers, tree_layer_of, sky, night_sky, car, props, ground_ao, yard: yard.0, cover_kinds, plots, season_layers })
+    Ok(Inputs {
+        kept: Kept { bake: level, path, sheets, tree_layers, tree_layer_of, season_layers, car, yard: yard.0 },
+        upload: Upload { level: LevelSource { buildings, textures, ground_ao, cover_kinds, plots }, sky, night_sky, props },
+    })
 }
 
 fn decode_texture(source: &str, raw: Result<Vec<u8>, String>) -> Result<Texture, String> {

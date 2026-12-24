@@ -1,7 +1,7 @@
 //! Which trees, tufts, buildings and ground chunks are drawn now: the key that names each, and the instance it becomes.
 
 use super::layout::{translation, Layout};
-use super::load::Inputs;
+use super::load::Kept;
 use super::TUNED;
 use crate::stream::{Keys, Want};
 use assets::bake::LevelBake;
@@ -61,7 +61,7 @@ fn drawn_trees(bake: &LevelBake, from_road: &[i32], eye: [f32; 2]) -> Vec<i32> {
     trees
 }
 
-pub(super) fn wanted_but_cover(inp: &Inputs, layout: &Layout, from_road: &[i32], ground: Option<&Keys>, game: &Game, eye: [f32; 2]) -> (Keys, usize) {
+pub(super) fn wanted_but_cover(inp: &Kept, layout: &Layout, from_road: &[i32], ground: Option<&Keys>, game: &Game, eye: [f32; 2]) -> (Keys, usize) {
     let mut keys = ground.cloned().unwrap_or_default();
     let trees = drawn_trees(&inp.bake.raw, from_road, eye);
     keys.extend(trees.iter().map(|&id| match game.felled.is_fallen(id as u32) {
@@ -132,7 +132,7 @@ fn tuft_keys(layout: &Layout, t: [i64; 2], layers: &[game::cover::Layer], eye: [
     keys
 }
 
-pub(super) fn want(inp: &Inputs, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), terrain::Chunk>>, felled: &game::trees::Felled, cover: &game::cover::Cover, ground: Option<&terrain::Terrain>, cuts: &Cuts, key: u64) -> Want {
+pub(super) fn want(inp: &Kept, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), terrain::Chunk>>, felled: &game::trees::Felled, cover: &game::cover::Cover, ground: Option<&terrain::Terrain>, cuts: &Cuts, key: u64) -> Want {
     let bake = &inp.bake.raw;
     let at = key & !KIND_MASK;
     let mesh = |m: usize| layout.mesh_ids[m];

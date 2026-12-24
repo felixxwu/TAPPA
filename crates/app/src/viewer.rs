@@ -18,6 +18,7 @@ use game::Game;
 use glam::{Mat4, Vec3};
 use instances::{camera_cell, cover_changes, ground_keys, want, wanted_but_cover, CoverShown, Cuts, RoadTrees, ALL_BUT_COVER, LINE};
 use layout::{assemble, Layout};
+use load::Kept;
 use render::params;
 use render::post::Grade;
 use render::{Camera, Config, Gpu, Renderer};
@@ -132,7 +133,7 @@ pub struct World {
     pub alpha: f32,
     smooth: crate::smooth::Smooth,
     pub size: (u32, u32),
-    inp: Inputs,
+    inp: Kept,
     layout: Layout,
     live: Live,
     params: Vec<[f32; 4]>,
@@ -188,16 +189,22 @@ impl World {
         }
     }
 
-    pub fn new(gpu: &Gpu, mut inp: Inputs, width: u32, height: u32) -> Result<World, String> {
+    pub fn new(gpu: &Gpu, inputs: Inputs, width: u32, height: u32) -> Result<World, String> {
+        let Inputs { kept: inp, upload } = inputs;
         let (width, height) = if width == 0 || height == 0 { render_size(&inp.path) } else { (width, height) };
-        let (assets, mut layout) = assemble(&mut inp)?;
+        let (assets, mut layout) = assemble(&inp, upload.level)?;
         let renderer = Renderer::with_config(&gpu.device, &gpu.queue, &assets, Config { width, height, gl: gpu.gl, ..Config::default() })?;
         layout.terrain_ids = (0..assets.terrain.len()).map(|l| renderer.batches.terrain_id(l)).collect();
         layout.mesh_ids = (0..assets.meshes.len()).map(|m| renderer.batches.mesh_id(m)).collect();
+        let params = assets.material.params;
+        drop((assets.meshes, assets.textures, assets.material.layers));
         let mut renderer = renderer;
-        renderer.set_sky(&inp.sky)?;
-        renderer.set_night_sky(&inp.night_sky)?;
-        renderer.set_props(&inp.props)?;
+        renderer.set_sky(&upload.sky)?;
+        drop(upload.sky);
+        renderer.set_night_sky(&upload.night_sky)?;
+        drop(upload.night_sky);
+        renderer.set_props(&upload.props)?;
+        drop(upload.props);
         renderer.set_places(layout.places());
         renderer.set_car(&inp.car)?;
         renderer.set_cockpit()?;
@@ -210,7 +217,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, eye_seated: false, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, tree_cell: [i64::MIN; 2], cover_shown: CoverShown::new(), game_terrain: Keys::default(), clip, row: -2, road_trees: RoadTrees::default(), trees: 0 })
+        Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params, footprint, cam: None, eye: None, eye_seated: false, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, tree_cell: [i64::MIN; 2], cover_shown: CoverShown::new(), game_terrain: Keys::default(), clip, row: -2, road_trees: RoadTrees::default(), trees: 0 })
     }
 
     pub fn bake(&self) -> std::sync::Arc<level::Bake> {

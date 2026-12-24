@@ -574,6 +574,36 @@ mod tests {
     }
 
     #[test]
+    fn a_car_and_a_season_changed_after_the_load_are_both_drawn() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
+        let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
+        let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+        let Some(mut game) = assets::testing::or_skip(pollster::block_on(game_loop::load_game(&files))) else { return };
+        let car = game::fitting::car_id(&game);
+        let Some(inputs) = assets::testing::or_skip(pollster::block_on(viewer::load_car_as(&paths, Some(&car)))) else { return };
+        let mut world = World::new(&gpu, inputs, 160, 90).unwrap();
+        world.cam = Some("side".into());
+        let picture = |world: &mut World, game: &Game| {
+            world.settle_game(&gpu, game);
+            pollster::block_on(world.renderer.read_color())
+        };
+        let first = picture(&mut world, &game);
+        let other = game.catalogue.cars.iter().filter_map(|c| c.get("id")?.as_str()).find(|id| *id != car).unwrap().to_string();
+        game::fitting::switch_to(&mut game, &other);
+        let (mut car_id, mut car_rx) = (car, None);
+        while car_id != other {
+            sync_car(&mut game, &mut world, &mut car_id, &mut car_rx, &paths);
+            assert_eq!(game::fitting::drawn_car(&game), other, "the swap was given up");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let swapped = picture(&mut world, &game);
+        assert_ne!(first, swapped, "the other car looks different");
+        game.show_weather("snow");
+        assert_ne!(swapped, picture(&mut world, &game), "snow changes the ground, trees and sky");
+    }
+
+    #[test]
     fn typed_text_belongs_to_the_player_on_the_keyboard() {
         assert_eq!(Device::of(&DeviceEvent::Text("a".into())), Some(Device::Keyboard));
     }

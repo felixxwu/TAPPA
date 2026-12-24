@@ -1,6 +1,6 @@
 //! The meshes the level is drawn with, and where its buildings, crop plots and start lines stand.
 
-use super::load::Inputs;
+use super::load::{Kept, LevelSource};
 use super::tree_sheets::{padded_sheets, tree_looks};
 use super::{ground, TUNED};
 use assets::bake::LevelBake;
@@ -206,24 +206,24 @@ fn ground_n(level: usize) -> usize {
     [s.near_tile_m / s.near_stride_m, s.chunk_m / s.mid_stride_m, s.chunk_m / s.far_stride_m, s.horizon_blocks() as f64][level] as usize + 1
 }
 
-pub(super) fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
+pub(super) fn assemble(inp: &Kept, level: LevelSource) -> Result<(Assets, Layout), String> {
     let mut a = Assets::default();
     let mut levels = BTreeMap::new();
-    for (level, slots) in TERRAIN_SLOTS.into_iter().enumerate() {
-        let (n, level) = (ground_n(level), level as i64);
+    for (ring, slots) in TERRAIN_SLOTS.into_iter().enumerate() {
+        let n = ground_n(ring);
         let count = (n * n + terrain::perimeter(n).len()) as u32;
-        levels.insert(level, a.terrain.len());
+        levels.insert(ring as i64, a.terrain.len());
         a.terrain.push(TerrainLevel { vertex_count: count, vertex_bytes: count * render::TERRAIN_VERTEX_BYTES, indices: terrain::indices_for(n).into_iter().map(|i| i as u32).collect(), slots });
     }
     let mut tufts = HashMap::new();
-    for (key, m) in tuft_meshes(&inp.cover_kinds) {
+    for (key, m) in tuft_meshes(&level.cover_kinds) {
         tufts.insert(key, a.meshes.len());
         a.meshes.push(m);
     }
     a.meshes.push(star_card());
     let card = a.meshes.len() - 1;
     let mut placed = Vec::new();
-    for (mesh, rows) in placed_buildings(&inp.buildings, &inp.plots, &inp.bake.raw)? {
+    for (mesh, rows) in placed_buildings(&level.buildings, &level.plots, &inp.bake.raw)? {
         placed.push((a.meshes.len(), rows));
         a.meshes.push(mesh);
     }
@@ -233,11 +233,11 @@ pub(super) fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
     });
 
     let frame = Texture::rgba8("road frame", inp.bake.raw.frame_n, inp.bake.raw.frame_n, inp.bake.raw.frame.clone());
-    let mut textures = std::mem::take(&mut inp.textures);
+    let mut textures = level.textures;
     let atlas = textures.pop().ok_or("no atlas")?;
     textures.push(frame);
     textures.push(atlas);
-    textures.push(inp.ground_ao.clone());
+    textures.push(level.ground_ao);
     let (sheets, scales) = padded_sheets(&inp.sheets, &inp.season_layers[0]);
     a.material = Material {
         params: params::table(&Look {

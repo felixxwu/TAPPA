@@ -378,6 +378,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `SKY`: The scene's overcast noise sky, which the weather leaves in place unless it is a night stage.
 - `Paths`: Where the neutral files live: `assets` holds what the importer wrote (default `build/neutral`), `levels` the level's bake files (default `tools/levels`).
 - `Inputs`: Everything read from disk (or the network on web), decoded but not yet on the GPU.
+- `Kept`: The part of `Inputs` that `World` reads for as long as it lives. The tree sheets are here because a change to or from snow uploads them again, and the car because the wheels are posed from its mounts.
+- `Upload`: The part nothing reads once it is on the GPU. `World::new` drops each piece right after its upload, before the game loads its own copy of the level, because the web heap never shrinks. Car swaps and other players' cars load their own files, split-screen seats load all of theirs again, and Android's resume only makes a new surface. The game does not recover from a lost GPU device (the picture stays black until it is restarted); a recovery would have to load these files again.
 - `tree_layers`: The sheet paths `sheets` holds: the bake's tree kinds, then the other version (snowy or plain) of any that has one.
 - `tree_layer_of`: Per bake tree kind, its layer among that season's uploaded sheets, with the snow weather off (0) and on (1).
 - `cover_kinds`: The level's `coverKinds`: ground-cover recipes by cover id, each a list of layers.
