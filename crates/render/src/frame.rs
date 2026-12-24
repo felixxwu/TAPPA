@@ -341,7 +341,7 @@ impl Renderer {
                 }
             }
             if let Some(props) = &self.props {
-                props.draw(&mut pass);
+                props.warm(&mut pass);
             }
             if let Some(car) = &self.car {
                 car.draw(&mut pass);

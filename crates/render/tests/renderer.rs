@@ -323,6 +323,21 @@ fn the_mirror_drops_detail_too_small_for_its_own_height() {
 }
 
 #[test]
+fn props_that_are_not_placed_cost_no_draw() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let source = render::PropsSource { crowd: vec![vec![Default::default(); 3]], arrow: vec![Default::default(); 3], ..Default::default() };
+    let mut props = render::Props::new(&gpu.device, &gpu.queue, &source).unwrap();
+    let empty_draws = |props: &render::Props| {
+        let mut rows = Vec::new();
+        props.stats(&mut rows);
+        rows.iter().filter(|r| r.count == 0).map(|r| r.draws).sum::<u32>()
+    };
+    assert_eq!(empty_draws(&props), 0, "before the first frame");
+    props.upload(&gpu.queue, &camera(Vec3::new(0.0, 2.0, 5.0), Vec3::ZERO, 0), Default::default());
+    assert_eq!(empty_draws(&props), 0, "after a frame");
+}
+
+#[test]
 fn the_mirror_row_counts_only_what_the_mirror_draws() {
     let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), Config { width: 64, height: 64, gl: true, ..Default::default() }).unwrap();

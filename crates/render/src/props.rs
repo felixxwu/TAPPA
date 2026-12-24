@@ -416,7 +416,7 @@ impl Props {
             frame_bg,
             surfaces,
             draws,
-            visible: vec![true; n],
+            visible: vec![false; n],
             fog: Cell::new([[1.0, 1.0, 1.0, 0.0], [0.58, 0.62, 0.64, 1500.0], [1.5, 0.0, 0.0, 0.0]]),
             _textures: textures,
         })
@@ -525,6 +525,17 @@ impl Props {
         d.instance_count = !v.is_empty() as u32;
         if !v.is_empty() {
             queue.write_buffer(&d.vertices, 0, cast_slice(&v));
+        }
+    }
+
+    pub fn warm(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_bind_group(0, &self.frame_bg, &[]);
+        pass.set_bind_group(1, &self.surfaces[Surface::Plain as usize], &[]);
+        for (i, pipeline) in [(self.tape, &self.pipeline), (self.line, &self.line_pipeline), (self.beam, &self.beam_pipeline)] {
+            pass.set_pipeline(pipeline);
+            pass.set_vertex_buffer(0, self.draws[i].vertices.slice(..));
+            pass.set_vertex_buffer(1, self.draws[i].instances.slice(..));
+            pass.draw(0..3, 0..1);
         }
     }
 

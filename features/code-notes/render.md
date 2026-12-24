@@ -403,6 +403,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_beam`: Stands the sat nav's column of light on `foot`, or hides it with `None`.
 - `set_tape`: Stretches a tape between each pair of ground points (the junction roads a stage leaves untaken) and stands a coin at each coin point, spun by the clock `seconds`, all in one draw; empty hides them.
 - `set_racing_line`: Lays the racing line's chevrons, in one draw; empty hides them.
+- `warm`: One triangle per pipeline, whatever is showing: the beam and line have no instance until placed, and a draw with none warms nothing and makes Chrome warn.
 - `draw`: See-through, so after everything solid here, and leaving no depth.
 - `stats`: A row per kind of prop, from what the last `upload` chose to draw.
 
