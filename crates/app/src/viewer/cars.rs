@@ -10,6 +10,7 @@ use render::car::{CarSource, Shadow};
 
 const GHOST_ALPHA: f32 = 0.35;
 const CAR_REACH_M: f64 = 8.0;
+const DENT_SEEN_M: f32 = 0.005;
 
 #[derive(Clone)]
 pub(super) struct CarVisual {
@@ -73,6 +74,10 @@ fn dent_at(dents: &physics::dents::Dents, p: Vec3) -> Vec3 {
     physics::vehicle::arr(dents.sample(gdcompat::Vec3::new(p.x, p.y, p.z))).into()
 }
 
+fn needs_bending(shown: Option<&physics::dents::Dents>, now: &physics::dents::Dents) -> bool {
+    shown.map_or(now.any(), |shown| shown.any() != now.any() || shown.gap(now) >= DENT_SEEN_M)
+}
+
 fn bend_wheel(dents: &physics::dents::Dents, m: &render::car::WheelMount, cfg: &physics::damage::DamageConfig) -> (f64, physics::dents::Mount) {
     let hub = physics::dents::Hub { at: gdcompat::Vec3::new(m.hub[0], m.hub[1], m.hub[2]), radius: m.radius };
     dents.bend(hub, cfg.damage_wheel_toe_max as f32, cfg.damage_wheel_move_max_m as f32)
@@ -123,8 +128,7 @@ impl World {
 
     pub(super) fn show_dents(&mut self, game: &Game) {
         let dents = &game.car.damage.dents;
-        let same = self.shown_dents.as_ref().map_or(!dents.any(), |shown| shown == dents);
-        if same {
+        if !needs_bending(self.shown_dents.as_ref(), dents) {
             return;
         }
         let hardpoints: Vec<[f32; 3]> = game.car.vehicle.params.iter().map(|p| physics::vehicle::arr(p.hardpoint)).collect();
@@ -267,7 +271,7 @@ impl World {
             let lamps = ghost_lamps(game, &vis, p.brake, dents, self.player_lamp_wear.entry(id.clone()).or_default(), now);
             let mounts = self.player_mounts.get(&id).cloned().unwrap_or_default();
             let bent: Vec<_> = mounts.iter().map(|m| bend_wheel(dents, m, &game.car.dcfg)).collect();
-            if self.shown_player_dents.get(&id).map_or(dents.any(), |shown| shown != dents) {
+            if needs_bending(self.shown_player_dents.get(&id), dents) {
                 let wheels: Vec<_> = mounts.iter().copied().zip(bent.iter().map(|(_, m)| physics::vehicle::arr(m.moved).into())).collect();
                 let push = |p: Vec3| dent_at(dents, p);
                 self.renderer.set_player_dents(&id, &wheels, dents.any().then_some(&push as &dyn Fn(Vec3) -> Vec3));
@@ -365,5 +369,33 @@ mod tests {
         got.sort();
         assert_eq!(got, vec![0, 1, 2, 3]);
         assert_eq!(match_wheels(&mounts, &hardpoints[..2]).iter().filter(|w| w.is_none()).count(), 2);
+    }
+
+    #[test]
+    fn a_mending_car_is_rebent_only_when_it_looks_different_and_ends_up_straight() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let paths = crate::viewer::Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
+        let files = crate::game_loop::GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
+        let Some(gpu) = assets::testing::or_skip(pollster::block_on(render::Gpu::new(false))) else { return };
+        let Some(mut game) = assets::testing::or_skip(pollster::block_on(crate::game_loop::load_game(&files))) else { return };
+        let car = game::fitting::car_id(&game);
+        let Some(inputs) = assets::testing::or_skip(pollster::block_on(crate::viewer::load_car_as(&paths, Some(&car)))) else { return };
+        let mut world = World::new(&gpu, inputs, 64, 64).unwrap();
+        let hit = physics::dents::Hit { at: gdcompat::Vec3::new(0.0, 0.5, -2.0), push: gdcompat::Vec3::new(0.0, 0.0, 1.0) };
+        let damage = &mut game.car.damage;
+        damage.hp = damage.max_hp * 0.5;
+        damage.dents.push(hit, 0.4, 1.1, 0.6);
+        let step = damage.max_hp / 2000.0;
+        let (mut frames, mut rebent) = (0, 0);
+        while frames == 0 || game.car.damage.dents.any() {
+            let before = world.shown_dents.clone();
+            world.show_dents(&game);
+            frames += 1;
+            rebent += usize::from(world.shown_dents != before);
+            game.car.damage.heal(step);
+        }
+        world.show_dents(&game);
+        assert!(rebent > 10 && rebent * 4 < frames, "{rebent} of {frames} frames");
+        assert_eq!(world.shown_dents.as_ref(), Some(&game.car.damage.dents));
     }
 }

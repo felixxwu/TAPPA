@@ -322,6 +322,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_player_ghost_source`: Shows another player's car as a see-through ghost under their peer id (`None` removes it).
 - `player_ghost_ids`: Peer ids of the other players' ghost cars now loaded.
 - `set_ghost_source`: Shows `car` as the see-through pace ghost (`None` removes it).
+- `needs_bending`: Whether the drawn body is visibly out of date. Bending uploads the whole body (about 1 MB), so a mending car waits for `DENT_SEEN_M` of change; losing the last dent always counts, so a mended car ends up exactly straight.
 - `match_wheels`: For each drawn wheel mount, the physics wheel it shows: the nearest hardpoint (top view) not already taken, so no two drawn wheels ever share one. Reads only authored positions, never a pose that is rewritten each frame.
 
 ## `crates/app/src/viewer/effects.rs`

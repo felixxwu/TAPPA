@@ -118,6 +118,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/physics/src/dents.rs`
 
 - `Dents`: Offsets on a grid over the body box; `sample` blends between grid points, so the shape is smooth.
+- `gap`: The furthest any grid point differs between two shapes; infinite when their body boxes differ.
 - `Mount`: A wheel's bent suspension: how far its top moved and which way it now points. `STRAIGHT` is exact, so an undamaged car drives bit for bit as before.
 - `bend`: Reads the grid around a hub to get its toe and mount.
 

@@ -76,6 +76,13 @@ impl Dents {
         self.offsets.iter().any(|o| *o != Vec3::ZERO)
     }
 
+    pub fn gap(&self, other: &Dents) -> f32 {
+        if (self.lo, self.size) != (other.lo, other.size) {
+            return f32::INFINITY;
+        }
+        self.offsets.iter().zip(&other.offsets).map(|(a, b)| a.distance_to(*b)).fold(0.0, f32::max)
+    }
+
     pub fn clear(&mut self) {
         self.offsets = [Vec3::ZERO; COUNT];
     }
@@ -200,6 +207,18 @@ mod tests {
         let d = struck([0.0, 0.0, -2.0], [0.0, 0.0, 1.0]);
         assert!(d.sample(Vec3::new(0.0, 0.0, -2.0)).z > 0.2);
         assert_eq!(d.sample(Vec3::new(0.0, 0.0, 1.8)), Vec3::ZERO);
+    }
+
+    #[test]
+    fn the_gap_between_two_shapes_is_the_furthest_any_spot_differs() {
+        let straight = Dents::default();
+        let mut dented = straight.clone();
+        dented.offsets[7] = Vec3::new(0.0, 0.03, 0.04);
+        dented.offsets[9] = Vec3::new(0.01, 0.0, 0.0);
+        assert!((dented.gap(&straight) - 0.05).abs() < 1e-6);
+        assert_eq!(dented.gap(&dented), 0.0);
+        let longer = Dents::new(Vec3::new(-1.0, -0.5, -3.0), Vec3::new(1.0, 0.5, 3.0));
+        assert_eq!(longer.gap(&straight), f32::INFINITY);
     }
 
     #[test]

@@ -86,7 +86,8 @@ both follow it.
 - **How deep:** `dent_depth_m × hp_loss / max_hp`, so every car takes the same total denting by 0 HP whatever its max HP, fading to nothing `dent_radius_m` from the
   hit. Repeated hits add up to at most `dent_deepest_m`.
 - **Drawn:** `World::show_dents` (`crates/app/src/viewer/cars.rs`) hands the grid to `render::Car::set_dents`
-  when it changes. `crates/render/src/crumple.rs` splits long body triangles when the car loads, then
+  when a spot has moved 5 mm since the last time (`DENT_SEEN_M`), or the last dent is gone, so a car mending
+  in free roam isn't rebuilt every frame. `crates/render/src/crumple.rs` splits long body triangles when the car loads, then
   moves the vertices, creases and scuffs them. The arch around a wheel moves with the wheel so they stay
   together. Lamp flares and exhaust flames move too. No extra draw calls. The collision hull keeps its shape.
 - **Lamps break.** A head or tail lamp whose spot on the body is pushed `lamp_breaks_at_m` flickers
