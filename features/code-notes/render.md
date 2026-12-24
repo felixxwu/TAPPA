@@ -180,6 +180,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `upload`: Writes this frame's pose, light and shadow, lit by the given headlights (the player's, whichever car this is); call before `draw`.
 - `headlights`: This frame's cone as `Headlights` in headlight.wgsl; all zero (off) without one.
 - `stats`: A row for each part of the car that `draw` and `draw_flares` issue.
+- `warm`: One triangle per pipeline, even for a hidden car: the shadow, lamps and cockpit show nothing at boot.
 - `draw_flares`: The lamp glows, drawn after the effects so tyre marks behind a lit lamp don't cut through its glow.
 
 ## `crates/render/src/cockpit.rs`
@@ -225,6 +226,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `build_weather`: Lit like a dust puff seen side-on, so drops outside the headlights darken with the scene.
 - `wheel_layout`: Where the car's wheels rest in car space: one centre, radius and width per wheel mount.
 - `EffectsPass`: The GPU half: two pipelines over one vertex buffer each.
+- `warm`: One triangle per pipeline, as `draw` skips a list that is empty.
 - `stats`: Rain, snow and dust share the blended draw, so their row adds no draw call.
 
 ## `crates/render/src/emitters.rs`
@@ -262,8 +264,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `stats_on`: Set while the P overlay's perf page is up: each frame then copies the draw arguments for `poll_stats` when no read is in flight.
 - `CLUSTER_GAP`: Instance slots closer than this go up in one write, the gap re-sent from the mirror.
 - `size`: WebGL needs uniforms in multiples of 16 bytes
-- `warm`: One tiny offscreen draw per pipeline, so no driver compiles anything mid-game.
-- `warm`: The GL path links its level pipelines when they are made and has no vertex-less draws to warm them with.
+- `warm`: One tiny offscreen draw, on a target of its own, so no driver compiles a pipeline mid-game. Every setter that builds a pass warms it there and then, whatever order the setters run in; debug shapes are the exception, as they are only made to be drawn at once.
+- `warm_level`: The cull, mirror inset and level pipelines, which exist from the start. The GL path links its level pipelines when they are made and has no vertex-less draws to warm them with.
 - `set_params`: Replaces the material numbers (see `params.rs`), e.g. the clock the tree sway reads.
 - `set_sky`: Draws the panorama behind the level; call again to swap it (weather).
 - `set_night_sky`: A second panorama that `set_sky_look` can swap in.
@@ -326,6 +328,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `glyph_quads`: Two triangles per glyph, laid out on the sign's plane at the 18 px font scaled to fit `w` x `h` and centred on `pos`; the sign's right-hand side is `cross(up, normal)`.
 - `LabelPass`: The signs' mesh and its one draw. The pipeline and font atlas are made once; `set_signs` only replaces the glyph quads, because the start clock changes its text every second of the countdown. Each frame only the visible signs' vertices are copied up.
 - `upload`: Copies up the camera and the vertices of the signs `eye` can see.
+- `warm`: One triangle with no sign placed, so the mesh buffer always has room for three vertices.
 
 ## `crates/render/src/material.rs`
 

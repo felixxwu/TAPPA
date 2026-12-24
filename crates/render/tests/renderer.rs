@@ -323,6 +323,30 @@ fn the_mirror_drops_detail_too_small_for_its_own_height() {
 }
 
 #[test]
+fn every_pass_can_be_warmed_before_it_has_anything_to_show() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let panel = render::car::CarPart { vertices: vec![Default::default(); 3], indices: vec![0, 1, 2], texture: None, color: [1.0; 4], wheel: false, wheel_index: 0 };
+    let car = render::CarSource { parts: vec![panel], ..Default::default() };
+    let panorama = assets::texture::Texture::rgba8("sky", 4, 4, vec![200; 64]);
+    let font = ui::text::test_font(10.0);
+    for gl in [false, true] {
+        gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), Config { width: 64, height: 64, gl, ..Default::default() }).unwrap();
+        r.set_sky(&panorama).unwrap();
+        r.set_night_sky(&panorama).unwrap();
+        r.set_props(&Default::default()).unwrap();
+        r.set_cockpit().unwrap();
+        r.set_car(&car).unwrap();
+        r.set_ghost(Some(&car), 0.5).unwrap();
+        r.set_player_ghost("p", Some(&car), 0.5).unwrap();
+        r.set_effects();
+        r.set_signs(&font, &[]);
+        let error = pollster::block_on(gpu.device.pop_error_scope());
+        assert!(error.is_none(), "gl {gl}: {error:?}");
+    }
+}
+
+#[test]
 fn props_that_are_not_placed_cost_no_draw() {
     let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let source = render::PropsSource { crowd: vec![vec![Default::default(); 3]], arrow: vec![Default::default(); 3], ..Default::default() };

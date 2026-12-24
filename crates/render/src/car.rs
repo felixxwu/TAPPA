@@ -911,6 +911,26 @@ impl Car {
         if p.wheel.is_some() { !self.wheels_hidden } else { !self.body_hidden }
     }
 
+    pub fn warm(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if let Some(p) = self.parts.first() {
+            pass.set_bind_group(0, &self.frame_bg, &[]);
+            pass.set_bind_group(1, &p.bind_group, &[]);
+            pass.set_vertex_buffer(0, self.vertices.slice(..));
+            pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+            for pipeline in self.ghost_depth.iter().chain([&self.pipeline]) {
+                pass.set_pipeline(pipeline);
+                pass.draw_indexed(p.first_index..p.first_index + p.index_count.min(3), 0, 0..1);
+            }
+        }
+        pass.set_pipeline(&self.shadow_pipeline);
+        pass.set_bind_group(0, &self.shadow_bg, &[]);
+        pass.draw(0..3, 0..1);
+        pass.set_pipeline(&self.flare_pipeline);
+        pass.set_bind_group(0, &self.flare_bg, &[]);
+        pass.set_vertex_buffer(0, self.flare_instances.slice(..));
+        pass.draw(0..3, 0..1);
+    }
+
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if !self.visible {
             return;

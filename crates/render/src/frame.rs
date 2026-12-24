@@ -114,6 +114,24 @@ fn frame_targets(device: &wgpu::Device, (width, height): (u32, u32)) -> (wgpu::T
     (color, color_view, depth_view)
 }
 
+fn begin_scene_pass<'a>(enc: &'a mut wgpu::CommandEncoder, label: &str, color: &wgpu::TextureView, depth: &wgpu::TextureView) -> wgpu::RenderPass<'a> {
+    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some(label),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: color,
+            resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+        })],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view: depth,
+            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Store }),
+            stencil_ops: None,
+        }),
+        timestamp_writes: None,
+        occlusion_query_set: None,
+    })
+}
+
 impl Renderer {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, assets: &Assets) -> Result<Renderer, String> {
         Renderer::with_config(device, queue, assets, Config::default())
@@ -317,11 +335,11 @@ impl Renderer {
             mirror_pass: crate::mirror::Pass::new(device),
             mirror_drawn: false,
         };
-        renderer.warm();
+        renderer.warm_level();
         Ok(renderer)
     }
 
-    fn warm(&mut self) {
+    fn warm_level(&mut self) {
         let mut enc = self.device.create_command_encoder(&Default::default());
         if let (Some(pipeline), Some(bg)) = (&self.cull_pipeline, &self.cull_bg) {
             let mut pass = enc.begin_compute_pass(&Default::default());
@@ -329,9 +347,11 @@ impl Renderer {
             pass.set_bind_group(0, bg, &[]);
             pass.dispatch_workgroups(1, 1, 1);
         }
-        {
-            let mut pass = self.begin_main_pass(&mut enc);
-            if !self.gl {
+        self.mirror_pass.prepare(&self.device, [0, 0, 1, 1]);
+        self.mirror_pass.composite(&self.queue, &mut enc, &self.color_view, [1, 1]);
+        self.queue.submit([enc.finish()]);
+        if !self.gl {
+            self.warm(|pass| {
                 pass.set_bind_group(0, &self.draw_bg, &[]);
                 pass.set_bind_group(1, &self.batch_bg, &[0]);
                 pass.set_bind_group(2, &self.materials.bind_group, &[]);
@@ -339,34 +359,19 @@ impl Renderer {
                     pass.set_pipeline(p);
                     pass.draw(0..3, 0..1);
                 }
-            }
-            if let Some(props) = &self.props {
-                props.warm(&mut pass);
-            }
-            if let Some(car) = &self.car {
-                car.draw(&mut pass);
-                car.draw_flares(&mut pass);
-            }
+            });
         }
+    }
+
+    fn warm(&self, draw: impl FnOnce(&mut wgpu::RenderPass<'_>)) {
+        let (_, color, depth) = frame_targets(&self.device, (1, 1));
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        draw(&mut begin_scene_pass(&mut enc, "warm", &color, &depth));
         self.queue.submit([enc.finish()]);
     }
 
     fn begin_main_pass<'a>(&'a self, enc: &'a mut wgpu::CommandEncoder) -> wgpu::RenderPass<'a> {
-        enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("main"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: self.post.as_ref().map_or(&self.color_view, |p| p.view()),
-                resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &self.depth_view,
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Store }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        })
+        begin_scene_pass(enc, "main", self.post.as_ref().map_or(&self.color_view, |p| p.view()), &self.depth_view)
     }
 
     pub fn set_tree_sheet(&self, layer: u32, levels: &[assets::texture::Texture; crate::batches::SHEET_LEVELS]) {
@@ -381,12 +386,16 @@ impl Renderer {
     }
 
     pub fn set_sky(&mut self, panorama: &assets::texture::Texture) -> Result<(), String> {
-        self.sky = Some(Sky::new(&self.device, &self.queue, panorama)?);
+        let sky = Sky::new(&self.device, &self.queue, panorama)?;
+        self.warm(|pass| sky.draw(pass));
+        self.sky = Some(sky);
         Ok(())
     }
 
     pub fn set_night_sky(&mut self, panorama: &assets::texture::Texture) -> Result<(), String> {
-        self.night_sky = Some(Sky::new(&self.device, &self.queue, panorama)?);
+        let sky = Sky::new(&self.device, &self.queue, panorama)?;
+        self.warm(|pass| sky.draw(pass));
+        self.night_sky = Some(sky);
         Ok(())
     }
 
@@ -395,7 +404,9 @@ impl Renderer {
     }
 
     pub fn set_props(&mut self, source: &PropsSource) -> Result<(), String> {
-        self.props = Some(Props::new(&self.device, &self.queue, source)?);
+        let props = Props::new(&self.device, &self.queue, source)?;
+        self.warm(|pass| props.warm(pass));
+        self.props = Some(props);
         Ok(())
     }
 
@@ -436,8 +447,9 @@ impl Renderer {
     }
 
     pub fn set_car(&mut self, source: &CarSource) -> Result<(), String> {
-        self.car = Some(Car::bendable(&self.device, &self.queue, source)?);
-        self.warm();
+        let car = Car::bendable(&self.device, &self.queue, source)?;
+        self.warm(|pass| car.warm(pass));
+        self.car = Some(car);
         Ok(())
     }
 
@@ -449,12 +461,16 @@ impl Renderer {
 
     pub fn set_ghost(&mut self, source: Option<&CarSource>, alpha: f32) -> Result<(), String> {
         self.ghost = source.map(|s| Car::ghost(&self.device, &self.queue, s, alpha, false)).transpose()?;
+        if let Some(ghost) = &self.ghost {
+            self.warm(|pass| ghost.warm(pass));
+        }
         Ok(())
     }
 
     pub fn set_cockpit(&mut self) -> Result<(), String> {
         let mut c = Car::new(&self.device, &self.queue, &crate::cockpit::source())?;
         (c.visible, c.label) = (false, Some("cockpit"));
+        self.warm(|pass| c.warm(pass));
         self.cockpit = Some(c);
         Ok(())
     }
@@ -470,7 +486,9 @@ impl Renderer {
     pub fn set_player_ghost(&mut self, id: &str, source: Option<&CarSource>, alpha: f32) -> Result<(), String> {
         self.players.retain(|(i, _)| i != id);
         if let Some(s) = source {
-            self.players.push((id.to_string(), Car::ghost(&self.device, &self.queue, s, alpha, true)?));
+            let car = Car::ghost(&self.device, &self.queue, s, alpha, true)?;
+            self.warm(|pass| car.warm(pass));
+            self.players.push((id.to_string(), car));
         }
         Ok(())
     }
@@ -498,7 +516,14 @@ impl Renderer {
     }
 
     pub fn set_signs(&mut self, font: &ui::FontMetrics, signs: &[crate::labels::Sign]) {
-        self.labels.get_or_insert_with(|| crate::labels::LabelPass::new(&self.device, &self.queue, font)).set_signs(&self.device, font, signs);
+        if self.labels.is_none() {
+            let labels = crate::labels::LabelPass::new(&self.device, &self.queue, font);
+            self.warm(|pass| labels.warm(pass));
+            self.labels = Some(labels);
+        }
+        if let Some(labels) = &mut self.labels {
+            labels.set_signs(&self.device, font, signs);
+        }
     }
 
     pub fn set_debug(&mut self, shapes: Option<(&[crate::debug::DebugVertex], &[crate::debug::DebugVertex])>) {
@@ -509,7 +534,9 @@ impl Renderer {
     }
 
     pub fn set_effects(&mut self) {
-        self.effects = Some(EffectsPass::new(&self.device));
+        let effects = EffectsPass::new(&self.device);
+        self.warm(|pass| effects.warm(pass));
+        self.effects = Some(effects);
     }
 
     pub fn effects_mut(&mut self) -> Option<&mut EffectsPass> {

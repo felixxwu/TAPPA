@@ -141,7 +141,7 @@ impl LabelPass {
             multiview: None,
             cache: None,
         });
-        LabelPass { pipeline, bind_group, uniform, buffer: mesh_buffer(device, mesh_bytes(1)), signs: Vec::new(), count: 0 }
+        LabelPass { pipeline, bind_group, uniform, buffer: mesh_buffer(device, mesh_bytes(3)), signs: Vec::new(), count: 0 }
     }
 
     pub fn set_signs(&mut self, device: &wgpu::Device, font: &FontMetrics, signs: &[Sign]) {
@@ -160,6 +160,13 @@ impl LabelPass {
             queue.write_buffer(&self.buffer, 0, cast_slice(&shown));
         }
         self.count = shown.len() as u32;
+    }
+
+    pub fn warm(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.set_vertex_buffer(0, self.buffer.slice(..));
+        pass.draw(0..3, 0..1);
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {

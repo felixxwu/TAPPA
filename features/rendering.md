@@ -164,8 +164,9 @@ Exhaust flames have no light of their own.
 - **Frame cap:** the Settings → Display page offers 30 / 60 / uncapped
   (`game::shell::fps`). `play.rs` sleeps out the rest of each frame's budget natively and skips
   early animation frames on web; the default (`target_fps*` in `game.toml`) is 60 on desktop and uncapped on mobile and web.
-- **Pipelines warm at boot** (`Renderer::warm` in `render::frame`), so no shader compiles
-  mid-drive.
+- **Pipelines warm when they are made** (`Renderer::warm` in `render::frame`, called by each setter
+  that builds a pass), so no shader compiles mid-drive. A new pass needs a `warm` that draws every
+  one of its pipelines, even with nothing to show.
 - **Render distance:** trees and props share one draw distance (`level_tree_draw_m`, read by
   `app::viewer`, the tree fade in the level table), so things pop in at the same range.
   Fog does not shorten it: a thick-fog weather still draws everything the fog hides.

@@ -553,6 +553,15 @@ impl EffectsPass {
         self.counts = [opaque.len() as u32, blend.len() as u32];
     }
 
+    pub fn warm(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        for (pipeline, vertices) in [(&self.opaque_pipe, &self.opaque_buf), (&self.blend_pipe, &self.blend_buf)] {
+            pass.set_pipeline(pipeline);
+            pass.set_vertex_buffer(0, vertices.slice(..));
+            pass.draw(0..3, 0..1);
+        }
+    }
+
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_bind_group(0, &self.bind_group, &[]);
         if self.counts[0] > 0 {
