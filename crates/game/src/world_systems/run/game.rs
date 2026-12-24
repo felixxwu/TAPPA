@@ -559,7 +559,7 @@ impl Game {
         run.brake_limit = self.braking_points(&run.shown_line, &h, weather);
         run.ghost_line = raced;
         run.ghost_grip = car.grip;
-        self.set_tapes(&stage);
+        self.set_tapes(&stage, &widths);
         self.stand_at_start(run, start, dir);
         self.car.damage.hp = self.car.damage.hp.max(LIMPING_HP);
         self.systems.forced_weather = run.params.weather_for(run.k).to_string();
@@ -586,9 +586,9 @@ impl Game {
         }
     }
 
-    fn set_tapes(&mut self, stage: &stage::Stage) {
+    fn set_tapes(&mut self, stage: &stage::Stage, widths: &[f32]) {
         let c = &self.config;
-        let tapes = stage::tapes(&stage.exits, c.f64("run_tape_offset_m") as f32, c.f64("run_tape_half_m") as f32, c.f64("run_tape_crowd_behind_m") as f32);
+        let tapes = stage::tapes(stage, widths, c.f64("run_tape_offset_m") as f32, c.f64("run_tape_half_m") as f32, c.f64("run_tape_crowd_behind_m") as f32);
         let r = c.f64("run_tape_half_m") * CROWD_SPREAD;
         let mut groups = self.show_lines(&self.stage_lines(stage));
         groups.extend(tapes.iter().map(|t| crate::spectators::GroupDef { x: t.crowd[0] as f64, z: t.crowd[1] as f64, r, n: crate::world_systems::rallies::CROWD_N, on_road: true }));

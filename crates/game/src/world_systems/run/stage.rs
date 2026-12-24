@@ -15,6 +15,7 @@ pub struct Graph<'a> {
 pub struct Exit {
     pub at: V,
     pub dir: V,
+    pub road: Vec<V>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -24,15 +25,63 @@ pub struct Tape {
     pub crowd: V,
 }
 
-pub fn tapes(exits: &[Exit], offset_m: f32, half_m: f32, behind_m: f32) -> Vec<Tape> {
-    exits
-        .iter()
-        .map(|e| {
-            let (d, perp) = (e.dir, [-e.dir[1], e.dir[0]]);
-            let at = |along: f32, side: f32| [e.at[0] + d[0] * along + perp[0] * side, e.at[1] + d[1] * along + perp[1] * side];
-            Tape { a: at(offset_m, half_m), b: at(offset_m, -half_m), crowd: at(offset_m + behind_m, 0.0) }
-        })
-        .collect()
+pub fn tapes(stage: &Stage, widths: &[f32], offset_m: f32, half_m: f32, behind_m: f32) -> Vec<Tape> {
+    let clear = |p: V| stage.line.iter().zip(widths).map(|(&q, w)| dist(p, q) - w).fold(f32::MAX, f32::min);
+    let across = |t: &Tape| (0..=4).map(|k| clear(lerp(t.a, t.b, k as f32 / 4.0))).fold(f32::MAX, f32::min);
+    let spare = |t: &Tape| (across(t) - TAPE_CLEAR_M).min(clear(t.crowd) - half_m);
+    let mut tapes = Vec::new();
+    for e in &stage.exits {
+        let mut best: Option<(f32, Tape)> = None;
+        let end: f32 = e.road.windows(2).map(|w| dist(w[0], w[1])).sum();
+        let first = offset_m.min(end);
+        let further = (0..=(end - first) as usize).map(|k| first + k as f32);
+        let nearer = (1..=first as usize).map(|k| first - k as f32);
+        for along in further.chain(nearer) {
+            let (p, d) = e.spot(along);
+            let side = |m: f32| [p[0] - d[1] * m, p[1] + d[0] * m];
+            let tape = Tape { a: side(half_m), b: side(-half_m), crowd: e.spot(along + behind_m).0 };
+            let room = spare(&tape);
+            if best.as_ref().is_none_or(|b| room > b.0) {
+                best = Some((room, tape));
+            }
+            if room >= 0.0 {
+                break;
+            }
+        }
+        tapes.extend(best.map(|b| b.1).filter(|t| across(t) >= 0.0 && clear(t.crowd) >= 0.0));
+    }
+    tapes
+}
+
+fn lerp(a: V, b: V, t: f32) -> V {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
+
+impl Exit {
+    fn along(&self, m: f32) -> V {
+        let mut left = m;
+        for w in self.road.windows(2) {
+            let d = dist(w[0], w[1]);
+            if left <= d {
+                return lerp(w[0], w[1], left / d.max(1e-6));
+            }
+            left -= d;
+        }
+        let end = self.road.last().copied().unwrap_or(self.at);
+        let from = self.road.iter().rev().copied().find(|&p| dist(p, end) >= MIN_EXIT_M);
+        let d = from.map_or(self.dir, |p| unit(p, end));
+        [end[0] + d[0] * left, end[1] + d[1] * left]
+    }
+
+    fn spot(&self, m: f32) -> (V, V) {
+        let (back, on) = (self.along((m - MIN_EXIT_M).max(0.0)), self.along(m + MIN_EXIT_M));
+        (self.along(m), if dist(back, on) > 1e-3 { unit(back, on) } else { self.dir })
+    }
+}
+
+fn unit(a: V, b: V) -> V {
+    let d = dist(a, b);
+    [(b[0] - a[0]) / d, (b[1] - a[1]) / d]
 }
 
 #[derive(Clone, Debug)]
@@ -46,6 +95,8 @@ pub struct Stage {
 const MIN_EXIT_M: f32 = 4.0;
 const SAME_EXIT_M: f32 = 12.0;
 const EXIT_WALK_STEPS: usize = 6;
+const EXIT_ROAD_M: f32 = 40.0;
+const TAPE_CLEAR_M: f32 = 1.0;
 const SAME_EXIT_DOT: f32 = 0.9;
 const LINE_HALF_M: f32 = models::start_lines::LEN as f32 / 2.0;
 const LINE_RUN_M: f32 = LINE_HALF_M * 2.0 + 5.0;
@@ -226,24 +277,24 @@ fn straight_and_level(g: &Graph, path: &[usize], cum: &[f32]) -> bool {
     })
 }
 
-fn reach(g: &Graph, on_route: &HashSet<usize>, n: usize, m: usize) -> Option<V> {
-    let (mut prev, mut at) = (n, m);
-    for _ in 0..EXIT_WALK_STEPS {
-        if dist(g.pos[n], g.pos[at]) >= MIN_EXIT_M {
-            return Some(g.pos[at]);
-        }
-        let next = g.adj[at].iter().copied().filter(|&q| q != prev && !on_route.contains(&q)).max_by(|&x, &y| dist(g.pos[n], g.pos[x]).total_cmp(&dist(g.pos[n], g.pos[y])))?;
-        (prev, at) = (at, next);
+fn side_road(g: &Graph, on_route: &HashSet<usize>, n: usize, m: usize) -> Vec<V> {
+    let (mut road, mut left) = (vec![n, m], EXIT_ROAD_M - dist(g.pos[n], g.pos[m]));
+    let mut at = m;
+    while left > 0.0 {
+        let next = g.adj[at].iter().copied().filter(|q| !road.contains(q) && !on_route.contains(q)).max_by(|&x, &y| dist(g.pos[n], g.pos[x]).total_cmp(&dist(g.pos[n], g.pos[y])));
+        let Some(next) = next else { break };
+        left -= dist(g.pos[at], g.pos[next]);
+        road.push(next);
+        at = next;
     }
-    None
+    road.into_iter().map(|i| g.pos[i]).collect()
 }
 
 fn route_dir(g: &Graph, ids: &[usize], k: usize, ahead: bool) -> Option<V> {
     let a = g.pos[ids[k]];
     let mut steps = (0..EXIT_WALK_STEPS).map(|j| if ahead { k.checked_add(j + 1).filter(|&i| i < ids.len()) } else { k.checked_sub(j + 1) });
     let b = steps.find_map(|i| i.map(|i| g.pos[ids[i]]).filter(|&b| dist(a, b) >= MIN_EXIT_M))?;
-    let d = dist(a, b);
-    Some([(b[0] - a[0]) / d, (b[1] - a[1]) / d])
+    Some(unit(a, b))
 }
 
 fn finish(g: &Graph, ids: Vec<usize>, length_m: f32) -> Stage {
@@ -260,15 +311,15 @@ fn finish(g: &Graph, ids: Vec<usize>, length_m: f32) -> Stage {
                 continue;
             }
             let a = g.pos[n];
-            let Some(b) = reach(g, &on_route, n, m) else { continue };
-            let d = dist(a, b);
-            let dir = [(b[0] - a[0]) / d, (b[1] - a[1]) / d];
+            let road = side_road(g, &on_route, n, m);
+            let Some(b) = road.iter().skip(1).take(EXIT_WALK_STEPS).copied().find(|&p| dist(a, p) >= MIN_EXIT_M) else { continue };
+            let dir = unit(a, b);
             if [route_dir(g, &ids, k, false), route_dir(g, &ids, k, true)].iter().flatten().any(|r| r[0] * dir[0] + r[1] * dir[1] > SAME_EXIT_DOT) {
                 continue;
             }
             let twin = |(e, end): (&Exit, &V)| dist(*end, b) < MIN_EXIT_M || (dist(e.at, a) < SAME_EXIT_M && e.dir[0] * dir[0] + e.dir[1] * dir[1] > SAME_EXIT_DOT);
             if !exits.iter().zip(&ends).any(twin) {
-                exits.push(Exit { at: a, dir });
+                exits.push(Exit { at: a, dir, road });
                 ends.push(b);
             }
         }
@@ -398,13 +449,54 @@ mod tests {
         assert!(s.exits[0].dir[1] > 0.9, "the tape goes on the side road: {:?}", s.exits[0]);
     }
 
+    fn one_exit(road: Vec<V>, line: Vec<V>) -> (Stage, Vec<f32>) {
+        let dir = unit(road[0], road[1]);
+        let widths = vec![3.0; line.len()];
+        (Stage { ids: vec![], length_m: 0.0, line, exits: vec![Exit { at: road[0], dir, road }] }, widths)
+    }
+
     #[test]
     fn a_tape_spans_the_road_across_the_exit_with_its_crowd_beyond() {
-        let e = Exit { at: [10.0, 20.0], dir: [1.0, 0.0] };
-        let t = &tapes(&[e], 14.0, 5.0, 4.0)[0];
+        let (s, w) = one_exit(vec![[10.0, 20.0], [50.0, 20.0]], (0..40).map(|i| [10.0, i as f32]).collect());
+        let t = &tapes(&s, &w, 14.0, 5.0, 4.0)[0];
         assert!((t.a[0] - 24.0).abs() < 1e-4 && (t.b[0] - 24.0).abs() < 1e-4, "both ends are the offset down the road");
         assert!((dist(t.a, t.b) - 10.0).abs() < 1e-4, "it spans twice the half width");
         assert!((t.crowd[0] - 28.0).abs() < 1e-4 && (t.crowd[1] - 20.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_tape_follows_a_side_road_that_bends() {
+        let bend = |i: usize| { let a = i as f32 * 0.1; [20.0 * a.sin(), 20.0 - 20.0 * a.cos()] };
+        let (s, w) = one_exit((0..20).map(bend).collect(), (0..40).map(|i| [0.0, i as f32 - 60.0]).collect());
+        let t = &tapes(&s, &w, 14.0, 5.0, 4.0)[0];
+        let from_centre = |p: V| dist(p, [0.0, 20.0]);
+        assert!((from_centre(lerp(t.a, t.b, 0.5)) - 20.0).abs() < 0.1, "the middle is on the road: {t:?}");
+        assert!((from_centre(t.crowd) - 20.0).abs() < 0.1, "so is the crowd: {t:?}");
+        assert!((from_centre(t.a) - from_centre(t.b)).abs() > 9.9, "it runs straight across the road: {t:?}");
+    }
+
+    #[test]
+    fn a_tape_on_a_road_leaving_at_a_narrow_angle_stands_clear_of_the_stage() {
+        let (sin, cos) = 0.5f32.sin_cos();
+        let (s, w) = one_exit((0..21).map(|i| [cos * i as f32 * 2.0, sin * i as f32 * 2.0]).collect(), (0..100).map(|i| [i as f32 - 20.0, 0.0]).collect());
+        let t = &tapes(&s, &w, 14.0, 5.0, 4.0)[0];
+        assert!(t.a[1].min(t.b[1]) >= 3.0, "the tape hangs over the stage: {t:?}");
+        assert!(t.crowd[1] >= 3.0 + 5.0 - 0.1, "the crowd has room: {t:?}");
+    }
+
+    #[test]
+    fn a_tape_on_a_short_link_back_to_the_stage_stays_on_the_link() {
+        let up = (0..30).map(|i| [0.0, i as f32]);
+        let down = (0..30).map(|i| [24.0, 29.0 - i as f32]);
+        let (s, w) = one_exit(vec![[0.0, 10.0], [12.0, 10.0], [22.0, 10.0]], up.chain(down).collect());
+        let t = &tapes(&s, &w, 26.0, 5.0, 4.0)[0];
+        assert!(t.a[0] > 3.0 && t.a[0] < 21.0, "between the two stretches of the stage: {t:?}");
+    }
+
+    #[test]
+    fn a_stub_within_the_stages_own_tarmac_gets_no_tape() {
+        let (s, w) = one_exit(vec![[0.0, 0.0], [5.0, 1.0], [10.0, 1.0]], (0..60).map(|i| [i as f32 - 20.0, 0.0]).collect());
+        assert!(tapes(&s, &w, 14.0, 5.0, 4.0).is_empty());
     }
 
     #[test]

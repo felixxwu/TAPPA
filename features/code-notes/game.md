@@ -1362,12 +1362,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/world_systems/run/stage.rs`
 
 - `Graph`: The road samples, which of them join (`roads::graph`) and the ground height at each (empty: flat).
-- `Exit`: A road leaving a junction the route doesn't take: `at` is the junction, `dir` points down the untaken road.
+- `Exit`: A road leaving a junction the route doesn't take: `at` is the junction, `dir` points down the untaken road. `road` is that road's centre line from the junction, up to `EXIT_ROAD_M` of it.
 - `Tape`: Tape across an untaken road, no hitbox: its two ends and where the crowd stands on the closed road behind it.
-- `tapes`: A tape across each exit `offset_m` down the road, `half_m` either side of its line, with the crowd `behind_m` past it.
+- `tapes`: A tape square across each exit's road, `offset_m` along it and `half_m` either side of its centre, with the crowd `behind_m` further on. Where that would reach the stage's own road (`widths` are its half-widths) the tape moves further down the side road, or nearer if the road ends first; a stub with no spot off the stage gets none.
 - `MIN_EXIT_M`: A junction neighbour closer than this is the same junction's other chain.
 - `SAME_EXIT_M`: Two untaken exits this close and this parallel, or reaching the same spot down their road, are one road.
 - `EXIT_WALK_STEPS`: Samples followed down a junction road to find which way it leads.
+- `EXIT_ROAD_M`: How far down an untaken road its centre line is followed, and so the furthest a tape can stand.
+- `TAPE_CLEAR_M`: The gap a tape keeps from the stage's tarmac.
 - `LINE_HALF_M`: A start or finish line's dressing reaches this far up and down the road from the line.
 - `LINE_RUN_M`: The straight, level road looked for around a line: its whole length, with room for the gap between samples.
 - `LINE_BEND_M`: Most the sideways bend and the rise or fall over that stretch may stray from a straight line, and from level.
@@ -1382,7 +1384,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `road_of`: The samples of `route` that are road rather than junction: what later stages of a run must not drive again.
 - `start_on_straight`: The route with its start line moved to the middle of the straight, level road it sets off along, so there is road under the whole line. `None` when it doesn't set off along one, or the line would sit on a junction.
 - `straight_and_level`: Whether the last `LINE_RUN_M` of the path run straight (no sample strays `LINE_BEND_M` from the chord) and level (none sits `LINE_RISE_M` off it, and the ends differ by no more).
-- `reach`: Follows the road from `m` (a junction neighbour of `n`) away from `n` until it is `MIN_EXIT_M` out, never stepping onto the route; `None` when it never gets there (a stub or a link to the same road).
+- `side_road`: The road from `n` through its junction neighbour `m`, always taking the sample furthest from `n` and never stepping onto the route.
 - `route_dir`: Which way the route runs from its sample `k`, read `MIN_EXIT_M` back (`ahead` false) or forward along it. A junction's roads can join on a sample next to the route's own, so this catches an "exit" that is really the route.
 - `progress`: How far along the route (as a sample index) the car is: the nearest sample within `window` of the last one, never going back. A car that left the route (a reset, a wrong turn) and rejoins it further on is picked up there.
 - `on_route`: Whether `p` is on the route around sample `i`: within `REJOIN_M` of the stretch either side of it.
