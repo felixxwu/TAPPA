@@ -579,6 +579,7 @@ impl Game {
         if let Some(s) = self.spectators.as_mut() {
             s.set_extra(groups, &mut self.world);
         }
+        self.crowds_afresh();
     }
 
     fn stage_lines(&self, stage: &stage::Stage) -> Vec<(i64, f64, f64, f64)> {
@@ -1397,6 +1398,7 @@ impl Game {
             let start = self.behind_ghost(run.ghost_line.first().copied().unwrap_or(a), dir, &run.car);
             self.place_car_facing([start[0] as f64, start[1] as f64], dir);
         }
+        self.crowds_afresh();
         self.respawn_mend();
         self.systems.tape = Default::default();
         self.systems.stunt_base = self.systems.stunts.earned;

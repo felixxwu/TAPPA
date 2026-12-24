@@ -15,6 +15,7 @@ car hits them. The level authors where each group stands (see "Level spectator g
 scaling), `crates/game/tests/world_systems.rs` (`mod spectators`: spawn/despawn
 hysteresis, seeded placement off the road, edge homes, model assignment),
 `crates/physics/src/ragdoll.rs`, `crates/game/tests/stunts.rs` (spectator stunt pay),
+`crates/game/tests/run_level.rs` (a restarted stage has its crowd standing again),
 `crates/models/src/spectators.rs` (`#[cfg(test)]`: the same seed gives the same person, root scaling, long hair),
 `crates/game/src/spectators.rs` (`#[cfg(test)]`: changing the weather swaps a live group between the dry and umbrella model sets, a knocked member keeps its facing, a car flying over knocks nobody).
 
@@ -123,6 +124,9 @@ drops any edited by hand.
 Rally runs add their own groups behind the stage's start and finish tapes
 (`Spectators::set_extra`, from `world_systems/run/game.rs` `set_tapes` and `world.rs`
 `show_rally`); those have `on_road: true` and skip road avoidance.
+
+Every start of a stage, a retry and a restart included, places the crowds near the car afresh (`Game::crowds_afresh` →
+`Spectators::restart`), so nobody knocked down on the last try is still lying at the start.
 
 `spectators_enabled = false` stops new groups spawning.
 

@@ -526,3 +526,31 @@ fn a_run_starts_with_the_tuning_its_car_was_given_before() {
     assert!(game.run_start(&car, &opponent));
     assert_eq!(game::fitting::tuning_of(&game.catalogue, &game.profile.owned)[1], 0.5);
 }
+
+#[test]
+fn people_knocked_down_near_the_start_stand_again_when_the_stage_is_restarted() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    game.run_key("go");
+    game.run_key("go");
+    let fallen = |g: &Game| g.spectators.as_ref().unwrap().fallen(&g.world).len();
+    let standing = |g: &Game| g.spectators.as_ref().unwrap().figures(&|_, _| 0.0);
+    for _ in 0..300 {
+        game.tick(&TickInput::default());
+    }
+    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Driving);
+    let start = game.car.vehicle.transform.origin;
+    let near = |p: &[f32; 3]| (p[0] - start.x).hypot(p[2] - start.z);
+    let someone = standing(&game).into_iter().map(|f| f.pos).min_by(|a, b| near(a).total_cmp(&near(b))).expect("a crowd lines the start");
+    game.place_car_on([someone[0] as f64, someone[2] as f64]);
+    game.tick(&TickInput::default());
+    assert!(fallen(&game) > 0, "the car lands among the crowd");
+    game.run_key(game::world_systems::run::game::RESTART_STAGE);
+    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown);
+    assert_eq!(fallen(&game), 0);
+    assert!(!standing(&game).is_empty(), "the crowd is there at once, not half a second later");
+}
