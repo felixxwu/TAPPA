@@ -214,6 +214,9 @@ fn every_seat_shares_the_level_data_without_its_packed_images_and_damaged_cover_
         assert!(std::sync::Arc::ptr_eq(&state.cover, &shared.cover));
         assert!(std::sync::Arc::ptr_eq(&state.json, &shared.json));
         assert!(std::sync::Arc::ptr_eq(game.trees.as_ref().unwrap().transforms(), &shared.bake.raw.tree_xf));
+        let holders = std::sync::Arc::strong_count(&shared.cover);
+        let _hud = game::hud::live::LiveHud::new(&game).unwrap();
+        assert_eq!(std::sync::Arc::strong_count(&shared.cover), holders + 1, "the minimap reads the level's own cover, not a copy");
     }
     let kept = serde_json::to_vec(&*shared.json).unwrap().len();
     assert!(kept < level.len() / 10, "{kept} bytes of level JSON kept after decoding");

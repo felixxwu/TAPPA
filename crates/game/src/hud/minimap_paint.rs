@@ -4,6 +4,7 @@ use super::map::{OUTSIDE, ROUTE, V};
 use super::minimap::{Frame, MinimapCfg};
 use assets::bake::LevelBake;
 use serde_json::Value;
+use std::sync::Arc;
 use terrain::cover::tints;
 
 const GROUND: [f32; 3] = [0.02, 0.03, 0.02];
@@ -34,7 +35,7 @@ const WIDEN: f32 = 0.6;
 #[derive(Clone)]
 pub struct MapData {
     pub size_m: f32,
-    cover: Vec<u8>,
+    cover: Arc<Vec<u8>>,
     cover_grid: usize,
     palette: Vec<[f32; 3]>,
     pub snow: bool,
@@ -70,7 +71,7 @@ fn width_of(half: f32) -> f32 {
 }
 
 impl MapData {
-    pub fn new(bake: &LevelBake, json: &Value, cover: &[u8], buildings: &[level::Footprint]) -> MapData {
+    pub fn new(bake: &LevelBake, json: &Value, cover: Arc<Vec<u8>>, buildings: &[level::Footprint]) -> MapData {
         let size_m = bake.size as f32;
         let t = tints(&json["coverKinds"]);
         let palette = (0..256)
@@ -105,8 +106,8 @@ impl MapData {
         let fences = json["fences"].as_array().map(|a| a.iter().map(|f| (pts_of(&f["pts"]), f["kind"].as_str() == Some("hedge"))).collect()).unwrap_or_default();
         MapData {
             size_m,
-            cover: cover.to_vec(),
             cover_grid: (cover.len() as f64).sqrt().round() as usize,
+            cover,
             palette,
             snow: false,
             trees,
@@ -461,7 +462,7 @@ pub(super) mod tests {
     use crate::hud::minimap::Minimap;
 
     pub(crate) fn blank() -> MapData {
-        MapData { size_m: 1000.0, cover: vec![], cover_grid: 0, palette: vec![GROUND; 256], snow: false, trees: vec![], patches: vec![], fences: vec![], chains: vec![([[0.0, 0.0], [0.0, -200.0]].to_vec(), true, 4.0)], buildings: vec![], log_piles: vec![], road_pts: vec![[0.0, 0.0]] }
+        MapData { size_m: 1000.0, cover: Arc::default(), cover_grid: 0, palette: vec![GROUND; 256], snow: false, trees: vec![], patches: vec![], fences: vec![], chains: vec![([[0.0, 0.0], [0.0, -200.0]].to_vec(), true, 4.0)], buildings: vec![], log_piles: vec![], road_pts: vec![[0.0, 0.0]] }
     }
 
     #[test]
@@ -567,7 +568,7 @@ pub(super) mod tests {
 
     #[test]
     fn ground_off_a_short_cover_grid_is_bare_ground_not_a_panic() {
-        let d = MapData { cover: vec![0; 8], cover_grid: 3, palette: vec![[0.1; 3]; 256], ..blank() };
+        let d = MapData { cover: Arc::new(vec![0; 8]), cover_grid: 3, palette: vec![[0.1; 3]; 256], ..blank() };
         assert_eq!(d.ground(-400.0, -400.0), [0.1; 3], "the first cell is covered");
         assert_eq!(d.ground(400.0, 400.0), GROUND, "the last cell is missing from the cover");
     }
