@@ -257,8 +257,8 @@ impl World {
         self.player_fx.clear();
         self.player_visuals.retain(|id, _| ids.iter().any(|i| i == id));
         for id in ids {
-            let pose = game.systems.remote.get(&id).and_then(|t| t.at(now));
-            let Some(p) = pose else {
+            let pose = game.systems.remote.get(&id).and_then(|t| t.at(now).zip(t.rolling_speed(now)));
+            let Some((p, rolling)) = pose else {
                 if let Some(car) = self.renderer.player_ghost_mut(&id) {
                     car.visible = false;
                 }
@@ -287,7 +287,7 @@ impl World {
                 let spin = self.player_spin.entry(id.clone()).or_insert((now, 0.0));
                 let radius = mounts.first().map_or(0.3, |m| m.radius).max(0.1);
                 let dt = (now - spin.0).clamp(0.0, 0.5) as f32;
-                *spin = (now, (spin.1 - p.speed * dt / radius) % std::f32::consts::TAU);
+                *spin = (now, (spin.1 - rolling * dt / radius) % std::f32::consts::TAU);
                 for ((w, m), (toe, mount)) in car.wheels.iter_mut().zip(&mounts).zip(&bent) {
                     w.hub = (Vec3::from(m.hub) + Vec3::from(physics::vehicle::arr(mount.moved))).to_array();
                     w.steer = if m.front { p.steer } else { 0.0 } + *toe as f32;
@@ -297,8 +297,8 @@ impl World {
             }
             let basis = Mat3::from_cols(x, y, z);
             let origin = Vec3::from(p.pos);
-            let wheels = ghost_wheel_inputs(game, basis, origin, &mounts, p.speed);
-            let car = render::emitters::CarIn { basis, origin, vel: -basis.z_axis * p.speed, misfires: p.misfires, limiter_cuts: p.limiter_cuts, nitrous: p.nitrous };
+            let wheels = ghost_wheel_inputs(game, basis, origin, &mounts, rolling);
+            let car = render::emitters::CarIn { basis, origin, vel: -basis.z_axis * rolling, misfires: p.misfires, limiter_cuts: p.limiter_cuts, nitrous: p.nitrous };
             self.player_fx.push(render::effects::OtherCar {
                 id: id.clone(),
                 wheels,

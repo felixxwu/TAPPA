@@ -322,7 +322,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pose_ghost`: Places the pace ghost at its point on the route with its faked suspension, lean and drift, lit like the player's car; hidden outside a stage.
 - `pose_ghost`: A clock that went back or leapt is a new stage: the body starts again at rest.
 - `pose_ghost`: The model's lowest point sits on the ground.
-- `pose_players`: Places the other players' ghost cars where their latest poses put them.
+- `pose_players`: Places the other players' ghost cars where their latest poses put them. Their wheels, dust and smoke use `Track::rolling_speed`, so a car that backs up rolls backwards.
 - `set_player_ghost_source`: Shows another player's car as a see-through ghost under their peer id (`None` removes it).
 - `player_ghost_ids`: Peer ids of the other players' ghost cars now loaded.
 - `set_ghost_source`: Shows `car` as the see-through pace ghost (`None` removes it).

@@ -107,6 +107,18 @@ impl Track {
         })
     }
 
+    pub fn rolling_speed(&self, now: f64) -> Option<f32> {
+        let speed = self.at(now)?.speed;
+        let draw = now - self.delay_s();
+        let newest = self.poses.len() - 1;
+        let next = self.poses.iter().position(|(t, _)| *t > draw).unwrap_or(newest).max(1).min(newest);
+        let (from, to) = (&self.poses[next.saturating_sub(1)].1, &self.poses[next].1);
+        let [x, y, z, w] = to.rot;
+        let tail = [2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y)];
+        let towards_tail: f32 = (0..3).map(|j| (to.pos[j] - from.pos[j]) * tail[j]).sum();
+        Some(if towards_tail > 0.0 { -speed } else { speed })
+    }
+
     pub fn velocity(&self) -> [f32; 3] {
         let n = self.poses.len();
         if n < 2 {
@@ -212,6 +224,32 @@ mod tests {
         assert!((p.brake - 0.5).abs() < 1e-4, "brake {}", p.brake);
         assert!((p.t - 10.2).abs() < 1e-6, "the stage clock is interpolated too: {}", p.t);
         assert_eq!((p.misfires, p.limiter_cuts, p.nitrous), (5, 9, true), "counters stay at the newest pose");
+    }
+
+    #[test]
+    fn a_car_moving_towards_its_tail_rolls_backwards_whichever_way_it_faces() {
+        let h = std::f32::consts::FRAC_1_SQRT_2;
+        for (facing, forward) in [(ID, [0.0, -1.0]), ([0.0, h, 0.0, h], [-1.0, 0.0]), ([0.0, 1.0, 0.0, 0.0], [0.0, 1.0])] {
+            for way in [1.0, -1.0] {
+                let mut t = Track::with_fixed_delay(DELAY);
+                for i in 0..3 {
+                    let gone_m = way * i as f32;
+                    let at = Pose { pos: [forward[0] * gone_m, 0.0, forward[1] * gone_m], speed: 10.0, ..pose(0.0, facing) };
+                    t.push(timed(at, 1.0 + i as f64 * 0.1), 1.0 + i as f64 * 0.1);
+                }
+                for now in [1.25, 1.35, 1.45] {
+                    assert_eq!(t.rolling_speed(now), Some(10.0 * way), "facing {facing:?} at {now}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_car_with_one_pose_or_none_rolls_forwards_or_not_at_all() {
+        let mut t = Track::with_fixed_delay(DELAY);
+        assert_eq!(t.rolling_speed(1.0), None);
+        t.push(timed(pose(3.0, ID), 1.0), 1.0);
+        assert_eq!(t.rolling_speed(1.1), Some(3.0));
     }
 
     #[test]

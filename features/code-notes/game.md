@@ -1349,6 +1349,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/world_systems/run/remote.rs`
 
 - `at`: Flip one quaternion when they point apart so the car turns the short way.
+- `rolling_speed`: `Pose::speed` has no sign, so the way the car moves between the two poses round the drawn moment tells whether its wheels roll backwards.
 - `rotation_stays_unit_length_between_poses`: The same turn written as the negated quaternion; the short way round is near identity.
 - `rotation_stays_unit_length_between_poses`: Up to just before the second pose; at it, the received quaternion is returned as written.
 
