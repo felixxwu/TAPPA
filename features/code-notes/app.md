@@ -383,7 +383,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `posed`: A car part's vertices in car space: wheels sit at their hub.
 - `stock_vertices`: The car's lit, atlas-textured triangles (`render::car::stock_model`) standing at `at`.
 - `ground_ao`: The terrain shader's AO texture: trees from the bake, building and shop footprints, and log piles from the save when it is shipped.
-- `props_from`: Fences, hedges and log piles from the level's save; none if the save is not shipped beside the bake.
+- `load_car_as`: Decodes the level bake (39 MB on disk) and parses the save once each and lends them to every step; each extra copy costs start-up time and memory.
+- `build_props`: Fences, hedges and log piles from the level's save; none if the save is not shipped beside the bake.
 - `spectator_meshes`: One triangle list per spectator entry of the buildings bin, in file order.
 - `spectator_meshes`: Darkened toward the feet like CrowdPool's _with_base_shade (`level_ao_spectator_base` over `level_ao_spectator_base_height_m`).
 - `arrow_mesh`: The sat-nav arrow: `ARROW_MESH` in the route colour (vertex colours are decoded from sRGB by the Plain surface, so encode them first).

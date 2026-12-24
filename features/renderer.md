@@ -165,7 +165,7 @@ pixels) lives in the wgpu-free `crates/props`, shared with the labs. `props.rs` 
 draw fences and hedges (merged per 250 m), netting, roadside log piles, for-sale cars, the sat-nav route arrow and finish beam, the
 racing line, tapes and coins, and the crowds. One pipeline, world-space vertices plus a
 per-instance 3×4; each mesh carries a bounding sphere and `range_end`, culled on the CPU in
-`Props::upload`. The viewer builds the `PropsSource` in `viewer/load.rs` `props_from`.
+`Props::upload`. The viewer builds the `PropsSource` in `viewer/load.rs` `load_car_as` and `build_props`.
 
 Crowds: `PropsSource::crowd` holds the 40 spectator figures (`viewer/load.rs` `spectator_meshes`,
 from the spectator entries of the buildings bin; normals loaded, colours darkened toward the feet); each is one instanced `Surface::Crowd`

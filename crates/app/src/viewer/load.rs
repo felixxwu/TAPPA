@@ -81,7 +81,7 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     let (bake_raw, path_raw, buildings_raw, json, car_scene, sky_raw, atlas_raw) = (next(), next(), next(), next(), next(), next(), next());
     let ground_raw: Vec<_> = GROUND_TEXTURES.iter().map(|_| next()).collect();
     let path = CameraPath::load(&path_raw?).map_err(|e| format!("camera path: {e}"))?;
-    let bake = LevelBake::load(bake_raw.as_ref().map_err(String::clone)?).map_err(|e| format!("bake: {e}"))?;
+    let level = level::Bake::new(LevelBake::load(&bake_raw?).map_err(|e| format!("bake: {e}"))?);
     let buildings = buildings::parse_bin(&buildings_raw?)?;
     let tex = |source: &str, raw: Result<Vec<u8>, String>| Texture::load(&raw?).map_err(|e| format!("{source}: {e}"));
     let mut textures = Vec::new();
@@ -92,15 +92,15 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     let sky = tex(SKY, sky_raw)?;
     let night_sky = tex(NIGHT_SKY, platform::load_many(&[format!("{a}/{NIGHT_SKY}.tapn")]).await.remove(0))?;
     let car_id = car.unwrap_or(&path.car);
-    let mut tree_layers: Vec<String> = bake.tree_kinds.clone();
-    for k in &bake.tree_kinds {
+    let mut tree_layers: Vec<String> = level.raw.tree_kinds.clone();
+    for k in &level.raw.tree_kinds {
         for v in [game::trees::snow_kind(k, false), game::trees::snow_kind(k, true)] {
             if !tree_layers.contains(&v) {
                 tree_layers.push(v);
             }
         }
     }
-    let (season_layers, tree_layer_of) = season_sheets(&bake.tree_kinds, &tree_layers);
+    let (season_layers, tree_layer_of) = season_sheets(&level.raw.tree_kinds, &tree_layers);
     let (scene_bytes, tree_raw) = (car_scene?, {
         let tree_paths: Vec<String> = tree_layers.iter().map(|k| format!("{a}/{}.tapn", sheet_source(k))).collect();
         platform::load_many(&tree_paths).await
@@ -110,18 +110,19 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
         sheets.push(tex(&sheet_source(kind), raw)?);
     }
     let car = load_car(a, car_id, &scene_bytes).await?;
-    let mut props = props_from(&buildings, &json, &bake_raw);
+    let level_json: Option<Value> = json.ok().and_then(|j| serde_json::from_slice(&j).ok());
+    let mut props = level_json.as_ref().map(|j| build_props(j, &level)).unwrap_or_default();
+    props.crowd = spectator_meshes(&buildings);
     props.arrow = arrow_mesh();
-    let level_json: Option<Value> = json.as_ref().ok().and_then(|j| serde_json::from_slice(j).ok());
     let yard = match &level_json {
-        Some(level_json) => park_yard(a, &scene_bytes, level_json, &buildings, &level::Bake::new(bake.clone())).await,
+        Some(level_json) => park_yard(a, &scene_bytes, level_json, &buildings, &level).await,
         None => (Vec::new(), Vec::new(), Vec::new()),
     };
     props.stock = yard.1;
     props.atlases = yard.2;
-    let ground_ao = ground_ao(&bake, &buildings, level_json.as_ref());
+    let ground_ao = ground_ao(&level, &buildings, level_json.as_ref());
     let (cover_kinds, plots) = level_json.map(|mut j| (j["coverKinds"].take(), j["plots"].take())).unwrap_or_default();
-    Ok(Inputs { bake, path, buildings, textures, sheets, tree_layers, tree_layer_of, sky, night_sky, car, props, ground_ao, yard: yard.0, cover_kinds, plots, season_layers })
+    Ok(Inputs { bake: level.raw, path, buildings, textures, sheets, tree_layers, tree_layer_of, sky, night_sky, car, props, ground_ao, yard: yard.0, cover_kinds, plots, season_layers })
 }
 
 async fn park_yard(root: &str, scene_bytes: &[u8], level_json: &Value, buildings: &[Building], bake: &level::Bake) -> (Vec<game::yard::YardCar>, Vec<props::PropMesh>, Vec<assets::texture::Texture>) {
@@ -180,32 +181,21 @@ fn stock_vertices(model: &[props::PropVertex], at: &game::yard::YardCar) -> Vec<
         .collect()
 }
 
-fn ground_ao(bake: &LevelBake, buildings: &[Building], save: Option<&Value>) -> Texture {
+fn ground_ao(level: &level::Bake, buildings: &[Building], save: Option<&Value>) -> Texture {
+    let bake = &level.raw;
     let mut ao = level::Ao::new(bake.size, bake.frame_n as usize);
     ao.stamp_trees(&bake.tree_xf, TUNED.ao_tree_radius_scale);
     for foot in game::world::building_footprints(buildings) {
         ao.stamp_box(&foot, TUNED.ao_building_reach_m, TUNED.ao_building_ground);
     }
     if let Some(save) = save {
-        let level = level::Bake::new(bake.clone());
-        for pile in game::log_piles::piles(&level, save) {
+        for pile in game::log_piles::piles(level, save) {
             let ([width, _, length], [across, ..]) = (pile.size(), pile.columns);
             let foot = level::Footprint { centre: [pile.foot[0], pile.foot[2]], length_dir: [across[0], across[2]], half_length_width: [width / 2.0, length / 2.0] };
             ao.stamp_box(&foot, TUNED.ao_log_reach_m, TUNED.ao_log_ground);
         }
     }
     Texture::rgba8("ground ao", bake.frame_n, bake.frame_n, ao.rgba())
-}
-
-fn props_from(buildings: &[Building], json: &Result<Vec<u8>, String>, bake: &Result<Vec<u8>, String>) -> PropsSource {
-    let crowd = spectator_meshes(buildings);
-    let (Ok(json), Ok(bake)) = (json, bake) else {
-        return PropsSource { crowd, ..PropsSource::default() };
-    };
-    let (Ok(data), Ok(raw)) = (serde_json::from_slice::<Value>(&json), LevelBake::load(&bake)) else {
-        return PropsSource { crowd, ..PropsSource::default() };
-    };
-    PropsSource { crowd, ..build_props(&data, &level::Bake::new(raw)) }
 }
 
 fn spectator_meshes(buildings: &[Building]) -> Vec<Vec<props::PropVertex>> {
