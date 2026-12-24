@@ -1,4 +1,4 @@
-//! Audio output and `.ogg` decoding: the device callback that runs `synth::mix::Mixer` (cpal natively, AAudio on Android, an AudioWorklet on web; iOS is a stub for now), and the handle the game talks to it through.
+//! Audio output and `.ogg` decoding: what runs `synth::mix::Mixer` (`audio_device` natively and on Android, an AudioWorklet on web; iOS is a stub for now), and the handle the game talks to it through.
 
 use synth::mix::{ring, slot, Command, EngineFrame, Mixer, Sender, SlotWriter, Track, ENGINES};
 
@@ -18,8 +18,15 @@ impl AudioHandle {
     }
 }
 
-pub struct AudioOut {
-    _stream: Box<dyn std::any::Any>,
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+pub use crate::audio_device::AudioOut;
+
+#[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+pub struct AudioOut;
+
+#[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+impl AudioOut {
+    pub fn follow_default_device(&mut self, _now_ms: f64) {}
 }
 
 pub fn detached(rate: f64) -> (AudioHandle, Mixer) {
@@ -28,37 +35,15 @@ pub fn detached(rate: f64) -> (AudioHandle, Mixer) {
     (AudioHandle { commands: tx, slot: writer, rate }, Mixer::new(rate, rx, reader))
 }
 
-#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 pub fn open() -> Result<(AudioOut, AudioHandle), String> {
-    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-    let device = cpal::default_host().default_output_device().ok_or("no audio output device")?;
-    let config = device.default_output_config().map_err(|e| e.to_string())?;
-    if config.sample_format() != cpal::SampleFormat::F32 {
-        return Err(format!("unsupported sample format {:?}", config.sample_format()));
-    }
-    let channels = config.channels() as usize;
-    let (handle, mut mixer) = detached(config.sample_rate().0 as f64);
-    let mut block = [[0.0f32; 2]; 1024];
-    let stream = device
-        .build_output_stream(
-            &config.into(),
-            move |data: &mut [f32], _| {
-                for out in data.chunks_mut(block.len() * channels) {
-                    let n = out.len() / channels;
-                    mixer.render(&mut block[..n]);
-                    for (frame, s) in out.chunks_mut(channels).zip(&block) {
-                        for (c, v) in frame.iter_mut().enumerate() {
-                            *v = if channels == 1 { (s[0] + s[1]) * 0.5 } else if c < 2 { s[c] } else { 0.0 };
-                        }
-                    }
-                }
-            },
-            |e| eprintln!("audio stream error: {e}"),
-            None,
-        )
-        .map_err(|e| e.to_string())?;
-    stream.play().map_err(|e| e.to_string())?;
-    Ok((AudioOut { _stream: Box::new(stream) }, handle))
+    let mut handle = None;
+    let out = AudioOut::open(|rate| {
+        let (h, mixer) = detached(rate);
+        handle = Some(h);
+        mixer
+    })?;
+    Ok((out, handle.ok_or("the mixer was never made")?))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -87,7 +72,7 @@ pub fn open() -> Result<(AudioOut, AudioHandle), String> {
             cursors[1].store(write.wrapping_add(BLOCK as u32), Ordering::Release);
         }
     });
-    Ok((AudioOut { _stream: Box::new(()) }, handle))
+    Ok((AudioOut, handle))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -133,32 +118,6 @@ export function start_audio(memory, ring, cursors, frames) {
     extern "C" {
         pub fn start_audio(memory: JsValue, ring: u32, cursors: u32, frames: u32) -> f64;
     }
-}
-
-#[cfg(target_os = "android")]
-pub fn open() -> Result<(AudioOut, AudioHandle), String> {
-    use ndk::audio::{AudioCallbackResult, AudioDirection, AudioFormat, AudioPerformanceMode, AudioStreamBuilder};
-    const RATE: i32 = 48_000;
-    let (handle, mut mixer) = detached(RATE as f64);
-    let stream = AudioStreamBuilder::new()
-        .and_then(|b| {
-            b.direction(AudioDirection::Output)
-                .format(AudioFormat::PCM_Float)
-                .channel_count(2)
-                .sample_rate(RATE)
-                .performance_mode(AudioPerformanceMode::LowLatency)
-                .data_callback(Box::new(move |_, data, frames| {
-                    // SAFETY: AAudio hands over `frames` interleaved stereo f32 frames to fill.
-                    let out = unsafe { std::slice::from_raw_parts_mut(data as *mut [f32; 2], frames as usize) };
-                    mixer.render(out);
-                    AudioCallbackResult::Continue
-                }))
-                .error_callback(Box::new(|_, e| eprintln!("audio stream error: {e:?}")))
-                .open_stream()
-        })
-        .map_err(|e| format!("{e:?}"))?;
-    stream.request_start().map_err(|e| format!("{e:?}"))?;
-    Ok((AudioOut { _stream: Box::new(stream) }, handle))
 }
 
 #[cfg(target_os = "ios")]

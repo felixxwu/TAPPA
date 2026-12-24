@@ -7,7 +7,7 @@ the next 8-bar handoff, so it lands on the beat.
 `music_director.rs` `MusicDirector`, `buses.rs` the volume buses, `mod.rs` `Audio`),
 `crates/synth/src/mix.rs` (`Mixer`: music voices, `seam_start`), `crates/app/src/link.rs`
 (`Sound`: loads and decodes the files, feeds the game's commands to the audio thread),
-`crates/platform/src/audio.rs` (`decode_ogg`, the audio device).
+`crates/platform/src/audio.rs` (`decode_ogg`), `audio_device.rs` (the audio device).
 
 **Tests:** `crates/game/tests/audio.rs` (scheduling, context, stall recovery, volumes, track ids,
 title), `crates/synth/src/mix.rs` unit tests (playing from an offset, seams, fades).

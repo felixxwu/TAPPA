@@ -9,7 +9,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `open`: A worker thread runs the mixer into a ring in the shared wasm memory, and an AudioWorklet plays the ring; needs the page's `initThreadPool`.
 - `AHEAD`: How far the mixer renders ahead of the speaker: the delay on every sound, and the slack before a busy worker crackles.
 - `open`: Keeps draining commands while the browser holds the sound back (no click yet), so the ring never fills up.
-- `open`: AAudio plays a float stereo stream at 48 kHz (the system resamples if the device runs at another rate).
+
+## `crates/platform/src/audio_device.rs`
+
+- `AudioOut::follow_default_device`: Called every frame. cpal on Windows and AAudio end a stream for good when its device goes away, so any stream error drops the stream and opens the default device again. On macOS cpal's default output follows the system by itself.
+- `AudioOut::mixer`: Outlives the streams, so music, volumes and engine voices carry over. Only one stream exists at a time, so the callback's `try_lock` never has to wait for another one.
+- `play_unheard`: With no device, the main thread renders and throws away the time that passed: the command ring keeps emptying, music stays in time and old beeps don't pile up for the next device.
+- `Feed`: Fits the mixer's fixed rate to a new device's rate by linear interpolation. Music and engine voices are made for the first device's rate, so the mixer keeps it.
+- `Device` (Android): AAudio plays a float stereo stream at 48 kHz (the system resamples if the device runs at another rate).
 
 ## `crates/platform/src/clipboard.rs`
 

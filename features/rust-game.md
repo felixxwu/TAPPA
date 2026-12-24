@@ -229,7 +229,8 @@ first song at launch is a menu song.
 
 The audio thread side is `synth::mix` (`Slot` seqlock for the engine frame, `ring` SPSC
 command ring, `Mixer`) driven by `platform::audio` (`open` = cpal on desktop, AAudio
-on Android (`ndk`), none on iOS yet (`open` returns an error); `detached` for tests; `decode_ogg` = lewton, run on `Workers`). On web, `open`
+on Android (`ndk`), none on iOS yet (`open` returns an error); `detached` for tests; when the device goes away,
+`audio_device.rs` moves the same `Mixer` to the new default output; `decode_ogg` = lewton, run on `Workers`). On web, `open`
 runs the `Mixer` on a rayon worker that keeps a ring in shared wasm memory ahead of the
 speaker, and an AudioWorklet (`web::start_audio` in `audio.rs`) copies it to the output.
 See [engine-audio.md](engine-audio.md), [sfx.md](sfx.md), [music.md](music.md).

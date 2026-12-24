@@ -35,7 +35,7 @@ throttle, shift, fuel cut, boost and nitrous state.
   `Mixer::render` (the only thing the device callback calls) renders every voice with its
   own `Synth` at the frame's `volume_db` on the Engine bus and sums them, then beeps and
   music. The final output stage clamps each sample to ±1 and turns NaN into silence, so a bad bus level cannot reach the device (`a_nan_bus_level_never_reaches_the_device_as_nan`). Nothing in the mixer blocks or locks. A voice's pending cues are taken on every block, silent or not, so a blow-off raised while the engine is silent is dropped rather than firing when it comes back (`a_cue_raised_while_the_engine_is_silent_is_dropped_not_held`).
-- The mix rate is the output device's (`platform::audio::open`; `Synth::new` gets
+- The mix rate is that of the output device the game started on (`platform::audio::open`; a later device is resampled to; `Synth::new` gets
   `AudioHandle::rate`).
 
 **Tests:** `#[cfg(test)]` in `crates/synth/src/lib.rs` (firing phases, determinism, output

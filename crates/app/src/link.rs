@@ -128,7 +128,7 @@ pub fn attach_seat(game: &mut Game) {
 }
 
 pub struct Sound {
-    _out: AudioOut,
+    out: AudioOut,
     handle: AudioHandle,
     decoding: Vec<(u16, Job<Result<Track, String>>)>,
     mix: EngineMix,
@@ -136,8 +136,8 @@ pub struct Sound {
 
 impl Sound {
     pub fn open() -> Result<Sound, String> {
-        let (_out, handle) = platform::audio::open()?;
-        Ok(Sound { _out, handle, decoding: Vec::new(), mix: EngineMix::default() })
+        let (out, handle) = platform::audio::open()?;
+        Ok(Sound { out, handle, decoding: Vec::new(), mix: EngineMix::default() })
     }
 
     pub async fn load_music(&mut self, assets: &str) {
@@ -170,7 +170,9 @@ impl Sound {
                 false
             }
         });
-        let now_s = platform::now_ms() / 1000.0;
+        let now_ms = platform::now_ms();
+        self.out.follow_default_device(now_ms);
+        let now_s = now_ms / 1000.0;
         game.audio.update(now_s, ctx);
         let mut games: Vec<&mut Game> = std::iter::once(&mut *game).chain(seat_games.iter_mut().map(|g| &mut **g)).collect();
         let update = self.mix.frame(&mut games, seat_ids, ctx.menu_open, now_s);

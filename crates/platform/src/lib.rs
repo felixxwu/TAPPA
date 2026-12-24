@@ -1,6 +1,8 @@
 //! The only crate that knows native from web: a worker pool, async sleep and file loading behind one API.
 
 pub mod audio;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+mod audio_device;
 pub mod http;
 pub mod storage;
 
