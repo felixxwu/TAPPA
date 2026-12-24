@@ -39,6 +39,12 @@
 - `node tools/web_check.mjs play` (menus, start a stage, drive, take a photo, save on leaving) and `... replay` run the built web game
   (`tools/build_viewer_web.sh`) in headless Chromium on the real GPU. They fail on any page error and save
   screenshots to `build/web-check/`. However a check ends, its server and browser stop with it.
+- **Aborted requests.** `web_check.mjs` ends with a count of `net::ERR_ABORTED` requests, about 100 to 140 a run. They
+  are harmless: the local server (`tools/bench_collector.py`) sends `Cache-Control: no-store`, and for such a
+  file Chromium cancels the request as soon as the page has read its last byte. Every byte has arrived by then, so
+  `preload` keeps the file and nothing is fetched again. The deployed files are `immutable` (`cloudflare/_headers`): served
+  that way, the same build had no aborts, and the offline worker's requests for all the preload files came from the browser's cache.
+  A preload that really fails still shows on the loading screen and fails the check.
 - Browser-lab logic that is still JavaScript has node checks in `tools/tests/`
   (`node tools/tests/<name>.js`).
 - The car splat tools have Python checks there too (`python3 tools/tests/car_splat_<name>.py`; needs

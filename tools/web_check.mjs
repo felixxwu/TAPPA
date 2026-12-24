@@ -123,6 +123,7 @@ server.on('error', (e) => console.error(`[server] ${e.message}`));
 let result = { ok: false, detail: 'did not finish' };
 let exitCode = 1;
 let browser;
+let aborted = 0;
 try {
   const { chromium } = await loadPlaywright();
   for (let i = 0; ; i++) {
@@ -139,7 +140,10 @@ try {
     if ((m.type() === 'error' || /panicked at|worker error/.test(m.text())) && !NOT_THE_GAME.includes(at)) errors.push(`${m.text()} (${at})`);
   });
   page.on('worker', (w) => { console.error(`[worker] start ${w.url()}`); w.on('close', () => console.error('[worker] close')); });
-  page.on('requestfailed', (r) => console.error(`[reqfail] ${r.url()} ${r.failure()?.errorText}`));
+  page.on('requestfailed', (r) => {
+    if (r.failure()?.errorText === 'net::ERR_ABORTED') aborted++;
+    else console.error(`[reqfail] ${r.url()} ${r.failure()?.errorText}`);
+  });
   page.on('response', (r) => { if (r.status() >= 400) { console.error(`[http ${r.status()}] ${r.url()}`); if (!NOT_THE_GAME.includes(new URL(r.url()).pathname)) errors.push(`${r.status()} ${r.url()}`); } });
   const asked = new Set();
   const inFlight = new Set();
@@ -171,5 +175,6 @@ try {
   await browser?.close().catch(() => {});
   server.kill();
 }
+if (aborted) console.error(`[aborted] ${aborted} requests: expected here, players never see them (features/testing.md, "Aborted requests")`);
 console.log(JSON.stringify(result));
 process.exit(exitCode);
