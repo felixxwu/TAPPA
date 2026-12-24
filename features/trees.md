@@ -59,7 +59,9 @@ on through where it stood. Hit one slowly and it stays a solid obstacle.
   the pose is the standing basis turned about `topple_axis(dir)` (horizontal, across the travel)
   by `fall_angle(elapsed, duration)`, easing to `FLAT_ANGLE` (just past a right angle). The viewer
   draws a fallen tree from `Felled::pose` and rebuilds its tree list when `Felled::rev` moves.
-- **Persistence.** Transient: felled trees stand again when the level reloads. A saved F9 state
+- **Persistence.** Every start of a stage, a retry and a restart included, stands all felled trees up
+  again (`Game::course_afresh` → `Felled::stand_all` and `Trees::stand_all`), so a crash never leaves
+  a shortcut open for the next try. In free roam they stay down until a stage starts. A saved F9 state
   carries them (`viewer.rs` writes `Felled::poses`, `app/src/state.rs` calls `Felled::restore`).
 
 Felling a tree spoils any near-miss stunt under way ([loot.md](loot.md)).

@@ -876,7 +876,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `trace_tick`: The state as the previous tick left it, diffed and tagged with this tick; tick 0 only sets the baseline.
 - `run_script`: `trace::act` for every scripted step due this tick, after the event diff.
 - `step_snow`: Snow under the car (`tick_snow`), only on a level.
-- `crowds_afresh`: Everyone near the car stands in their place again, for a stage starting or starting over.
+- `course_afresh`: Felled trees and everyone near the car stand in their place again, for a stage starting or starting over.
 - `step_spectators`: The roadside crowds: refresh by distance, steer, knock and ragdoll. Runs before the car, so it sees last tick's pose.
 - `step_car`: The car's own tick (`Car::tick`): input, bushes, the physics step, then `after_car`.
 - `step_car`: On the line the handbrake is held, which declutches, so the throttle only revs the engine. Past the finish line, and behind any menu, the driver stands on the brakes and the handbrake (just the handbrake once stopped, so the brake pedal doesn't select reverse).
@@ -936,6 +936,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `rev`: Changes whenever any felled tree's pose does, so a renderer knows when to redraw them.
 - `knock_down`: Starts a tree's fall from its standing pose; a tree already down is left alone. Returns whether it was newly felled.
 - `restore`: Replaces every felled tree with these, already at rest.
+- `stand_all`: No tree is down any more.
 - `SNOW_TREES`: Each tree species and its snowy version, by sheet name. The snow weather draws every tree as its snowy version, and any other weather draws a snowy tree placed in the level as its plain one; the level's own trees never change.
 - `SNOW_ONLY`: Snowy species with no plain version of their own, and the plain one they are drawn as.
 - `snow_kind`: Tree kind `kind` (a sheet path such as `levels/trees/birch.png`) as drawn with the snow weather on or off: the same path with the species swapped, or `kind` itself when it has no other version.

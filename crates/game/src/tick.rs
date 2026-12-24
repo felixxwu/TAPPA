@@ -136,7 +136,11 @@ impl Game {
         }
     }
 
-    pub(crate) fn crowds_afresh(&mut self) {
+    pub(crate) fn course_afresh(&mut self) {
+        self.felled.stand_all();
+        if let Some(trees) = self.trees.as_mut() {
+            trees.stand_all(&mut self.world);
+        }
         let (Some(s), Some(streamer)) = (self.spectators.as_mut(), self.streamer.as_ref()) else { return };
         let pose = crate::spectators::CarPose::of(&self.car, self.half_length, self.half_width);
         s.restart(&pose, &self.config, &streamer.terrain.bake, &mut self.world);

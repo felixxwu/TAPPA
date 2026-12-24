@@ -611,3 +611,30 @@ fn people_knocked_down_near_the_start_stand_again_when_the_stage_is_restarted() 
     assert_eq!(fallen(&game), 0);
     assert!(!standing(&game).is_empty(), "the crowd is there at once, not half a second later");
 }
+
+#[test]
+fn a_tree_felled_on_a_stage_stands_again_when_the_stage_is_restarted() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    game.run_key("go");
+    game.run_key("go");
+    for _ in 0..300 {
+        game.tick(&TickInput::default());
+    }
+    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Driving);
+    let at = game.car.vehicle.transform.origin;
+    let near = |g: &Game| g.trees.as_ref().unwrap().standing_near(at.x, at.z, 150.0);
+    let standing = near(&game);
+    let id = standing.first().expect("trees line the start").0;
+    game.trees.as_mut().unwrap().fell(&mut game.world, id);
+    game.car.felled_trees.push(id);
+    game.tick(&TickInput::default());
+    assert!(game.felled.is_fallen(id) && near(&game).len() == standing.len() - 1);
+    game.run_key(game::world_systems::run::game::RESTART_STAGE);
+    assert!(!game.felled.is_fallen(id), "drawn standing");
+    assert_eq!(near(&game), standing, "and solid");
+}

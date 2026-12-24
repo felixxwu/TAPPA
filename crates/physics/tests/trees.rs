@@ -70,3 +70,17 @@ fn trees_near_a_spot_are_the_standing_ones_with_hitboxes_in_reach() {
     trees.fell(&mut gw, 0);
     assert!(trees.standing_near(-9.0, 0.0, 2.0).is_empty());
 }
+
+#[test]
+fn trees_stood_up_again_get_their_hitboxes_back() {
+    let (mut gw, mut trees) = (GameWorld::new(), row());
+    trees.update(&mut gw, 0.0, 0.0);
+    trees.fell(&mut gw, 0);
+    trees.stand_all(&mut gw);
+    trees.update(&mut gw, 0.0, 0.0);
+    gw.world.step(1.0 / 60.0);
+    let body = blocked(&gw, -10.0).expect("the felled tree blocks the way again");
+    assert_eq!(blocked(&gw, 0.0), Some(body), "still one body per tile");
+    assert_eq!(trees.hit(body, 0).unwrap().0, 0);
+    assert_eq!(trees.standing_near(-10.0, 0.0, 1.0), vec![(0, 0.0)]);
+}

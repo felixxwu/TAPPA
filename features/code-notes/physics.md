@@ -181,6 +181,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `hit`: The tree a contact with static body `body`'s box number `sub` touched, and its size factor (1 at `full_height` and above).
 - `standing_near`: Every standing tree with a hitbox within `reach` of a spot, and how far its trunk is.
 - `fell`: Takes the tree's box out of its tile's body.
+- `stand_all`: Forgets every felled tree and drops the tiles they stood in; the next `update` builds those near the car whole again.
 - `Fences`: The level's stock fences and hedges as one static compound per 250 m chunk, built near the car.
 - `new`: `height` is the ground height; `road` gives (metres to the nearest road, its half width) there.
 - `chunk`: The boxes of chunk `key`.

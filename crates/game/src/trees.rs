@@ -81,6 +81,10 @@ impl Felled {
         self.rev += 1;
     }
 
+    pub fn stand_all(&mut self) {
+        self.restore(Vec::new());
+    }
+
     pub fn pose(&self, id: u32) -> Option<&Transform3D> {
         self.pose.get(&id)
     }

@@ -172,6 +172,17 @@ impl Trees {
         let shape = self.shape(&ids);
         gw.world.set_body_shape(body, &shape);
     }
+
+    pub fn stand_all(&mut self, gw: &mut GameWorld) {
+        let mut fallen: Vec<u32> = std::mem::take(&mut self.fallen).into_iter().collect();
+        fallen.sort_unstable();
+        for idx in fallen {
+            let tile = self.tile_first.partition_point(|&first| first as u32 <= idx) - 1;
+            if let Some(t) = self.tiles.remove(&tile) {
+                gw.remove(t.body);
+            }
+        }
+    }
 }
 
 const CHUNK_M: f32 = 250.0;
