@@ -1,6 +1,6 @@
 //! Ground-cover placement and tuft meshes (`placements`, `build_tuft`, `build_far_bush`): where every tuft stands and what one looks like.
 
-use crate::cover::{self, is_bush, tufts_in_cell};
+use crate::cover::{self, is_bush};
 use gdcompat::{Color, Rng, Vec3};
 use serde_json::Value;
 
@@ -39,79 +39,24 @@ pub fn bush_foot(recipe: &Value, height: &dyn Fn(f64, f64) -> f64, tuft: &cover:
     sunk_height(height, tuft.x, tuft.z, num(recipe, "bushRadius") * tuft.scale, num(recipe, "bushHeight") * BUSH_SINK_LIMIT * tuft.scale)
 }
 
-pub fn placements(
-    cov: &[u8],
-    grid: i64,
-    kinds: &Value,
-    centre: [f32; 2],
-    reach: f64,
-    height: &dyn Fn(f64, f64) -> f64,
-    far_reach: f64,
-    tile: Option<([f32; 2], [f32; 2])>,
-) -> Placed {
-    let ext = reach.max(far_reach);
-    let half = grid as f64 / 2.0;
-    let (cx, cz) = (centre[0] as f64, centre[1] as f64);
-    let mut c0 = ((cx + half - ext).floor() as i64).max(0);
-    let mut c1 = ((cx + half + ext).ceil() as i64).min(grid - 1);
-    let mut r0 = ((cz + half - ext).floor() as i64).max(0);
-    let mut r1 = ((cz + half + ext).ceil() as i64).min(grid - 1);
-    let boxed = tile.filter(|(p, e)| e[0] > p[0] && e[1] > p[1]);
-    if let Some((p, e)) = boxed {
-        c0 = ((p[0] as f64 + half).floor() as i64).max(0);
-        c1 = ((e[0] as f64 + half).ceil() as i64 - 1).min(grid - 1);
-        r0 = ((p[1] as f64 + half).floor() as i64).max(0);
-        r1 = ((e[1] as f64 + half).ceil() as i64 - 1).min(grid - 1);
-    }
-    let mut lists: Layers = Vec::new();
-    let mut far_lists: Layers = Vec::new();
-    for rr in r0..=r1 {
-        for cc in c0..=c1 {
-            let id = cov.get((rr * grid + cc) as usize).copied().unwrap_or(0) as i64;
-            let Some(layers) = (id != 0).then(|| kinds.get(id.to_string())).flatten().and_then(|v| v.as_array()) else { continue };
-            let (wx, wz) = (cc as f64 - half, rr as f64 - half);
-            let cell_d = if boxed.is_some() {
-                0.0
-            } else {
-                let (dx, dz) = ((wx + 0.5) as f32 - centre[0], (wz + 0.5) as f32 - centre[1]);
-                (dx * dx + dz * dz).sqrt() as f64
-            };
-            if cell_d > ext {
-                continue;
-            }
-            for (li, layer) in layers.iter().enumerate() {
-                let tufts = tufts_in_cell(grid, [cc, rr], id, li, layer[1].as_f64().unwrap_or(0.0));
-                if tufts.len() == 0 {
-                    continue;
-                }
-                let key = format!("{id}:{li}");
-                let bush = is_bush(&layer[0]);
-                let near = cell_d <= reach;
-                let far = far_reach > 0.0 && cell_d <= far_reach && bush;
-                if !near && !far {
-                    continue;
-                }
-                slot(&mut lists, &key);
-                if far {
-                    slot(&mut far_lists, &key);
-                }
-                for tuft in tufts {
-                    let y = if bush { bush_foot(&layer[0], height, &tuft) } else { height(tuft.x, tuft.z) };
-                    let cover::Tuft { x, z, yaw, scale: sc } = tuft;
-                    let (cy, sy) = (yaw.cos() * sc, yaw.sin() * sc);
-                    let t = [cy, 0.0, sy, x, 0.0, sc, 0.0, y, -sy, 0.0, cy, z].map(|v| v as f32);
-                    if near {
-                        slot(&mut lists, &key).extend(t);
-                    }
-                    if far {
-                        slot(&mut far_lists, &key).extend(t);
-                    }
-                }
-            }
+pub fn placements(cov: &[u8], grid: i64, kinds: &Value, tile: [i64; 2], height: &dyn Fn(f64, f64) -> f64) -> Placed {
+    let mut placed = Placed::default();
+    for patch in cover::tile_patches(cov, grid, kinds, tile) {
+        let bush = is_bush(patch.recipe);
+        let mut rows = Vec::with_capacity(patch.tufts.len() * 12);
+        for tuft in patch.tufts {
+            let y = if bush { bush_foot(patch.recipe, height, &tuft) } else { height(tuft.x, tuft.z) };
+            let cover::Tuft { x, z, yaw, scale: sc } = tuft;
+            let (cy, sy) = (yaw.cos() * sc, yaw.sin() * sc);
+            rows.extend([cy, 0.0, sy, x, 0.0, sc, 0.0, y, -sy, 0.0, cy, z].map(|v| v as f32));
         }
+        let key = format!("{}:{}", patch.id, patch.layer);
+        if bush {
+            slot(&mut placed.far, &key).extend(&rows);
+        }
+        slot(&mut placed.near, &key).extend(rows);
     }
-    lists.retain(|(_, b)| !b.is_empty());
-    Placed { near: lists, far: far_lists }
+    placed
 }
 
 #[derive(Debug, Default)]
@@ -348,7 +293,7 @@ mod sink_tests {
     #[test]
     fn a_bush_on_a_steep_bank_keeps_two_thirds_of_its_height_above_ground() {
         let kinds = serde_json::json!({"1": [[{"shape": "bush", "bushRadius": 0.8, "bushHeight": 0.6}, 1.0]]});
-        let placed = placements(&[1u8; 64], 8, &kinds, [0.0, 0.0], 3.0, &|x, _| x * 2.0, 0.0, None);
+        let placed = placements(&[1u8; 64], 8, &kinds, [0, 0], &|x, _| x * 2.0);
         assert!(!placed.near[0].1.is_empty());
         for t in placed.near[0].1.chunks_exact(12) {
             let (x, y, scale) = (t[3], t[7], t[5]);
@@ -359,7 +304,7 @@ mod sink_tests {
     #[test]
     fn every_bush_sinks_into_a_slope_and_grass_stands_on_it() {
         let kinds = serde_json::json!({"1": [[{"shape": "blades"}, 1.0], [{"shape": "bush", "bushRadius": 0.8, "bushHeight": 1.5}, 1.0], [{"shape": "bush", "leafy": true, "bushRadius": 0.8, "bushHeight": 1.5}, 1.0]]});
-        let placed = placements(&[1u8; 64], 8, &kinds, [0.0, 0.0], 3.0, &|x, _| x * 0.5, 3.0, None);
+        let placed = placements(&[1u8; 64], 8, &kinds, [0, 0], &|x, _| x * 0.5);
         let checked = |layers: &super::Layers, key: &str, radius: f32| {
             let tufts = &layers.iter().find(|(k, _)| k == key).unwrap().1;
             assert!(!tufts.is_empty());

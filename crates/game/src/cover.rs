@@ -1,8 +1,8 @@
 //! Ground cover (grass, bushes) the game keeps built around the car, streamed by tile; the app draws from these tufts.
 use std::collections::BTreeMap;
+use terrain::cover::COVER_TILE as TILE;
 use terrain::placement::placements;
 
-pub const TILE: f64 = 32.0;
 const DIAG: f64 = TILE * 0.71;
 const CORE_RING: i64 = 1;
 const EXTRA_TILES_PER_TICK: usize = 2;
@@ -47,8 +47,7 @@ impl Cover {
                 }
                 extra += 1;
             }
-            let end = [((t[0] + 1) as f64 * TILE) as f32, ((t[1] + 1) as f64 * TILE) as f32];
-            let placed = placements(cov, grid, kinds, [0.0, 0.0], 1.0, height, 1.0, Some(([(t[0] as f64 * TILE) as f32, (t[1] as f64 * TILE) as f32], end)));
+            let placed = placements(cov, grid, kinds, t, height);
             let near = placed.near.into_iter().map(|(key, data)| Layer { key, far: false, data });
             let far = placed.far.into_iter().map(|(key, data)| Layer { key, far: true, data });
             self.tiles.insert(t, near.chain(far).collect());
