@@ -12,6 +12,7 @@ pub struct Config {
     pub eye_back_m: f32,
     pub pitch_down_deg: f32,
     pub fov_deg: f32,
+    pub away: f32,
 }
 
 impl Config {
@@ -25,6 +26,7 @@ impl Config {
             eye_back_m: f("mirror_eye_back_m"),
             pitch_down_deg: f("mirror_pitch_down_deg"),
             fov_deg: f("mirror_fov_deg"),
+            away: 0.0,
         }
     }
 
@@ -156,10 +158,10 @@ impl Pass {
         self.target.as_ref().map(|t| (&t.color_view, &t.depth_view))
     }
 
-    pub fn composite(&self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, target_size: [u32; 2]) {
+    pub fn composite(&self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, target_size: [u32; 2], away: f32) {
         let Some(bind_group) = &self.bind_group else { return };
         let r = self.rect;
-        let q = Quad { rect: [r[0] as f32, r[1] as f32, r[2] as f32, r[3] as f32], canvas: [target_size[0].max(1) as f32, target_size[1].max(1) as f32, 0.0, 0.0] };
+        let q = Quad { rect: [r[0] as f32, r[1] as f32 - away * (r[1] + r[3]) as f32, r[2] as f32, r[3] as f32], canvas: [target_size[0].max(1) as f32, target_size[1].max(1) as f32, 0.0, 0.0] };
         queue.write_buffer(&self.uniform, 0, cast_slice(&[q]));
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("mirror inset"),

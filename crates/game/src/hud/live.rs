@@ -380,17 +380,20 @@ impl LiveHud {
         if self.page.open { 0.0 } else { paint_top_labels(screen, self.mirror, &top_items(game), font, out) }
     }
 
+    pub fn paint_countdown(&self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
+        if let Some(n) = game.run_countdown().filter(|_| !self.page.open) {
+            let (text, size) = (n.max(1).to_string(), theme::BODY * COUNTDOWN_SCALE);
+            let (w, h) = (font.width(&text, size), font.height(size));
+            out.shadowed_text(font, &text, ((screen[0] - w) * 0.5).round(), ((screen[1] - h) * 0.4).round(), size, theme::GOLD);
+        }
+    }
+
     pub fn paint(&mut self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
         if self.page.open {
             self.paint_map(car_of(game), screen, font, out);
             return;
         }
         let run = game.run_hud();
-        if let Some(n) = game.run_countdown().filter(|_| run.is_none()) {
-            let (text, size) = (n.max(1).to_string(), theme::BODY * COUNTDOWN_SCALE);
-            let (w, h) = (font.width(&text, size), font.height(size));
-            out.shadowed_text(font, &text, ((screen[0] - w) * 0.5).round(), ((screen[1] - h) * 0.4).round(), size, theme::GOLD);
-        }
         self.paint_minimap_image(game, screen);
         chrome::paint_minimap_lifted(screen, self.lift, out);
         if let Some((_, left, _)) = run {

@@ -79,7 +79,7 @@ pub fn paint(m: &Ready, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawLi
 }
 
 pub const LEAVE_S: f32 = 0.5;
-const PATTERN_PERIOD: f32 = 4.0;
+pub(crate) const PATTERN_PERIOD: f32 = 4.0;
 
 pub struct Leaving {
     quads: Vec<Quad>,

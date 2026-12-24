@@ -148,6 +148,7 @@ pub(crate) fn prepare_scene(gpu: &Gpu, shell: &mut Shell, world: &mut World, pla
     let game = &play.game;
     shell.prepare(gpu, Some(game), world.size, dt_s, seconds);
     world.alpha = play.alpha as f32;
+    world.mirror_away = shell.mirror_away();
     world.set_beam(shell.beam());
     world.set_arrow(shell.arrow_rows(game));
     shell.sync_signs(game, world);

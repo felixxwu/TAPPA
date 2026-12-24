@@ -280,21 +280,26 @@ fn the_rear_mirror_draws_a_second_view_and_insets_it_top_centre() {
     car.visible = true;
     let main = camera(Vec3::new(0.0, 0.0, -6.0), Vec3::new(0.0, 0.0, -100.0), r.batch_count());
     let rear = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
-    let mirror = render::mirror::Config { width_frac: 0.5, aspect: 2.0, top_frac: 0.0, eye_height_m: 1.9, eye_back_m: 0.4, pitch_down_deg: 4.0, fov_deg: 32.0 };
-    let shot = |r: &mut Renderer, mirror_cam: Option<Camera>| {
-        r.set_mirror(mirror_cam, mirror);
+    let mirror = render::mirror::Config { width_frac: 0.5, aspect: 2.0, top_frac: 0.0, eye_height_m: 1.9, eye_back_m: 0.4, pitch_down_deg: 4.0, fov_deg: 32.0, away: 0.0 };
+    let shot = |r: &mut Renderer, mirror_cam: Option<Camera>, away: f32| {
+        r.set_mirror(mirror_cam, render::mirror::Config { away, ..mirror });
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         r.frame(&main, &[], &mut enc);
         gpu.queue.submit([enc.finish()]);
         pollster::block_on(r.read_color())
     };
-    let px = shot(&mut r, Some(rear));
+    let px = shot(&mut r, Some(rear), 0.0);
     let at = |px: &[u8], x: usize, y: usize| px[(y * 64 + x) * 4..][..3].to_vec();
     let inside = at(&px, 32, 8);
     assert!(inside.iter().any(|&c| c > 5), "mirror inset empty: {inside:?}");
     assert!(at(&px, 32, 40).iter().all(|&c| c == 0), "mirror leaked outside its inset");
     assert!(at(&px, 8, 8).iter().all(|&c| c == 0), "mirror leaked outside its inset");
-    let hidden = shot(&mut r, None);
+    let half = shot(&mut r, Some(rear), 0.5);
+    assert!(at(&half, 32, 12).iter().all(|&c| c == 0), "half away, its lower half is empty");
+    assert_ne!(half, px);
+    let away = shot(&mut r, Some(rear), 1.0);
+    assert!((0..64).all(|x| (0..64).all(|y| at(&away, x, y).iter().all(|&c| c == 0))), "fully away it is off the top");
+    let hidden = shot(&mut r, None, 0.0);
     assert!(at(&hidden, 32, 8).iter().all(|&c| c == 0), "mirror still drawn when hidden");
 }
 
@@ -307,7 +312,7 @@ fn the_mirror_drops_detail_too_small_for_its_own_height() {
         let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets, Config { width: 64, height: 64, max_instances: 64, gl, ..Default::default() }).unwrap();
         r.set_places(vec![(0, [0.0; 3], 0.0)]);
         let cam = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
-        r.set_mirror(Some(cam), render::mirror::Config { width_frac: 0.5, aspect: 2.0, top_frac: 0.0, eye_height_m: 0.0, eye_back_m: 0.0, pitch_down_deg: 0.0, fov_deg: 32.0 });
+        r.set_mirror(Some(cam), render::mirror::Config { width_frac: 0.5, aspect: 2.0, top_frac: 0.0, eye_height_m: 0.0, eye_back_m: 0.0, pitch_down_deg: 0.0, fov_deg: 32.0, away: 0.0 });
         let one = Instance { rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], mesh_id: r.batches.mesh_id(0), draw_distance: 100.0, lod_range: 0.0, custom: 0.0 };
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         r.frame(&cam, &[InstanceChange::Set(0, one)][..place as usize], &mut enc);

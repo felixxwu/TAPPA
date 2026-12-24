@@ -50,6 +50,13 @@ impl Shell {
             let r = game::hud::live::mirror_rect(self.screen, &game.config, self.frame_stretch);
             ui::Rect::new(r[0] - self.inset[0][0], r[1] - self.inset[0][1], r[2], r[3])
         });
+        let ready_gone = self.leaving.is_none();
+        if ready_gone && !self.menus.is_open() {
+            self.arrivals.controls.step(dt);
+            if mirror.is_some() {
+                self.arrivals.mirror.step(dt);
+            }
+        }
         if self.live.is_none() {
             self.live = LiveHud::new(game);
         }
@@ -59,19 +66,28 @@ impl Shell {
             live.mirror = mirror;
             live.update(game, dt);
             if !self.menus.is_open() {
+                let from = self.list.quads.len();
                 top_bottom = live.paint_top(game, screen, &self.font, &mut self.list);
+                if ready_gone && self.list.quads.len() > from {
+                    self.arrivals.labels.step(dt);
+                }
+                self.arrivals.labels.from_top(&mut self.list.quads[from..], self.inset[0][1]);
+                live.paint_countdown(game, screen, &self.font, &mut self.list);
             }
         }
         self.banner.paint(screen, top_bottom, &self.font, &mut self.list);
+        let low_from = self.list.quads.len();
         if !covered {
             self.hud.paint_dial(r, &self.font, seconds, &mut self.list);
         }
+        self.arrivals.controls.from_bottom(&mut self.list.quads[low_from..], screen[1], self.inset[1][1]);
         let (pan, zoom) = (self.map_touch.pan_dir(), self.map_touch.zoom_dir());
         let Some(live) = &mut self.live else { return };
         let map_open = live.page.open;
         if !self.menus.is_open() {
             live.map_tick(pan, zoom, dt, screen);
         }
+        let buttons_from = self.list.quads.len();
         if !game.systems.wrecked {
             if !self.menus.is_open() && !map_open {
                 chrome::paint_pause_button(screen, &mut self.list);
@@ -80,6 +96,8 @@ impl Shell {
                 chrome::paint_fullscreen_button(chrome::fullscreen_button(screen), &mut self.list);
             }
         }
+        self.arrivals.controls.from_top(&mut self.list.quads[buttons_from..], self.inset[0][1]);
+        let low_from = self.list.quads.len();
         if !self.menus.is_open() {
             live.paint(game, screen, &self.font, &mut self.list);
             if map_open && self.menus.model.can_fullscreen {
@@ -88,6 +106,9 @@ impl Shell {
         }
         if !covered {
             self.touch.paint(&self.font, &mut self.list);
+        }
+        if !map_open {
+            self.arrivals.controls.from_bottom(&mut self.list.quads[low_from..], screen[1], self.inset[1][1]);
         }
     }
 

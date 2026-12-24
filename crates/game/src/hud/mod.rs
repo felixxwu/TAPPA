@@ -1,5 +1,6 @@
 //! The in-run screens' logic: gauges, minimap, banner and sat-nav arrow, as plain data and quad lists.
 
+pub mod arrival;
 pub mod banner;
 pub mod chrome;
 pub mod dial;

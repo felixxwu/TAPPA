@@ -352,7 +352,7 @@ impl Renderer {
             pass.dispatch_workgroups(1, 1, 1);
         }
         self.mirror_pass.prepare(&self.device, [0, 0, 1, 1]);
-        self.mirror_pass.composite(&self.queue, &mut enc, &self.color_view, [1, 1]);
+        self.mirror_pass.composite(&self.queue, &mut enc, &self.color_view, [1, 1], 0.0);
         self.queue.submit([enc.finish()]);
         if !self.gl {
             self.warm(|pass| {
@@ -862,7 +862,7 @@ impl Renderer {
             post.run(enc, &self.color_view);
         }
         if self.mirror_drawn {
-            self.mirror_pass.composite(&self.queue, enc, &self.color_view, [self.color.width(), self.color.height()]);
+            self.mirror_pass.composite(&self.queue, enc, &self.color_view, [self.color.width(), self.color.height()], self.mirror_cfg.away);
         }
         if self.stats_on {
             self.stats_camera = Some(self.with_info(camera, self.color.height()));

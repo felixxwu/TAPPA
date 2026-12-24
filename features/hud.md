@@ -131,3 +131,12 @@ Every number the player reads that can reach four digits goes through `crates/ui
 results count-up), the upgrade change lines (hp, kg, downforce), the car picker's cards and the upgrade confirmation
 table (hp, kg, health), engine-swap torque, the debug rpm and the cloud profile's minutes all use it.
 Don't write `format!("£{n}")` or `{n:+}` for a player-facing number.
+
+## Stage start
+
+Once the ready screen has slid away, the driving screen slides in from its edges (`hud/arrival.rs` `Arrival`, held by `Shell::arrivals`):
+minimap, dial and touch controls from the bottom, corner buttons and top labels from the top. Each group starts when it first has something to
+show, so the mirror comes in after the camera's flight and the gap when the countdown ends. The mirror is drawn by the renderer, which
+gets its offset as `render::mirror::Config::away`. The countdown number and the damage flash don't move. Unpausing doesn't replay it.
+Tests: `the_driving_screen_waits_off_its_edges_for_the_ready_screen_then_slides_in` (`crates/app/src/shell.rs`), `hud/arrival.rs`,
+`crates/render/tests/renderer.rs`.
