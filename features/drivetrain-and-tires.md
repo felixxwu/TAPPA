@@ -178,9 +178,11 @@ not stay on through a jump. Below `abs_min_speed` (so ABS doesn't fight the park
 
 `abs_release_scale(group)` turns a latched wheel into a brake torque multiplier of
 `1 - abs_release_ratio` for its group (rear, front or all). It only scales the **foot** brake; the
-handbrake is always added unscaled, since its lock-up is the point. Granularity follows the spin
-state: RWD fronts per wheel; the FWD/AWD front spool and the rear per axle; AWD without handbrake as
-one locked driveline (`AbsGroup::All`); AWD with handbrake per axle.
+handbrake is always added unscaled, since its lock-up is the point. An undriven axle releases per
+wheel, a driven axle as a pair (even with an open diff). AWD releases each axle on its own, so a front
+wheel sliding on grass doesn't take the rear brakes off too; only a solid centre diff
+(`diff_lock_center` 1, handbrake up) makes both axles release together (`AbsGroup::All`), as they then
+share one speed.
 
 ## Gearing, top speed and resistance
 

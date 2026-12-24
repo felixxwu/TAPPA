@@ -603,7 +603,8 @@ impl Drivetrain {
     }
 
     fn abs_release_scales(&self, centre_coupled: bool) -> (f64, f64) {
-        if centre_coupled {
+        let axles_turn_as_one = centre_coupled && self.cfg.diff_lock_center >= 1.0;
+        if axles_turn_as_one {
             let all = self.abs_release_scale(AbsGroup::All);
             (all, all)
         } else {
@@ -977,14 +978,18 @@ mod abs_tests {
         assert_eq!(d.abs_light(), Some(false));
     }
 
-    #[test]
-    fn an_awd_car_without_handbrake_releases_both_axles_when_one_latches() {
-        let cfg = DrivetrainConfig { abs_enabled: true, abs_release_ratio: 0.4, wheel_radius: 0.3, axle_inertia: 1.3, ..Default::default() };
+    fn awd_with_a_front_wheel_latched(centre_lock: f64) -> Drivetrain {
+        let cfg = DrivetrainConfig { abs_enabled: true, abs_release_ratio: 0.4, diff_lock_center: centre_lock, wheel_radius: 0.3, axle_inertia: 1.3, ..Default::default() };
         let specs = vec![wheel("fl", false), wheel("fr", false), wheel("rl", true), wheel("rr", true)];
         let mut d = Drivetrain::new(cfg, EngineConfig::default(), DriveMode::Awd, specs);
         d.live = vec![0, 1, 2, 3];
         d.contacts[0].abs_active = true;
+        d
+    }
 
+    #[test]
+    fn a_solidly_locked_awd_car_releases_both_axles_when_one_latches() {
+        let d = awd_with_a_front_wheel_latched(1.0);
         let (rear, front) = d.abs_release_scales(true);
         assert_eq!(rear, front, "one locked driveline releases both axles together");
         assert!(rear < 1.0);
@@ -992,5 +997,14 @@ mod abs_tests {
         let (rear_with_handbrake, front_with_handbrake) = d.abs_release_scales(false);
         assert_eq!(rear_with_handbrake, 1.0, "with the handbrake on, the rear axle keeps its own brake");
         assert!(front_with_handbrake < 1.0);
+    }
+
+    #[test]
+    fn an_awd_car_whose_axles_can_turn_apart_keeps_braking_with_the_axle_that_still_grips() {
+        for centre_lock in [0.0, 0.5] {
+            let (rear, front) = awd_with_a_front_wheel_latched(centre_lock).abs_release_scales(true);
+            assert_eq!(rear, 1.0, "centre lock {centre_lock}");
+            assert!(front < 1.0, "centre lock {centre_lock}");
+        }
     }
 }
