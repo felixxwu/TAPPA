@@ -117,6 +117,14 @@ mod tests {
     }
 
     #[test]
+    fn the_firestore_rules_accept_every_code_the_game_makes() {
+        let (first, last) = (ALPHABET[0], ALPHABET[ALPHABET.len() - 1]);
+        assert!(ALPHABET.iter().copied().eq(first..=last));
+        let wanted = format!("code.matches('^[{}-{}]{{{}}}$')", first as char, last as char, new_code(0).len());
+        assert!(include_str!("../../../firestore.rules").contains(&wanted), "firestore.rules must have {wanted}");
+    }
+
+    #[test]
     fn expiry_is_a_utc_timestamp() {
         assert_eq!(timestamp(86_400.0 + 3661.0)["timestampValue"], "1970-01-02T01:01:01Z");
     }
