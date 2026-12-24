@@ -73,7 +73,7 @@ pub enum Kind {
     Label { text: String, mult: u32, wrap: bool, center: bool },
     Button { text: String, disabled: bool, mult: u32 },
     Slider { value: f32, min: f32, max: f32, step: f32, editable: bool },
-    TextField { text: String },
+    TextField { text: String, hint: &'static str },
     Layer,
     Icon { name: String },
     CarPreview { id: String },
@@ -271,7 +271,7 @@ impl Tree {
 
     pub fn set_text(&mut self, id: NodeId, new: &str) {
         match &mut self.m(id).kind {
-            Kind::Label { text, .. } | Kind::Button { text, .. } | Kind::TextField { text } => *text = new.to_string(),
+            Kind::Label { text, .. } | Kind::Button { text, .. } | Kind::TextField { text, .. } => *text = new.to_string(),
             _ => {}
         }
     }

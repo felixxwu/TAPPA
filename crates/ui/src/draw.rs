@@ -429,10 +429,11 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
         Kind::Slider { value, min, max, .. } => {
             out.slider(r, *value, *min, *max, tree.focus == Some(root));
         }
-        Kind::TextField { text } => {
+        Kind::TextField { text, hint } => {
             out.style_box(r, &n.style.unwrap_or(theme::default_button_box(tree.focus == Some(root), false)));
             let m = theme::btn_box(theme::BLACK, false).margin;
-            out.shadowed_text(font, text, r.x + m[0], font.centred_y(r, 1), 1, n.color);
+            let (shown, color) = if text.is_empty() { (theme::caps(hint), theme::MUTED) } else { (text.clone(), n.color) };
+            out.shadowed_text(font, &shown, r.x + m[0], font.centred_y(r, 1), 1, color);
         }
         Kind::Icon { name } => out.icon(font, name, r, n.color),
         Kind::CarPreview { id } => out.car_preview(font, id, r, n.color),

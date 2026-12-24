@@ -320,8 +320,8 @@ fn bindings(r: &mut Rows, m: &SettingsModel) {
     r.row(Entry::new("reset_bindings", "Reset to defaults"));
 }
 
-fn field(r: &mut Rows, key: &str, text: &str) {
-    let f = r.tree.add(Some(r.list), Kind::TextField { text: text.to_string() });
+fn field(r: &mut Rows, key: &str, text: &str, hint: &'static str) {
+    let f = r.tree.add(Some(r.list), Kind::TextField { text: text.to_string(), hint });
     r.tree.m(f).min = [0.0, theme::MENU_ROW_H as f32];
     r.page.key(f, key);
     r.stops(vec![f]);
@@ -352,7 +352,7 @@ fn account_page(r: &mut Rows, a: &AccountModel) {
     }
     if a.deleting {
         if a.needs_code {
-            field(r, "code", &a.code);
+            field(r, "code", &a.code, "Code from the email");
             r.row(Entry::new("confirm_delete", "Delete account").danger());
         }
         r.row(Entry::new("cancel_delete", "Cancel"));
@@ -364,9 +364,9 @@ fn account_page(r: &mut Rows, a: &AccountModel) {
         r.row(Entry::new("sign_out", "Sign out"));
         r.row(Entry::new("delete", "Delete account").danger());
     } else {
-        field(r, "email", &a.email);
+        field(r, "email", &a.email, "Your email address");
         r.row(Entry::new("send_link", "Email me a sign-in link"));
-        field(r, "code", &a.code);
+        field(r, "code", &a.code, "Code from the email");
         r.row(Entry::new("sign_in", "Sign in"));
     }
 }

@@ -485,7 +485,7 @@ fn back_on_a_text_field_stops_typing_first_then_leaves() {
     let mut t = Tree::new();
     let root = page(&mut t);
     let v = t.add(Some(root), Kind::VBox { sep: 0.0 });
-    let f = t.add(Some(v), Kind::TextField { text: String::new() });
+    let f = t.add(Some(v), Kind::TextField { text: String::new(), hint: "" });
     t.m(f).min = [100.0, 20.0];
     let b = t.row_button(v, "NEXT");
     let nav = attached(&mut t, root, back());
@@ -661,7 +661,7 @@ fn build_settings(t: &mut Tree) -> NodeId {
         let sl = t.add(Some(inner), Kind::Slider { value: 0.5, min: 0.0, max: 1.0, step: 0.1, editable: true });
         t.m(sl).min = [100.0, 20.0];
     }
-    let field = t.add(Some(inner), Kind::TextField { text: String::new() });
+    let field = t.add(Some(inner), Kind::TextField { text: String::new(), hint: "" });
     t.m(field).min = [100.0, 20.0];
     let row = t.add(Some(v), Kind::HBox { sep: 4.0 });
     let a = t.button(row, "apply");
@@ -1055,4 +1055,23 @@ fn a_split_sits_side_by_side_until_it_is_too_narrow() {
         assert_eq!(a.y == b.y, beside);
         assert!(a.intersect(&b).w * a.intersect(&b).h == 0.0);
     }
+}
+
+#[test]
+fn an_empty_text_field_shows_its_hint_until_something_is_typed() {
+    let font = ui::text::test_font(8.0);
+    let glyphs = |text: &str, hint: &'static str| {
+        let mut t = Tree::new();
+        let root = page(&mut t);
+        let f = t.add(Some(root), Kind::TextField { text: text.into(), hint });
+        t.m(f).min = [300.0, 40.0];
+        t.layout(root, ui::Rect::new(0.0, 0.0, 400.0, 300.0), &font);
+        let mut out = ui::DrawList::default();
+        ui::draw::paint(&t, root, &font, &mut out);
+        out.quads.iter().filter(|q| q.uv[0] >= 0.0).map(|q| (q.uv, q.color)).collect::<Vec<_>>()
+    };
+    assert!(glyphs("", "").is_empty());
+    let hinted = glyphs("", "Email");
+    assert!(hinted.iter().any(|(_, c)| *c == ui::theme::MUTED), "the hint is dimmer than typed text");
+    assert_eq!(glyphs("A", "Email"), glyphs("A", ""), "typing replaces the hint");
 }

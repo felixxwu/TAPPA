@@ -216,7 +216,8 @@ profile is never touched.
 ## UI
 
 **Settings → Account** (`account_page`) is the only host. Signed out: a line about the account, an
-email field, "Email me a sign-in link", a code field and "Sign in". Signed in: the email, sync
+email field, "Email me a sign-in link", a code field and "Sign in"; each empty field shows a dim hint of what goes in it
+(`Kind::TextField`'s `hint`; look check `--ui-shot=settings_account`). Signed in: the email, sync
 status, "Resolve sync conflict" until one is settled, Sync now, Sign out, Delete account. While a
 deletion waits for its link: a code field, Delete account, Cancel. While a call is in flight the page
 shows "Working..." and the busy cover (`Menus::tick_busy`) blocks input; failures show as the
