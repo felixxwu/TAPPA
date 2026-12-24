@@ -361,6 +361,21 @@ fn tuning_a_driven_car_changes_its_handling_and_is_kept_on_the_record() {
 }
 
 #[test]
+fn the_brake_bias_never_changes_how_hard_the_pace_model_brakes_but_stronger_brakes_do() {
+    let Some(mut g) = game() else { return };
+    drive(&mut g, &[]);
+    let braking = |g: &Game| game::world_systems::run::game::sim_fielded(&g.config, &g.fitted).brake_n;
+    let untuned = braking(&g);
+    for slider in [-1.0, 1.0] {
+        fitting::set_tuning(&mut g, "brake_bias", slider);
+        assert_eq!(braking(&g), untuned, "bias at {slider}");
+    }
+    let stronger = g.fitted.f64("brake_torque") * 2.0;
+    g.fitted.set_num("brake_torque", stronger).unwrap();
+    assert_eq!(braking(&g), untuned * 2.0);
+}
+
+#[test]
 fn tuning_mid_stage_neither_mends_the_car_nor_refills_its_nitrous() {
     let Some(mut g) = game() else { return };
     drive(&mut g, &["t"]);
