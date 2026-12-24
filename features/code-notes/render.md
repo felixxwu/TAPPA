@@ -143,6 +143,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `split`: Cuts triangles until no edge is over the limit. The choice depends only on an edge's length, so neighbours cut a shared edge at the same point and no cracks open.
 - `Body`: One car part's undented triangles and the distinct places its corners stand. Neighbouring triangles repeat their shared corners, and a car scraping a wall is bent again every frame, so each place is bent once.
 - `Body::dent`: The crease noise depends only on position, so vertices in the same place, and both layers of a double panel, move together. Bent triangles get flat normals, which is why `split` returns unshared vertices.
+- `bent`: Where a dent leaves one spot of the drawn body, for things fixed to it (lamps, exhaust pipes).
 - `beside_wheel`: 1 at a wheel and 0 a radius outside it: how much the body follows the wheel instead of the dent.
 
 ## `crates/render/src/car.rs`

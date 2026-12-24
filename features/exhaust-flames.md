@@ -72,9 +72,9 @@ points, one per exit, stored in `Game::exhaust` when the car loads or is swapped
   `exhaust_offset_fallback`: its X mirrored to both sides, its Y as-is, and its **Z
   replaced** by `wheelbase × 0.5` (the rear axle), so it lands near the tail of any car.
 
-A dent moves the pipes with the body around them (`dented_pipes`), on the player's car and on
+A dent moves the pipes with the body around them (`on_body` in `crates/app/src/viewer/cars.rs`, the same bend, creases included, that the drawn body gets), on the player's car and on
 other players' cars, so a crushed tail doesn't leave the flame hanging in the air behind it.
-Test: `a_crushed_tail_carries_the_exhaust_pipe_in_with_it_and_leaves_the_far_one`.
+Test: `lamps_and_exhaust_pipes_stay_on_the_spot_of_the_drawn_body_they_sit_on`.
 
 ### Gotcha: a pipe inside the bodywork is invisible
 

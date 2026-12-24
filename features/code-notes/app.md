@@ -332,6 +332,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `chunks_near`: The ground chunks within `reach` metres of `at`, finest first.
 - `drawn_height`: Height of the surface the streamer draws (LevelStreamer.height_at): the finest built chunk under the point with its deep snow on top (`Chunk::drawn_height`), else the baked grid. `near` is `chunks_near`.
 - `car_footprint`: Width and length of the car's parts in car space, which is what the shadow quad covers.
+- `on_body`: Lamps or pipes (position plus one number that is kept) moved with the dented body as it is drawn.
+- `own_wheels_moved`: The player's drawn wheels, each with how far a crash moved its mount.
 - `set_car_source`: Draws `car` from now on instead of the car the world was built with.
 - `pose_cockpit`: Puts the cockpit interior at the driver's eye, where it stays while a free camera moves about inside, lit like the car, with its steering wheel following the front wheels' real angle.
 - `pose_ghost`: Places the pace ghost at its point on the route with its faked suspension, lean and drift, lit like the player's car; hidden outside a stage.

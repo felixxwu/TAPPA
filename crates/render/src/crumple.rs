@@ -97,6 +97,10 @@ fn bend(at: Vec3, wheels: &[(WheelMount, Vec3)], push: &dyn Fn(Vec3) -> Vec3) ->
     Bent { pos: at + offset + crumple * depth * CRUMPLE, depth, worn: 1.0 + (shade - 1.0) * (depth / SCUFFED_AT_M).min(1.0) }
 }
 
+pub fn bent(at: Vec3, wheels: &[(WheelMount, Vec3)], push: &dyn Fn(Vec3) -> Vec3) -> Vec3 {
+    bend(at, wheels, push).pos
+}
+
 pub struct Body {
     rest: Vec<Vertex>,
     corners: Vec<Vec3>,

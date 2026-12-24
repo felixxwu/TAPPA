@@ -1,5 +1,6 @@
 //! The weather look, and what the wheels and engine feed the dust, smoke, flames and tyre marks.
 
+use super::cars::on_body;
 use super::World;
 use game::Game;
 use glam::{Mat3, Vec3, Vec4};
@@ -122,8 +123,9 @@ impl World {
                 let (wheels, car) = game_effect_inputs(game);
                 let mut others: Vec<render::effects::OtherCar> = self.pace_fx.iter().cloned().collect();
                 others.extend(self.player_fx.iter().cloned());
+                let pipes = on_body(&game.exhaust, &game.car.damage.dents, &self.own_wheels_moved(game));
                 if let Some(fx) = self.renderer.effects_mut() {
-                    fx.fx.pipes = game::car_visual::dented_pipes(&game.exhaust, &game.car.damage.dents).into_iter().map(Vec4::from).collect();
+                    fx.fx.pipes = pipes.into_iter().map(Vec4::from).collect();
                     fx.fx.smoke_local = Vec3::from(game.smoke_local);
                     let wet = game.weather_is_wet();
                     let dt = (tick - t0) as f64 / 60.0;

@@ -89,7 +89,7 @@ both follow it.
   when a spot has moved 5 mm since the last time (`DENT_SEEN_M`), or the last dent is gone, so a car mending
   in free roam isn't rebuilt every frame. `crates/render/src/crumple.rs` splits long body triangles when the car loads, then
   moves the vertices, creases and scuffs them. The arch around a wheel moves with the wheel so they stay
-  together. Lamp flares and exhaust flames move too. No extra draw calls. The collision hull keeps its shape.
+  together. Lamp flares and exhaust flames move by the same bend (`crumple::bent`). No extra draw calls. The collision hull keeps its shape.
 - **Lamps break.** A head or tail lamp whose spot on the body is pushed `lamp_breaks_at_m` flickers
   out over `lamp_fade_s` (`car_visual::LampWear`), and a headlight takes its side of the beam with it
   (see [car-lamps.md](car-lamps.md)).

@@ -20,8 +20,8 @@ A lamp pushed `lamp_breaks_at_m` or further by a dent breaks; a lighter dent onl
 lamp flickers out over `lamp_fade_s`: each `lamp_flicker_step_s` it is fully on or off, and the chance
 of off climbs steadily from 0 to 1 (`LampBreaking::glow`). A repair resets it.
 
-`LampWear::show` keeps when each lamp of one car broke and returns `ShownLamps`: each lamp's place and
-glow, plus `beam_sides`, the average glow of the headlights on each side, which `Cone::sides` passes to
+`LampWear::show` keeps when each lamp of one car broke and returns `ShownLamps`: each lamp's authored place
+(`on_body` in `viewer/cars.rs` then moves it with the drawn body) and glow, plus `beam_sides`, the average glow of the headlights on each side, which `Cone::sides` passes to
 `headlight.wgsl` so that half of the beam flickers too. `World` holds one `LampWear` for the player's
 car, timed by `Game::tick_no` so a pause holds it, and one per remote player. A lamp already broken
 when a car is first seen is dead at once; `Game::car_swaps` starts the player's car afresh, so a
