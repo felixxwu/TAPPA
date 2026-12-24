@@ -94,6 +94,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `finish`: The whole pipeline works in display (gamma) space with no sRGB decode or encode, so the ground is shaded in display space too.
 - `terrain_at`: Where the chunk slots sit in the texture: gl.rs `TERRAIN_TEX_W` texels per row.
 - `terrain_at`: A chunk's vertices sit in its slot of the level's buffer: three vec4 each (position and snow, colour, lift and tarmac weight).
+- `gh`: A random number per whole-numbered cell. The cell repeats every `NOISE_PERIOD`, because the sum has no fraction digits left in an f32 for cells in the thousands and the noise turns into stripes (`tests/ground_noise.rs`). The level editor lab has a copy.
 - `ao_at`: The ground AO map (level/src/ao.rs, same texel grid as the road frame) blended between the four texels round u, edges clamped.
 - `tree_ao`: Each tree's patch sits in one texel (offset in G, radius in B); the 3x3 texels round the pixel are checked.
 - `tree_ao`: The road frame (across, half-width, along, junction and tarmac weights) is read as four nearest texels blended by hand.

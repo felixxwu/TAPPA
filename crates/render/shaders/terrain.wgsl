@@ -74,6 +74,7 @@ const ICE_PALE = vec3<f32>(0.7, 0.85, 0.97);
 const ICE_TINT = 0.7;
 const FRAME_RANGE = 16.0;
 const ALONG_PERIOD = 64.0;
+const NOISE_PERIOD = 256.0;
 
 struct Out {
     @builtin(position) clip: vec4<f32>,
@@ -155,7 +156,8 @@ fn ice_colour(xz: vec2<f32>) -> vec3<f32> {
 }
 
 fn gh(p0: vec2<f32>) -> f32 {
-    var p = fract(p0 * vec2<f32>(123.34, 456.21));
+    let cell = p0 - NOISE_PERIOD * floor(p0 / NOISE_PERIOD);
+    var p = fract(cell * vec2<f32>(123.34, 456.21));
     p = p + dot(p, p + 45.32);
     return fract(p.x * p.y);
 }

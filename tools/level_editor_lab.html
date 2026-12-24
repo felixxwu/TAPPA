@@ -1260,7 +1260,7 @@ const float gravel_tile_m = 6.4;
 uniform sampler2D tarmac_texture;
 const float tarmac_tile_m = 3.2;
 varying vec3 vRd; varying vec2 vW; varying float vT;
-float gh(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float gh(vec2 p) { p = fract(mod(p, 256.0) * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float gn(vec2 p) {
 	vec2 i = floor(p), f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
