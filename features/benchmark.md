@@ -38,7 +38,7 @@ The native run writes the report to `build/bench-results/<utc>-<label>.json` (`-
 changes the folder, `--label` the label, default `rust-game`). On web, `?replay=1` plays
 1800 ticks (30 s) unless `&until=<ticks>` or `&full=1` is given, `&label=` names the
 report, and `run_replay` POSTs the report to `/bench` on the page's own origin (a failed
-post is ignored) and returns it; the page keeps it as `window.__replay`. An Android build
+post only logs a warning) and returns it; the page keeps it as `window.__replay`. An Android build
 runs the replay instead of the game when a `replay` file sits in its external data folder
 (`crates/app/src/mobile.rs`), writing `report.json` beside it.
 
