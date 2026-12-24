@@ -15,7 +15,7 @@ anti-lag / whine audio).
 `crates/game/tests/fitting.rs` (`a_supercharger_adds_pull_to_every_car`,
 `an_engine_level_adds_the_same_share_of_power_with_or_without_a_turbo`),
 `crates/synth/src/lib.rs` (`blow_off_adds_sound_after_lift`),
-`crates/game/tests/audio.rs` (`engine_cues_fire_once_and_the_bov_flag_is_consumed`).
+`crates/game/tests/audio.rs` (`engine_cues_fire_once_and_their_flags_are_consumed`).
 
 Turbo and supercharger are both properties of the **engine**, not the car, the same as the
 torque curve and gearbox (see [engine-and-transmission.md](engine-and-transmission.md)).

@@ -252,14 +252,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/hud/chrome.rs`
 
-- `map_close` / `paint_map_close`: The full-screen map's bottom-left `< Back` button; a press there closes the map.
+- `map_close`: The full-screen map's bottom-left `< Back` button (drawn by `paint_map_frame`); a press there closes the map.
 - `BARS`: The glyph's two bars, relative to the button's top-left.
 - `paint_fullscreen_button`: Four corner brackets.
 - `photo_exit`: Photo mode's touch buttons: Exit top-left, Shoot bottom-right, both inside the safe area `screen`.
 - `paint_money`: The player's money (yellow) in a box left of the corner button, their level (light blue) left of that, and in a lobby its code and player count.
 - `money_box`: One box as tall as the corner button, ending at `right_edge`; returns the x 8 px left of it for the next box.
-- `paint_top_label`: A black box of text centred across the top of the screen at `y`; returns the y just below it.
-- `paint_top_label_in`: `paint_top_label` in `color`.
+- `paint_top_label_in`: A black box of text in `color`, centred across the top of the screen at `y`; returns the y just below it.
 - `off_road_text`: The warning while the off-road clock runs: nothing until `warn_after` seconds, then the seconds left before the reset.
 - `paint_minimap`: The minimap's square on screen; it shows the image given to `UiPass::set_image`.
 - `paint_minimap_readout`: A short readout in the bottom middle of the minimap: the distance to go, or the money.

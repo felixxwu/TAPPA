@@ -78,7 +78,7 @@ screen pixels.
 Pages still have to fit narrow frames (400–500 logical px wide, e.g. a tall desktop window or
 a split-screen pane). `Node::shrink_w` makes a filled child (or a centred popup container) take
 the width on offer instead of its minimum, `Node::max_w` caps a stretched column and centres
-it (the list page's `LIST_W`), and long labels set `wrap`. `menu_pages_fit_narrow_windows` and
+it, and long labels set `wrap`. `menu_pages_fit_narrow_windows` and
 `runtime_menu_pages_fit_narrow_windows` in `crates/game/tests/pages.rs` lay out every registry
 page and every non-carousel run screen (multiplayer, parts, stats, results/roadmap/gift and the
 failed/over/victory lists) at 400×640 and 500×625, and the ready panels at 400 and 500 wide, 720 tall, and check nothing leaves the frame.

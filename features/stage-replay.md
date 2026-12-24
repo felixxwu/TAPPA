@@ -8,8 +8,8 @@ Config: `replay_*` in `config/game.toml`.
 
 When a stage is cleared the car first runs on past the line (`Screen::Finish`): the game keeps running, `step_car`
 replaces the player's input with full brake and handbrake (`run_finishing`; just the handbrake under 1 m/s, so the brake
-pedal can't select reverse), and the page shows only the margin over the ghost (`finish_line`; in a lobby, a player who never finished sees why and "Cleared by another player" instead,
-gold, centred at the top) and Continue. The run-off isn't recorded and does no damage (`step_car` puts the damage back after the tick), and a throttle still held once the car has stopped doesn't count as stuck (`step_road_recovery`). Continue starts the replay: the stage just driven plays back on a loop under a director camera, with no HUD and only a
+pedal can't select reverse), and the page shows only a timing board (`pages/finish.rs`: you and the opponent, the faster on top, with the gap between them and any cut penalty; in a lobby, a player who never finished
+is last with DNF, why, and "Cleared by another player") and Continue. The run-off isn't recorded and does no damage (`step_car` puts the damage back after the tick), and a throttle still held once the car has stopped doesn't count as stuck (`step_road_recovery`). Continue starts the replay: the stage just driven plays back on a loop under a director camera, with no HUD and only a
 **Continue** button at the bottom. Continue puts the car back as it finished and opens the results (`Screen::Cleared`).
 
 ## Recording
@@ -62,7 +62,7 @@ rotation). Tracking shots hold `SHOT_DWELL_S` (4 s). Roadside and HighWide use t
 
 `crates/game/tests/run.rs`: `the_replay_drives_the_stage_again_on_a_loop_and_puts_the_car_back_after` (pose and rpm
 match the drive tick for tick, two laps, car restored), `the_replay_screen_comes_before_the_results_and_continue_leads_to_them`,
-`past_the_line_the_car_brakes_to_a_stop_under_the_margin_and_continue_starts_the_replay`, `the_finish_line_reads_ahead_or_behind`,
+`past_the_line_the_car_brakes_to_a_stop_under_the_margin_and_continue_starts_the_replay`, `pages/finish.rs` `the_faster_one_is_on_top_and_a_stopped_player_is_last`,
 `run_level.rs` `holding_the_throttle_past_the_finish_line_leaves_the_stopped_car_where_it_is`,
 `a_replay_steers_like_the_drive_even_after_the_steering_assist_is_switched`,
 `the_director_cuts_through_every_shot_and_frames_far_cars_with_a_longer_lens`; `clearing_a_stage_gives_its_pay_…` and

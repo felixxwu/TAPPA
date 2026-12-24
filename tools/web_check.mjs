@@ -49,13 +49,11 @@ if (wholeGame) {
   mkdirSync(SHOTS, { recursive: true });
 }
 
-// Pause menu mid-stage: Resume, Restart stage, Reset to road, Car, Photo Mode.
-const DOWN_TO_PHOTO_MODE = 4;
-
 async function takePhoto(page, shoot) {
   const press = async (key) => { await page.keyboard.press(key, { delay: 60 }); await page.waitForTimeout(400); };
   await press('Escape');
-  for (let i = 0; i < DOWN_TO_PHOTO_MODE; i++) await press('ArrowDown');
+  // The menu opens on Resume in the bottom bar; Photo Mode is the last row above it.
+  await press('ArrowUp');
   await shoot('play-9-pause');
   await press('Enter');
   const download = page.waitForEvent('download', { timeout: 10000 }).catch(() => { throw new Error('P in photo mode saved no picture (see play-9-pause.png: the cursor should be on Photo Mode)'); });
