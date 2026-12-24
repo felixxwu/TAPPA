@@ -84,6 +84,9 @@ No consumer changes unless the condition needs a new kind of feature.
 - **The driver reacts late.** The headlights move to the new condition only once the fade
   passes `LIGHTS_AT` (`Game::headlight_amount` reads `systems.lights`).
 - **Particles** are rebuilt when the shown id changes (`apply_weather` → `Effects::set_weather`).
+  They fill a box round the camera, and `Effects::build_weather` leaves out those `Camera::sees` says are
+  out of view (`weather_out_of_view_is_left_out_and_weather_at_the_edge_of_the_view_is_not` in
+  `crates/render/src/effects.rs`).
 - **Snow is its own weather.** There is no snow height threshold: the map is either fully
   snowy or not. `show_weather` calls `set_world_snow(id == SNOW)`, which sets
   `Terrain::set_snow` and has the streamer rebuild every built chunk (in-flight jobs are

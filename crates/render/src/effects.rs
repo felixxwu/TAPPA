@@ -78,33 +78,46 @@ impl Wheel {
 }
 
 #[derive(Clone, Debug)]
+struct Particle {
+    start: Vec3,
+    dir: Vec3,
+    speed: f32,
+}
+
+#[derive(Clone, Debug)]
 pub struct Weather {
-    pub amount: usize,
-    pub lifetime: f32,
-    pub half_box: Vec3,
-    pub dir: Vec3,
-    pub spread_deg: f32,
-    pub vmin: f32,
-    pub vmax: f32,
-    pub quad: [f32; 2],
-    pub color: [f32; 4],
+    particles: Vec<Particle>,
+    size: [f32; 2],
+    color: [f32; 4],
     streak: bool,
+}
+
+const WEATHER_BOX: Vec3 = Vec3::new(40.0, 20.0, 40.0);
+
+fn scatter(count: usize, dir: Vec3, spread_deg: f32, (slowest, fastest): (f32, f32)) -> Vec<Particle> {
+    let spread = spread_deg.to_radians().sin() * 0.5;
+    (1..=count.max(1) as u32)
+        .map(|i| {
+            let mut h = Hash(i.wrapping_mul(2_246_822_519));
+            let speed = h.range(slowest, fastest);
+            let dir = (dir + Vec3::new(h.range(-1.0, 1.0), h.range(-1.0, 1.0), h.range(-1.0, 1.0)) * spread).normalize();
+            Particle { start: Vec3::new(h.next(), h.next(), h.next()) * WEATHER_BOX, dir, speed }
+        })
+        .collect()
 }
 
 impl Weather {
     pub fn spawn(kind: &str, count: usize, wind_deg: Option<f32>, speed: f32) -> Option<Weather> {
         let wind = wind_deg.map_or(Vec3::ZERO, |deg| Vec3::new(deg.to_radians().cos(), 0.0, deg.to_radians().sin()));
-        let half_box = Vec3::new(20.0, 10.0, 20.0);
-        let amount = count.max(1);
         Some(match kind {
-            "rain" => Weather { amount, lifetime: 1.6, half_box, dir: (Vec3::NEG_Y + wind * 0.25).normalize(), spread_deg: 2.0, vmin: 18.0, vmax: 18.0 * 1.15, quad: [0.02, 0.45], color: [0.85, 0.87, 0.92, 0.5], streak: true },
+            "rain" => Weather { particles: scatter(count, (Vec3::NEG_Y + wind * 0.25).normalize(), 2.0, (18.0, 18.0 * 1.15)), size: [0.02, 0.45], color: [0.85, 0.87, 0.92, 0.5], streak: true },
             "snow" => {
                 let s = if speed > 0.0 { speed } else { 2.4 };
-                Weather { amount, lifetime: 7.0, half_box, dir: (Vec3::NEG_Y + wind * 0.55).normalize(), spread_deg: 25.0, vmin: s * 0.7, vmax: s * 1.3, quad: [0.07, 0.07], color: [0.97, 0.98, 1.0, 0.85], streak: false }
+                Weather { particles: scatter(count, (Vec3::NEG_Y + wind * 0.55).normalize(), 25.0, (s * 0.7, s * 1.3)), size: [0.07, 0.07], color: [0.97, 0.98, 1.0, 0.85], streak: false }
             }
             "sand" => {
                 let s = if speed > 0.0 { speed } else { 10.0 };
-                Weather { amount, lifetime: 3.0, half_box, dir: wind, spread_deg: 8.0, vmin: s, vmax: s * 1.15, quad: [0.12, 0.12], color: [0.62, 0.5, 0.32, 0.35], streak: false }
+                Weather { particles: scatter(count, wind, 8.0, (s, s * 1.15)), size: [0.12, 0.12], color: [0.62, 0.5, 0.32, 0.35], streak: false }
             }
             _ => return None,
         })
@@ -304,7 +317,7 @@ impl Effects {
         self.ghost_blend = 0;
         self.build_marks();
         let before = self.blend.len();
-        self.build_weather(eye, light);
+        self.build_weather(camera, light);
         self.weather_drawn = (self.blend.len() - before) / 6;
         let lit = |f: &Flames| f.lit && !f.pipes.is_empty();
         let need_frames = self.flames.as_ref().is_some_and(lit) || self.ghosts.iter().any(|g| lit(&g.flames));
@@ -341,27 +354,26 @@ impl Effects {
         }
     }
 
-    fn build_weather(&mut self, eye: Vec3, l: &Light) {
+    fn build_weather(&mut self, camera: &Camera, l: &Light) {
         let Some(w) = &self.weather else { return };
+        let eye = camera.eye();
+        let reach = w.size[0].hypot(w.size[1]) * 0.5;
         let a = w.color[3];
         let ambient = Vec3::from(l.ground).lerp(Vec3::from(l.sky), 0.5) + Vec3::from(l.sun) * 0.5;
         let rgb = Vec3::from_slice(&w.color[..3]) * Vec3::ONE.lerp(ambient, l.amount) * Vec3::from(l.world) * a;
         let color = [rgb.x, rgb.y, rgb.z, a];
-        let full = w.half_box * 2.0;
-        let t = self.time;
-        for i in 0..w.amount.min(BLEND_CAP.saturating_sub(self.blend.len()) / 6) {
-            let mut h = Hash((i as u32 + 1).wrapping_mul(2_246_822_519));
-            let speed = h.range(w.vmin, w.vmax);
-            let tilt = w.spread_deg.to_radians();
-            let dir = (w.dir + Vec3::new(h.range(-1.0, 1.0), h.range(-1.0, 1.0), h.range(-1.0, 1.0)) * tilt.sin() * 0.5).normalize();
-            let base = Vec3::new(h.next(), h.next(), h.next()) * full + dir * speed * t;
-            let rel = wrap(base - eye, full) - full * 0.5;
-            let p = eye + rel;
+        let room = BLEND_CAP.saturating_sub(self.blend.len()) / 6;
+        for Particle { start, dir, speed } in w.particles.iter().take(room) {
+            let from_eye = wrap(*start + *dir * *speed * self.time - eye, WEATHER_BOX) - WEATHER_BOX * 0.5;
+            let p = eye + from_eye;
+            if !camera.sees(p, reach) {
+                continue;
+            }
             let (right, up) = if w.streak {
-                (dir.cross(eye - p).normalize_or_zero() * (w.quad[0] * 0.5), dir * (w.quad[1] * 0.5))
+                (dir.cross(eye - p).normalize_or_zero() * (w.size[0] * 0.5), *dir * (w.size[1] * 0.5))
             } else {
                 let to_eye = Vec3::new(eye.x - p.x, 0.0, eye.z - p.z);
-                (Vec3::Y.cross(to_eye).normalize_or_zero() * (w.quad[0] * 0.5), Vec3::Y * (w.quad[1] * 0.5))
+                (Vec3::Y.cross(to_eye).normalize_or_zero() * (w.size[0] * 0.5), Vec3::Y * (w.size[1] * 0.5))
             };
             let v = |q: Vec3| Vert { pos: q.to_array(), color };
             self.blend.extend([v(p - up - right), v(p - up + right), v(p + up + right), v(p - up - right), v(p + up + right), v(p + up - right)]);
@@ -804,6 +816,28 @@ mod tests {
         let eye = Vec3::new(100.0, 5.0, -40.0);
         assert!(!fx.blend.is_empty());
         assert!(fx.blend.iter().all(|v| (Vec3::from(v.pos) - eye).abs().max_element() < 21.0));
+    }
+
+    #[test]
+    fn weather_out_of_view_is_left_out_and_weather_at_the_edge_of_the_view_is_not() {
+        for kind in ["rain", "snow", "sand"] {
+            let mut fx = Effects::new();
+            fx.set_weather(Weather::spawn(kind, 2000, Some(90.0), 0.0));
+            let eye = Vec3::new(100.0, 5.0, -40.0);
+            let mut drawn = |camera: &Camera| {
+                fx.build(camera, &Light::default());
+                assert_eq!(fx.weather_drawn, fx.blend.len() / 6);
+                fx.blend.chunks(6).map(|quad| quad.iter().map(|v| v.pos).collect::<Vec<_>>()).collect::<Vec<_>>()
+            };
+            let all = drawn(&seeing_all(eye));
+            assert_eq!(all.len(), 2000);
+            let mut ahead = seeing_all(eye);
+            ahead.planes[0] = [0.0, 0.0, 1.0, -eye.z];
+            let seen = drawn(&ahead);
+            let in_view = |quad: &&Vec<[f32; 3]>| quad.iter().any(|v| v[2] > eye.z);
+            assert!(all.iter().filter(in_view).all(|quad| seen.contains(quad)), "{kind}: every particle with a corner in view is drawn");
+            assert!(seen.len() < all.len() * 3 / 5, "{kind}: {} of {} drawn with half of them behind the camera", seen.len(), all.len());
+        }
     }
 
     #[test]

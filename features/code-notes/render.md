@@ -223,7 +223,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `update`: Advances every effect for a car that only reports wheel motion.
 - `tick`: Advances every effect by `dt` seconds: one engine tick, emitters in a fixed order (dust, marks, debris, smoke, flames) so their random draws repeat.
 - `BLOB_REACH`: The farthest a corner of `blob` lies from its centre, before a puff's own shape and size.
-- `build`: Rebuilds the two vertex lists for one camera. Dust out of its view is left out, so the main view and the mirror each need their own build.
+- `build`: Rebuilds the two vertex lists for one camera. Dust and weather out of its view are left out, so the main view and the mirror each need their own build.
 - `build_weather`: Lit like a dust puff seen side-on, so drops outside the headlights darken with the scene.
 - `wheel_layout`: Where the car's wheels rest in car space: one centre, radius and width per wheel mount.
 - `EffectsPass`: The GPU half: two pipelines over one vertex buffer each.
