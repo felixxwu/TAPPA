@@ -307,6 +307,10 @@ impl Wizard {
     }
 
     pub fn feed(&mut self, code: &str, value: f32) {
+        let wheel_centre_still_needed = matches!(self.step, Step::Rest | Step::Left | Step::Right);
+        if !wheel_centre_still_needed {
+            self.rest.entry(code.to_string()).or_insert(value);
+        }
         self.latest.insert(code.to_string(), value);
     }
 
@@ -794,6 +798,35 @@ mod tests {
         assert!(!w.handbrake());
         w.feed("h", 1.0);
         assert!(w.handbrake());
+    }
+
+    #[test]
+    fn a_lever_first_moved_at_its_own_step_is_learned_instead_of_skipped() {
+        let mut z = run_wizard(&[
+            (Step::Left, &[("s", -0.9)]),
+            (Step::Right, &[("s", 0.9)]),
+            (Step::Throttle, &[("s", 0.0), ("t", -1.0)]),
+            (Step::Brake, &[("t", 1.0), ("b", 0.8)]),
+        ]);
+        for v in [-0.95, 0.0, 1.0] {
+            z.feed("lever", v);
+        }
+        assert!(z.press("click").is_err(), "the moving lever wins over its button");
+        z.advance().unwrap();
+        let lever = z.config().handbrake.as_ref().unwrap();
+        assert_eq!((lever.code.as_str(), lever.released, lever.pressed), ("lever", -0.95, 1.0));
+    }
+
+    #[test]
+    fn a_wheel_that_was_not_at_rest_when_first_seen_is_not_given_a_wrong_centre() {
+        let mut z = Wizard::new();
+        z.feed("t", 1.0);
+        z.advance().unwrap();
+        for v in [-0.3, -0.9] {
+            z.feed("s", v);
+        }
+        assert!(z.advance().is_err(), "-0.3 is not the centre");
+        assert_eq!(z.step(), Step::Left);
     }
 
     #[test]
