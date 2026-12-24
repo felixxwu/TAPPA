@@ -19,11 +19,12 @@ impl Section {
 pub struct Out {
     dir: PathBuf,
     index: Vec<Value>,
+    texture_uses: Vec<(String, String)>,
 }
 
 impl Out {
     pub fn new(dir: &Path) -> Out {
-        Out { dir: dir.to_path_buf(), index: Vec::new() }
+        Out { dir: dir.to_path_buf(), index: Vec::new(), texture_uses: Vec::new() }
     }
 
     fn write(&self, rel: &str, bytes: &[u8]) -> io::Result<()> {
@@ -41,6 +42,10 @@ impl Out {
         header.insert("kind".into(), kind.into());
         header.insert("source".into(), source.into());
         let zipped: Vec<(&str, Vec<u8>, Value)> = sections.iter().map(|s| (s.name.as_str(), container::zip(&s.data), json!({"type": s.kind}))).collect();
+        for material in header.get("materials").and_then(Value::as_array).into_iter().flatten() {
+            let textures = ["albedo_texture", "shader_parameter/albedo_texture"].into_iter().filter_map(|key| material[key].as_str());
+            self.texture_uses.extend(textures.filter(|t| *t != "null").map(|t| (source.to_string(), t.to_string())));
+        }
         self.write(&rel, &container::write(header, &zipped))?;
         self.list(&rel, kind, source);
         Ok(())
@@ -51,6 +56,12 @@ impl Out {
         self.write(rel, bytes)?;
         self.list(rel, kind, source);
         Ok(())
+    }
+
+    pub fn missing_textures(&self) -> Vec<String> {
+        let name = |source: &str| source.trim_start_matches("res://").to_string();
+        let written = |texture: &str| self.index.iter().any(|f| f["kind"] == "texture" && f["source"] == texture);
+        self.texture_uses.iter().filter(|(_, texture)| !written(texture)).map(|(model, texture)| format!("{}: its texture {} was not imported", name(model), name(texture))).collect()
     }
 
     pub fn finish(self) -> io::Result<()> {

@@ -167,10 +167,7 @@ pub fn load(src: &Path, res_dir: &str) -> Result<Model, String> {
     }
     let image_path = |img: gltf::Image| -> String {
         match img.source() {
-            gltf::image::Source::Uri { uri, .. } => {
-                let name = percent_decode(uri);
-                if base.join(&name).exists() { format!("{res_dir}/{name}") } else { String::new() }
-            }
+            gltf::image::Source::Uri { uri, .. } => format!("{res_dir}/{}", percent_decode(uri)),
             gltf::image::Source::View { mime_type, .. } => {
                 let ext = if mime_type.contains("jpeg") { "jpg" } else { "png" };
                 format!("{res_dir}/{stem}_{}.{ext}", img.name().map(str::to_string).unwrap_or_else(|| img.index().to_string()))
@@ -180,7 +177,7 @@ pub fn load(src: &Path, res_dir: &str) -> Result<Model, String> {
     let mut model = Model { meshes: vec![], materials: vec![], nodes: vec![] };
     for mat in document.materials() {
         let pbr = mat.pbr_metallic_roughness();
-        let tex = pbr.base_color_texture().map(|t| image_path(t.texture().source())).filter(|p| !p.is_empty());
+        let tex = pbr.base_color_texture().map(|t| image_path(t.texture().source()));
         let transparency = match mat.alpha_mode() {
             gltf::material::AlphaMode::Opaque => 0,
             gltf::material::AlphaMode::Mask => 2,
