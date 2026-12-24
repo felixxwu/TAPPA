@@ -160,6 +160,10 @@ pub fn fitted_grip_scale(game: &crate::Game) -> f64 {
     grip_scale(&game.fitted)
 }
 
+fn without_device(code: &str) -> &str {
+    code.split_once('@').map_or(code, |(control, _)| control)
+}
+
 #[derive(Default)]
 pub struct Wheel {
     pub config: WheelConfig,
@@ -178,8 +182,10 @@ impl Wheel {
     }
 
     pub fn feed_from(&mut self, pad: usize, code: &str, value: f32) {
-        self.feed(code, value);
-        self.sources.insert(code.to_string(), pad);
+        for name in [without_device(code), code] {
+            self.feed(name, value);
+            self.sources.insert(name.to_string(), pad);
+        }
     }
 
     pub fn unplugged(&mut self, pad: usize) {
@@ -217,7 +223,7 @@ impl Wheel {
         if self.disabled && pressed {
             return None;
         }
-        self.config.buttons.iter().find(|b| b.code == code).map(|b| b.button)
+        self.config.buttons.iter().find(|b| b.code == code || b.code == without_device(code)).map(|b| b.button)
     }
 
     pub fn clutch(&self) -> f32 {
@@ -591,6 +597,48 @@ mod tests {
         assert_eq!((w.steer(), w.throttle(), w.brake()), (0.0, 0.0, 1.0), "separate pedals keep working");
         w.feed_from(1, "s", 1.0);
         assert!(w.active(), "plugged back in");
+    }
+
+    #[test]
+    fn a_gamepad_whose_stick_has_the_same_axis_code_is_not_taken_for_the_wheel() {
+        let steer = SteerCal { code: "x@wheel".into(), left: -1.0, centre: 0.0, right: 1.0 };
+        let c = WheelConfig { steer: Some(steer), buttons: vec![ButtonBind { button: WheelButton::Back, code: "1@wheel".into() }], ..WheelConfig::default() };
+        let mut w = Wheel::new(c);
+        w.feed_from(2, "x@gamepad", 1.0);
+        assert!(!w.active(), "a stick alone does not switch the wheel on");
+        w.feed_from(1, "x@wheel", -0.5);
+        w.feed_from(2, "x@gamepad", 1.0);
+        assert_eq!(w.steer(), -0.5);
+        assert_eq!((w.button_for("1@gamepad", true), w.button_for("1@wheel", true)), (None, Some(WheelButton::Back)));
+    }
+
+    #[test]
+    fn a_calibration_saved_without_device_names_still_works() {
+        let mut c = cal();
+        c.buttons = vec![ButtonBind { button: WheelButton::Back, code: "1".into() }, ButtonBind { button: WheelButton::Handbrake, code: "2".into() }];
+        let mut w = Wheel::new(c);
+        w.feed_from(1, "s@wheel", 0.5);
+        w.feed_from(1, "2@wheel", 1.0);
+        assert_eq!((w.steer(), w.handbrake()), (0.5, true));
+        assert_eq!(w.button_for("1@wheel", true), Some(WheelButton::Back));
+        w.unplugged(1);
+        assert!(!w.active() && !w.handbrake());
+    }
+
+    #[test]
+    fn the_wizard_tells_separate_pedals_from_a_wheel_with_the_same_axis_codes() {
+        let mut z = Wizard::new();
+        for (c, v) in [("x@wheel", 0.0), ("x@pedals", -1.0), ("y@pedals", -1.0)] {
+            z.feed(c, v);
+        }
+        z.advance().unwrap();
+        for (c, v) in [("x@wheel", -0.9), ("x@wheel", 0.9), ("x@pedals", 1.0), ("y@pedals", 1.0)] {
+            z.feed(c, v);
+            z.advance().unwrap();
+        }
+        let c = z.config();
+        let codes = (&c.steer.as_ref().unwrap().code, &c.throttle.as_ref().unwrap().code, &c.brake.as_ref().unwrap().code);
+        assert_eq!((codes.0.as_str(), codes.1.as_str(), codes.2.as_str()), ("x@wheel", "x@pedals", "y@pedals"));
     }
 
     fn grip_scale_with(edit: impl Fn(&mut config::Config)) -> f64 {

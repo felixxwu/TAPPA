@@ -254,6 +254,23 @@ mod force_feedback_tests {
     }
 
     #[test]
+    fn a_calibrated_wheel_ignores_another_controllers_stick_on_the_same_axis() {
+        use game::input::wheel::{SteerCal, Wheel, WheelConfig};
+        use platform::input::device_code;
+        let code = |product| device_code("Axis(0)", Some(0x046d), Some(product));
+        let steer = |code| Some(SteerCal { code, left: -1.0, centre: 0.0, right: 1.0 });
+        let mut wheel = Wheel::new(WheelConfig { steer: steer(code(0xc24f)), ..WheelConfig::default() });
+        wheel.feed_from(2, &code(0xc21d), 1.0);
+        assert!(!wheel.active());
+        wheel.feed_from(1, &code(0xc24f), 0.5);
+        assert_eq!(wheel.steer(), 0.5);
+        let mut old = Wheel::new(WheelConfig { steer: steer("Axis(0)".into()), ..WheelConfig::default() });
+        old.feed_from(1, &code(0xc24f), 0.5);
+        assert_eq!(old.steer(), 0.5, "a calibration saved without the device's ids still works");
+        assert_eq!(device_code("Axis(0)", None, None), "Axis(0)");
+    }
+
+    #[test]
     fn the_wheel_gets_speed_in_kmh_and_the_rumble_in_metres_per_second() {
         let mut game = test_game();
         game.car.vehicle.linear_velocity.x = 10.0;

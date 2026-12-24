@@ -431,6 +431,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `lock_share`: Share of the wheel's travel that gives full lock: 1 is the whole range, 0.5 reaches full lock at half the turn.
 - `deadzone`: Steering within this much of the centre reads as straight.
 - `linearity`: Exponent applied to the steering position: 1 is linear, above 1 softens the middle.
+- `without_device`: The code without the `@vendor:product` the platform adds; calibrations saved before that was added hold only this part.
 - `Wheel`: Live readings run through a `WheelConfig`.
 - `active`: Whether the wheel has reported since it was calibrated and is still plugged in, so a configured but unplugged wheel leaves keyboard and pad in charge.
 - `unplugged`: Forgets the readings that came from this device, so a pedal held as the wheel is pulled out does not stay down.

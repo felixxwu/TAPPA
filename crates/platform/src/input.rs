@@ -161,6 +161,13 @@ pub fn translate_pad_axis(a: gilrs::Axis) -> Option<PadAxis> {
     })
 }
 
+pub fn device_code(code: &str, vendor: Option<u16>, product: Option<u16>) -> String {
+    match (vendor, product) {
+        (Some(v), Some(p)) => format!("{code}@{v:04x}:{p:04x}"),
+        _ => code.to_string(),
+    }
+}
+
 fn trigger_axis(b: gilrs::Button) -> Option<PadAxis> {
     match b {
         gilrs::Button::LeftTrigger2 => Some(PadAxis::LeftTrigger),
@@ -248,16 +255,17 @@ impl Gamepads {
         let has_wheel = self.1.has_wheel();
         let Some(g) = &mut self.0 else { return };
         while let Some(ev) = g.next_event() {
-            let is_wheel = wheel_vendor.is_some() && g.gamepad(ev.id).vendor_id() == wheel_vendor;
+            let pad = g.gamepad(ev.id);
+            let is_wheel = wheel_vendor.is_some() && pad.vendor_id() == wheel_vendor;
             if is_wheel && matches!(ev.event, gilrs::EventType::AxisChanged(..) | gilrs::EventType::ButtonChanged(..) | gilrs::EventType::ButtonPressed(..) | gilrs::EventType::ButtonReleased(..)) {
                 continue;
             }
             if let (false, gilrs::EventType::AxisChanged(_, value, code)) = (has_wheel, ev.event) {
-                out.push(DeviceEvent::PadRawAxis { pad: usize::from(ev.id), code: code.to_string(), value });
+                out.push(DeviceEvent::PadRawAxis { pad: usize::from(ev.id), code: device_code(&code.to_string(), pad.vendor_id(), pad.product_id()), value });
             }
             if let (false, gilrs::EventType::ButtonPressed(_, code) | gilrs::EventType::ButtonReleased(_, code)) = (has_wheel, ev.event) {
                 let pressed = matches!(ev.event, gilrs::EventType::ButtonPressed(..));
-                out.push(DeviceEvent::PadRawButton { pad: usize::from(ev.id), code: format!("gp:{code}"), pressed });
+                out.push(DeviceEvent::PadRawButton { pad: usize::from(ev.id), code: device_code(&format!("gp:{code}"), pad.vendor_id(), pad.product_id()), pressed });
             }
             if let Some(e) = translate_pad_event(usize::from(ev.id), ev.event) {
                 out.push(e);
