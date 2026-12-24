@@ -212,6 +212,7 @@ fn cone(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64) {
 
 const FLAG_POLE_M: f64 = 3.4;
 const FLAG_REACH_M: f64 = 0.8;
+const FLAG_TO_TAPE_M: f64 = 0.3;
 
 fn around(from: f64, to: f64) -> (f64, f64) {
     (from - FLAG_REACH_M, to + FLAG_REACH_M)
@@ -221,6 +222,11 @@ fn nearest_clear(z: f64, taken: &[(f64, f64)]) -> f64 {
     let clear = |z: &f64| taken.iter().all(|t| *z <= t.0 || *z >= t.1);
     let edges = taken.iter().flat_map(|t| [t.0, t.1]);
     std::iter::once(z).chain(edges).filter(clear).min_by(|a, b| (a - z).abs().total_cmp(&(b - z).abs())).unwrap_or(z)
+}
+
+fn turned_off_the_tape(ry: f64, side: f64) -> f64 {
+    let towards_tape = side * ry.cos() * FLAG_REACH_M;
+    if towards_tape > FLAG_TO_TAPE_M { PI - ry } else { ry }
 }
 
 fn flag(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64, ry: f64, col: &str) {
@@ -361,9 +367,9 @@ pub fn build_on(seed: u32, o: &Options, ground: Ground) -> StartLine {
         let taken = &mut taken[(sd > 0.0) as usize];
         let fz = nearest_clear((r.next() - 0.3) * l * 0.4, taken);
         taken.push((fz - 2.0 * FLAG_REACH_M, fz + 2.0 * FLAG_REACH_M));
-        let ry = r.next() * 6.0;
+        let ry = turned_off_the_tape(r.next() * 6.0, sd);
         let col = *pick(&mut r, &CANOPY);
-        flag(&mut s, &g, ground, sd * (edge + tape_off - 0.3), fz, ry, col);
+        flag(&mut s, &g, ground, sd * (edge + tape_off - FLAG_TO_TAPE_M), fz, ry, col);
         i += 1.0;
     }
 
@@ -500,6 +506,23 @@ mod tests {
             }
         }
         assert!(seen > 256);
+    }
+
+    #[test]
+    fn a_flag_never_hangs_through_the_tape_or_banners_behind_it() {
+        let mut bad = Vec::new();
+        for seed in SEEDS.into_iter().chain(0..64) {
+            let line = build(seed, &opts());
+            for (x, z) in flag_poles(&line) {
+                let blade: Vec<f64> = line.mesh.pos.chunks(3).filter(|v| (v[1] - 0.7).abs() < 1e-3 && ((v[0] as f64 - x).hypot(v[2] as f64 - z) - 0.6).abs() < 0.04).map(|v| v[0] as f64).collect();
+                assert!(!blade.is_empty(), "seed {seed}: no flag on the pole at {x}, {z}");
+                let past = blade.iter().map(|b| (b - x) * x.signum()).fold(f64::MIN, f64::max);
+                if past > FLAG_TO_TAPE_M {
+                    bad.push(format!("seed {seed} at z {z:.1}: {past:.2} m"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} flags cross the line: {}", bad.len(), bad.join(", "));
     }
 
     #[test]
