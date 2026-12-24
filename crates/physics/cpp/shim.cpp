@@ -36,6 +36,8 @@ namespace {
 
 constexpr ObjectLayer kStatic = 0;
 constexpr ObjectLayer kMoving = 1;
+// Working memory for one physics step: Jolt reserves about 17 MiB of it however little is moving, and uses the heap if it ever runs out.
+constexpr uint kStepScratchBytes = 20u * 1024u * 1024u;
 
 class BPLayers final : public BroadPhaseLayerInterface {
 public:
@@ -158,7 +160,7 @@ struct TappaWorld {
 	BPLayers bp_layers;
 	ObjVsBP obj_vs_bp;
 	ObjPair obj_pair;
-	TempAllocatorImpl temp{64u * 1024u * 1024u};
+	TempAllocatorImplWithMallocFallback temp{kStepScratchBytes};
 	JobSystemSingleThreaded jobs{cMaxPhysicsJobs};
 	PhysicsSystem system;
 	Contacts contacts;

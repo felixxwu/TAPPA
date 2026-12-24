@@ -9,6 +9,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `main`: Jolt needs a libc and libc++; wasm32-unknown-unknown has none, so compile against wasi-sdk's headers for its threaded target (shared memory, atomics) and link its libc/libc++ archives into the Rust module.
 - `main`: Archives only contribute members that are referenced, so unused wasi imports stay out of the module.
 
+## `crates/physics/cpp/shim.cpp`
+
+- `kStepScratchBytes`: Every seat's world holds one of these buffers. Almost all of a step's use is fixed by the limits given to `system.Init` in `world_new_game`: 20480 contact constraints of 864 bytes are 16.9 MiB. On the Hafren level the peak was 17.1 MiB (on the first tick, off the road into trees, into 40 buildings, and with 300 knocked-over spectators piled on the car) and 17.3 MiB with 9300 moving bodies. Raise it with those limits. Running out only costs time: a run with a 64 KiB buffer, so nearly everything came from the heap, gave bit-identical physics.
+
 ## `crates/physics/src/bushes.rs`
 
 - `BushField`: One bush layer of one cover tile, with the bushes the car was inside last tick (a bush fires once per entry). Each bush is `[x, height, z]`, the height above the ground it stands on.

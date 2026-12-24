@@ -29,7 +29,7 @@ uint32_t body_add(TappaWorld *w, const TappaShape *s, const float pos[3], const 
 // out = position(3), rotation xyzw(4), linear velocity(3), angular velocity(3).
 void body_state(TappaWorld *w, uint32_t id, float out[13]);
 
-// The game's world: the solver settings the car tuning was made with, zero Jolt gravity (the game applies its own) and a 64 MB temp buffer.
+// The game's world: the solver settings the car tuning was made with and zero Jolt gravity (the game applies its own).
 TappaWorld *world_new_game(void);
 // Scales an active body's velocities by the per-step damping factors before the step. Returns 0 if the body is asleep.
 uint32_t body_pre_step(TappaWorld *w, uint32_t id, float linear_factor, float angular_factor, float *inv_mass_out);
