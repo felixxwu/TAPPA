@@ -258,12 +258,15 @@ pub fn obstacle_force(pos: V2, grid: &PointGrid, cell: f64, radius: f64) -> V2 {
     force
 }
 
+const ANCHOR_EASE_M: f64 = 0.5;
+
 pub fn anchor_force(pos: V2, home: V2, dead_zone: f64) -> V2 {
     let to_home = home.sub(pos);
-    if to_home.length() as f64 <= dead_zone {
+    let past_zone = to_home.length() as f64 - dead_zone;
+    if past_zone <= 0.0 {
         return V2::ZERO;
     }
-    to_home.normalized()
+    to_home.normalized().mul((past_zone / ANCHOR_EASE_M).min(1.0))
 }
 
 pub fn face_yaw(pos: V2, target: V2) -> f64 {
@@ -663,6 +666,25 @@ mod tests {
             g.step(1.0 / 60.0, spot(V2::new(60.0, 0.0)), false);
         }
         assert!(g.avoid_samples <= 2, "{}", g.avoid_samples);
+    }
+
+    #[test]
+    fn someone_whose_home_is_too_near_a_tree_comes_to_rest_instead_of_shaking() {
+        let home = V2::ZERO;
+        let trees = point_grid(&[V2::new(0.3, 0.0)], 1.5);
+        let mut g = Group::new(vec![V2::new(-4.0, 0.0)], Some(vec![home]), Params { sim_interval: 2, w_anchor: 2.2, ..params() }, RoadCells::new(), trees);
+        let far_car = spot(V2::new(60.0, 0.0));
+        for _ in 0..600 {
+            g.step(1.0 / 60.0, far_car, false);
+        }
+        let mut walked = 0.0;
+        for _ in 0..600 {
+            let before = g.pos[0];
+            g.step(1.0 / 60.0, far_car, false);
+            walked += g.pos[0].distance_to(before);
+        }
+        assert!(walked < 0.05, "walked {walked} m on the spot");
+        assert!(g.pos[0].distance_to(home) < 1.0, "{:?}", g.pos[0]);
     }
 
     #[test]

@@ -11,7 +11,7 @@ car hits them. The level authors where each group stands (see "Level spectator g
 `crates/render/src/props.rs` (`set_crowd`, the crowd draws), `crates/models/src/spectators.rs` (the figures).
 
 **Tests:** `crates/game/src/crowd.rs` (`#[cfg(test)]`: each force's direction and cutoff,
-`combine`'s priorities, the speed clamp, knocking, the static-field cache, the launch
+`combine`'s priorities, the speed clamp, knocking, coming to rest near a tree, the static-field cache, the launch
 scaling), `crates/game/tests/world_systems.rs` (`mod spectators`: spawn/despawn
 hysteresis, seeded placement off the road, edge homes, model assignment),
 `crates/physics/src/ragdoll.rs`, `crates/game/tests/stunts.rs` (spectator stunt pay),
@@ -57,7 +57,7 @@ eased by `spectator_accel_mps2`. Each preference is a pure function:
 | `road_force` | avoid the carriageway | 8-direction probe of the rasterised road cells, each stepped out to `road_probe_m` and **distance-graded** (nearer road, stronger push, fading to zero at the probe). The grading stops verge spectators jiggling: a full-or-nothing push meets the anchor pull at a hard switching line that a member chatters across; the gradient meets it at one resting point |
 | `obstacle_force` | avoid trees and building walls | probes a grid of obstacle points (`point_grid`); the scan covers `tree_avoid_m` whatever the cell size |
 | `separation_force` | keep ~`spectator_separation_m` apart | within the group only; a per-step grid (`build_separation_grid`, cell = radius) bounds it to a 3×3 neighbour scan |
-| `anchor_force` | walk home when idle | dead-zoned so settled members don't jitter |
+| `anchor_force` | walk home when idle | nothing inside the dead zone, then easing in over `ANCHOR_EASE_M`, so a member that a tree, the road or a neighbour holds off its home rests where the pushes balance; a pull that switched straight to full made it shake on the dead zone's edge |
 
 **Prioritised arbitration (`combine`), not a flat weighted sum.** Flee and separation
 are **blended** at the top tier; road + tree avoidance gets whatever budget is left under
