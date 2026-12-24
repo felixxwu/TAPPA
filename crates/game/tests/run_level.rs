@@ -700,3 +700,61 @@ fn the_replay_starts_with_the_trees_and_people_of_the_stage_standing() {
     assert_eq!(people_down(&game), 0);
     assert!(game.trees.as_ref().unwrap().standing_near(start.x, start.z, 150.0).iter().all(|(id, _)| *id != on_stage), "still not solid");
 }
+
+#[test]
+fn a_restarted_stage_drives_exactly_like_its_first_try() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.systems.run_seed = Some(7);
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    game.run_key("go");
+    game.run_key("go");
+    let gas = TickInput::pack(&[1.0, 0.0, 0.3, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[0]);
+    let attempt = |game: &mut Game| {
+        (0..480)
+            .map(|_| {
+                game.tick(&gas);
+                let run = game.systems.run.as_ref().unwrap();
+                let (body, damage, engine) = (game.world.world.body_state(game.car.id), &game.car.damage, &game.car.drivetrain.engine);
+                let people = game.spectators.as_ref().unwrap();
+                format!(
+                    "phase {:?} pay {:?} message {}\nbody {body:?}\nhp {} heat {} dampers {:?} toe {:?}\nnitrous {} rpm {}\ncamera {:?}\npeople {} down {}\ntrees {} taped {}",
+                    run.phase,
+                    run.pay,
+                    game.systems.stunts.message().is_some(),
+                    damage.hp,
+                    damage.engine_temp,
+                    damage.damper_wear,
+                    damage.wheel_toe,
+                    engine.nitrous_charge,
+                    engine.rpm(),
+                    game.chase.as_ref().unwrap().transform,
+                    people.figures(&|_, _| 0.0).len(),
+                    people.fallen(&game.world).len(),
+                    game.trees.as_ref().unwrap().standing_near(body[0], body[2], 150.0).len(),
+                    game.systems.tape.frames.len()
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let first = attempt(&mut game);
+    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Driving, "the first try gets past the countdown");
+    let at = game.car.vehicle.transform.origin;
+    let id = game.trees.as_ref().unwrap().standing_near(at.x, at.z, 150.0)[0].0;
+    game.trees.as_mut().unwrap().fell(&mut game.world, id);
+    game.car.felled_trees.push(id);
+    game.systems.stunts.earned += 500;
+    game.car.damage.wheel_toe = [0.02; 4];
+    game.car.damage.hp *= 0.5;
+    game.car.damage.engine_temp = 50.0;
+    game.car.damage.damper_wear = [0.2; 4];
+    game.tick(&gas);
+    game.run_key(game::world_systems::run::game::RESTART_STAGE);
+    let again = attempt(&mut game);
+    for (i, (a, b)) in first.iter().zip(&again).enumerate() {
+        assert!(a == b, "tick {i}\nfirst:\n{a}\nagain:\n{b}");
+    }
+}

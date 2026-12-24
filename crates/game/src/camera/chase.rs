@@ -197,8 +197,27 @@ impl ChaseCamera {
     }
 
     pub fn retarget(&mut self) {
-        self.have_prev_vel = false;
-        self.seated_base = f64::NAN;
+        let ChaseCamera {
+            params,
+            fov,
+            seated_base,
+            roll,
+            pitch,
+            shake_impulse,
+            shake_phase,
+            have_prev_vel,
+            prev_vel: _,
+            transform: _,
+            travel_dir: _,
+            look_yaw: _,
+            look_idle: _,
+            look_pointer: _,
+        } = self;
+        *fov = params.base_fov as f32;
+        *seated_base = f64::NAN;
+        (*roll, *pitch) = (0.0, 0.0);
+        (*shake_impulse, *shake_phase) = (0.0, 0.0);
+        *have_prev_vel = false;
     }
 
     fn update_look(&mut self, look: LookInput, moving: bool, dt: f64) {

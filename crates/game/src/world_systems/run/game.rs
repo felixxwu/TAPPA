@@ -509,7 +509,6 @@ impl Game {
 
     fn run_place_stage(&mut self, run: &mut Run) -> bool {
         self.set_world_snow(run.params.weather_for(run.k) == crate::world_systems::weather::SNOW);
-        self.systems.tape = Default::default();
         let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return false };
         let roads = &terrain.bake.roads;
         let Some(map) = self.road_map() else { return false };
@@ -545,13 +544,6 @@ impl Game {
         let dir = [b[0] - a[0], b[1] - a[1]];
         let back = self.config.f64("run_start_back_m") as f32 / dir[0].hypot(dir[1]).max(1e-6);
         let start = [a[0] - dir[0] * back, a[1] - dir[1] * back];
-        let mine = self.behind_ghost(start, dir, &run.car);
-        self.place_car_facing([mine[0] as f64, mine[1] as f64], dir);
-        self.end_wreck();
-        self.car.damage.hp = self.car.damage.hp.max(LIMPING_HP);
-        self.systems.stunt_base = self.systems.stunts.earned;
-        self.car.damage.damper_wear = [0.0; 4];
-        self.car.damage.engine_temp = 0.0;
         let h: Vec<f32> = stage.ids.iter().map(|&i| height[i]).collect();
         let weather = run.params.weather_for(run.k);
         let Some(mut car) = stock_car(&self.catalogue, &self.authored, &self.config, &run.opponent, weather) else { return false };
@@ -569,6 +561,8 @@ impl Game {
         run.ghost_line = raced;
         run.ghost_grip = car.grip;
         self.set_tapes(&stage);
+        self.stand_at_start(run, start, dir);
+        self.car.damage.hp = self.car.damage.hp.max(LIMPING_HP);
         self.systems.forced_weather = run.params.weather_for(run.k).to_string();
         let coins = super::target::bend_coins(&stage.line, &widths, &run.ghost_line[1..], self.config.f64("run_coin_bend_radius_m"), run.params.coin_gap_m as f32, self.config.f64("run_coin_edge_m") as f32, self.config.f64("run_coin_line_clear_m") as f32);
         run.begin_stage(stage, pace);
@@ -603,7 +597,17 @@ impl Game {
         if let Some(s) = self.spectators.as_mut() {
             s.set_extra(groups, &mut self.world);
         }
+    }
+
+    fn stand_at_start(&mut self, run: &Run, ghost: [f32; 2], dir: [f32; 2]) {
+        let mine = self.behind_ghost(ghost, dir, &run.car);
+        self.place_car_facing([mine[0] as f64, mine[1] as f64], dir);
+        self.end_wreck();
+        self.car.damage.damper_wear = [0.0; 4];
+        self.car.damage.engine_temp = 0.0;
         self.course_afresh();
+        self.systems.tape = Default::default();
+        self.systems.stunt_base = self.systems.stunts.earned;
     }
 
     fn stage_lines(&self, stage: &stage::Stage) -> Vec<(i64, f64, f64, f64)> {
@@ -1422,13 +1426,9 @@ impl Game {
         if let Some(line) = run.stage.as_ref().map(|s| s.line.clone()) {
             let (a, b) = (line[0], line[HEADING_LOOKAHEAD.min(line.len() - 1)]);
             let dir = [b[0] - a[0], b[1] - a[1]];
-            let start = self.behind_ghost(run.ghost_line.first().copied().unwrap_or(a), dir, &run.car);
-            self.place_car_facing([start[0] as f64, start[1] as f64], dir);
+            self.stand_at_start(&run, run.ghost_line.first().copied().unwrap_or(a), dir);
         }
-        self.course_afresh();
         self.respawn_mend();
-        self.systems.tape = Default::default();
-        self.systems.stunt_base = self.systems.stunts.earned;
         self.systems.run = Some(run);
         self.systems.run_screen = Screen::Stage;
         self.run_bump();

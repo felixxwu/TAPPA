@@ -54,7 +54,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `look_by`: Swivel the view by `yaw` radians and count it as look input.
 - `mouse_motion`: Mouse motion; the caller decides `may_look` (always on desktop, a drag or captured pointer on web).
 - `paused`: The game paused: a finger lifted meanwhile sends no release.
-- `retarget`: The camera now follows a different car, or the same one put somewhere else at a standstill: drop the velocity history so the first tick reads no acceleration spike, and the eased height so the camera sits at the new spot's height at once.
+- `retarget`: The camera now follows a different car, or the same one put somewhere else at a standstill: drop the velocity history so the first tick reads no acceleration spike, and the eased height, FOV, lean and shake so the camera sits at the new spot at once. Where the player was looking is kept.
 - `tick`: One physics tick (`_timed_physics_process`).
 - `update_shake`: Rotation-only shake: one intensity from impacts (a decaying envelope) and continuous sources, as three layered sines.
 
@@ -1119,7 +1119,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_strip_parts`: The driven car back to stock.
 - `run_build_stage`: Builds the stage `run.k`, puts the car on its line and starts the countdown.
 - `run_place_stage`: A snow stage turns the whole map snowy before anything is built or timed (and a stage after one turns it back).
-- `run_place_stage`: Each stage starts with straight wheels, fresh dampers and a cool engine; only lost HP carries over.
+- `stand_at_start`: Everything a stage's start puts right, for its first try and a retry alike: the car in its place with fresh dampers and a cool engine, no wreck, trees and people standing, an empty tape, stunt money counted from here. Anything new a stage must not inherit goes here, not in the callers.
 - `run_place_stage`: The ghost sets off just behind the line, the car a little further back.
 - `set_tapes`: Tape across every road the route leaves untaken, with a crowd behind each; the crowd is the level's extra spectator groups.
 - `stage_lines`: A start line where the stage starts and one where it finishes, each facing along the route.

@@ -87,7 +87,8 @@ aim        = car + UP * chase_look_height + facing * half_length * chase_look_ah
   prop behind the car; there is no collision. The car height it sits on eases at
   `chase_height_smoothing`. It snaps on the first tick after `retarget` (a car swap or `Game::put_car`),
   so a retry or reset never shows the camera sinking through a hill, and on any other jump of more than
-  `SNAP_M` (30 m), such as spectating someone else.
+  `SNAP_M` (30 m), such as spectating someone else. `retarget` drops the eased FOV, lean and shake too, and
+  names every field of `ChaseCamera`, so a new one must be cleared or kept to compile.
 - **Per-car length.** Half the car's length (`Game::half_length`) is added to `follow_distance`, so long
   cars stay in frame and every car is seen at the same angle.
 - **Aim point.** The look-at aims `chase_look_ahead_ratio × half_length` forward along the car's
