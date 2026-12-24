@@ -53,8 +53,9 @@ Jersey 10 at `FONT_SIZE` (the gear at 3×) on whole pixels with the house shadow
 
 ## Impact flash
 
-Any HP drop since the previous frame bumps `Hud::impact_flash` (sized to the loss, capped at
-`IMPACT_FLASH_MAX`), drawn as a red full-screen overlay that fades out each frame.
+HP an impact took since the previous frame bumps `Hud::impact_flash` (sized to the loss, capped at
+`IMPACT_FLASH_MAX`), drawn as a red full-screen overlay that fades out each frame. HP that is lower for
+another reason, such as changing to a weaker car, doesn't flash (`Damage::impact_loss_total` has to rise too).
 
 ## Top of the screen and the minimap
 

@@ -129,7 +129,7 @@ fn grip_cells_map_to_corners_and_colour_by_limit() {
 
 #[test]
 fn damage_drives_the_rim_flash_and_cooling_warning() {
-    let hurt = |hp: f32| Damage { hp, max_hp: 100.0, thermal: true, cooling_broken: true, temp_fraction: 0.9, overheating: false };
+    let hurt = |hp: f32| Damage { hp, max_hp: 100.0, impact_loss_total: 100.0 - hp, thermal: true, cooling_broken: true, temp_fraction: 0.9, overheating: false };
     let mut h = Hud::default();
     h.update_damage(Some(hurt(100.0)), true, 0.3, 0.016);
     assert_eq!(h.dial.hp, 1.0);

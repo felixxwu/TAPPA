@@ -106,7 +106,7 @@ fn hud_spec() -> HudSpec {
 
 fn paint_hud(redline: f32, st: &HudState, font: &ui::FontMetrics, list: &mut DrawList) {
     let mut hud = Hud::default();
-    let damage = Damage { hp: st.hp, max_hp: 1.0, thermal: st.temp.is_some(), cooling_broken: st.cooling_broken, temp_fraction: st.temp.unwrap_or(0.0), overheating: st.overheating };
+    let damage = Damage { hp: st.hp, max_hp: 1.0, impact_loss_total: 0.0, thermal: st.temp.is_some(), cooling_broken: st.cooling_broken, temp_fraction: st.temp.unwrap_or(0.0), overheating: st.overheating };
     hud.update_damage(Some(damage), true, config::Config::defaults().f64("hud_low_hp_warn_frac") as f32, 0.0);
     hud.dial = Dial {
         rpm: st.rpm,

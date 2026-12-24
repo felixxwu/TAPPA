@@ -84,6 +84,7 @@ pub fn gauge_color(hue: f32) -> theme::Color {
 pub struct Damage {
     pub hp: f32,
     pub max_hp: f32,
+    pub impact_loss_total: f32,
     pub thermal: bool,
     pub cooling_broken: bool,
     pub temp_fraction: f32,
@@ -95,13 +96,13 @@ pub struct Hud {
     pub dial: Dial,
     pub impact_flash: f32,
     pub cooling_text: String,
-    last_hp: f32,
+    last_seen: Option<Damage>,
     hp_pulse_t: f32,
 }
 
 impl Default for Hud {
     fn default() -> Self {
-        Hud { dial: Dial { boost_color: gauge_color(BOOST_HUE), nitrous_color: gauge_color(NITROUS_HUE), ..Dial::default() }, impact_flash: 0.0, cooling_text: String::new(), last_hp: -1.0, hp_pulse_t: 0.0 }
+        Hud { dial: Dial { boost_color: gauge_color(BOOST_HUE), nitrous_color: gauge_color(NITROUS_HUE), ..Dial::default() }, impact_flash: 0.0, cooling_text: String::new(), last_seen: None, hp_pulse_t: 0.0 }
     }
 }
 
@@ -128,7 +129,7 @@ impl Hud {
             return;
         }
         let (dm, dc) = (&game.car.damage, &game.car.dcfg);
-        let own = Damage { hp: dm.hp as f32, max_hp: dm.max_hp as f32, thermal: dm.thermal, cooling_broken: dm.cooling_broken, temp_fraction: dm.temp_fraction(dc) as f32, overheating: dm.is_overheating(dc) };
+        let own = Damage { hp: dm.hp as f32, max_hp: dm.max_hp as f32, impact_loss_total: dm.impact_loss_total as f32, thermal: dm.thermal, cooling_broken: dm.cooling_broken, temp_fraction: dm.temp_fraction(dc) as f32, overheating: dm.is_overheating(dc) };
         self.update_damage(Some(own), enabled, low, dt);
     }
 
@@ -163,13 +164,13 @@ impl Hud {
             Some(d) => {
                 let frac = if d.max_hp > 0.0 { (d.hp / d.max_hp).clamp(0.0, 1.0) } else { 0.0 };
                 self.show_hp(frac, low_hp_warn_frac, dt);
-                if self.last_hp >= 0.0 && d.hp < self.last_hp {
-                    let bump = (self.last_hp - d.hp) / d.max_hp * IMPACT_FLASH_GAIN;
-                    self.impact_flash = (self.impact_flash + bump).min(IMPACT_FLASH_MAX);
+                let lost_to_impact = self.last_seen.map_or(0.0, |last| (last.hp - d.hp).min(d.impact_loss_total - last.impact_loss_total));
+                if lost_to_impact > 0.0 {
+                    self.impact_flash = (self.impact_flash + lost_to_impact / d.max_hp * IMPACT_FLASH_GAIN).min(IMPACT_FLASH_MAX);
                 }
-                self.last_hp = d.hp;
+                self.last_seen = Some(d);
             }
-            None => self.last_hp = -1.0,
+            None => self.last_seen = None,
         }
         if self.impact_flash > 0.0 {
             self.impact_flash = (self.impact_flash - dt * IMPACT_FLASH_DECAY).max(0.0);

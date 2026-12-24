@@ -753,6 +753,29 @@ fn free_roam_picking_the_car_already_driven_keeps_its_upgrades_and_spot() {
 }
 
 #[test]
+fn the_screen_flashes_red_for_a_crash_but_not_for_a_change_to_a_weaker_car() {
+    use game::hud::hud::Hud;
+    use game::world_systems::run::game::roam::CHANGE_CAR;
+    let Some(mut g) = game() else { return };
+    g.config.set("hud_hp_enabled", config::Value::Bool(true)).unwrap();
+    g.run_menu_boot();
+    g.run_key("roam");
+    g.car.damage.field(1e6, 1e6, &[]);
+    let mut hud = Hud::default();
+    hud.update_health(&g, 0.0);
+    let other = g.catalogue_ids().into_iter().find(|c| *c != game::fitting::car_id(&g)).unwrap();
+    g.run_key(CHANGE_CAR);
+    g.run_key(&format!("car:{other}"));
+    assert!(g.car.damage.hp < 1e6);
+    hud.update_health(&g, 0.0);
+    assert_eq!(hud.impact_flash, 0.0, "the new car is undamaged");
+    let dcfg = g.car.dcfg.clone();
+    assert!(g.car.damage.register_deceleration(20.0, 1.0 / 60.0, None, &dcfg) > 0.0);
+    hud.update_health(&g, 0.0);
+    assert!(hud.impact_flash > 0.0);
+}
+
+#[test]
 fn free_roam_upgrades_step_systems_through_levels_and_parts_on_and_off() {
     use game::world_systems::run::game::roam::UPGRADES;
     let Some(mut g) = game() else { return };
