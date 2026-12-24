@@ -379,7 +379,7 @@ impl Game {
     }
 
     pub fn owns(&self, id: &str) -> bool {
-        self.owned_ids().iter().any(|o| o == id)
+        self.profile.owns(id)
     }
 
     pub(crate) fn car_name(&self, id: &str) -> String {
@@ -387,7 +387,7 @@ impl Game {
     }
 
     pub(crate) fn owned_ids(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self.profile.cars.iter().filter_map(|c| c.as_str().or_else(|| c.get("model_id").and_then(Value::as_str)).map(String::from)).collect();
+        let mut ids: Vec<String> = self.profile.models().map(String::from).collect();
         ids.sort_by_key(|id| self.car_price(id));
         ids
     }

@@ -727,6 +727,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `reset_new_game`: Wipes the career but keeps the cloud bookkeeping (so the wipe uploads above the old copy) and the device's settings.
 - `adopt_profile`: Swaps in a profile from the cloud through the same migrate and sanitise path as a file; `false` (nothing changed) when it is from a newer build. Settings stay on this device.
 - `write_conflict_backup`: A copy nothing rotates, so "use cloud" chosen by mistake is recoverable.
+- `models`: The model of each owned car. An entry of `cars` is a model id, or a record with a `model_id`, so ask this or `owns` and never compare entries.
 - `set_setting`: Device preferences are never uploaded, so changing one owes the cloud nothing.
 - `undeclared_keys`: Top-level keys code wrote that `default_profile()` does not declare (and the file did not already carry).
 

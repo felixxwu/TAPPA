@@ -358,6 +358,15 @@ fn a_for_sale_car_leaves_when_the_owned_record_is_an_object() {
     assert_eq!(game.systems.yard.hidden(), [true, false], "an owned record counts as owning its model");
 }
 
+#[test]
+fn owning_every_car_adds_none_the_player_already_has_as_a_record() {
+    let Some(mut game) = quiet_game() else { return };
+    let all = game.catalogue_ids();
+    game.profile.cars = vec![serde_json::json!({"model_id": all[0], "instance_id": 1, "tuning": {}})];
+    game.dev_own_all_cars();
+    assert_eq!(game.profile.cars.len(), all.len(), "each model once");
+}
+
 fn wreck_game() -> Option<Game> {
     let mut game = quiet_game()?;
     for _ in 0..150 {

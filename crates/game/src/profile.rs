@@ -142,6 +142,14 @@ impl Profile {
         car
     }
 
+    pub fn models(&self) -> impl Iterator<Item = &str> {
+        self.cars.iter().filter_map(|c| c.as_str().or_else(|| c.get("model_id")?.as_str()))
+    }
+
+    pub fn owns(&self, model: &str) -> bool {
+        self.models().any(|m| m == model)
+    }
+
     pub fn progress_settings(&self) -> serde_json::Map<String, Value> {
         let settings = self.doc.get("settings").and_then(Value::as_object);
         PROGRESS_SETTINGS.iter().filter_map(|k| Some((k.to_string(), settings?.get(*k)?.clone()))).collect()

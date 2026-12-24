@@ -249,7 +249,7 @@ impl Game {
 
     pub fn dev_own_all_cars(&mut self) {
         for id in self.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str)) {
-            if !self.profile.cars.contains(&json!(id)) {
+            if !self.profile.owns(id) {
                 self.profile.cars.push(json!(id));
             }
         }
