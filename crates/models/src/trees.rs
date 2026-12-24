@@ -545,4 +545,21 @@ mod tests {
         assert!(bare.pad_count > 0 && bare.leaves.pos.is_empty());
         assert!(bare.snow.pos == build(3, preset, true).snow.pos);
     }
+
+    #[test]
+    fn every_saved_tree_can_be_set_on_the_sliders() {
+        let data = data();
+        let ranges: Vec<_> = data["params"].as_array().unwrap().iter().filter(|p| p[4].is_number()).collect();
+        let game = data["gameTrees"].as_array().unwrap().iter().map(|t| (t["file"].as_str().unwrap(), &t["params"]));
+        for (name, settings) in data["presets"].as_object().unwrap().iter().map(|(n, s)| (n.as_str(), s)).chain(game) {
+            for (key, value) in settings.as_object().unwrap() {
+                let Some(range) = ranges.iter().find(|p| p[0] == key.as_str()) else {
+                    assert!(data["extra"].get(key).is_some(), "{name}: no control for {key}");
+                    continue;
+                };
+                let (v, lo, hi) = (value.as_f64().unwrap(), range[2].as_f64().unwrap(), range[3].as_f64().unwrap());
+                assert!((lo..=hi).contains(&v), "{name}: {key} {v} is off its slider ({lo} to {hi})");
+            }
+        }
+    }
 }

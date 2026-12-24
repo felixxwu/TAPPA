@@ -8,7 +8,7 @@
     ["bare","Bare trunk fraction",0,0.9,0.3,0.01],
     ["Branching"],
     ["levels","Branch levels",1,5,3,1],
-    ["trunkKids","Branches on trunk",0,60,12,1],
+    ["trunkKids","Branches on trunk",0,120,12,1],
     ["kids","Branches per branch",0,12,5,1],
     ["angle","Trunk branch angle (deg)",5,120,50,1],
     ["subAngle","Sub-branch angle (deg)",5,120,40,1],

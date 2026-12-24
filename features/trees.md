@@ -121,7 +121,8 @@ from CDN) for designing procedural trees: recursive tapered branches with alpha-
 sliders for trunk, branching, growth and leaves, presets and seeds. The generator, snow, leaf and
 bark art, slider ranges, presets and game tree table are Rust (`crates/models/src/trees.rs`,
 `crates/models/data/tree_lab.json`, exposed by `crates/labs/src/trees.rs`); the page paints the
-canvases, previews, renders the sprites and exports. It exports a `.glb` mesh or a transparent
+canvases, previews, renders the sprites and exports. Every preset and game tree must fit the slider ranges (a test
+checks it), else touching that slider jumps the tree to the slider's end. It exports a `.glb` mesh or a transparent
 side-on PNG.
 
 Beside the real tree it shows the star version, rebuilt on every change (`buildImpostor`): N
