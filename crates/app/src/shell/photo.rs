@@ -12,10 +12,16 @@ pub(super) struct Photo {
     cam: PhotoCamera,
     held: std::collections::HashSet<String>,
     pad: [f32; 6],
-    drag: Option<[f32; 2]>,
+    drag: Option<(Pointer, [f32; 2])>,
     look: [f64; 2],
     legend: bool,
     shot: Shot,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Pointer {
+    Mouse,
+    Finger(u64),
 }
 
 #[derive(PartialEq)]
@@ -39,11 +45,6 @@ impl Photo {
     }
 
     fn input(&mut self, ev: &DeviceEvent, mouse: [f32; 2]) -> bool {
-        let look = |p: &mut Photo, to: [f32; 2], k: f64| {
-            if let Some(from) = p.drag.replace(to) {
-                p.cam.look_by(-(to[0] - from[0]) as f64 * k, -(to[1] - from[1]) as f64 * k);
-            }
-        };
         match ev {
             DeviceEvent::Key { code, pressed } => {
                 if *pressed {
@@ -67,23 +68,32 @@ impl Photo {
             },
             DeviceEvent::PadAxis { axis, value, .. } => self.pad[*axis as usize] = *value,
             DeviceEvent::Wheel { dy, .. } => self.cam.wheel(*dy),
-            DeviceEvent::MouseButton { button: Button::Left, pressed } if !*pressed => self.drag = None,
-            DeviceEvent::MouseButton { button: Button::Left, .. } => self.drag = Some(mouse),
-            DeviceEvent::MouseMove { x, y } => {
-                if self.drag.is_some() {
-                    let k = self.look[0];
-                    look(self, [*x, *y], k);
-                }
-            }
-            DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => self.drag = Some([*x, *y]),
-            DeviceEvent::Touch { kind: TouchKind::Move, x, y, .. } => {
-                let k = self.look[1];
-                look(self, [*x, *y], k);
-            }
-            DeviceEvent::Touch { kind: TouchKind::Up | TouchKind::Cancel, .. } => self.drag = None,
+            DeviceEvent::MouseButton { button: Button::Left, pressed: false } => self.let_go_of(Pointer::Mouse),
+            DeviceEvent::MouseButton { button: Button::Left, .. } => self.drag = Some((Pointer::Mouse, mouse)),
+            DeviceEvent::MouseMove { x, y } => self.drag_to(Pointer::Mouse, [*x, *y], self.look[0]),
+            DeviceEvent::Touch { id, kind, x, y } => match kind {
+                TouchKind::Down => self.drag = Some((Pointer::Finger(*id), [*x, *y])),
+                TouchKind::Move => self.drag_to(Pointer::Finger(*id), [*x, *y], self.look[1]),
+                TouchKind::Up | TouchKind::Cancel => self.let_go_of(Pointer::Finger(*id)),
+            },
             _ => {}
         }
         false
+    }
+
+    fn drag_to(&mut self, by: Pointer, to: [f32; 2], sensitivity: f64) {
+        if let Some((held, at)) = &mut self.drag {
+            if *held == by {
+                let from = std::mem::replace(at, to);
+                self.cam.look_by(-(to[0] - from[0]) as f64 * sensitivity, -(to[1] - from[1]) as f64 * sensitivity);
+            }
+        }
+    }
+
+    fn let_go_of(&mut self, pointer: Pointer) {
+        if self.drag.is_some_and(|(held, _)| held == pointer) {
+            self.drag = None;
+        }
     }
 
     pub(super) fn step(&mut self, dt: f32) {
@@ -179,6 +189,34 @@ mod tests {
         shell.photo.as_mut().unwrap().step(0.1);
         shell.photo_input(&DeviceEvent::MouseMove { x: 300.0, y: 0.0 });
         assert_eq!(pose(&shell), (before.0, before.1, false));
+    }
+
+    #[test]
+    fn a_second_finger_or_a_thumb_on_shoot_does_not_swing_the_photo_camera() {
+        let Some((_gpu, mut shell)) = shell() else { return };
+        shell.touch.active = true;
+        shell.photo = Some(photo());
+        let shoot = chrome::photo_shoot(shell.safe_size());
+        let (o, s) = (shell.hud_logical([0.0, 0.0]), shell.hud_logical([1.0, 1.0]));
+        let on_shoot = [(shoot.x + shoot.w * 0.5 - o[0]) / (s[0] - o[0]), (shoot.y + shoot.h * 0.5 - o[1]) / (s[1] - o[1])];
+        let touch = |shell: &mut Shell, id, kind, [x, y]: [f32; 2]| shell.photo_input(&DeviceEvent::Touch { id, kind, x, y });
+        let aim = |s: &Shell| s.photo.as_ref().map(|p| (p.cam.yaw(), p.cam.pitch())).unwrap();
+        touch(&mut shell, 1, TouchKind::Down, [0.2, 0.3]);
+        touch(&mut shell, 1, TouchKind::Move, [0.4, 0.3]);
+        let aimed = aim(&shell);
+        assert_ne!(aimed, (0.0, 0.0), "one finger looks");
+        touch(&mut shell, 2, TouchKind::Down, on_shoot);
+        assert!(shell.photo.as_ref().unwrap().shot == Shot::Asked);
+        touch(&mut shell, 2, TouchKind::Move, on_shoot);
+        assert_eq!(aim(&shell), aimed, "the picture is taken where the player aimed");
+        touch(&mut shell, 2, TouchKind::Up, on_shoot);
+        assert_eq!(aim(&shell), aimed, "lifting the thumb leaves the view alone");
+        touch(&mut shell, 1, TouchKind::Move, [0.5, 0.3]);
+        assert_ne!(aim(&shell), aimed, "the looking finger still looks after the thumb lifts");
+        let aimed = aim(&shell);
+        touch(&mut shell, 3, TouchKind::Down, [0.9, 0.9]);
+        touch(&mut shell, 1, TouchKind::Move, [0.5, 0.3]);
+        assert_eq!(aim(&shell), aimed, "two still fingers do not turn the camera");
     }
 
     #[test]

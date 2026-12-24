@@ -22,7 +22,8 @@
 (`the_label_box_matches_the_drawn_inset_in_the_window_and_in_screenshots`), `crates/app/tests/cockpit_wheel.rs`, and `crates/render/src/cockpit.rs`
 (`faces_of_different_colours_never_share_a_plane_where_they_overlap`,
 `the_ground_beside_the_car_is_hidden_below_the_side_windows`), and
-`crates/app/src/shell/photo.rs` (`the_photo_camera_stops_when_the_window_loses_focus_with_keys_and_mouse_held`).
+`crates/app/src/shell/photo.rs` (`the_photo_camera_stops_when_the_window_loses_focus_with_keys_and_mouse_held`,
+`a_second_finger_or_a_thumb_on_shoot_does_not_swing_the_photo_camera`).
 
 The driving camera has three modes, `ORDER = [Chase, Bonnet, Cockpit]` (chase is the default),
 cycled with the `cycle_camera` action (C, or gamepad Y / North; `crates/game/src/input/table.rs`) or
@@ -197,7 +198,8 @@ reopens the pause menu at "Photo Mode".
   triggers go down / up, L3 boosts, X takes a photo, Start leaves. Sticks have a `STICK_DEADZONE`.
 - **Touch:** a drag looks (`photo_touch_look_sensitivity`, separate from the mouse's
   `photo_look_sensitivity` because a finger and a mouse cover different pixel ranges); Exit and Shoot
-  buttons (`hud/chrome.rs` `photo_exit`, `photo_shoot`) leave and take a photo.
+  buttons (`hud/chrome.rs` `photo_exit`, `photo_shoot`) leave and take a photo. Only the finger put down
+  last on the view looks, so a thumb on Shoot does not move the camera.
 - Flight is normalised (`apply_move`), so two keys or a key plus a stick are no faster than
   `photo_move_speed`. Zoom clamps the FOV to `photo_fov_min` / `photo_fov_max`; the opening FOV is not
   clamped, so the shot opens exactly as seen. Looking is slowed by `zoom_look_scale` when zoomed in, so a
