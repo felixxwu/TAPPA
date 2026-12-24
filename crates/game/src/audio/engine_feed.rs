@@ -5,43 +5,32 @@ use engine_sim::engine::Engine;
 use synth::mix::{Cue, EngineFrame};
 use synth::{attenuation_db, Inputs, SynthConfig};
 
-#[derive(Default)]
-pub struct EngineAudio {
-    prev_nitrous_on: bool,
-    prev_nitrous_empty: bool,
-}
-
-impl EngineAudio {
-    pub fn frame(&mut self, engine: &mut Engine, cfg: &Config, wheel_speed: f64, dist_sq: Option<f64>) -> (EngineFrame, Vec<Cue>) {
-        let floor = cfg.f64("engine_audio_max_attenuation_db");
-        let volume_db = dist_sq.map_or(0.0, |d| attenuation_db(d, cfg.f64("engine_audio_ref_distance_m"), floor));
-        let bov = std::mem::take(&mut engine.bov_event);
-        let on = engine.nitrous_delivering;
-        let trigger = engine.nitrous_event || (on && !self.prev_nitrous_on);
-        let empty = engine.nitrous_emptied || (self.prev_nitrous_on && !self.prev_nitrous_empty && engine.nitrous_fraction() <= 0.0);
-        self.prev_nitrous_empty = empty;
-        self.prev_nitrous_on = on;
-        if engine.killed || volume_db <= floor + 0.001 {
-            return (EngineFrame { volume_db, silent: true, ..Default::default() }, Vec::new());
-        }
-        let ref_omega = cfg.f64("turbo_omega_ref");
-        let turbo_spin = if ref_omega > 0.0 { engine.omega_turbo / ref_omega } else { 0.0 };
-        let inputs = Inputs {
-            rpm: engine.rpm(),
-            throttle: engine.throttle,
-            shift_cut: engine.shift_timer > 0.0,
-            fuel_cut: engine.fuel_cut,
-            limiting: engine.limiting,
-            boost: engine.boost,
-            turbo_spin,
-            antilag: engine.antilag_active,
-            nitrous_on: on,
-            wheel_speed,
-            ..Default::default()
-        };
-        let cues = [(bov, Cue::BlowOff), (trigger, Cue::NitrousTrigger), (empty, Cue::NitrousEmpty)].into_iter().filter(|c| c.0).map(|c| c.1).collect();
-        (EngineFrame { inputs, volume_db, silent: false }, cues)
+pub fn local_frame(engine: &mut Engine, cfg: &Config, wheel_speed: f64, dist_sq: Option<f64>) -> (EngineFrame, Vec<Cue>) {
+    let floor = cfg.f64("engine_audio_max_attenuation_db");
+    let volume_db = dist_sq.map_or(0.0, |d| attenuation_db(d, cfg.f64("engine_audio_ref_distance_m"), floor));
+    let bov = std::mem::take(&mut engine.bov_event);
+    let trigger = std::mem::take(&mut engine.nitrous_event);
+    let empty = std::mem::take(&mut engine.nitrous_emptied);
+    if engine.killed || volume_db <= floor + 0.001 {
+        return (EngineFrame { volume_db, silent: true, ..Default::default() }, Vec::new());
     }
+    let ref_omega = cfg.f64("turbo_omega_ref");
+    let turbo_spin = if ref_omega > 0.0 { engine.omega_turbo / ref_omega } else { 0.0 };
+    let inputs = Inputs {
+        rpm: engine.rpm(),
+        throttle: engine.throttle,
+        shift_cut: engine.shift_timer > 0.0,
+        fuel_cut: engine.fuel_cut,
+        limiting: engine.limiting,
+        boost: engine.boost,
+        turbo_spin,
+        antilag: engine.antilag_active,
+        nitrous_on: engine.nitrous_delivering,
+        wheel_speed,
+        ..Default::default()
+    };
+    let cues = [(bov, Cue::BlowOff), (trigger, Cue::NitrousTrigger), (empty, Cue::NitrousEmpty)].into_iter().filter(|c| c.0).map(|c| c.1).collect();
+    (EngineFrame { inputs, volume_db, silent: false }, cues)
 }
 
 pub fn remote_frame(pose: &crate::world_systems::run::lobby::Pose, cfg: &Config, cameras: &[[f32; 3]]) -> EngineFrame {

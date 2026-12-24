@@ -4,7 +4,7 @@ use config::Config;
 use engine_sim::config::EngineConfig;
 use engine_sim::engine::Engine;
 use game::audio::buses::{self, Bus};
-use game::audio::engine_feed::{remote_frame, EngineAudio};
+use game::audio::engine_feed::{local_frame, remote_frame};
 use game::world_systems::run::lobby::Pose;
 use game::audio::library::{Library, Song};
 use game::audio::music_director::{Context, Fire, MusicAction, MusicDirector};
@@ -295,39 +295,51 @@ fn a_segments_same_song_ids_are_the_songs_other_segments_next_first() {
 }
 
 #[test]
-fn engine_cues_fire_once_and_the_bov_flag_is_consumed() {
+fn engine_cues_fire_once_and_their_flags_are_consumed() {
     let cfg = Config::defaults();
     let mut e = Engine::new(EngineConfig::default());
-    let mut ea = EngineAudio::default();
     e.bov_event = true;
-    let (frame, cues) = ea.frame(&mut e, &cfg, 0.0, Some(0.0));
+    let (frame, cues) = local_frame(&mut e, &cfg, 0.0, Some(0.0));
     assert!(!frame.silent);
     assert_eq!(cues, [Cue::BlowOff]);
     assert!(!e.bov_event);
-    assert!(ea.frame(&mut e, &cfg, 0.0, Some(0.0)).1.is_empty());
-    e.nitrous_delivering = true;
-    assert_eq!(ea.frame(&mut e, &cfg, 0.0, Some(0.0)).1, [Cue::NitrousTrigger]);
-    assert!(!ea.frame(&mut e, &cfg, 0.0, Some(0.0)).1.contains(&Cue::NitrousTrigger));
+    assert!(local_frame(&mut e, &cfg, 0.0, Some(0.0)).1.is_empty());
+    e.nitrous_event = true;
+    assert_eq!(local_frame(&mut e, &cfg, 0.0, Some(0.0)).1, [Cue::NitrousTrigger]);
+    assert!(!local_frame(&mut e, &cfg, 0.0, Some(0.0)).1.contains(&Cue::NitrousTrigger));
+}
+
+#[test]
+fn nitrous_cues_fire_once_when_several_frames_are_drawn_between_ticks() {
+    let cfg = Config::defaults();
+    let mut e = Engine::new(EngineConfig { nitrous_boost_gain: 0.3, nitrous_tank_seconds: 0.15, ..EngineConfig::default() });
+    e.nitrous_active = true;
+    let mut heard = Vec::new();
+    for _ in 0..3 {
+        e.omega = e.idle_omega() + 10.0;
+        e.step(0.1, 1.0, 0.0, false);
+        heard.push((0..3).flat_map(|_| local_frame(&mut e, &cfg, 0.0, Some(0.0)).1).collect::<Vec<_>>());
+    }
+    assert_eq!(heard, [vec![Cue::NitrousTrigger], vec![Cue::NitrousEmpty], vec![]]);
 }
 
 #[test]
 fn a_killed_or_distant_engine_is_silent() {
     let cfg = Config::defaults();
     let mut e = Engine::new(EngineConfig::default());
-    let mut ea = EngineAudio::default();
-    assert!(ea.frame(&mut e, &cfg, 0.0, Some(1.0e12)).0.silent);
+    assert!(local_frame(&mut e, &cfg, 0.0, Some(1.0e12)).0.silent);
     e.killed = true;
-    assert!(ea.frame(&mut e, &cfg, 0.0, None).0.silent);
+    assert!(local_frame(&mut e, &cfg, 0.0, None).0.silent);
 }
 
 #[test]
 fn a_nitrous_press_made_while_silent_is_not_fired_when_the_engine_is_heard() {
     let cfg = Config::defaults();
     let mut e = Engine::new(EngineConfig { nitrous_boost_gain: 0.3, nitrous_tank_seconds: 2.0, ..EngineConfig::default() });
-    let mut ea = EngineAudio::default();
     e.nitrous_delivering = true;
-    assert!(ea.frame(&mut e, &cfg, 0.0, Some(1.0e12)).1.is_empty());
-    assert!(ea.frame(&mut e, &cfg, 0.0, Some(0.0)).1.is_empty());
+    e.nitrous_event = true;
+    assert!(local_frame(&mut e, &cfg, 0.0, Some(1.0e12)).1.is_empty());
+    assert!(local_frame(&mut e, &cfg, 0.0, Some(0.0)).1.is_empty());
 }
 
 #[test]

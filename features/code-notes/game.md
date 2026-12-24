@@ -10,8 +10,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/audio/engine_feed.rs`
 
-- `EngineAudio`: Edge memory for the nitrous cues, so each fires once.
-- `frame`: Reads and clears the engine's one-shot flags. `dist_sq` is camera to car, `None` when there is no camera.
+- `local_frame`: Reads and clears the engine's one-shot flags. `dist_sq` is camera to car, `None` when there is no camera.
 - `synth_config`: The `config::Config` fields the engine synth (`synth::SynthConfig`) reads.
 
 ## `crates/game/src/audio/library.rs`

@@ -65,8 +65,8 @@ the tank as extra torque spread over `run_sim_nitrous_full_s` of a stage (`sim_f
 | `nitrous_charge` | seconds left in the tank |
 | `nitrous_active` | the button is held this tick (set by `Car::physics_process` while the driver input is live) |
 | `nitrous_delivering` | nitrous fired on the last substep |
-| `nitrous_event` | delivery started on this substep (the trigger crack) |
-| `nitrous_emptied` | the tank ran dry on this substep (the cutoff cue) |
+| `nitrous_event` | delivery started (the trigger crack); stays set until the audio frame reads it |
+| `nitrous_emptied` | the tank ran dry (the cutoff cue); stays set until the audio frame reads it |
 | `nitrous_fraction()` | `charge / tank_seconds`, clamped; 0 when not fitted |
 
 The three event and delivery flags are cleared while the engine is `killed` (`Engine::step_killed`), so a dead engine reports no nitrous.
@@ -121,8 +121,7 @@ since the faster-climbing revs already sound faster:
 3. **Cutoff** on release and on an empty tank (`Cue::NitrousEmpty`): the low-pass slides from
    `NITROUS_HISS_LP_HZ` down to `NITROUS_TAIL_LP_HZ`, a falling hiss rather than a fade.
 
-`EngineAudio::frame` (`crates/game/src/audio/engine_feed.rs`) bridges the substep flags to the audio
-thread: `nitrous_on` is `nitrous_delivering`, never "fitted", and the trigger and empty cues also
-fire from its own frame-to-frame edge check, because a frame's substeps have usually cleared the
-sim's one-substep flags. The layer's level is `engine_nitrous_hiss_gain` in `config/game.toml`; judge
+`local_frame` (`crates/game/src/audio/engine_feed.rs`) bridges the sim to the audio
+thread: `nitrous_on` is `nitrous_delivering`, never "fitted", and reading `nitrous_event` and
+`nitrous_emptied` clears them, so each cue plays once. The layer's level is `engine_nitrous_hiss_gain` in `config/game.toml`; judge
 it against the engine alone, since the turbo and supercharger layers it sits beside may be silent.

@@ -202,15 +202,13 @@ impl Engine {
     }
 
     fn step_nitrous(&mut self, h: f64, combusting: bool) -> bool {
-        self.nitrous_event = false;
-        self.nitrous_emptied = false;
         let unlimited = self.config.nitrous_unlimited;
         let on = self.nitrous_active && combusting && (unlimited || self.nitrous_charge > 0.0);
         if on {
-            self.nitrous_event = !self.prev_nitrous;
+            self.nitrous_event |= !self.prev_nitrous;
             if !unlimited {
                 self.nitrous_charge = (self.nitrous_charge - h).max(0.0);
-                self.nitrous_emptied = self.nitrous_charge <= 0.0;
+                self.nitrous_emptied |= self.nitrous_charge <= 0.0;
             }
         }
         self.prev_nitrous = on;

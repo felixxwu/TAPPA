@@ -219,7 +219,7 @@ pause the game. See [damage.md](damage.md).
 
 `crates/game/src/audio/`: `Audio` (beeps, bus volumes, queued commands, the trace `audio`
 row), `music_director.rs`, `schedule.rs`, `library.rs` (song table), `buses.rs`,
-`engine_feed.rs` (`EngineAudio::frame`, `synth_config`: the app's
+`engine_feed.rs` (`local_frame`, `synth_config`: the app's
 `Sound::frame` sends a fresh `Synth` whenever the car, engine or parts change the sound
 settings, read from `Game::fitted`). Pure state: no threads, no device. The app calls `Audio::update(now,
 Context)` and `Game::update_engine_audio(camera)` per frame, then sends `take_commands()`

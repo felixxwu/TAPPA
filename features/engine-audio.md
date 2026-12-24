@@ -8,9 +8,9 @@ throttle, shift, fuel cut, boost and nitrous state.
 - **`crates/synth/src/lib.rs`**: pure DSP. `SynthConfig` (the voice's settings),
   `Inputs` (one frame of engine state), `Synth::new(&SynthConfig, mix_rate)` and
   `Synth::fill(buffer, n_frames, &Inputs)`, `attenuation_db`.
-- **`crates/game/src/audio/engine_feed.rs`** (`EngineAudio`, `remote_frame`): the game side.
+- **`crates/game/src/audio/engine_feed.rs`** (`local_frame`, `remote_frame`): the game side.
   `synth_config(&Config)` builds a `SynthConfig` from the fitted config;
-  `EngineAudio::frame(engine, cfg, wheel_speed, dist_sq)` turns the engine
+  `local_frame(engine, cfg, wheel_speed, dist_sq)` turns the engine
   state into an `EngineFrame` (the `Inputs` plus a volume and a silent flag) and one-shot
   `Cue`s. `Game::update_engine_audio(camera)` calls it with the camera distance and the
   driven-wheel speed (`Drivetrain::driveline_omega() × wheel_radius`), reading
@@ -44,7 +44,7 @@ fuel-cut duck, blow-off, silent nitrous,
 `attenuation_db`) and `crates/synth/src/mix.rs`
 (`engine_is_silent_until_a_synth_and_a_live_frame_arrive`, `two_voices_render_as_the_sum_of_each_engine`,
 `a_cue_fires_on_only_its_own_voice`, `the_last_voice_slot_renders`, and the seqlock, ring and music cases); `crates/game/tests/audio.rs`
-(`engine_cues_fire_once_and_the_bov_flag_is_consumed`,
+(`engine_cues_fire_once_and_their_flags_are_consumed`, `nitrous_cues_fire_once_when_several_frames_are_drawn_between_ticks`,
 `a_killed_or_distant_engine_is_silent`, `the_synth_config_builds_from_the_game_config`,
 `a_remote_car_is_loud_near_any_screen_camera_and_silent_when_far_or_stopped`,
 `a_car_model_gives_its_catalogue_engine_for_remote_audio`); `crates/app/src/link.rs` tests
@@ -136,7 +136,7 @@ The sound is not positional: only loudness changes.
 
 ## Silence
 
-`EngineAudio::frame` returns a silent frame (and still consumes the latched blow-off) when
+`local_frame` returns a silent frame (and still consumes the latched cue flags) when
 the engine is killed or the attenuation sits at its floor; `Sound::frame` marks it silent
 while a menu is open; and `Audio::update` mutes the Engine bus while the loading page is up
 (`Context::loading`). The mixer skips `fill` for a silent frame.
@@ -167,7 +167,7 @@ sim):
 - **Blow-off burst.** A decaying noise burst on the `bov` cue, scaled by
   `engine_turbo_bov_gain` × boost at the lift, decay `engine_turbo_bov_decay_ms`, with an
   optional flutter (`engine_turbo_bov_flutter_amount`, `_hz`). Throttle back on (not mid
-  shift) kills the tail. The sim latches `engine.bov_event`; `EngineAudio::frame` consumes
+  shift) kills the tail. The sim latches `engine.bov_event`; `local_frame` consumes
   it and sends `Cue::BlowOff`, so each blow-off fires exactly once although the engine
   steps several times per tick.
 - **Anti-lag bangs.** Its own decaying burst (`engine_turbo_antilag_bang_gain`,
@@ -197,10 +197,9 @@ A synthesised layer ([nitrous.md](nitrous.md) has the physics), level
   strength.
 - No loudness layer: nitrous already makes the rpm climb faster.
 
-`nitrous_on` is the delivery state, never "nitrous is fitted". `EngineAudio::frame` derives
-the trigger and empty edges from the previous delivery state and ORs in the sim's
-per-substep `nitrous_event` / `nitrous_emptied`, which are often cleared again before audio
-reads them.
+`nitrous_on` is the delivery state, never "nitrous is fitted". The sim latches
+`nitrous_event` and `nitrous_emptied` as it does `bov_event`, and `local_frame` consumes them,
+so each cue fires once however many substeps or drawn frames fall between.
 
 ## Related config
 

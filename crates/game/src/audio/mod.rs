@@ -29,7 +29,6 @@ pub struct BeepSpec {
 pub struct Audio {
     pub music: MusicDirector,
     pub buses: Buses,
-    pub engine: engine_feed::EngineAudio,
     headless: bool,
     sfx_enabled: bool,
     beep_defaults: BeepSpec,
@@ -47,7 +46,6 @@ impl Audio {
         let mut a = Audio {
             music,
             buses: Buses::default(),
-            engine: Default::default(),
             headless,
             sfx_enabled: cfg.bool("sfx_enabled"),
             beep_defaults: BeepSpec { hz: cfg.f64("sfx_beep_frequency_hz"), sec: cfg.f64("sfx_beep_duration_sec"), db: cfg.f64("sfx_beep_volume_db"), decay: cfg.f64("sfx_beep_decay") },
@@ -159,7 +157,7 @@ impl Game {
         let o = self.car.vehicle.transform.origin;
         let dist_sq = camera.map(|c| ((c[0] - o.x) as f64).powi(2) + ((c[1] - o.y) as f64).powi(2) + ((c[2] - o.z) as f64).powi(2));
         let wheel_speed = self.car.drivetrain.driveline_omega() * self.fitted.f64("wheel_radius");
-        let (frame, cues) = self.audio.engine.frame(&mut self.car.drivetrain.engine, &self.fitted, wheel_speed, dist_sq);
+        let (frame, cues) = engine_feed::local_frame(&mut self.car.drivetrain.engine, &self.fitted, wheel_speed, dist_sq);
         self.audio.publish_engine(frame, cues);
     }
 }
