@@ -146,14 +146,9 @@ fn building_rows(head: &Value, bake: &LevelBake) -> Option<[[f32; 4]; 3]> {
         "farm" => Some(yaw_rows(0.0, [f("x"), h(f("x"), f("z")), f("z")])),
         "spectator" => None,
         _ => {
-            let (rot, half_l, half_w) = (f("rot"), f("L") / 2.0, f("W") / 2.0);
-            let (s, c) = rot.sin_cos();
-            let mut ground = f32::INFINITY;
-            for (kx, kz) in [(0.0, 0.0), (1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
-                let (ox, oz) = (kx * half_l, kz * half_w);
-                ground = ground.min(h(f("x") + ox * c - oz * s, f("z") + ox * s + oz * c));
-            }
-            Some(yaw_rows(-rot, [f("x"), ground - 0.1, f("z")]))
+            let d = |k: &str| f(k) as f64;
+            let floor = physics::statics::building_floor(d("x"), d("z"), d("rot"), d("L"), d("W"), &|x, z| h(x as f32, z as f32) as f64);
+            Some(yaw_rows(-f("rot"), [f("x"), floor, f("z")]))
         }
     }
 }
@@ -277,6 +272,17 @@ mod tests {
         let shop = building_rows(&json!({ "kind": "shop", "x": 10, "z": 20, "yaw": 0 }), &bake).unwrap();
         near(shop, [10.0, 6.0, 20.0]);
         assert!(building_rows(&json!({ "kind": "spectator" }), &bake).is_none(), "the crowd is drawn elsewhere");
+    }
+
+    #[test]
+    fn a_turned_building_on_a_slope_is_drawn_where_its_solid_box_stands() {
+        let bake = LevelBake { size: 100.0, step: 100.0, n: 2, heights: [0u16, 1000, 400, 2000].iter().flat_map(|h| h.to_le_bytes()).collect(), ..Default::default() };
+        let rows = building_rows(&json!({ "x": 10, "z": 20, "rot": 0.6, "L": 20, "W": 6 }), &bake).unwrap();
+        let solid = physics::statics::building(10.0, 20.0, 0.6, 20.0, 6.0, 5.0, &|x, z| ground(&bake, x as f32, z as f32) as f64).boxes[0];
+        let bottom = solid.center[1] - solid.half[1];
+        assert!((rows[1][3] - bottom).abs() < 1e-4, "drawn floor {} against solid floor {bottom}", rows[1][3]);
+        let along = glam::Quat::from_array(solid.rot) * Vec3::X;
+        assert!((along - Vec3::new(rows[0][0], rows[1][0], rows[2][0])).length() < 1e-5, "the ridge and the box point the same way");
     }
 
     #[test]

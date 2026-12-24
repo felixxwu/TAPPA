@@ -195,6 +195,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `StaticBody`: One static body: its boxes, already in world space.
 - `rotated`: A 2D point turned by an angle, in f32 (Godot's `Vector2.rotated`, so placements match the baked ones).
+- `building_floor`: The height a building's base stands at: a little below the lowest ground under its middle and corners. The drawn building (`viewer/layout.rs` `building_rows`) and its solid box both use it, so they can't part. The level editor lab repeats the sum in `rebuild3DBuildings`.
 - `building`: A building's baked footprint: `height` is the tallest vertex of its mesh. `height_at` is the ground.
 - `shop`: A shop's box: `bx` is the baked `[x0, x1, z0, z1, height]` in the shop's own frame, turned by `yaw` about its origin on the ground.
 - `parked_car`: A for-sale car's box on a shop yard: `half` extents about `center`, turned `yaw` about y.

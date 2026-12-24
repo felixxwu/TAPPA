@@ -7,6 +7,7 @@ use props::LogPile;
 pub const WALL_THICKNESS_M: f32 = 10.0;
 pub const WALL_ABOVE_GROUND_M: f32 = 100.0;
 pub const WALL_BELOW_GROUND_M: f32 = 10.0;
+const BUILDING_SINK_M: f64 = 0.1;
 const IDENT: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,14 +51,18 @@ fn rotated(v: [f32; 2], angle: f32) -> [f32; 2] {
     [v[0] * c - v[1] * s, v[0] * s + v[1] * c]
 }
 
-pub fn building(x: f64, z: f64, rot: f64, length: f64, width: f64, height: f32, height_at: &dyn Fn(f64, f64) -> f64) -> StaticBody {
-    let (l, w, rot32) = (length as f32, width as f32, rot as f32);
+pub fn building_floor(x: f64, z: f64, rot: f64, length: f64, width: f64, height_at: &dyn Fn(f64, f64) -> f64) -> f32 {
     let mut ground = f64::INFINITY;
     for (cx, cy) in [(0.0f32, 0.0f32), (1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
-        let off = rotated([cx * l / 2.0, cy * w / 2.0], rot32);
+        let off = rotated([cx * length as f32 / 2.0, cy * width as f32 / 2.0], rot as f32);
         ground = ground.min(height_at(x + off[0] as f64, z + off[1] as f64));
     }
-    let origin_y = (ground - 0.1) as f32;
+    (ground - BUILDING_SINK_M) as f32
+}
+
+pub fn building(x: f64, z: f64, rot: f64, length: f64, width: f64, height: f32, height_at: &dyn Fn(f64, f64) -> f64) -> StaticBody {
+    let (l, w) = (length as f32, width as f32);
+    let origin_y = building_floor(x, z, rot, length, width, height_at);
     let angle = (-rot) as f32;
     let center = [x as f32, origin_y + height / 2.0, z as f32];
     StaticBody { kind: Kind::Building, name: "Building".into(), boxes: vec![part([l / 2.0, height / 2.0, w / 2.0], center, yaw_quat(angle), 0)] }
