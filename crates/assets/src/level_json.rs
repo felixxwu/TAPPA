@@ -33,8 +33,16 @@ pub fn base64_to_raw(s: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn load_webp(b64: &str) -> Result<(Vec<u8>, usize), String> {
-    let raw = base64_to_raw(b64)?;
+fn mark_lossless_as_having_alpha(webp: &mut [u8]) {
+    const HEADER_LEN: usize = 25;
+    const ALPHA_BIT: u8 = 1 << 4;
+    if webp.len() >= HEADER_LEN && &webp[12..16] == b"VP8L" {
+        webp[HEADER_LEN - 1] |= ALPHA_BIT;
+    }
+}
+
+fn decode_webp(mut raw: Vec<u8>) -> Result<(Vec<u8>, usize), String> {
+    mark_lossless_as_having_alpha(&mut raw);
     let mut dec = image_webp::WebPDecoder::new(Cursor::new(raw)).map_err(|e| format!("webp: {e:?}"))?;
     let size = dec.output_buffer_size().ok_or("webp has no output size")?;
     let mut buf = vec![0u8; size];
@@ -43,9 +51,19 @@ fn load_webp(b64: &str) -> Result<(Vec<u8>, usize), String> {
     Ok((buf, size / (w as usize * h as usize)))
 }
 
+fn first_channel(mut px: Vec<u8>, channels: usize) -> Vec<u8> {
+    let len = px.len() / channels;
+    for i in 0..len {
+        px[i] = px[i * channels];
+    }
+    px.truncate(len);
+    px.shrink_to_fit();
+    px
+}
+
 pub fn decode_height(d: &Value) -> Result<Vec<f32>, String> {
     let Some(s) = d["heightWebp"].as_str() else { return Ok(Vec::new()) };
-    let (px, ch) = load_webp(s)?;
+    let (px, ch) = decode_webp(base64_to_raw(s)?)?;
     if ch < 2 {
         return Err(format!("height webp has {ch} channel(s), needs R and G"));
     }
@@ -54,8 +72,8 @@ pub fn decode_height(d: &Value) -> Result<Vec<f32>, String> {
 
 pub fn decode_cover(d: &Value) -> Result<Vec<u8>, String> {
     let Some(s) = d["coverWebp"].as_str() else { return Ok(Vec::new()) };
-    let (px, ch) = load_webp(s)?;
-    Ok(px.chunks_exact(ch).map(|p| p[0]).collect())
+    let (px, ch) = decode_webp(base64_to_raw(s)?)?;
+    Ok(first_channel(px, ch))
 }
 
 pub fn decode_trees(d: &Value) -> Result<Vec<f64>, String> {
@@ -89,6 +107,37 @@ pub fn load(bytes: &[u8]) -> Result<LevelJson, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rgb_webp(w: u32, h: u32, rgb: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        image_webp::WebPEncoder::new(&mut out).encode(rgb, w, h, image_webp::ColorType::Rgb8).unwrap();
+        out
+    }
+
+    #[test]
+    fn a_raster_without_alpha_is_decoded_into_one_rgba_buffer() {
+        let rgb: Vec<u8> = (0..7 * 5 * 3).map(|i| (i * 37 % 251) as u8).collect();
+        let (px, channels) = decode_webp(rgb_webp(7, 5, &rgb)).unwrap();
+        assert_eq!(channels, 4);
+        assert!(px.chunks_exact(4).map(|p| &p[..3]).eq(rgb.chunks_exact(3)));
+    }
+
+    #[test]
+    fn a_raster_keeps_its_first_channel_in_a_buffer_of_that_size() {
+        for channels in [3, 4] {
+            let grid = first_channel((0..channels * 100).map(|i| i as u8).collect(), channels);
+            assert!(grid.iter().copied().eq((0..100).map(|i| (i * channels) as u8)));
+            assert_eq!((grid.len(), grid.capacity()), (100, 100));
+        }
+    }
+
+    #[test]
+    fn a_truncated_raster_is_an_error() {
+        let webp = rgb_webp(7, 5, &[9; 7 * 5 * 3]);
+        for len in 0..webp.len() - 8 {
+            assert!(decode_webp(webp[..len].to_vec()).is_err(), "{len} bytes");
+        }
+    }
 
     #[test]
     fn base64_decodes() {
