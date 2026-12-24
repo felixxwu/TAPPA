@@ -48,6 +48,10 @@ Boost and nitrous colours are fixed hues from the same `gauge_color` family as t
 grade (`BOOST_HUE`, `NITROUS_HUE`), kept far apart because both can show at once. Text is
 Jersey 10 at `FONT_SIZE` (the gear at 3×) on whole pixels.
 
+The text can't shrink with the dial, so on a small one (a 400 wide window, a split-screen pane) `Dial::labels` leaves out what would
+cover something else. The speed, gear and ABS light always stay; then **HOT**, BOOST, the scale's numbers and X1000 are
+added in that order, each only if it is clear of those before it.
+
 `Hud::cooling_text` sits in a box, right-aligned just above the dial once the cooling breaks:
 "RADIATOR DAMAGED", or "OVERHEATING — REACH A CHECKPOINT" past the threshold.
 
@@ -69,7 +73,9 @@ moves down below the stack when the two would meet (look check `--ui-shot=hud_to
 hides too (`Game::off_road_hud`). The gap
 (`hud/gap.rs` `paint`; look check `--ui-shot=hud_ahead` / `hud_behind`) is the seconds in a black box with a
 bar out of each side, ticked every second: green checks to the right when ahead, red to the left when behind, full at `gap::FULL_S`,
-over an "Ahead of the ghost" / "Behind the ghost" caption. The pause and fullscreen
+over an "Ahead of the ghost" / "Behind the ghost" caption. In a window too narrow for half-length bars beside
+the number, the whole bar goes under it. A number or label wide enough to reach the corner buttons starts below them
+(`chrome::below_corner_buttons`). The pause and fullscreen
 buttons sit top-right (`chrome::paint_pause_button`, `fullscreen_button`).
 
 The minimap (bottom-left) turns with the camera (`LiveHud::paint_minimap_image`) and only its

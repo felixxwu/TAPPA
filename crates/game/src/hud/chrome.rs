@@ -25,6 +25,13 @@ pub fn fullscreen_button(screen: [f32; 2]) -> Rect {
     Rect::new(p.x - p.w - 8.0, p.y, p.w, p.h)
 }
 
+pub const BUTTON_CLEAR: f32 = 8.0;
+
+pub fn below_corner_buttons(screen: [f32; 2], y: f32, half_w: f32) -> f32 {
+    let b = fullscreen_button(screen);
+    if screen[0] * 0.5 + half_w > b.x { y.max(b.bottom() + BUTTON_CLEAR) } else { y }
+}
+
 pub fn paint_fullscreen_button(r: Rect, out: &mut DrawList) {
     out.style_box(r, &theme::default_button_box(false, false));
     for (x, ax) in [(15.0, 15.0), (27.0, 31.0)] {
@@ -118,6 +125,7 @@ pub fn paint_top_label_in(screen: [f32; 2], y: f32, text: &str, color: theme::Co
     let text = &theme::caps(text);
     let pad = theme::px(4.0) as f32;
     let (w, h) = (font.width(text, theme::BODY) + 2.0 * pad, font.height(theme::BODY) + 2.0 * pad);
+    let y = below_corner_buttons(screen, y, w * 0.5);
     let r = Rect::new(((screen[0] - w) * 0.5).round(), y.round(), w, h);
     out.style_box(r, &theme::panel_box(1.0, 0));
     out.text_in(font, text, r, theme::BODY, color);

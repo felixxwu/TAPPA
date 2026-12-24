@@ -22,7 +22,7 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 pub const FRAME: (u32, u32) = (1280, 720);
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 46] = [
+const PAGES: [&str; 53] = [
     "map", "touch_buttons", "touch_slider",
     "pause_car", "tune", "loading", "finish_behind", "finish_dnf", "replay",
     "stats", "leaderboard", "damage",
@@ -30,6 +30,7 @@ const PAGES: [&str; 46] = [
     "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
     "multiplayer", "join_code", "main_in_lobby", "parts", "parts_group", "engines",
     "settings_bindings", "settings_wheel", "settings_devices",
+    "resume", "failed", "lobby_wait_host", "lobby_offer", "lobby_wait_cars", "lobby_ready", "lobby_failed",
 ];
 const MONEY: i64 = 3000;
 const LOBBY: (&str, usize) = ("K7Q2", 3);
@@ -140,6 +141,9 @@ fn paint_hud(frame: [f32; 2], redline: f32, st: &HudState, font: &ui::FontMetric
 
 fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
     if let Some((p, _)) = painted_sample(name) {
+        return Some(game::pages::run::build(tree, &p));
+    }
+    if let Some(p) = game_page(name) {
         return Some(game::pages::run::build(tree, &p));
     }
     let pause = |tree: &mut Tree, key: &str| pause::build(tree, &PauseModel::run(), key);
@@ -348,6 +352,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
             "gift" => vec![sample_gift().car],
             "roadmap" => vec![sample_roadmap().car],
             "ready" => vec![sample_ready().car],
+            "lobby_ready" => game_page(name).and_then(|p| p.ready).map(|r| r.car).into_iter().collect(),
             "opponents" => ["beast", "twingo", "viper"].map(String::from).to_vec(),
             _ => vec![],
         };
@@ -381,7 +386,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
             paint(&tree, c.root, &font, &mut list);
         }
         if has_money(name) && name != "confirm" && !money_under_popup {
-            paint_corner(frame, (name == "main_in_lobby").then_some(LOBBY), &font, &mut list);
+            paint_corner(frame, (name == "main_in_lobby" || name.starts_with("lobby")).then_some(LOBBY), &font, &mut list);
         }
         if let Some(strip) = preview_strip.as_mut() {
             let c = config::Config::defaults();
@@ -426,6 +431,45 @@ pub fn damage_page() -> game::pages::run::RunPage {
     }
 }
 
+pub fn game_page(name: &str) -> Option<game::pages::run::RunPage> {
+    use game::world_systems::run::game::Screen;
+    use game::world_systems::run::lobby::Lobby;
+    use game::world_systems::run::{Params, Phase, Reason, Run};
+    let screen = match name {
+        "resume" => Screen::Draft,
+        "failed" | "lobby_failed" => Screen::Failed,
+        "lobby_wait_host" | "lobby_offer" => Screen::Invite,
+        "lobby_wait_cars" => Screen::WaitStart,
+        "lobby_ready" => Screen::Ready,
+        _ => return None,
+    };
+    let mut g = crate::play::test_game();
+    let ids = g.catalogue_ids();
+    let (mine, rival) = (ids.first()?.clone(), ids.last()?.clone());
+    g.profile.cars = vec![serde_json::json!(mine)];
+    let mut run = Run::new(&mine, &rival, 1.0, 3, Params::from_config(&g.config));
+    run.k = 2;
+    run.phase = Phase::Over(Reason::Wrecked);
+    if name.starts_with("lobby") {
+        g.systems.lobby = Some(Lobby::guest(LOBBY.0, "guest", "host"));
+        g.systems.lobby_ready = Some(run.k);
+    }
+    if name == "lobby_offer" {
+        g.systems.lobby_offer = Some((rival, 3));
+    }
+    g.systems.run_screen = screen;
+    if name == "resume" {
+        run.phase = Phase::Draft;
+        run.offer = vec!["engine".into()];
+        g.systems.run = Some(run);
+        g.run_key("save_quit");
+        g.run_key("start");
+    } else {
+        g.systems.run = Some(run);
+    }
+    g.run_page()
+}
+
 fn painted_sample(name: &str) -> Option<(game::pages::run::RunPage, f32)> {
     use game::pages::common::Entry;
     use game::pages::run::RunPage;
@@ -446,6 +490,7 @@ fn painted_sample(name: &str) -> Option<(game::pages::run::RunPage, f32)> {
         "finish_behind" => (board(finish(Some(120.4), 2.5, None)), 3.0),
         "finish_dnf" => (board(finish(None, 0.0, Some("Stopped"))), 3.0),
         "replay" => (RunPage { replay: true, entries: one("continue", "Continue"), ..Default::default() }, 0.0),
+        "lobby_ready" => (game_page(name)?, 2.0),
         _ => return None,
     })
 }

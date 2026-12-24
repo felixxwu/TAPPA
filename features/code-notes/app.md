@@ -272,6 +272,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `BACKGROUND`: The flat colour a UI shot clears to behind the page, as 8-bit RGB.
 - `names_for`: The shots a `--ui-shot` value asks for.
 - `names`: Every name `render` accepts: the idle HUD, the HUD states of `benchmark/flows/hud_states.json` and the pages.
+- `game_page`: The pages only a game in the right state shows (a saved run, a failed stage, a lobby guest waiting), asked of a real `Game` so the shot can't differ from it.
 - `has_money`: The money box shows on the pause menu's pages (which includes settings), not on the garage, tune or wreck pages.
 - `level_map_data`: The minimap as the game shows it on the level's first frame: the car at the spawn point, ground shown within the reveal radius.
 - `spawn_minimap`: The UI shots' minimap start: the car on road 31 at node 4, facing node 3 (or at the first teleport when `at_teleport`). `with_route` draws a route from there along the road to node 0.

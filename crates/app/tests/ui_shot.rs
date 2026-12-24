@@ -27,3 +27,19 @@ fn the_route_shot_draws_a_route_on_the_minimap() {
     let changed = plain.chunks_exact(4).zip(route.chunks_exact(4)).enumerate().filter(|(i, (a, b))| i % 1280 < 640 && a != b).count();
     assert!(changed > 100, "only {changed} pixels of the left half differ");
 }
+
+#[test]
+fn the_resume_and_lobby_shots_show_the_games_own_pages() {
+    use app::ui_shot::game_page;
+    let keys = |name: &str| {
+        let page = game_page(name).unwrap_or_else(|| panic!("{name} has no page"));
+        page.entries.iter().chain(&page.footer).map(|e| e.key.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(keys("resume"), ["continue", "new"], "a saved run asks before starting another");
+    assert_eq!(keys("lobby_wait_host"), ["back"]);
+    assert_eq!(keys("lobby_offer"), ["accept", "decline"]);
+    assert_eq!(keys("lobby_wait_cars"), ["back"]);
+    assert_eq!(game_page("lobby_ready").unwrap().entries[0].title, "Waiting for others");
+    assert_eq!(keys("failed"), ["retry", "give_up"]);
+    assert_eq!(keys("lobby_failed"), Vec::<String>::new(), "only the host chooses");
+}

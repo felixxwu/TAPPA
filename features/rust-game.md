@@ -348,7 +348,7 @@ through `ui::DrawList`. The whole map shows from the start.
 - `viewer --ui-shot=<name|all> [--out=<dir>] [--size=WxH] [--software]` (`crates/app/src/ui_shot.rs`,
   `names()`) renders the real page builders and HUD headlessly at 1280x720 (or `--size`: 400x720 is a narrow window, 1200x540 a wide phone) over a flat
   colour, through `Present` so the bloom shows; `hud_states` poses the dials (`paint_hud`). A name not in `names()` is an error that
-  lists the valid ones (`names_for`, tested in `crates/app/tests/ui_shot.rs`).
+  lists the valid ones. The resume, failed and lobby waiting pages come from a real `Game` put in that state (`game_page`). See `names_for`, tested in `crates/app/tests/ui_shot.rs`.
 - Card icons: `ui::Kind::Icon`, packed under the glyph atlas by `FontMetrics::add_icon`
   (loaded in `app::shell::load_font` from `icons/cards/*.png.tapn`; the names are
   `game::pages::common::CARD_ICONS` and must list every `icons/cards/*.png`, guarded by a

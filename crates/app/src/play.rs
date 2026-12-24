@@ -189,7 +189,6 @@ mod pause_tests {
     }
 }
 
-#[cfg(test)]
 pub(crate) fn test_game() -> Game {
     let setup = physics::testing::synthetic_setup(&physics::testing::baseline_car(), &physics::testing::template());
     let mut world = physics::world::GameWorld::new();

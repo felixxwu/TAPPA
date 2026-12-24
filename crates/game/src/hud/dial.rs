@@ -14,6 +14,10 @@ pub const SWEEP_START: f32 = 0.75 * PI;
 pub const SWEEP: f32 = 1.5 * PI;
 pub const BLINK_HZ: f32 = 3.0;
 pub const ABS_OFFSET: [f32; 2] = [38.0, 68.0];
+const ABS_W: f32 = 22.0;
+const ABS_H: f32 = 16.0;
+const SPEED_SLOT: &str = "000 MPH";
+pub const TOUCH: f32 = 2.0;
 pub const ABS_IDLE: [f32; 4] = [0.24, 0.22, 0.12, 1.0];
 pub const OFF: [f32; 4] = [0.11, 0.13, 0.09, 1.0];
 pub const DEAD_BEZEL: [f32; 4] = [0.16, 0.1, 0.08, 1.0];
@@ -158,11 +162,76 @@ fn centred(out: &mut DrawList, font: &FontMetrics, s: &str, c: [f32; 2], mult: u
     out.text_in(font, s, Rect::new(c[0] - w / 2.0, c[1] - h / 2.0, w, h), mult, color);
 }
 
+fn around(at: [f32; 2], w: f32, h: f32) -> Rect {
+    Rect::new(at[0] - w / 2.0, at[1] - h / 2.0, w, h)
+}
+
+#[derive(Clone, Debug)]
+pub struct Label {
+    pub text: String,
+    pub at: [f32; 2],
+    pub ink: Rect,
+    pub color: [f32; 4],
+}
+
+impl Label {
+    fn new(font: &FontMetrics, text: &str, at: [f32; 2], mult: u32, color: [f32; 4]) -> Label {
+        Label { text: text.into(), at, ink: around(at, font.ink_span(text, mult).1, font.cap_box(mult)[1]), color }
+    }
+
+    fn clear_of(&self, taken: &[Rect]) -> bool {
+        taken.iter().all(|r| { let both = self.ink.intersect(r); both.w <= TOUCH || both.h <= TOUCH })
+    }
+}
+
 fn text_mult(base: u32, k: f32) -> u32 {
     ((base as f32 * k).round() as u32).max(1)
 }
 
 impl Dial {
+    pub fn readout_boxes(&self, size: f32, font: &FontMetrics) -> Vec<Rect> {
+        let k = size / SIZE;
+        let (label, gear) = (text_mult(1, k), text_mult(3, k));
+        let mut boxes = vec![
+            around([0.0, 50.0 * k], font.ink_span(SPEED_SLOT, label).1, font.cap_box(label)[1]),
+            around([0.0, 2.0 * k], font.ink_span(&self.gear_text, gear).1, font.cap_box(gear)[1]),
+        ];
+        if self.abs.is_some() {
+            boxes.push(around(ABS_OFFSET.map(|v| v * k), ABS_W * k, ABS_H * k));
+        }
+        boxes
+    }
+
+    pub fn labels(&self, size: f32, font: &FontMetrics, seconds: f32) -> Vec<Label> {
+        let k = size / SIZE;
+        let (r, mult) = (RADIUS * k, text_mult(1, k));
+        let top = [0.0, -50.0 * k];
+        let mut taken = self.readout_boxes(size, font);
+        let mut shown = vec![];
+        let mut add = |l: Label| {
+            if l.clear_of(&taken) {
+                taken.push(l.ink);
+                shown.push(l);
+            }
+        };
+        if self.overheating {
+            add(Label::new(font, "HOT", top, mult, if blink(seconds) { theme::RED } else { theme::GOLD }));
+        }
+        if self.boost >= 0.0 {
+            add(Label::new(font, "BOOST", [0.0, r - 24.0 * k], mult, theme::INK_DIM));
+        }
+        let thousands = (self.scale_rpm / 1000.0).round() as i32;
+        for n in (0..=thousands).step_by(if thousands <= 10 { 1 } else { 2 }) {
+            let a = angle_at(n as f32 / thousands as f32);
+            let red = n as f32 * 1000.0 >= self.redline_rpm;
+            add(Label::new(font, &n.to_string(), [a.cos() * (r - 31.0 * k), a.sin() * (r - 31.0 * k)], mult, if red { theme::RED } else { theme::INK }));
+        }
+        if !self.overheating {
+            add(Label::new(font, "X1000", top, mult, theme::MUTED));
+        }
+        shown
+    }
+
     pub fn paint(&self, origin: [f32; 2], size: f32, font: &FontMetrics, seconds: f32, out: &mut DrawList) {
         let k = size / SIZE;
         let c = [origin[0] + size / 2.0, origin[1] + size / 2.0];
@@ -187,18 +256,12 @@ impl Dial {
         let red_from = (self.redline_rpm / self.scale_rpm).clamp(0.0, 1.0);
         arc(out, c, r - 5.0 * k, angle_at(red_from), angle_at(1.0), 5.0 * k, theme::RED);
         let thousands = (self.scale_rpm / 1000.0).round() as i32;
-        let label_every = if thousands <= 10 { 1 } else { 2 };
         for i in 0..=thousands * 2 {
             let a = angle_at(i as f32 / (thousands as f32 * 2.0));
             let (cs, sn) = (a.cos(), a.sin());
             let major = i % 2 == 0;
             let inner = r - if major { 15.0 * k } else { 9.0 * k };
             line(out, [c[0] + cs * inner, c[1] + sn * inner], [c[0] + cs * (r - 2.0 * k), c[1] + sn * (r - 2.0 * k)], if major { 2.0 } else { 1.0 } * k, if major { theme::INK } else { theme::MUTED });
-            let n = i / 2;
-            if major && n % label_every == 0 {
-                let red = n as f32 * 1000.0 >= self.redline_rpm;
-                centred(out, font, &n.to_string(), [c[0] + cs * (r - 31.0 * k), c[1] + sn * (r - 31.0 * k)], label, if red { theme::RED } else { theme::INK });
-            }
         }
         if self.boost >= 0.0 {
             let (from, to) = (0.75 * PI - 0.1, 0.25 * PI + 0.1);
@@ -207,12 +270,9 @@ impl Dial {
             if v > 0.001 {
                 arc(out, c, r - 6.0 * k, from, from - (from - to) * v, 7.0 * k, self.boost_color);
             }
-            centred(out, font, "BOOST", [c[0], c[1] + r - 24.0 * k], label, theme::INK_DIM);
         }
-        if self.overheating {
-            centred(out, font, "HOT", [c[0], c[1] - 50.0 * k], label, if blink(seconds) { theme::RED } else { theme::GOLD });
-        } else {
-            centred(out, font, "X1000", [c[0], c[1] - 50.0 * k], label, theme::MUTED);
+        for l in self.labels(size, font, seconds) {
+            centred(out, font, &l.text, [c[0] + l.at[0], c[1] + l.at[1]], label, l.color);
         }
         let a = angle_at(self.rpm / self.scale_rpm);
         let d = [a.cos(), a.sin()];
@@ -231,7 +291,7 @@ impl Dial {
         }
         centred(out, font, &self.gear_text, [c[0], c[1] + 2.0 * k], gear, theme::INK);
         let speed = format!("{:.0}", self.speed_mph);
-        let x = (c[0] - font.width("000 MPH", label) / 2.0).round();
+        let x = (c[0] - font.width(SPEED_SLOT, label) / 2.0).round();
         let y = (c[1] + 50.0 * k - font.height(label) / 2.0).round();
         for (s, left) in [(speed.as_str(), x + font.width("000", label) - font.width(&speed, label)), ("MPH", x + font.width("000 ", label))] {
             out.text(font, s, left.round(), y, label, theme::INK);

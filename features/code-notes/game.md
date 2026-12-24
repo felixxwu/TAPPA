@@ -269,6 +269,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `YAW_GAP`: Space between rows, and round the panel's edge.
 - `paint_yaw`: The debug view's turning readout, bottom middle: the yaw torque the input wants, what the handling model asks for (eased toward the input), what the tyres make and the spin assist's push, each a bar from the middle (left of it turns the nose right, right of it left) scaled to `y.scale`, with its value in kN m. `lift` raises it clear of touch controls.
 - `paint_yaw`: Positive (nose left) grows right of the middle; the heading says so.
+- `BUTTON_CLEAR`: How far the top readouts stay from the fullscreen button, beside it or below it.
 
 ## `crates/game/src/hud/dial.rs`
 
@@ -276,6 +277,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `home_rect`: Bottom-right, the same gap in from the edges as the minimap is at bottom-left.
 - `scale_for`: Top of the scale for an engine with this redline: the next whole thousand at least 1000 rpm past it.
 - `bezel_lit`: Bezel segments lit for a health fraction.
+- `readout_boxes`: Where the speed (three digits wide), gear and ABS light sit, from the dial's centre; no label may cover them.
+- `labels`: The words and scale numbers that fit, most important first.
+- `TOUCH`: Boxes may overlap by this much, in pixels, before a label is dropped.
 - `pips_lit`: Nitrous pips lit for a tank fraction.
 - `rim_color`: The face's rim colour: warming to red as the engine heats past half temperature.
 - `arc`: A flat-ended band of `w` centred on radius `r`, from angle `from` to `to` (either order).
@@ -287,7 +291,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `FULL_S`: The gap in seconds that fills a side of the bar.
 - `paint`: The gap display from `y` down; returns the y just below its caption. Every digit sits in a slot as wide as a 0, so the number doesn't shift as the hundredths tick.
-- `BUTTON_CLEAR`: The bar shortens to stay this far from the fullscreen button in a narrow split-screen seat.
+- `SHORT_ARM`: With less room than this on each side of the number, the bar goes under it.
 
 ## `crates/game/src/hud/hud.rs`
 

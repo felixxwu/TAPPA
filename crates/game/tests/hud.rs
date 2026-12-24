@@ -4,7 +4,12 @@ use game::hud::dial;
 use game::hud::hud::{corner_index, grip_color, grip_text, Damage, Hud};
 use game::hud::minimap::{Minimap, MinimapCfg};
 use game::hud::route_arrow::{ahead, next_junction, nearest_point};
-use ui::{theme, DrawList};
+use ui::{theme, DrawList, FontMetrics, Rect};
+
+fn game_font() -> Option<FontMetrics> {
+    let bytes = assets::testing::repo_file("build/neutral/fonts/Jersey10.ttf.tapn")?;
+    Some(FontMetrics::from_font(&assets::font::Font::load(&bytes).unwrap()).unwrap())
+}
 
 #[test]
 fn minimap_redraws_after_moving_or_a_new_route() {
@@ -111,6 +116,38 @@ fn dial_scales_with_screen_like_the_minimap() {
         out.quads.iter().map(|q| q.rect[0] + q.rect[2]).fold(0.0f32, f32::max)
     };
     assert!(right(dial::SIZE * 2.0) > right(dial::SIZE) * 1.5, "the dial grows with its size");
+}
+
+fn overlap(a: Rect, b: Rect) -> bool {
+    let both = a.intersect(&b);
+    both.w > dial::TOUCH && both.h > dial::TOUCH
+}
+
+#[test]
+fn words_and_numbers_on_a_small_dial_never_cover_each_other() {
+    let Some(font) = game_font() else { return };
+    for size in [100.0, 108.0, 120.0, 140.0, 162.0, 190.0, dial::SIZE, dial::SIZE * 2.0] {
+        for redline in [5000.0, 6500.0, 8500.0, 11000.0] {
+            for (boost, overheating, abs) in [(-1.0, false, None), (0.5, false, Some(false)), (0.5, true, Some(true))] {
+                let d = dial::Dial { redline_rpm: redline, scale_rpm: dial::scale_for(redline), boost, overheating, abs, ..Default::default() };
+                let labels = d.labels(size, &font, 0.0);
+                let boxes: Vec<Rect> = d.readout_boxes(size, &font).into_iter().chain(labels.iter().map(|l| l.ink)).collect();
+                for (i, a) in boxes.iter().enumerate() {
+                    assert!(boxes[..i].iter().all(|b| !overlap(*a, *b)), "size {size}, redline {redline}: {labels:?}");
+                }
+                assert!(!overheating || labels.iter().any(|l| l.text == "HOT"), "the overheating warning always shows");
+                assert!(labels.iter().filter(|l| l.text.parse::<u32>().is_ok()).count() >= 4, "size {size}: the scale can still be read");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_full_size_dial_keeps_every_word_and_number() {
+    let Some(font) = game_font() else { return };
+    let d = dial::Dial { boost: 0.5, abs: Some(false), ..Default::default() };
+    let texts: Vec<String> = d.labels(dial::SIZE, &font, 0.0).into_iter().map(|l| l.text).collect();
+    assert_eq!(texts, ["BOOST", "0", "1", "2", "3", "4", "5", "6", "7", "8", "X1000"]);
 }
 
 #[test]
@@ -234,6 +271,25 @@ fn the_target_gap_bar_grows_right_in_green_when_ahead_and_left_in_red_when_behin
 }
 
 #[test]
+fn a_narrow_window_puts_a_full_length_gap_bar_under_the_number() {
+    use game::hud::gap::{paint, BAR_H, FULL_S};
+    let Some(font) = game_font() else { return };
+    let fill = |w: f32, delta: f64| {
+        let mut out = DrawList::default();
+        paint([w, 720.0], 18.0, delta, &font, &mut out);
+        let color = if delta < 0.0 { theme::GREEN } else { theme::RED };
+        out.quads.iter().filter(|q| q.color == color && q.uv[0] < 0.0 && q.rect[3] == BAR_H).map(|q| q.rect).max_by(|a, b| a[2].total_cmp(&b[2])).expect("a fill")
+    };
+    let wide = fill(1280.0, -FULL_S);
+    let (ahead, behind) = (fill(400.0, -FULL_S), fill(400.0, FULL_S));
+    assert_eq!(ahead[2], wide[2], "as long as in a wide window");
+    assert!(ahead[1] > wide[1] + wide[3], "below the number");
+    assert_eq!((ahead[0], behind[0] + behind[2]), (200.0, 200.0), "both sides start in the middle");
+    assert!(behind[0] >= 0.0 && ahead[0] + ahead[2] <= 400.0);
+    assert!(fill(320.0, FULL_S)[0] >= 0.0, "a very narrow window shortens it to fit");
+}
+
+#[test]
 fn the_target_gap_reads_without_a_sign_and_says_which_way_it_goes() {
     use game::hud::gap::{caption, number};
     assert_eq!((number(-2.384).as_str(), caption(-2.384)), ("2.38", "Ahead of the ghost"));
@@ -261,7 +317,7 @@ fn everything_at_the_top_of_the_screen_stacks_without_covering_anything_else() {
     let font = ui::text::test_font(8.0);
     let label = |t: &str| TopItem::Note(t.into());
     let overlap = |a: [f32; 4], b: [f32; 4]| a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
-    for screen in [[1280.0, 720.0], [640.0, 720.0]] {
+    for screen in [[1280.0, 720.0], [640.0, 720.0], [400.0, 720.0]] {
         for delta in [-2.38, 11.47, -123.45] {
             let mut last_bottom = TOP_LABEL_MARGIN;
             let items = [TopItem::Gap(delta), label("Cut penalty: +1.20s"), label("OFF ROAD - RESET IN 6.2"), label("Player 2 wrecked"), label("A player finished, 0:42 left")];
@@ -275,6 +331,12 @@ fn everything_at_the_top_of_the_screen_stacks_without_covering_anything_else() {
                     }
                 }
                 last_bottom = next;
+            }
+            for item in &items[1..] {
+                let mut out = DrawList::default();
+                paint_top_stack(screen, TOP_LABEL_MARGIN, std::slice::from_ref(item), &font, &mut out);
+                let b = fullscreen_button(screen);
+                assert!(out.quads.iter().all(|q| !overlap(q.rect, [b.x, b.y, b.w, b.h])), "{screen:?}: a label alone at the top is over a corner button");
             }
             let mut banner = Banner::default();
             banner.show("Wrong way", "This road is closed");
