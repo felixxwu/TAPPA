@@ -146,6 +146,7 @@ The conflict popup (`pages/conflict.rs`, opened by `Menus::show_conflict` as soo
 
 - **Decide later** (default and Back): `Sync::resolve_later`; sync stays paused and the Account page
   shows "Resolve sync conflict", which opens the popup again, for as long as `Cloud::has_conflict`.
+  "Sync now" opens it again too; a check that finds a conflict counts as having worked, so no error is shown.
 - **Use cloud**: `resolve_use_cloud`, local only: writes `profile.json.conflict.bak`, then applies the
   already-downloaded copy.
 - **Keep this device**: `resolve_keep_local` first re-reads the cloud copy; if it moved, the player

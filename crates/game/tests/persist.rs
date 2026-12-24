@@ -344,6 +344,11 @@ fn a_cloud_conflict_put_off_for_later_can_be_opened_again_from_the_account_page(
     m.account.cmds.push(account::Cmd::ShowConflict);
     step(&mut m);
     assert_eq!(m.roots().len(), 2, "the prompt is back");
+    m.press(ui::nav::Action::Back);
+    m.account.cmds.push(account::Cmd::SyncNow);
+    step(&mut m);
+    assert_eq!(m.roots().len(), 2, "Sync now asks again");
+    assert_eq!(m.model.account.message, "", "the cloud was reached, so nothing says it was not");
 }
 
 #[test]

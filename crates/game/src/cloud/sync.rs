@@ -346,7 +346,7 @@ impl Sync {
         }
         self.set_status(Status::Conflict, "Your progress differs from the cloud.");
         self.events.borrow_mut().push(Event::ConflictDetected(self.conflict_summary().unwrap()));
-        Out::state(false, "conflict", "")
+        Out::state(true, "conflict", "")
     }
 
     pub async fn push(&self, force: bool) -> Out {
