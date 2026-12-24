@@ -15,10 +15,13 @@ const TIMEOUT: f64 = 0.5;
 const KEEP: usize = 10;
 const OFFSET_DRIFT: f64 = 0.02;
 const OFFSET_CATCH_UP: f64 = 0.1;
+const TOP_SPEED_MPS: f64 = 150.0;
+const MOVED_SLACK_M: f64 = 5.0;
 
 #[derive(Clone, Debug, Default)]
 pub struct Track {
     pub dents: physics::dents::Dents,
+    pub times_moved: u32,
     poses: Vec<(f64, Pose)>,
     offset_s: f64,
     delay_s: Option<f64>,
@@ -39,6 +42,10 @@ impl Track {
         } else {
             let rate = if sample_s < self.offset_s { OFFSET_CATCH_UP } else { OFFSET_DRIFT };
             self.offset_s += (sample_s - self.offset_s) * rate;
+        }
+        if self.poses.last().is_some_and(|(_, last)| was_moved(last, &pose, gap_s)) {
+            self.poses.clear();
+            self.times_moved += 1;
         }
         self.adapt_delay(gap_s, lateness_s);
         let key = (pose.t + self.offset_s).max(self.poses.last().map_or(f64::MIN, |(k, _)| *k));
@@ -133,6 +140,11 @@ impl Track {
         }
         [0, 1, 2].map(|j| (b.pos[j] - a.pos[j]) / dt)
     }
+}
+
+fn was_moved(from: &Pose, to: &Pose, gap_s: f64) -> bool {
+    let at = |p: &Pose| Vec3::new(p.pos[0], p.pos[1], p.pos[2]);
+    (at(to) - at(from)).length() as f64 > TOP_SPEED_MPS * gap_s + MOVED_SLACK_M
 }
 
 fn dot(a: [f32; 4], b: [f32; 4]) -> f32 {
@@ -264,11 +276,33 @@ mod tests {
     }
 
     #[test]
+    fn a_car_put_back_at_a_checkpoint_is_there_at_once_and_stands_still() {
+        let mut t = Track::default();
+        stream(&mut t, 30, |_| 0.0);
+        let delay_s = t.delay_s();
+        let sent_s = 1.0;
+        t.push(timed(pose(-300.0, ID), sent_s), 1.0 + sent_s);
+        for k in 0..12 {
+            assert_eq!(t.at(2.0 + k as f64 / 60.0).unwrap().pos[0], -300.0, "drawn on the way there");
+        }
+        assert_eq!(t.velocity(), [0.0; 3]);
+        assert!((t.delay_s() - delay_s).abs() < 0.01, "the link is as fast as it was");
+    }
+
+    #[test]
+    fn a_fast_car_is_not_taken_for_a_moved_one_when_messages_are_lost() {
+        let mut t = Track::with_fixed_delay(DELAY);
+        t.push(timed(pose(0.0, ID), 1.0), 1.0);
+        t.push(timed(pose(40.0, ID), 1.4), 1.4);
+        assert!((t.at(1.4).unwrap().pos[0] - 20.0).abs() < 1e-3);
+    }
+
+    #[test]
     fn poses_that_arrive_in_the_same_frame_never_give_a_non_finite_pose() {
         let mut t = Track::default();
         t.push(timed(pose(0.0, ID), 1.0), 1.0);
-        t.push(timed(pose(10.0, ID), 1.0), 1.0);
-        t.push(timed(pose(20.0, ID), 1.0), 1.0);
+        t.push(timed(pose(1.0, ID), 1.0), 1.0);
+        t.push(timed(pose(2.0, ID), 1.0), 1.0);
         for now in [1.0, 1.1, 1.2, 1.3] {
             let p = t.at(now).unwrap();
             assert!(p.pos.iter().chain(p.rot.iter()).all(|c| c.is_finite()), "{now}: {p:?}");

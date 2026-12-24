@@ -211,6 +211,26 @@ fn the_camera_button_leaves_the_saved_camera_alone_while_watching_another_player
 }
 
 #[test]
+fn the_camera_is_behind_a_watched_car_at_once_when_it_goes_back_to_a_checkpoint() {
+    use game::camera::{CameraManager, ChaseCamera, ChaseParams};
+    let Some(mut g) = game() else { return };
+    g.chase = Some(ChaseCamera::new(ChaseParams::from_config(&g.config, 9.8)));
+    g.cameras = Some(CameraManager::new(&g.config, None));
+    g.systems.lobby = Some(lobby());
+    g.systems.spectate = Some("b".into());
+    g.systems.net_now = 10.0;
+    g.systems.remote.entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
+    for _ in 0..60 {
+        g.spectate_tick();
+    }
+    g.systems.remote.get_mut("b").unwrap().push(Pose { rot: [0.0, 1.0, 0.0, 0.0], ..friend("b", 4.1, 400.0) }, 10.1);
+    g.systems.net_now = 10.1;
+    g.spectate_tick();
+    let v = g.view().unwrap().transform.origin;
+    assert!(v.z < -1.0 && (v.x - 400.0).abs() < 0.1, "it faces +Z there: {v:?}");
+}
+
+#[test]
 fn the_camera_is_behind_the_next_watched_car_at_once() {
     use game::camera::{CameraManager, ChaseCamera, ChaseParams};
     let Some(mut g) = game() else { return };

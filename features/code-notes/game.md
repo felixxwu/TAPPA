@@ -49,7 +49,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `ChaseParams`: The `config::Config` fields the chase camera reads, plus the world's gravity.
 - `Target`: What the camera reads off the car each tick. `wheelspin_excess` is `None` for targets with no drivetrain (replay and ghost bodies).
 - `LookInput`: Look input for one tick: the right stick axis (-1..1) and whether this is the camera in use (the bonnet camera has no swivel).
-- `follow`: Whose car the camera is on: a watched player's id, or `None` for the player's own. A change of car calls `retarget`.
+- `follow`: Whose car the camera is on: a watched player's id with its `Track::times_moved`, or `None` for the player's own. A change of car, or the watched car being put somewhere else, calls `retarget`.
 - `look_by`: Swivel the view by `yaw` radians and count it as look input.
 - `mouse_motion`: Mouse motion; the caller decides `may_look` (always on desktop, a drag or captured pointer on web).
 - `paused`: The game paused or its window went away: a finger lifted meanwhile sends no release.
@@ -1356,6 +1356,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world_systems/run/remote.rs`
 
+- `was_moved`: Further than any car drives between two messages (`TOP_SPEED_MPS`, well above the fastest car, plus `MOVED_SLACK_M`), so the car was put there: a reset to the last checkpoint or to the road.
+- `times_moved`: How often that happened, so the spectator camera can start afresh behind the car.
 - `at`: Flip one quaternion when they point apart so the car turns the short way.
 - `rolling_speed`: `Pose::speed` has no sign, so the way the car moves between the two poses round the drawn moment tells whether its wheels roll backwards.
 - `rotation_stays_unit_length_between_poses`: The same turn written as the negated quaternion; the short way round is near identity.

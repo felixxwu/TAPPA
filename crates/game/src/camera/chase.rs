@@ -98,7 +98,7 @@ pub struct ChaseCamera {
     pub params: ChaseParams,
     pub transform: Transform3D,
     pub fov: f32,
-    subject: Option<String>,
+    subject: Option<(String, u32)>,
     travel_dir: Option<Vec3>,
     seated_base: f64,
     look_yaw: f64,
@@ -157,9 +157,9 @@ impl ChaseCamera {
         }
     }
 
-    pub fn follow(&mut self, subject: Option<&str>) {
-        if self.subject.as_deref() != subject {
-            self.subject = subject.map(str::to_string);
+    pub fn follow(&mut self, subject: Option<(&str, u32)>) {
+        if self.subject.as_ref().map(|(id, moved)| (id.as_str(), *moved)) != subject {
+            self.subject = subject.map(|(id, moved)| (id.to_string(), moved));
             self.retarget();
         }
     }

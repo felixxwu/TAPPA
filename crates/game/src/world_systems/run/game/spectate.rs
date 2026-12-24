@@ -29,7 +29,8 @@ impl Game {
         let Some(target) = self.spectate_target() else { return false };
         let look = LookInput { stick: self.free_look_stick(), current: true };
         let Some(chase) = self.chase.as_mut() else { return false };
-        chase.follow(self.systems.spectate.as_deref());
+        let times_moved = |id: &str| self.systems.remote.get(id).map_or(0, |t| t.times_moved);
+        chase.follow(self.systems.spectate.as_deref().map(|id| (id, times_moved(id))));
         let shake = std::mem::replace(&mut chase.params.shake_max, 0.0);
         chase.tick(&target, look, 1.0 / 60.0);
         chase.params.shake_max = shake;
