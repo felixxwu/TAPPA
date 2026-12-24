@@ -81,5 +81,5 @@ Writer: `container::write` (zstd frames from ruzstd's `Fastest` level).
   Hafren replay's camera and car pose entering each physics tick. Header `hz, ticks, car,
   logical_size, horizontal_stretch, config`; sections `camera` (f32 × 15 per tick) and `car`
   (f32 × 12). Nothing in the repo writes it any more: it is a recorded file, fetched into
-  `build/neutral/` by `tools/fetch_bakes.sh`, and the viewer loads it (`viewer.rs`).
+  `build/neutral/` by `tools/fetch_bakes.sh`, and the viewer loads it (`viewer/load.rs`).
 - **Music** `music/*.ogg`: copied as is, kind `ogg` ([music.md](music.md)).

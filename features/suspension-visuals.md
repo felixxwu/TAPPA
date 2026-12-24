@@ -1,7 +1,7 @@
 # Visible suspension
 
 **Source:** `crates/models/src/suspension.rs` (`Rig`, `Kind`), `crates/app/src/suspension.rs` (`rig`), `crates/render/src/car.rs` (`Rig`, `Car::pose_rig`), `config/catalogue/cars.json` (`suspension_front`, `suspension_rear`)
-**Tests:** `crates/models/src/suspension.rs` (unit), `crates/app/src/viewer.rs` (`every_catalogue_car_has_a_body_and_four_wheels_in_the_imported_car_scene`), `crates/game/tests/run.rs` (`a_drivetrain_conversion_changes_the_drawn_car_so_its_driveshafts_follow_the_driven_wheels`)
+**Tests:** `crates/models/src/suspension.rs` (unit), `crates/app/src/viewer/load.rs` (`every_catalogue_car_has_a_body_and_four_wheels_in_the_imported_car_scene`), `crates/game/tests/run.rs` (`a_drivetrain_conversion_changes_the_drawn_car_so_its_driveshafts_follow_the_driven_wheels`)
 
 The arms, springs, brakes, axles and driveshafts between a car's wheels and its body. It is looks only: physics has its own mounting points ([suspension-geometry.md](suspension-geometry.md)), and it never shows from the chase camera. Low cameras, replays, jumps and crashes show it, most of all on cars with open undersides (f150, acty).
 
@@ -31,7 +31,7 @@ A new type is a `Kind`, its name in `Kind::parse`, and a method on `Side`.
 
 ## Which cars have it
 
-The player's car, ghosts, other players' cars and the car cards, since they all load through `viewer::load_car`. For-sale yard cars don't: `stock_model` ignores the rig. A drivetrain conversion adds `+drive<mode>` to the model key (`fitting::model_key`), so the shafts follow the driven wheels.
+The player's car, ghosts, other players' cars and the car cards, since they all load through `viewer::load::load_car`. For-sale yard cars don't: `stock_model` ignores the rig. A drivetrain conversion adds `+drive<mode>` to the model key (`fitting::model_key`), so the shafts follow the driven wheels.
 
 It costs one draw per car (two for a ghost, which draws twice), listed as "car suspension" in the P overlay. It is hidden with the body in the cockpit view.
 

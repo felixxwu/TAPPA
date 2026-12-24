@@ -3,7 +3,7 @@
 **Source:** `crates/game/src/car_visual.rs` (`lamp_locals`, `lamp_levels`, `headlight_amount`, `LampWear`,
 `Game::lamp_levels`), `crates/render/src/car.rs` (`Lamps`, `LampLook`, the `car flare`
 pipeline), `crates/render/shaders/car_lamps.wgsl` (`flare_vs`, `flare_fs`),
-`crates/app/src/viewer.rs` (`set_lamps`, `ghost_lamps`, `pose_ghost`, `pose_players`).
+`crates/app/src/viewer/cars.rs` (`set_lamps`, `ghost_lamps`, `pose_ghost`, `pose_players`).
 
 **Tests:** `crates/game/src/car_visual.rs` (`tail_lamps_follow_the_brake_or_run_dim_at_night`,
 `headlight_amount_reads_the_rows_named_field`), `crates/render/src/car.rs`
@@ -73,7 +73,7 @@ The flare shape is procedural (no texture). `LampLook::from_config` reads `lamp_
 
 ## Wiring
 
-Each frame `viewer.rs` `set_lamps` copies `Game::lamps`, `Game::lamp_levels` and the
+Each frame `viewer/cars.rs` `set_lamps` copies `Game::lamps`, `Game::lamp_levels` and the
 `LampLook` onto the renderer's `Car::lamps`, and sets the headlight `Cone` from the drawn (blended) `Car::pose`,
 so the beam doesn't step ahead of the car between physics steps (`crates/app/tests/headlight_beam.rs`). `Car` writes the
 instances in its per-frame update and skips the draw when none glow. The P overlay row is

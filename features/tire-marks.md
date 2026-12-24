@@ -1,7 +1,7 @@
 # Tire marks (gravel ruts + tarmac skids)
 
 **Source:** `crates/render/src/emitters.rs` (`Marks`, `Ribbon`), `crates/render/src/effects.rs`
-(`Effects::build_marks`, `EffectsPass`), `crates/app/src/viewer.rs` (`game_effect_inputs`,
+(`Effects::build_marks`, `EffectsPass`), `crates/app/src/viewer/effects.rs` (`game_effect_inputs`,
 `run_game_effects`).
 
 **Tests:** `crates/render/src/effects.rs` (`driving_on_gravel_lays_marks_and_dust_but_standing_still_does_not`),
@@ -51,7 +51,7 @@ A point is the tyre's contact centre, spread half the mark's width either side (
   sliver exactly when it should mark most.
 - **The width is the tyre's width**: `wheel_width_front` for steering wheels, `wheel_width_rear` for the
   rest, so a staggered car leaves wider rear marks. `tire_mark_width_m` is the fallback when a width is 0.
-  The effects take them from the fitted car's config (`viewer.rs` `run_game_effects`).
+  The effects take them from the fitted car's config (`viewer/effects.rs` `run_game_effects`).
 - **Height** is the contact patch, `wheel.pos.y - wheel.radius + tire_mark_ground_offset_m`, not the ground
   height, which can sit under the road surface the car rides on.
 

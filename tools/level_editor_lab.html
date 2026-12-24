@@ -88,7 +88,7 @@ const KINDS = {
   "tree-taiga.webp": { low: 2.3, h: 22.5, col: "#2f4a2a" },
   "tree-snow.webp": { low: 4.0, h: 12.9, col: "#cfd8dc" },
   "tree-snow-laden.webp": { low: 4.3, h: 12.4, col: "#e6ecef" },
-  // Welsh forest species, exported from the tree lab's presets as star atlases; tint = tree_tint in crates/app/src/viewer.rs
+  // Welsh forest species, exported from the tree lab's presets as star atlases; tint = tree_tint in crates/app/src/viewer/tree_sheets.rs
   "levels/trees/sitka_spruce.png": { low: 5.4, h: 22, col: "#1e3322", tint: [0.3, 0.38, 0.32] },
   "levels/trees/young_spruce.png": { low: 3.0, h: 10, col: "#25402a", tint: [0.34, 0.42, 0.34] },
   "levels/trees/birch.png": { low: 0.7, h: 9, col: "#9fcf4c", tint: [0.82, 0.86, 0.72] },
@@ -1496,7 +1496,7 @@ function frameAt(i) {
   return [-(b.z - a.z) / len, (b.x - a.x) / len];
 }
 
-// Trees are the game's 6-card star (crates/app/src/viewer.rs → star_card): card i shows atlas frame i, seen from (sin i·60°, 0, cos i·60°).
+// Trees are the game's 6-card star (crates/app/src/viewer/layout.rs → star_card): card i shows atlas frame i, seen from (sin i·60°, 0, cos i·60°).
 function starGeometry() {
   const p = [], uv = [];
   for (let i = 0; i < 6; i++) {

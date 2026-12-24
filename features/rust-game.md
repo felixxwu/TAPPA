@@ -152,7 +152,7 @@ records each line in `LevelState::active` (`world::LinePose`, built on its groun
 `world::dress_line`) for the renderer and feeds `rallies::crowd_defs` to
 `Spectators::set_extra`; start/finish lines have no colliders. `world::rally_lines` picks each end of the named rally.
 
-Drawing: `viewer.rs` `Layout::sync_lines` turns `LevelState::active` into one instance per
+Drawing: `viewer/layout.rs` `Layout::sync_lines` turns `LevelState::active` into one instance per
 line (two rewritable meshes filled by `show_line`, with coarse levels, so two draw calls
 per rally). Sign text: `world::line_signs` turned into `render::Sign`s by
 `Shell::sync_signs` (rebuilt only when the signs change) and drawn by
@@ -266,7 +266,7 @@ through `ui::DrawList`. The whole map shows from the start.
   `world::building_footprints`, the baked list), `paint_picture` (the north-up picture), `snap_road`,
   `warp` (the heading-up disc).
 - `route_arrow.rs`: `nearest_point`, `next_junction`, `ahead`, `ARROW_MESH`, `rows` /
-  `corners`. The arrow is a real 3D mesh, one prop draw (`PropsSource::arrow`, `viewer.rs`
+  `corners`. The arrow is a real 3D mesh, one prop draw (`PropsSource::arrow`, `viewer/load.rs`
   `arrow_mesh`), posed each frame by `Nav::arrow_rows` -> `Shell::arrow_rows` ->
   `World::set_arrow`, so buildings hide it.
 - `nav.rs` (`Nav`): the sat nav along the rally stage's route (minimap line, junction arrow,
@@ -358,7 +358,7 @@ through `ui::DrawList`. The whole map shows from the start.
 
 ## app: frame loop, play and replay
 
-`crates/app/src/`: `game_loop.rs`, `present.rs`, `viewer.rs`, `play.rs`, `shell.rs` (and `shell/`),
+`crates/app/src/`: `game_loop.rs`, `present.rs`, `viewer.rs` (and `viewer/`), `play.rs`, `shell.rs` (and `shell/`),
 `main.rs` (command line).
 
 - `game_loop::Clock` is the fixed 60 Hz accumulator: whole ticks per frame, at most

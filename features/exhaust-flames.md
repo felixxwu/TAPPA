@@ -2,8 +2,8 @@
 
 **Source:** `crates/render/src/emitters.rs` (`Flames`, `flame_frame`, `gear_rpm`, `Params::from_config`),
 `crates/render/src/effects.rs` (`Effects::build`, `push_flames`, `tick_others`),
-`crates/game/src/car_visual.rs` (`exhaust_locals`, `dented_pipes`), `crates/app/src/viewer.rs`
-(copies `Game::exhaust` into `Effects::pipes`; builds each ghost's pipes and `CarIn`).
+`crates/game/src/car_visual.rs` (`exhaust_locals`, `dented_pipes`), `crates/app/src/viewer/effects.rs`
+(copies `Game::exhaust` into `Effects::pipes`), `crates/app/src/viewer/cars.rs` (builds each ghost's pipes and `CarIn`).
 
 **Tests:** `crates/engine_sim/src/engine.rs` (`limiter_cut_count_counts_onsets_not_ticks_and_survives_reset`),
 `crates/render/src/emitters.rs` (`gear_and_rpm_follow_speed_from_first_to_top`),
@@ -38,7 +38,7 @@ direction.
 
 ## Triggers
 
-`Flames::tick` reads `render::emitters::CarIn` (filled in `viewer.rs` from the engine):
+`Flames::tick` reads `render::emitters::CarIn` (filled in `viewer/effects.rs` from the engine):
 
 - **Rev-limiter cut: a short, retriggerable hold.** `engine_sim::engine::Engine` keeps a
   monotonic `limiter_cut_count`, incremented on each limiter cut *onset*. The flame lights

@@ -7,7 +7,7 @@ car hits them. The level authors where each group stands (see "Level spectator g
 **Source:** `crates/game/src/crowd.rs` (`Group`, the steering forces, `combine`, `knock_launch`),
 `crates/game/src/spectators.rs` (`Spectators`: which groups are alive, placement, ragdolls),
 `crates/physics/src/ragdoll.rs` (`Ragdolls`, `RagdollSpec`), `crates/game/src/tick.rs`
-(`step_spectators`), `crates/app/src/viewer.rs` (`crowd_rows`, `spectator_meshes`),
+(`step_spectators`), `crates/app/src/viewer.rs` (`crowd_rows`), `crates/app/src/viewer/load.rs` (`spectator_meshes`),
 `crates/render/src/props.rs` (`set_crowd`, the crowd draws), `crates/models/src/spectators.rs` (the figures).
 
 **Tests:** `crates/game/src/crowd.rs` (`#[cfg(test)]`: each force's direction and cutoff,
@@ -142,7 +142,7 @@ overlay row is "spectators".
 
 `models::spectators::figures()` makes 40 limbless people (flat normals, `COLOR_0` vertex colours, feet at y = 0, facing +Z, real metres). The first 20 are random (seeds 1..20) and the last 20 carry umbrellas (seeds 21..40, pose `umbrella`). `bake_buildings` writes each one into the level's `.buildings.bin` as a `kind: "spectator"` entry, with its bounds as `box`. Re-bake the level after changing them: `cargo run -p models --release --bin bake_buildings -- tools/levels/hafren_5km.json`.
 
-`SharedLevel::build` (`load.rs`) reads those boxes through `Models::from_bin` (`crates/game/src/spectators.rs`) for each figure's foot offset and the ragdoll capsule, and `Spectators::new` takes them. The model count comes from the file, so the viewer sizes its rows from the loaded models, not from a constant. The spectator entries are skipped everywhere a building is read (`world::scenery`, `assets::buildings::footprints`, the viewer's ground AO and building layout); `viewer.rs` `spectator_meshes` builds the render meshes from them.
+`SharedLevel::build` (`load.rs`) reads those boxes through `Models::from_bin` (`crates/game/src/spectators.rs`) for each figure's foot offset and the ragdoll capsule, and `Spectators::new` takes them. The model count comes from the file, so the viewer sizes its rows from the loaded models, not from a constant. The spectator entries are skipped everywhere a building is read (`world::scenery`, `assets::buildings::footprints`, the viewer's ground AO and building layout); `viewer/load.rs` `spectator_meshes` builds the render meshes from them.
 
 Which half a crowd draws from is the weather: `assign_models` (in
 `crates/game/src/spectators.rs`) picks within the first half, or within the umbrella

@@ -279,49 +279,78 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/app/src/viewer.rs`
 
-- `GHOST_ALPHA`: How see-through the stage's pace ghost is (0 invisible, 1 solid).
 - `LIVE_PER_FRAME`: How many new instances a frame builds; a row crossing queues tens of thousands, spread over the next frames.
-- `SKY`: The scene's overcast noise sky, which the weather leaves in place unless it is a night stage.
-- `Paths`: Where the neutral files live: `assets` holds what the importer wrote (default `build/neutral`), `levels` the level's bake files (default `tools/levels`).
-- `Inputs`: Everything read from disk (or the network on web), decoded but not yet on the GPU.
-- `tree_layers`: The sheet paths `sheets` holds: the bake's tree kinds, then the other version (snowy or plain) of any that has one.
-- `tree_layer_of`: Per bake tree kind, its layer among that season's uploaded sheets, with the snow weather off (0) and on (1).
-- `cover_kinds`: The level's `coverKinds`: ground-cover recipes by cover id, each a list of layers.
-- `sheet_source`: The 512 px tall sheet to draw; the Welsh species' originals are half that, so they have a second render.
-- `load_car_source`: Just the drawn car `id`, for swapping into a running `World`.
-- `load_car_as`: `load` drawing the car `car` (a catalogue id) instead of the one the camera path was recorded with.
-- `load_car_as`: Every tree kind in both versions, so the snow weather swaps species by layer, with no load.
-- `STOCK_DRAW_M`: Far-cull distance of a for-sale car.
-- `park_yard`: The for-sale cars at every shop (each shop's `stock` in the level JSON): loads each stocked model once, stands them on their yards and merges each car into one world-space mesh, so a car is a single draw.
-- `posed`: A car part's vertices in car space: wheels sit at their hub.
-- `stock_vertices`: The car's lit, atlas-textured triangles (`render::car::stock_model`) standing at `at`.
-- `ground_ao`: The terrain shader's AO texture: trees from the bake, building and shop footprints, and log piles from the save when it is shipped.
-- `props_from`: Fences, hedges and log piles from the level's save; none if the save is not shipped beside the bake.
-- `spectator_meshes`: One triangle list per spectator entry of the buildings bin, in file order.
-- `spectator_meshes`: Darkened toward the feet like CrowdPool's _with_base_shade (`level_ao_spectator_base` over `level_ao_spectator_base_height_m`).
-- `arrow_mesh`: The sat-nav arrow: `ARROW_MESH` in the route colour (vertex colours are decoded from sRGB by the Plain surface, so encode them first).
 - `crowd_rows`: The crowd's per-model instance rows: standing people turned to their yaw, fallen ones at their ragdoll's pose.
 - `live_crowd`: The crowd rows for the running game's spectators on the current streamer's terrain; none until both exist. Used by the frame and by `capture`.
-- `body_node`: The body node for a car id: the `...Body` top-level node whose name holds the id (beast -> TheBeastBody).
-- `wheel_spec`: The wheel numbers of catalogue car `id`: where `Car._relocate_wheels` puts the wheels and how far each axle's hub rests below its mount.
-- `fit_aero`: Adds car `id`'s aero kit to its drawn model, as one more untextured part.
-- `load_car`: `model` is a catalogue id, with `+aero` after it to wear the aero kit (`fitting::model_key`).
-- `season_sheets`: Which sheets each season draws, both lists the same length so `World::show_season` can rewrite the array in place.
-- `padded_sheets`: The tree sheets share one array texture, so each picked one is stretched to the tallest, padded clear to the widest, and shrunk to every level.
-- `padded_sheets`: Multiples of the smallest level's shrink, so every level is exactly half the one above.
-- `halved`: Averages 2x2 blocks down to `w` x `h`, weighting colour by alpha so clear texels don't darken the edges.
-- `keep_coverage`: Trees are cut out at half alpha, so a shrunk sheet makes its most opaque texels solid until as much is covered as at full size.
-- `keep_coverage`: Takes the next alpha down only while that lands nearer the wanted count.
+- `ground`: Bilinear on the baked height grid, as LevelBake.height.
+- `cam`: Fixed camera for shots (`--cam=side|front|three_quarter`), looking at the car instead of using the game camera.
+- `eye`: Free camera for shots (`--eye`): 15 floats (transform, fov, near, far) used instead of the game's.
+- `frozen`: A loaded state file's values, drawn in place of the game's.
+- `player_spin`: Each other player's wheel spin angle, and the clock it was last turned at.
+- `snow`: The snow weather as last drawn: a change redraws every tree, tuft and ground chunk in its other look.
+- `render_size`: A 16:9 window's frame at `game.toml` `render_height`, narrowed by the horizontal stretch (the path's own 400-tall logical size is only the design height).
+- `yard`: The for-sale cars on the shop yards, in the order their meshes were built.
+- `fit_window`: Re-sizes the frame to what a window of this size shows: `render_height` tall, as wide as its aspect allows after the horizontal stretch.
+- `scenery_counts`: For the P overlay: the trees packed into the live set and the ground-cover tiles around the camera.
+- `tree_row`: The tree visibility row for a camera at `at`; with the game's level bake it uses that bake's indexed road lookup (`level::Bake::nearest_sample`), else a scan of every road sample.
+- `row_of`: The row for road sample `n`. A row is seen from its first sample, which for a road's first few samples sits on the previous road, so those use the next row.
+- `car_cam`: A camera frame (basis columns then origin) beside the car: `side` is level with it, `front` ahead, anything else three-quarter from the front left.
+- `set_signs`: Replaces the sign text standing in the world.
+- `set_beam`: Stands the column of light on the sat nav's destination (`None` hides it).
+- `set_racing_line`: Draws the racing line along `points` (empty hides it).
+- `set_tape`: Stretches tape across the junction roads a stage leaves untaken and stands the stage's coins (empty hides them).
+- `set_arrow`: Places the sat-nav arrow for the next frame (`None` hides it).
+- `draw_game`: Records one frame of what `game` holds: its camera, its car and the ground its streamer has built; the grass comes from `game.cover`; trees and buildings come from the level files around the camera.
+- `draw_game`: Everything streamed in goes, and comes back below in the new look (trees as the other species, snowy tufts, rebuilt ground).
+- `capture`: The last drawn frame as a state file (see `state.rs`).
+- `aim_at_crowd`: `--eye=ex,ez,tx,tz[,h,fov]`: looks from `h` m over the ground at (ex, ez) toward (tx, tz) and parks the car 30 m behind the camera, with the crowds placed around it.
+- `settle_game`: `settle` for a live game: frames of its current state until every queued upload has landed.
+- `breakdown`: How many batches drew anything in the last frame, by owner (terrain level, else pipeline). Each is one draw call, however many instances it holds.
+
+## `crates/app/src/viewer/cars.rs`
+
+- `GHOST_ALPHA`: How see-through the stage's pace ghost is (0 invisible, 1 solid).
+- `chunks_near`: The ground chunks within `reach` metres of `at`, finest first.
+- `drawn_height`: Height of the surface the streamer draws (LevelStreamer.height_at): the finest built chunk under the point with its deep snow on top (`Chunk::drawn_height`), else the baked grid. `near` is `chunks_near`.
+- `car_footprint`: Width and length of the car's parts in car space, which is what the shadow quad covers.
+- `set_car_source`: Draws `car` from now on instead of the car the world was built with.
+- `pose_cockpit`: Puts the cockpit interior at the camera, lit like the car, with its steering wheel following the front wheels' real angle.
+- `pose_ghost`: Places the pace ghost at its point on the route with its faked suspension, lean and drift, lit like the player's car; hidden outside a stage.
+- `pose_ghost`: A clock that went back or leapt is a new stage: the body starts again at rest.
+- `pose_ghost`: The model's lowest point sits on the ground.
+- `pose_players`: Places the other players' ghost cars where their latest poses put them.
+- `set_player_ghost_source`: Shows another player's car as a see-through ghost under their peer id (`None` removes it).
+- `player_ghost_ids`: Peer ids of the other players' ghost cars now loaded.
+- `set_ghost_source`: Shows `car` as the see-through pace ghost (`None` removes it).
+- `match_wheels`: For each drawn wheel mount, the physics wheel it shows: the nearest hardpoint (top view) not already taken, so no two drawn wheels ever share one. Reads only authored positions, never a pose that is rewritten each frame.
+
+## `crates/app/src/viewer/effects.rs`
+
+- `weather_particles`: The particle field the weather table asks for under condition `id`, if any.
+- `game_effect_inputs`: What the effects read off the physics car each tick: per-wheel contact state and the car's pose and engine counters.
+- `game_effect_inputs`: The effects take the ground to be a radius under the hub, but the drawn hub sits several cm lower than that.
+- `apply_weather`: Hands the weather's fog, light, sky, sway and falling particles to the renderer.
+
+## `crates/app/src/viewer/instances.rs`
+
+- `RoadTrees`: The trees the nearest road sample sees, kept until the row changes: the set of things to draw is rebuilt on most frames, for new grass or ground, and decoding a row can replay up to 63 earlier ones.
+- `wanted`: The keys to draw from `eye`, and how many of them are trees.
+- `game_cover_key`: A key for tuft `k` of layer `li` in game cover tile `t`; the flag bit tells it from a key into the level files' cover.
+- `game_cover_keys`: Adds the tufts of the game's cover tiles that lie within draw range of `eye`.
+- `ground_key`: `tag` is what makes a changed chunk a new key: a near tile's stitch, a horizon cut's hash, or a coarse chunk's covered tiles.
+- `ground_keys`: The streamer's near, mid and far chunks as live-set keys; a far chunk under a mid one at the same coord is left out. A mid or far chunk wholly under near tiles is left out; one partly under them carries which tiles in its key.
+- `cut_tag`: A hash of the cut filling all 16 tag bits of `ground_key`, so a re-cut block gets a new live-set key and is uploaded again. Two cuts with the same tag would leave the old one on screen, so keep every bit.
+- `sunk_vertices`: Grid vertices of a horizon block whose four cells are all drawn finer: sunk under that finer ground instead of cutting a hole.
+- `terrain_reach`: Extra culling radius of a terrain instance: a horizon block is far wider than the slack the others get.
+- `covered_vertices`: Vertices of a coarse chunk whose surrounding cells all lie under near tiles (`mask`, a bit per tile), skirts following their grid vertex. Cells past the chunk's edge count as covered, so a covered edge hangs no skirt wall up through the near tiles.
+- `game_terrain`: Covered coarse vertices all go to one point under the chunk, so the triangles between them have no area and draw no pixels.
+
+## `crates/app/src/viewer/layout.rs`
+
 - `tuft_meshes`: One mesh per ground-cover layer, plus a simpler far one for bushes, built from the level's recipes; keyed as the cover layers are.
 - `star_card`: Six crossed cards, as Foliage._alpha_card_mesh: card i shows the i-th sixth of a tree sheet.
 - `building_mesh`: A baked building with its triangle winding and texture V flipped (the bake writes them the other way round), darkened toward the ground.
 - `building_mesh_on`: `building_mesh` for a model whose ground isn't flat: its base is darkened by height above `ground`.
-- `weather_particles`: The particle field the weather table asks for under condition `id`, if any.
-- `game_effect_inputs`: What the effects read off the physics car each tick: per-wheel contact state and the car's pose and engine counters.
-- `game_effect_inputs`: The effects take the ground to be a radius under the hub, but the drawn hub sits several cm lower than that.
-- `ground`: Bilinear on the baked height grid, as LevelBake.height.
-- `chunks_near`: The ground chunks within `reach` metres of `at`, finest first.
-- `drawn_height`: Height of the surface the streamer draws (LevelStreamer.height_at): the finest built chunk under the point with its deep snow on top (`Chunk::drawn_height`), else the baked grid. `near` is `chunks_near`.
 - `building_rows`: Where a baked building or shop stands: its rows in the world.
 - `lines`: A rewritable mesh for each end's start line, the shown lines as (mesh, rows), and the poses they were made from.
 - `spheres`: Each building-like mesh's bounding sphere in its own space, for picking its level of detail.
@@ -335,54 +364,43 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `TERRAIN_SLOTS`: How many chunks of each ground level (near to horizon) fit on the GPU at once.
 - `ground_n`: Vertices along one side of a ground chunk of `level`.
 - `assemble`: Batches draw in this order: near ground first, so the coarser levels underneath fail the depth test before shading.
-- `car_footprint`: Width and length of the car's parts in car space, which is what the shadow quad covers.
-- `cam`: Fixed camera for shots (`--cam=side|front|three_quarter`), looking at the car instead of using the game camera.
-- `eye`: Free camera for shots (`--eye`): 15 floats (transform, fov, near, far) used instead of the game's.
-- `frozen`: A loaded state file's values, drawn in place of the game's.
-- `player_spin`: Each other player's wheel spin angle, and the clock it was last turned at.
-- `snow`: The snow weather as last drawn: a change redraws every tree, tuft and ground chunk in its other look.
-- `render_size`: A 16:9 window's frame at `game.toml` `render_height`, narrowed by the horizontal stretch (the path's own 400-tall logical size is only the design height).
-- `set_car_source`: Draws `car` from now on instead of the car the world was built with.
-- `yard`: The for-sale cars on the shop yards, in the order their meshes were built.
-- `fit_window`: Re-sizes the frame to what a window of this size shows: `render_height` tall, as wide as its aspect allows after the horizontal stretch.
-- `scenery_counts`: For the P overlay: the trees packed into the live set and the ground-cover tiles around the camera.
-- `tree_row`: The tree visibility row for a camera at `at`; with the game's level bake it uses that bake's indexed road lookup (`level::Bake::nearest_sample`), else a scan of every road sample.
-- `row_of`: The row for road sample `n`. A row is seen from its first sample, which for a road's first few samples sits on the previous road, so those use the next row.
-- `RoadTrees`: The trees the nearest road sample sees, kept until the row changes: the set of things to draw is rebuilt on most frames, for new grass or ground, and decoding a row can replay up to 63 earlier ones.
-- `wanted`: The keys to draw from `eye`, and how many of them are trees.
-- `game_cover_key`: A key for tuft `k` of layer `li` in game cover tile `t`; the flag bit tells it from a key into the level files' cover.
-- `game_cover_keys`: Adds the tufts of the game's cover tiles that lie within draw range of `eye`.
-- `ground_key`: `tag` is what makes a changed chunk a new key: a near tile's stitch, a horizon cut's hash, or a coarse chunk's covered tiles.
-- `ground_keys`: The streamer's near, mid and far chunks as live-set keys; a far chunk under a mid one at the same coord is left out. A mid or far chunk wholly under near tiles is left out; one partly under them carries which tiles in its key.
-- `cut_tag`: A hash of the cut filling all 16 tag bits of `ground_key`, so a re-cut block gets a new live-set key and is uploaded again. Two cuts with the same tag would leave the old one on screen, so keep every bit.
-- `sunk_vertices`: Grid vertices of a horizon block whose four cells are all drawn finer: sunk under that finer ground instead of cutting a hole.
-- `terrain_reach`: Extra culling radius of a terrain instance: a horizon block is far wider than the slack the others get.
-- `covered_vertices`: Vertices of a coarse chunk whose surrounding cells all lie under near tiles (`mask`, a bit per tile), skirts following their grid vertex. Cells past the chunk's edge count as covered, so a covered edge hangs no skirt wall up through the near tiles.
-- `game_terrain`: Covered coarse vertices all go to one point under the chunk, so the triangles between them have no area and draw no pixels.
-- `car_cam`: A camera frame (basis columns then origin) beside the car: `side` is level with it, `front` ahead, anything else three-quarter from the front left.
-- `set_signs`: Replaces the sign text standing in the world.
-- `set_beam`: Stands the column of light on the sat nav's destination (`None` hides it).
-- `set_racing_line`: Draws the racing line along `points` (empty hides it).
-- `set_tape`: Stretches tape across the junction roads a stage leaves untaken and stands the stage's coins (empty hides them).
-- `set_arrow`: Places the sat-nav arrow for the next frame (`None` hides it).
-- `draw_game`: Records one frame of what `game` holds: its camera, its car and the ground its streamer has built; the grass comes from `game.cover`; trees and buildings come from the level files around the camera.
-- `draw_game`: Everything streamed in goes, and comes back below in the new look (trees as the other species, snowy tufts, rebuilt ground).
-- `capture`: The last drawn frame as a state file (see `state.rs`).
-- `aim_at_crowd`: `--eye=ex,ez,tx,tz[,h,fov]`: looks from `h` m over the ground at (ex, ez) toward (tx, tz) and parks the car 30 m behind the camera, with the crowds placed around it.
-- `apply_weather`: Hands the weather's fog, light, sky, sway and falling particles to the renderer.
-- `pose_cockpit`: Puts the cockpit interior at the camera, lit like the car, with its steering wheel following the front wheels' real angle.
-- `pose_ghost`: Places the pace ghost at its point on the route with its faked suspension, lean and drift, lit like the player's car; hidden outside a stage.
-- `pose_ghost`: A clock that went back or leapt is a new stage: the body starts again at rest.
-- `pose_ghost`: The model's lowest point sits on the ground.
-- `pose_players`: Places the other players' ghost cars where their latest poses put them.
-- `set_player_ghost_source`: Shows another player's car as a see-through ghost under their peer id (`None` removes it).
-- `player_ghost_ids`: Peer ids of the other players' ghost cars now loaded.
-- `set_ghost_source`: Shows `car` as the see-through pace ghost (`None` removes it).
-- `settle_game`: `settle` for a live game: frames of its current state until every queued upload has landed.
-- `breakdown`: How many batches drew anything in the last frame, by owner (terrain level, else pipeline). Each is one draw call, however many instances it holds.
-- `match_wheels`: For each drawn wheel mount, the physics wheel it shows: the nearest hardpoint (top view) not already taken, so no two drawn wheels ever share one. Reads only authored positions, never a pose that is rewritten each frame.
-- `shrunk_sheets_keep_their_coverage`: Every other column solid: a plain average would be half-clear everywhere.
 - `every_near_tile_the_planner_keeps_has_a_gpu_slot`: The car at a few spots inside one tile; a tile counts if its nearest point is in reach.
+
+## `crates/app/src/viewer/load.rs`
+
+- `SKY`: The scene's overcast noise sky, which the weather leaves in place unless it is a night stage.
+- `Paths`: Where the neutral files live: `assets` holds what the importer wrote (default `build/neutral`), `levels` the level's bake files (default `tools/levels`).
+- `Inputs`: Everything read from disk (or the network on web), decoded but not yet on the GPU.
+- `tree_layers`: The sheet paths `sheets` holds: the bake's tree kinds, then the other version (snowy or plain) of any that has one.
+- `tree_layer_of`: Per bake tree kind, its layer among that season's uploaded sheets, with the snow weather off (0) and on (1).
+- `cover_kinds`: The level's `coverKinds`: ground-cover recipes by cover id, each a list of layers.
+- `load_car_source`: Just the drawn car `id`, for swapping into a running `World`.
+- `load_car_as`: `load` drawing the car `car` (a catalogue id) instead of the one the camera path was recorded with.
+- `load_car_as`: Every tree kind in both versions, so the snow weather swaps species by layer, with no load.
+- `STOCK_DRAW_M`: Far-cull distance of a for-sale car.
+- `park_yard`: The for-sale cars at every shop (each shop's `stock` in the level JSON): loads each stocked model once, stands them on their yards and merges each car into one world-space mesh, so a car is a single draw.
+- `posed`: A car part's vertices in car space: wheels sit at their hub.
+- `stock_vertices`: The car's lit, atlas-textured triangles (`render::car::stock_model`) standing at `at`.
+- `ground_ao`: The terrain shader's AO texture: trees from the bake, building and shop footprints, and log piles from the save when it is shipped.
+- `props_from`: Fences, hedges and log piles from the level's save; none if the save is not shipped beside the bake.
+- `spectator_meshes`: One triangle list per spectator entry of the buildings bin, in file order.
+- `spectator_meshes`: Darkened toward the feet like CrowdPool's _with_base_shade (`level_ao_spectator_base` over `level_ao_spectator_base_height_m`).
+- `arrow_mesh`: The sat-nav arrow: `ARROW_MESH` in the route colour (vertex colours are decoded from sRGB by the Plain surface, so encode them first).
+- `body_node`: The body node for a car id: the `...Body` top-level node whose name holds the id (beast -> TheBeastBody).
+- `wheel_spec`: The wheel numbers of catalogue car `id`: where `Car._relocate_wheels` puts the wheels and how far each axle's hub rests below its mount.
+- `fit_aero`: Adds car `id`'s aero kit to its drawn model, as one more untextured part.
+- `load_car`: `model` is a catalogue id, with `+aero` after it to wear the aero kit (`fitting::model_key`).
+
+## `crates/app/src/viewer/tree_sheets.rs`
+
+- `sheet_source`: The 512 px tall sheet to draw; the Welsh species' originals are half that, so they have a second render.
+- `season_sheets`: Which sheets each season draws, both lists the same length so `World::show_season` can rewrite the array in place.
+- `padded_sheets`: The tree sheets share one array texture, so each picked one is stretched to the tallest, padded clear to the widest, and shrunk to every level.
+- `padded_sheets`: Multiples of the smallest level's shrink, so every level is exactly half the one above.
+- `halved`: Averages 2x2 blocks down to `w` x `h`, weighting colour by alpha so clear texels don't darken the edges.
+- `keep_coverage`: Trees are cut out at half alpha, so a shrunk sheet makes its most opaque texels solid until as much is covered as at full size.
+- `keep_coverage`: Takes the next alpha down only while that lands nearer the wanted count.
+- `shrunk_sheets_keep_their_coverage`: Every other column solid: a plain average would be half-clear everywhere.
 
 ## `crates/app/src/web.rs`
 

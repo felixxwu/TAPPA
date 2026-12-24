@@ -19,7 +19,7 @@ generator (below).
 - **`make_stream(game_seed, name, id)`** returns a generator seeded with
   `fnv1a32("<game_seed>/<name>/<id>")`; the same triple always draws the same numbers. Users:
   `render::emitters` (`dust_puffs`, `wheel_particles`, `engine_smoke`, `exhaust_flames`; the game's effects
-  are seeded with `track_seed` in `viewer.rs` `run_game_effects`), `game::audio::Audio::new` (`music`),
+  are seeded with `track_seed` in `viewer/effects.rs` `run_game_effects`), `game::audio::Audio::new` (`music`),
   `start_world_systems` (`weather`, seeded from the game seed), `cloud::sync` (`cloud_sync`, backoff
   jitter, seed 0). `physics::damage::Damage::new` builds its `dampers` stream the same
   way from the game seed.

@@ -14,8 +14,8 @@ There is no wheel-swap screen: a car always wears its own wheels.
 
 | Piece | Where |
 |---|---|
-| Size and placement | `crates/app/src/viewer.rs` → `wheel_spec`: `track`, `wheelbase`, `wheel_radius`, `wheel_width_front` / `wheel_width_rear`, and the rest drop from the suspension travel and stiffness |
-| Texture | the car's `wheel_texture` catalogue field, read in `viewer::load_car` |
+| Size and placement | `crates/app/src/viewer/load.rs` → `wheel_spec`: `track`, `wheelbase`, `wheel_radius`, `wheel_width_front` / `wheel_width_rear`, and the rest drop from the suspension travel and stiffness |
+| Texture | the car's `wheel_texture` catalogue field, read in `viewer::load::load_car` |
 | Mesh building | `crates/render/src/car.rs` → `from_scene`: scales the tyre mesh to the spec's radius and width (`tyre_size`), groups the four tyres into `WheelMount`s and swaps in `wheel_texture` for their material |
 
 Wheel size is a physics value (ride height, grip) and comes only from the car's own
@@ -23,5 +23,5 @@ entry; the texture is cosmetic.
 
 ## Tests
 
-- `crates/app/src/viewer.rs` → `every_car_with_a_wheel_texture_gets_it_on_all_its_wheels`
+- `crates/app/src/viewer/load.rs` → `every_car_with_a_wheel_texture_gets_it_on_all_its_wheels`
   (needs `build/neutral`, skips without it).

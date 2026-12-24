@@ -2,14 +2,14 @@
 
 `Dust` (`crates/render/src/emitters.rs`) leaves a trail of **opaque, flat-shaded
 low-poly clouds** behind every wheel while the car drives on a road: gravel-coloured on
-gravel, near-white on tarmac, none on an ice patch (`WheelIn::ice_weight` above `ICE_WEIGHT_MAX`, set by `wheel_ice` in `crates/app/src/viewer.rs`; [snow-region.md](snow-region.md)). `Effects` (`crates/render/src/effects.rs`) turns the live
+gravel, near-white on tarmac, none on an ice patch (`WheelIn::ice_weight` above `ICE_WEIGHT_MAX`, set by `wheel_ice` in `crates/app/src/viewer/effects.rs`; [snow-region.md](snow-region.md)). `Effects` (`crates/render/src/effects.rs`) turns the live
 puffs into triangles each frame. The other wheel effect, [wheel debris](wheel-dust.md),
 throws grass and clods off-road.
 
 **Tests:** `crates/render/src/effects.rs`
 (`driving_on_gravel_lays_marks_and_dust_but_standing_still_does_not`,
 `wet_roads_raise_no_dust`, `a_trail_longer_than_the_pool_dissolves_at_its_end_instead_of_popping`, `icy_ground_raises_no_dust_but_snowy_gravel_does`, `ghost_cars_keep_their_own_dust_smoke_and_flames`),
-`crates/app/src/viewer.rs` (`road_edge_dust_turns_white_when_snow_falls_and_brown_again_when_it_goes`). **Look check:** `viewer --game-shot=<tick>` on a gravel
+`crates/app/src/viewer/effects.rs` (`road_edge_dust_turns_white_when_snow_falls_and_brown_again_when_it_goes`). **Look check:** `viewer --game-shot=<tick>` on a gravel
 stretch of the replay (CLAUDE.md, "Looking at the game").
 
 ## Why opaque meshes
@@ -69,7 +69,7 @@ puffs near the lens shrink to nothing.
 
 ## Emission
 
-`Dust::emit` walks the wheels from `game_effect_inputs` (`crates/app/src/viewer.rs`). A
+`Dust::emit` walks the wheels from `game_effect_inputs` (`crates/app/src/viewer/effects.rs`). A
 wheel raises dust when it is in contact, its horizontal ground speed is at least
 `dust_puff_min_speed_mps` **or the tyre is sliding**, and `Dust::colour_for` gives a
 colour: nothing where the road weight is under `ROAD_WEIGHT_MIN` (grass), the tarmac
@@ -81,7 +81,7 @@ drivetrain's `wheel_grip_usage`, the combined figure the H overlay's tyre curves
 clean driving doesn't.
 
 **Nothing in the wet.** While the shown weather is `storm` (`run_game_effects` in
-`viewer.rs` passes `wet`), no puffs are raised on any surface.
+`viewer/effects.rs` passes `wet`), no puffs are raised on any surface.
 
 Emission is **by distance**: each wheel accumulates metres in `travel` and drops a puff
 every `dust_puff_spacing_m`, so the trail density is the same at any speed and frame
@@ -108,7 +108,7 @@ the contact patch lifted by its own size and scattered 25 cm, then slows under
 
 Gravel dust is `dust_puff_color`, tarmac dust `dust_puff_tarmac_color` (near-white).
 While the ground is snowy (`WheelIn::snowy`, read each tick from the game's live
-`deep_snow_depth_m` by `snowy` in `crates/app/src/viewer.rs`, so it follows the weather mid-drive), a
+`deep_snow_depth_m` by `snowy` in `crates/app/src/viewer/effects.rs`, so it follows the weather mid-drive), a
 wheel on the road edge (road weight below 1, where the deep-snow drag bogs it,
 `crates/physics/src/car.rs` `apply_deep_snow_drag`) puffs `dust_puff_snow_color` instead.
 

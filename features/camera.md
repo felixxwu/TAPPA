@@ -143,7 +143,7 @@ inside of the bonnet as a flat dark block.
 `cockpit_fov`. The interior is `render::cockpit::source()`: a dash with two gauge faces, a door each side, a windscreen
 frame, a rear-view mirror and a steering wheel, in eye space and vertex-coloured. The renderer draws it
 as a second `render::Car` (`Renderer::set_cockpit`), posed at the camera each frame by
-`World::pose_cockpit` (`crates/app/src/viewer.rs`): two draw calls, the interior plus the steering wheel
+`World::pose_cockpit` (`crates/app/src/viewer/cars.rs`): two draw calls, the interior plus the steering wheel
 as the model's one "wheel" so it can turn. It shows in the P overlay as "cockpit" and needs no LODs,
 since it always sits at the eye. The wheel follows `Car::steering` (the front wheels' real angle after
 the rate limit and steering assist) times `cockpit_steer_ratio` (`cockpit::wheel_pose`), blended between physics steps like the car; an orange band

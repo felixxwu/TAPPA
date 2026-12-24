@@ -3,15 +3,15 @@
 **Source:** `crates/physics/src/static_world.rs` (`Trees`: the baked trees as per-tile hitbox
 bodies near the car, `fell`, `standing_near`), `crates/physics/src/tree_fall.rs` (the felling
 maths), `crates/physics/src/car.rs` (`Car::react_to_trees`), `crates/game/src/trees.rs` (the
-falling animation, `Felled`, and the snowy species `SNOW_TREES`), `crates/app/src/viewer.rs`
-(`star_card`, `padded_sheets`, `keep_coverage`, `row_of`, the tree draw list),
+falling animation, `Felled`, and the snowy species `SNOW_TREES`), `crates/app/src/viewer.rs` (`row_of`) and
+`crates/app/src/viewer/` (`layout.rs` `star_card`; `tree_sheets.rs` `padded_sheets`, `keep_coverage`; `instances.rs` `drawn_trees`),
 `crates/render/shaders/tree.wgsl` (placement, wind sway, sheet level). Ground-cover tufts are
 `crates/terrain/src/placement.rs` and `crates/render/shaders/cover.wgsl`
 ([level-editor.md](level-editor.md)).
 
 **Tests:** `crates/physics/src/tree_fall.rs` unit tests, `crates/physics/tests/trees.rs`,
-`crates/game/src/trees.rs` unit tests, `crates/app/src/viewer.rs` unit tests
-(`star_card_is_six_quads_across_the_sheet`, the sheet padding), `crates/terrain/src/placement.rs`
+`crates/game/src/trees.rs` unit tests, `crates/app/src/viewer/` unit tests
+(`star_card_is_six_quads_across_the_sheet` in `layout.rs`, the sheet padding in `tree_sheets.rs`, the draw list in `instances.rs`), `crates/terrain/src/placement.rs`
 unit tests (bushes on slopes).
 
 How the level bakes its trees (`crates/bake`, `LevelBake::tree_xf`, the per-row visibility lists)
@@ -158,7 +158,7 @@ editor lab) designs grass, heather and rush tufts. The geometry is the game's ow
 - "Flowers per tuft" perches small flat triangles on blade tips (`addFlowers`).
 
 The game builds one mesh per ground-cover layer from the level's `coverKinds` recipes
-(`viewer.rs` `tuft_meshes`, plus a far mesh for bushes). The Hafren presets were matched to Street
+(`viewer/layout.rs` `tuft_meshes`, plus a far mesh for bushes). The Hafren presets were matched to Street
 View photos of the Hafren Forest roadside; `?scene=hafren` lays them all out in bands off a
 single-track road (`MIX`).
 

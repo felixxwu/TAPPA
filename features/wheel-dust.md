@@ -7,7 +7,7 @@ nothing; the road's dust is the separate [dust puffs](dust-puffs.md) pool (`Dust
 
 **Source:** `crates/render/src/emitters.rs` (`WheelDebris::tick`, `advance`, `spray`,
 `Debris`), `crates/render/src/effects.rs` (`Effects::tick`, `build_debris`),
-`crates/app/src/viewer.rs` (`game_effect_inputs`, which fills a `WheelIn` per wheel from
+`crates/app/src/viewer/effects.rs` (`game_effect_inputs`, which fills a `WheelIn` per wheel from
 the drivetrain and the surface under it).
 
 **Tests:** `crates/render/src/effects.rs` (`engine_smoke_and_flung_grass_darken_with_the_world_light`);

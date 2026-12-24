@@ -64,7 +64,7 @@ tile each side to half a tile by `NARROW_AT_MPS`. A tile the path stopped wantin
 **Holes, not overlap:** a chunk's coarse mesh leaves out the cells its near tiles cover;
 `Planner::cut_holes` computes the mask, and the renderer skips a coarse chunk whose tiles
 are all covered and a far chunk that has a mid mesh (`ground_keys` in
-`crates/app/src/viewer.rs`). A coarse mesh that has just been built always gets its mask sent
+`crates/app/src/viewer/instances.rs`). A coarse mesh that has just been built always gets its mask sent
 again (`Planner::complete` clears `ChunkState::hole_mid`): `Streamer::holes` can still hold the one from
 the last time the camera was there. **Stitching:** a near tile edge that meets coarser ground
 (`mesh::stitch_mask`) is blended onto the coarse line over `STITCH_BLEND_M`
@@ -100,7 +100,7 @@ Dropping: near tiles past their keep distance, mid meshes past `mid_radius + 1.5
 collision past `NEAR_KEEP_CHUNKS`, far jobs past `far_radius + 1.5`, whole chunks past
 `far_radius + 2`. Cancelled and finished jobs leave the queue at each plan.
 
-Each drawn mesh needs a slot in its level's GPU buffer (`TERRAIN_SLOTS` in `crates/app/src/viewer.rs`);
+Each drawn mesh needs a slot in its level's GPU buffer (`TERRAIN_SLOTS` in `crates/app/src/viewer/layout.rs`);
 one that finds none is not drawn. Chunks stay out to the corners of the `far_radius + 2` square after the
 car turns, so the far level has a slot for every chunk in that square, not just for the ring.
 

@@ -36,7 +36,7 @@ What each tyre is doing right now, read straight from the pooled `WheelContact`:
 
 | Accessor | Reads | Used for |
 |---|---|---|
-| `wheel_force_n` | magnitude of the long + lat force applied this tick, in N | tyre marks and dust (`crates/app/src/viewer.rs` → `render::emitters`; [tire-marks.md](tire-marks.md), [wheel-dust.md](wheel-dust.md)) |
+| `wheel_force_n` | magnitude of the long + lat force applied this tick, in N | tyre marks and dust (`crates/app/src/viewer/effects.rs` → `render::emitters`; [tire-marks.md](tire-marks.md), [wheel-dust.md](wheel-dust.md)) |
 | `wheel_grip_usage` | `slip_use`, how far up the grip curve (1 = at the limit) | tarmac skids; the debug overlay's tyre curves (`Shell::paint_debug`) |
 | `wheel_long_grip_usage` | `grip_fraction(|slip_long_norm|, slip_peak)`, unsigned, not ellipse-weighted | has this tyre broken traction fore/aft (spinning or locked)? |
 | `drive_wheelspin_excess` | the **max** of `wheel_long_grip_usage - 1` over **driven** wheels, floored at 0 | the camera's wheelspin shake (`crates/game/src/tick.rs`, [camera.md](camera.md)). Max, so one inside wheel spinning is felt; driven only, so a locked undriven wheel under braking isn't read as wheelspin |

@@ -8,7 +8,7 @@ particle kind.
 
 **Source:** `crates/game/src/world_systems/weather.rs` (`Look`, `blend`, `parse_pool`,
 `draw`) and `crates/game/src/world_systems/mod.rs` (`Game::tick_weather`, `show_weather`,
-`weather_look`, `look_of`). Drawing: `crates/app/src/viewer.rs` → `apply_weather`,
+`weather_look`, `look_of`). Drawing: `crates/app/src/viewer/effects.rs` → `apply_weather`,
 `weather_particles` (see "Weather looks" in [renderer.md](renderer.md)).
 **Tests:** `crates/game/tests/world_systems.rs` (pool parsing and the seeded draw,
 `a_look_fades_between_weathers_and_crossfades_the_night_sky_in_instead_of_swapping_it`),
@@ -26,7 +26,7 @@ features it has, never the numbers. Every key but `id` is optional, and an omitt
 | --- | --- | --- |
 | `id` | stable id; `game.toml` `weather`, the ids in `level_weather_pool` and `run_stage_weather` | everything |
 | `grip_mult` | key holding the tyre μ multiplier. Omitted ⇒ exactly 1.0 | `Catalogue::apply_car` → `CarSetup::weather_grip` (`crates/config/src/car.rs`) |
-| `particles` | particle kind (`"rain"` / `"sand"` / `"snow"`). Omitted ⇒ none | `viewer.rs` `weather_particles` → `render::effects::Weather::spawn` |
+| `particles` | particle kind (`"rain"` / `"sand"` / `"snow"`). Omitted ⇒ none | `viewer/effects.rs` `weather_particles` → `render::effects::Weather::spawn` |
 | `particle_count` | key for the particle count | `weather_particles` |
 | `particle_speed` | key for particle speed (m/s). Omitted ⇒ the kind's own speed | `weather_particles` |
 | `wind_dir` | key for the heading the particles blow towards, in degrees (0 = +X, 90 = +Z): rain leans, snow drifts, sand flies along it. Omitted ⇒ no wind, rain and snow fall straight down | `weather_particles` |

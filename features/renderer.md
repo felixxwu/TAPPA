@@ -94,7 +94,7 @@ accepts (e.g. `textureSample` inside a per-pixel branch).
 ## Terrain in the batches
 
 Every chunk of a terrain level shares one index list, so holes are not cut: in a mid or far
-chunk partly under near tiles, vertices whose cells are all covered (`viewer.rs`
+chunk partly under near tiles, vertices whose cells are all covered (`viewer/instances.rs`
 `covered_vertices`, from `Streamer::holes`) collapse to one point 30 m below the chunk, so the
 triangles between them shade nothing; a chunk wholly under near tiles is not drawn. Horizon
 blocks (level 3) sink the same way where mid or far chunks cover them (`sunk_vertices`, from
@@ -129,12 +129,12 @@ tufts last, and counts the rest in `dropped`.
 `car.rs` (`Car`, `CarSource::from_scene`, `Shadow::drape`, `ps1_models_lit.wgsl`,
 `car_shadow.wgsl`): per-vertex Gouraud body and wheels, parts merged by (texture, colour,
 wheel) for few draws. Each wheel is baked around its hub, sized and placed by a `WheelSpec`
-(track, wheelbase, radius, widths, hub drop; `viewer.rs` `wheel_spec`) and drawn through a
+(track, wheelbase, radius, widths, hub drop; `viewer/load.rs` `wheel_spec`) and drawn through a
 per-part matrix (`Car::wheels`, posed by `World::pose_wheels` from
 `game::car_visual::wheel_poses`). The shadow is a blended SDF quad laid as an 8×16 grid over
 the drawn ground (`Shadow::drape`), so a crowned road doesn't crop it and a bank doesn't lift
 it through the body. `cockpit.rs` builds the cockpit camera's interior. Ghost and other
-players' cars are more `Car`s (`set_ghost`, `set_player_ghost`). `viewer.rs` `load_car` picks
+players' cars are more `Car`s (`set_ghost`, `set_player_ghost`). `viewer/load.rs` `load_car` picks
 the body node from `car.tscn.tapn`.
 
 Lamps and the headlight cone: [car-lamps.md](car-lamps.md). The light the headlights cast is
@@ -149,14 +149,14 @@ from `gdcompat::streams::make_stream`. They take `WheelIn` (hub, contact velocit
 direction, omega, grip usage, force, driven, front, surface) and `CarIn` (pose, velocity,
 misfire and limiter counts, nitrous). `effects.rs` `Effects::tick` runs them and rebuilds two
 vertex lists: opaque (dust blobs, debris, with a Bayer dither on age) and premultiplied blend
-(marks, rain / snow / sand, smoke, flames). Two draws in all. `viewer.rs`
+(marks, rain / snow / sand, smoke, flames). Two draws in all. `viewer/effects.rs`
 `game_effect_inputs` / `run_game_effects` feed them from the car. Wet roads (`Params::wet`) are on while the shown weather is `storm`. Weather particles
 (`Weather::spawn`) are a hashed, wrapping field in the blended draw. Pages:
 [dust-puffs.md](dust-puffs.md), [tire-marks.md](tire-marks.md), [wheel-dust.md](wheel-dust.md),
 [engine-smoke.md](engine-smoke.md), [exhaust-flames.md](exhaust-flames.md).
 
 Weather looks (`game::world_systems::weather::Look`: fog, sky, world light, sway) reach the
-renderer through `viewer.rs` `apply_weather`.
+renderer through `viewer/effects.rs` `apply_weather`.
 
 ## Props and crowds
 
@@ -165,9 +165,9 @@ pixels) lives in the wgpu-free `crates/props`, shared with the labs. `props.rs` 
 draw fences and hedges (merged per 250 m), netting, roadside log piles, for-sale cars, the sat-nav route arrow and finish beam, the
 racing line, tapes and coins, and the crowds. One pipeline, world-space vertices plus a
 per-instance 3×4; each mesh carries a bounding sphere and `range_end`, culled on the CPU in
-`Props::upload`. The viewer builds the `PropsSource` in `viewer.rs` `props_from`.
+`Props::upload`. The viewer builds the `PropsSource` in `viewer/load.rs` `props_from`.
 
-Crowds: `PropsSource::crowd` holds the 40 spectator figures (`viewer.rs` `spectator_meshes`,
+Crowds: `PropsSource::crowd` holds the 40 spectator figures (`viewer/load.rs` `spectator_meshes`,
 from the spectator entries of the buildings bin; normals loaded, colours darkened toward the feet); each is one instanced `Surface::Crowd`
 draw (up to `CROWD_CAPACITY` people per model), its rows set each frame by
 `Renderer::set_crowd` (`viewer.rs` `crowd_rows`). See [spectators.md](spectators.md).

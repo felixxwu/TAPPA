@@ -12,7 +12,7 @@ and extra drag). The geometry is generated, not authored: see
   fitted or a `downforce` upgrade above level 1 is, otherwise the plain id.
 - The car picker and garage cards use `garage_model` (`crates/game/src/world_systems/run/garage.rs`),
   which shows the kit when the `aero` part is fitted. Opponents and other cards stay stock.
-- `app::viewer::load_car` (`crates/app/src/viewer.rs`) splits `+aero` off the key and
+- `app::viewer::load::load_car` (`crates/app/src/viewer/load.rs`) splits `+aero` off the key and
   `fit_aero` adds the kit built by `models::aero::build` for that car's body as one more
   untextured, vertex-coloured `CarPart` (one extra draw call).
 
@@ -25,5 +25,5 @@ glb has one; the generated kit replaces them.
 ## Tests
 
 - `crates/game/tests/run.rs` → `the_aero_kit_shows_on_a_car_that_has_an_aero_upgrade_and_never_on_an_opponent`
-- `crates/app/src/viewer.rs` → `a_car_wearing_its_aero_kit_has_one_more_part`
+- `crates/app/src/viewer/load.rs` → `a_car_wearing_its_aero_kit_has_one_more_part`
 - `crates/game/tests/run.rs` checks the `aero` part raises `drag_coefficient`.
