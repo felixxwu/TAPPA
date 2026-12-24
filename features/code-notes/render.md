@@ -349,6 +349,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_source`: Points the blit at a new source texture, after the renderer re-made its colour target.
 - `draw`: Blits the frame to `target`, then lets `ui` draw in the same pass at the target's own pixels, so UI text lands on whole device pixels instead of being stretched with the scene.
 
+## `crates/render/src/bloom.rs`
+
+- `Look`: The three `bloom_*` values; read once when a `Present` is built.
+- `prepare`: Fills the small textures; must run before the pass that draws to the window.
+- `add_glow`: Blends by the room left up to white, so bright areas are not clipped flat.
+
 ## `crates/render/src/preview.rs`
 
 - `EYE_DIRECTION`: Where the camera sits relative to the car's centre; only the direction matters, the distance is derived from the car's size.

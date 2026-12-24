@@ -381,10 +381,12 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
         pass.set_preview(&gpu.device, strip.view());
     }
     pass.prepare(&gpu.device, &gpu.queue, &list.quads, FRAME);
-    let target = TextureTarget::new(&gpu.device, (w, h));
+    let (scene, target) = (TextureTarget::new(&gpu.device, (w, h)), TextureTarget::new(&gpu.device, (w, h)));
+    let present = render::present::Present::new(&gpu.device, scene.view(), (w, h), wgpu::TextureFormat::Rgba8Unorm);
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     let [r, g, b] = BACKGROUND.map(|c| c as f64 / 255.0);
-    pass.draw(&mut target.pass(&mut enc, Some(wgpu::Color { r, g, b, a: 1.0 })));
+    drop(scene.pass(&mut enc, Some(wgpu::Color { r, g, b, a: 1.0 })));
+    present.draw(&mut enc, target.view(), &mut |p| pass.draw(p));
     gpu.queue.submit([enc.finish()]);
     Ok(target.read(&gpu.device, &gpu.queue).await)
 }

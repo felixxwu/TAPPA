@@ -38,7 +38,7 @@ fn every_wgsl_parses_and_validates() {
         seen += 1;
     }
     assert!(seen > 0);
-    for shader in ["sky", "ps1_post_process", "ps1_models_lit", "car_shadow", "effects", "props", "ui", "mirror"] {
+    for shader in ["sky", "ps1_post_process", "ps1_models_lit", "car_shadow", "effects", "props", "ui", "mirror", "bloom"] {
         assert!(names.iter().any(|n| n == shader), "{shader}.wgsl is missing");
     }
 }

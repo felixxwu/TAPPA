@@ -1,5 +1,6 @@
 //! The wgpu renderer: device setup, the GPU culling pass, the level pipelines, sky, car and post-process, and a probe that proves the GPU parts work.
 
+pub mod bloom;
 pub mod batches;
 pub mod buffers;
 pub mod car;

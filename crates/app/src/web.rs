@@ -76,7 +76,7 @@ pub async fn run_replay(assets: String, levels: String, label: String, until: u3
     canvas.set_width(world.size.0);
     canvas.set_height(world.size.1);
     let format = render::present::configure(&gpu.adapter, &gpu.device, &surface, world.size.0, world.size.1);
-    let present = render::present::Present::new(&gpu.device, world.renderer.color_view(), format);
+    let present = render::present::Present::new(&gpu.device, world.renderer.color_view(), world.size, format);
     let opts = Options { fixed: false, ticks: until as usize };
     let target = Some((&present, &surface));
     let files = game_files(&levels);
@@ -99,7 +99,7 @@ pub async fn run_state(assets: String, levels: String, url: String) -> Result<()
     canvas.set_width(world.size.0);
     canvas.set_height(world.size.1);
     let format = render::present::configure(&gpu.adapter, &gpu.device, &surface, world.size.0, world.size.1);
-    let present = render::present::Present::new(&gpu.device, world.renderer.color_view(), format);
+    let present = render::present::Present::new(&gpu.device, world.renderer.color_view(), world.size, format);
     world.settle_game(&gpu, &game);
     for _ in 0..3 {
         crate::present::frame(&gpu, &mut world, Some(&game), Some((&present, &surface)), 0.0, &mut |_| {});

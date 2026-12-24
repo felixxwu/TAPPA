@@ -534,7 +534,7 @@ async fn setup(window: Arc<Window>, paths: Paths, cam: Option<String>, car: Opti
     let size = window.inner_size();
     let format = render::present::configure(&gpu.adapter, &gpu.device, &surface, size.width.max(1), size.height.max(1));
     world.fit_window((size.width.max(1), size.height.max(1)));
-    let present = Present::new(&gpu.device, world.renderer.color_view(), format);
+    let present = Present::new(&gpu.device, world.renderer.color_view(), world.size, format);
     let mut shell = shell?;
     shell.attach_surface(&gpu, format);
     shell.begin_loading();
@@ -587,7 +587,7 @@ impl Player {
         let Some(g) = self.gfx.as_mut() else { return };
         let size = (rects[0][2].max(1), rects[0][3].max(1));
         g.world.fit_window(size);
-        g.present.set_source(&g.gpu.device, g.world.renderer.color_view());
+        g.present.set_source(&g.gpu.device, g.world.renderer.color_view(), g.world.size);
         g.shell.set_window(size);
         for (s, r) in self.seats.iter_mut().zip(rects.iter().skip(1)) {
             s.resize(&g.gpu, *r);

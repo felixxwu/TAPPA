@@ -1,0 +1,64 @@
+//! The glow and the brightness curve of the last step before the screen.
+
+use render::bloom::{level_sizes, stats_row, Look};
+use render::present::Present;
+use render::{Gpu, TextureTarget};
+
+const SIZE: (u32, u32) = (64, 64);
+
+fn shown(gpu: &Gpu, look: Look, grey: f64, white_patch: Option<[u32; 4]>) -> Vec<u8> {
+    let (scene, target) = (TextureTarget::new(&gpu.device, SIZE), TextureTarget::new(&gpu.device, SIZE));
+    let white = TextureTarget::new(&gpu.device, SIZE);
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let present = Present::with_look(&gpu.device, scene.view(), SIZE, format, look);
+    let stamp = Present::with_look(&gpu.device, white.view(), SIZE, format, Look { strength: 0.0, ..look });
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    drop(scene.pass(&mut enc, Some(wgpu::Color { r: grey, g: grey, b: grey, a: 1.0 })));
+    drop(white.pass(&mut enc, Some(wgpu::Color::WHITE)));
+    if let Some(rect) = white_patch {
+        let nothing = |_: &mut wgpu::RenderPass<'_>| {};
+        render::present::draw_panes(&mut enc, scene.view(), &[render::present::Pane { present: &stamp, rect, ui: &nothing }]);
+    }
+    present.draw(&mut enc, target.view(), &mut |_| {});
+    gpu.queue.submit([enc.finish()]);
+    pollster::block_on(target.read(&gpu.device, &gpu.queue))
+}
+
+fn red(px: &[u8], x: u32, y: u32) -> u8 {
+    px[((y * SIZE.0 + x) * 4) as usize]
+}
+
+#[test]
+fn a_bright_patch_glows_onto_the_black_beside_it_but_not_across_the_picture() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let look = Look { threshold: 0.5, strength: 0.5, darken: 0.0 };
+    let px = shown(&gpu, look, 0.0, Some([0, 0, 16, 64]));
+    assert_eq!(red(&px, 4, 32), 255, "the patch itself stays white");
+    assert!(red(&px, 18, 32) > 10, "glow next to it: {}", red(&px, 18, 32));
+    assert!(red(&px, 18, 32) > red(&px, 30, 32), "it fades with distance");
+    let off = shown(&gpu, Look { strength: 0.0, ..look }, 0.0, Some([0, 0, 16, 64]));
+    assert_eq!(red(&off, 18, 32), 0);
+}
+
+#[test]
+fn the_curve_darkens_the_middle_and_keeps_black_and_white() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let look = Look { threshold: 0.9, strength: 0.5, darken: 0.4 };
+    let at = |grey: f64| red(&shown(&gpu, look, grey, None), 32, 32);
+    assert_eq!((at(0.0), at(1.0)), (0, 255));
+    let mid = at(0.5);
+    assert!((100..=104).contains(&mid), "0.5 * (1 - 0.4 * 0.5) = 0.4, got {mid}");
+}
+
+#[test]
+fn the_glow_is_blurred_at_half_size_and_below_and_never_at_zero() {
+    assert_eq!(level_sizes((640, 480)), [(320, 240), (160, 120), (80, 60), (40, 30)]);
+    assert_eq!(level_sizes((3, 1)), [(1, 1); 4]);
+}
+
+#[test]
+fn the_stats_row_counts_the_glow_only_while_it_is_on() {
+    let on = Look { threshold: 0.5, strength: 0.5, darken: 0.0 };
+    assert_eq!(stats_row(on, 10).map(|r| (r.draws, r.tris)), Some((8, 27)));
+    assert!(stats_row(Look { strength: 0.0, ..on }, 10).is_none());
+}

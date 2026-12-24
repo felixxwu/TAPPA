@@ -1,9 +1,12 @@
 //! Copies the renderer's offscreen colour to a window or canvas surface, so the same frame can be shown or read back.
 
+use crate::bloom::{Bloom, Look};
+
 pub struct Present {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
+    bloom: Option<Bloom>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,7 +69,11 @@ pub fn configure(adapter: &wgpu::Adapter, device: &wgpu::Device, surface: &wgpu:
 }
 
 impl Present {
-    pub fn new(device: &wgpu::Device, source: &wgpu::TextureView, format: wgpu::TextureFormat) -> Present {
+    pub fn new(device: &wgpu::Device, source: &wgpu::TextureView, size: (u32, u32), format: wgpu::TextureFormat) -> Present {
+        Present::with_look(device, source, size, format, Look::from_config(&config::Config::defaults()))
+    }
+
+    pub fn with_look(device: &wgpu::Device, source: &wgpu::TextureView, size: (u32, u32), format: wgpu::TextureFormat, look: Look) -> Present {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("blit"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/blit.wgsl").into()),
@@ -110,10 +117,14 @@ impl Present {
             multiview: None,
             cache: None,
         });
-        Present { pipeline, layout, bind_group }
+        let bloom = look.is_on().then(|| Bloom::new(device, source, size, format, look));
+        Present { pipeline, layout, bind_group, bloom }
     }
 
-    pub fn set_source(&mut self, device: &wgpu::Device, source: &wgpu::TextureView) {
+    pub fn set_source(&mut self, device: &wgpu::Device, source: &wgpu::TextureView, size: (u32, u32)) {
+        if let Some(b) = &mut self.bloom {
+            b.set_source(device, source, size);
+        }
         self.bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("blit"),
             layout: &self.layout,
@@ -121,7 +132,19 @@ impl Present {
         });
     }
 
+    fn draw_frame(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if let Some(b) = &self.bloom {
+            return b.draw_frame(pass);
+        }
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
     pub fn draw(&self, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, ui: &mut dyn FnMut(&mut wgpu::RenderPass<'_>)) {
+        if let Some(b) = &self.bloom {
+            b.prepare(enc, ui);
+        }
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("present"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -133,10 +156,11 @@ impl Present {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.bind_group, &[]);
-        pass.draw(0..3, 0..1);
+        self.draw_frame(&mut pass);
         ui(&mut pass);
+        if let Some(b) = &self.bloom {
+            b.add_glow(&mut pass);
+        }
     }
 }
 
@@ -151,6 +175,11 @@ pub fn pane_has_area(rect: [u32; 4]) -> bool {
 }
 
 pub fn draw_panes(enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, panes: &[Pane<'_>]) {
+    for p in panes.iter().filter(|p| pane_has_area(p.rect)) {
+        if let Some(b) = &p.present.bloom {
+            b.prepare(enc, &mut |pass| (p.ui)(pass));
+        }
+    }
     let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("present panes"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -166,10 +195,11 @@ pub fn draw_panes(enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, pa
         let [x, y, w, h] = p.rect;
         pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
         pass.set_scissor_rect(x, y, w, h);
-        pass.set_pipeline(&p.present.pipeline);
-        pass.set_bind_group(0, &p.present.bind_group, &[]);
-        pass.draw(0..3, 0..1);
+        p.present.draw_frame(&mut pass);
         (p.ui)(&mut pass);
+        if let Some(b) = &p.present.bloom {
+            b.add_glow(&mut pass);
+        }
     }
 }
 

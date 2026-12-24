@@ -15,6 +15,19 @@ batches, culls and streams is [renderer.md](renderer.md).
 3. `render::present` (`blit.wgsl`) scales it to the window nearest-neighbour.
 4. The UI draws over the finished frame in one pass (`Renderer::draw_over`,
    `render::ui`), so it is never graded or dithered.
+5. `render::bloom` adds a glow round everything bright, UI included (below).
+
+### Bloom
+
+`Present` owns it, so the window, the split-screen panes and `--ui-shot` have it;
+`--game-shot` and `--state` pictures drawn natively do not. The frame and the UI are drawn again
+at half size, the parts brighter than `bloom_threshold` are kept, blurred down to a sixteenth and
+back up to a quarter, and added over the finished picture (`bloom.wgsl`): eight draws, only one at
+full size. `bloom_strength = 0` turns all of it off, the curve included. The glow only adds light,
+so `bloom_darken` pulls down the midtones of the 3D frame to keep the average brightness of a day
+scene where it was; black and white stay put and the UI's colours are left alone.
+All three are in `config/game.toml`. The cost on a phone's GPU has not been measured
+(`todo/2026-12-23-hot-phone-slowdown.md`).
 
 There are no light nodes and no lighting pass: ground light is baked
 ([level-ao.md](level-ao.md)), the car and crowd get cheap per-vertex light, and the

@@ -26,6 +26,8 @@ collapses after a few minutes.
   reachable from the Playwright in `tools/web_check.mjs`), but perhaps not the workers, and nothing slows
   the graphics chip. Use the Mac to check that a fix reacts, and the phone to find the cause.
 
+- The bloom (`features/rendering.md`, "Bloom") adds a full-size blend and seven smaller draws a frame. Its GPU cost on a phone is unmeasured: compare with `bloom_strength = 0`.
+
 ## Steps
 
 1. **Try the caps by hand (no code).** On the phone, play the same stage for 10 minutes at Uncapped, 60 and

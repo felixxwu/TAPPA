@@ -439,6 +439,11 @@ grade_shadow_tint = [0.75, 0.72, 0.66, 1.0]
 grade_highlight_tint = [1.0, 0.97, 0.9, 1.0]
 grade_vignette_strength = 0.6
 grade_vignette_radius = 0.6
+# Glow round bright things, menus included (0 strength turns it off)
+bloom_threshold = 0.6
+bloom_strength = 0.5
+# Darkens the midtones to make up for the glow; black and white stay put (0 to 1)
+bloom_darken = 0.1
 car_light_amount = 1.0
 foliage_wind_strength = 0.035
 foliage_wind_speed = 1.1

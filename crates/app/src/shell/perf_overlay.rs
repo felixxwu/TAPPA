@@ -129,11 +129,13 @@ impl Perf {
             if let Some(g) = &self.feed.gpu {
                 let quads = list.quads.len() as u64;
                 let hud = Row { name: "HUD + menus", count: quads, lods: Vec::new(), tris: quads * 2, draws: 1 };
+                let bloom = render::bloom::stats_row(render::bloom::Look::from_config(&config::Config::defaults()), quads);
+                let last = [Some(hud), bloom].into_iter().flatten().collect::<Vec<_>>();
                 let step = font.height(1);
                 let lods = g.rows.iter().map(|r| r.lods.len()).max().unwrap_or(0);
-                let name_px = g.rows.iter().chain([&hud]).map(|r| font.width(r.name, 1)).fold(0.0, f32::max) + 8.0;
+                let name_px = g.rows.iter().chain(&last).map(|r| font.width(r.name, 1)).fold(0.0, f32::max) + 8.0;
                 let left = (screen_w - 4.0 - name_px - CELL_PX * (lods + 3) as f32).round();
-                for (i, cells) in std::iter::once(table_head(lods)).chain(g.rows.iter().chain([&hud]).map(|r| table_row(r, lods))).enumerate() {
+                for (i, cells) in std::iter::once(table_head(lods)).chain(g.rows.iter().chain(&last).map(|r| table_row(r, lods))).enumerate() {
                     let y = 4.0 + (i + self.text.lines().count()) as f32 * step;
                     list.shadowed_text(font, &cells[0], left, y, 1, ui::theme::GREEN);
                     for (k, cell) in cells.iter().enumerate().skip(1) {

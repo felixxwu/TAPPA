@@ -140,7 +140,7 @@ impl Seat {
         let mut world = World::new(gpu, inputs, 0, 0)?;
         let window = pane_window(rect);
         world.fit_window(window);
-        let present = Present::new(&gpu.device, world.renderer.color_view(), format);
+        let present = Present::new(&gpu.device, world.renderer.color_view(), world.size, format);
         let mut shell = Shell::with_font(gpu, font);
         shell.attach_surface(gpu, format);
         shell.set_window(window);
@@ -181,7 +181,7 @@ impl Seat {
     pub fn resize(&mut self, gpu: &Gpu, rect: [u32; 4]) {
         let window = pane_window(rect);
         self.world.fit_window(window);
-        self.present.set_source(&gpu.device, self.world.renderer.color_view());
+        self.present.set_source(&gpu.device, self.world.renderer.color_view(), self.world.size);
         self.shell.set_window(window);
     }
 
