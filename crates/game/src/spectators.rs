@@ -249,36 +249,33 @@ pub fn tree_points_near(bake: &Bake, centre: V2, reach: f64) -> Vec<V2> {
     bake.raw.trees_near(centre.x, centre.y, reach).into_iter().map(|id| V2::new(at(id)[0], at(id)[1])).collect()
 }
 
-pub fn footprint_points(buildings_bin: &[u8]) -> Result<Vec<V2>, String> {
+pub fn footprint_points(footprints: &[level::Footprint]) -> Vec<V2> {
     let mut out = Vec::new();
-    for b in assets::buildings::parse_bin(buildings_bin)? {
-        for foot in assets::buildings::footprints(&b.head) {
-            let centre = V2::new(foot.x as f32, foot.z as f32);
-            let rot = foot.rot as f32;
-            let half = V2::new(foot.l as f32, foot.w as f32).div(2.0);
-            let (s, c) = rot.sin_cos();
-            let turn = |v: V2| V2::new(v.x * c - v.y * s, v.x * s + v.y * c);
-            for k in -(half.x as i32)..=(half.x as i32) {
-                for sy in [-half.y, half.y] {
-                    out.push(centre.add(turn(V2::new(k as f32, sy))));
-                }
-            }
-            for k in -(half.y as i32)..=(half.y as i32) {
-                for sx in [-half.x, half.x] {
-                    out.push(centre.add(turn(V2::new(sx, k as f32))));
-                }
-            }
-            let across = |half: f32| {
-                let inner = (half - INTERIOR_STEP_M).max(0.0);
-                let steps = (2.0 * inner / INTERIOR_STEP_M).ceil().max(1.0) as i32;
-                (0..=steps).map(move |i| inner * (2.0 * i as f32 / steps as f32 - 1.0))
-            };
-            if half.x > INTERIOR_STEP_M && half.y > INTERIOR_STEP_M {
-                out.extend(across(half.x).flat_map(|x| across(half.y).map(move |y| V2::new(x, y))).map(|v| centre.add(turn(v))));
+    for foot in footprints {
+        let centre = V2::new(foot.centre[0], foot.centre[1]);
+        let half = V2::new(foot.half_length_width[0], foot.half_length_width[1]);
+        let [c, s] = foot.length_dir;
+        let turn = |v: V2| V2::new(v.x * c - v.y * s, v.x * s + v.y * c);
+        for k in -(half.x as i32)..=(half.x as i32) {
+            for sy in [-half.y, half.y] {
+                out.push(centre.add(turn(V2::new(k as f32, sy))));
             }
         }
+        for k in -(half.y as i32)..=(half.y as i32) {
+            for sx in [-half.x, half.x] {
+                out.push(centre.add(turn(V2::new(sx, k as f32))));
+            }
+        }
+        let across = |half: f32| {
+            let inner = (half - INTERIOR_STEP_M).max(0.0);
+            let steps = (2.0 * inner / INTERIOR_STEP_M).ceil().max(1.0) as i32;
+            (0..=steps).map(move |i| inner * (2.0 * i as f32 / steps as f32 - 1.0))
+        };
+        if half.x > INTERIOR_STEP_M && half.y > INTERIOR_STEP_M {
+            out.extend(across(half.x).flat_map(|x| across(half.y).map(move |y| V2::new(x, y))).map(|v| centre.add(turn(v))));
+        }
     }
-    Ok(out)
+    out
 }
 
 pub fn defs_from_json(level: &Value) -> Vec<GroupDef> {
@@ -570,11 +567,26 @@ mod tests {
     #[test]
     fn nobody_is_placed_inside_a_building_however_large() {
         let (rot, l, w) = (0.5f64, 30.0, 14.0);
-        let walls = footprint_points(&bin_of(&[(serde_json::json!({"x": 100, "z": -40, "rot": rot, "L": l, "W": w}), 9)])).unwrap();
+        let walls = footprint_points(&[level::Footprint::building(100.0, -40.0, rot as f32, l as f32, w as f32)]);
         let inside = |p: &V2| {
             let (dx, dz) = (p.x as f64 - 100.0, p.y as f64 + 40.0);
             let (s, c) = rot.sin_cos();
             (dx * c + dz * s).abs() < l / 2.0 && (dz * c - dx * s).abs() < w / 2.0
+        };
+        let people = place(V2::new(100.0, -40.0), 25.0, 60, 0.5, &RoadCells::new(), &point_grid(&walls, 1.5), 1.5, 1.5, 7);
+        assert_eq!(people.len(), 60);
+        assert_eq!(people.iter().filter(|p| inside(p)).count(), 0);
+    }
+
+    #[test]
+    fn nobody_is_placed_inside_a_shop() {
+        let (yaw, x0, x1, z0, z1) = (0.5f64, -10.0, 16.0, -5.0, 9.0);
+        let walls = footprint_points(&crate::world::building_footprints(&assets::buildings::parse_bin(&bin_of(&[(serde_json::json!({"kind": "shop", "x": 100, "z": -40, "yaw": yaw, "box": [x0, x1, z0, z1, 4]}), 9)])).unwrap()));
+        let inside = |p: &V2| {
+            let (dx, dz) = (p.x as f64 - 100.0, p.y as f64 + 40.0);
+            let (s, c) = yaw.sin_cos();
+            let (x, z) = (dx * c - dz * s, dx * s + dz * c);
+            x > x0 && x < x1 && z > z0 && z < z1
         };
         let people = place(V2::new(100.0, -40.0), 25.0, 60, 0.5, &RoadCells::new(), &point_grid(&walls, 1.5), 1.5, 1.5, 7);
         assert_eq!(people.len(), 60);

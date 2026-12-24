@@ -106,8 +106,8 @@ drops any edited by hand.
 `Spectators::spawn` builds a group:
 - road cells (`road_cells_near`) from `road_weight_ignoring_gravel_pads` (the road edge from
   `Bake::road_nearest`), so the gravel pads round buildings count as ground they can stand on;
-- obstacles: baked trees (`tree_points_near`) and buildings (`footprint_points`, from
-  the level's buildings bin: points along the walls, and a grid inside so nobody is placed
+- obstacles: baked trees (`tree_points_near`) and buildings, farm parts and shops
+  (`footprint_points`, from `world::building_footprints`, the list the map draws: points along the walls, and a grid inside so nobody is placed
   indoors, kept far enough in not to add to the walls' push on people outside);
 - `place` scatters `n` seeded spots in the disc, off the road, clear of obstacles,
   `spectator_separation_m` apart;

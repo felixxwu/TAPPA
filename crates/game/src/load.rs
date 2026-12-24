@@ -53,8 +53,8 @@ impl SharedLevel {
         let bake = Arc::new(Bake::new(raw));
         let scenery = crate::world::scenery(&bake, &json, files.buildings)?;
         let shop_labels = crate::world::shop_labels(&|x, z| bake.height(x, z), files.buildings)?;
-        let footprints = crate::spectators::footprint_points(files.buildings)?;
         let building_footprints = crate::world::building_footprints(&assets::buildings::parse_bin(files.buildings)?);
+        let footprints = crate::spectators::footprint_points(&building_footprints);
         let spectator_models = crate::spectators::Models::from_bin(files.buildings)?;
         Ok(SharedLevel { bake, json, scenery, shop_labels, footprints, building_footprints, spectator_models, chunks: Default::default(), stale_bake, bake_key })
     }

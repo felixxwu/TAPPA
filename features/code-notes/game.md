@@ -806,7 +806,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_weather`: Records the weather's model set and reassigns every live group's models when it changes.
 - `road_cells_near`: The road cells in the box round `centre`, in raster order, where `surface` gives the road weight.
 - `tree_points_near`: Baked tree positions within `reach` of `centre`.
-- `footprint_points`: Points round and inside each building's footprint, for crowds to stand and steer clear of. The inside points start 1.5 m in, past the reach of people outside, so they only stop placement indoors.
+- `footprint_points`: Points round and inside each building, farm part and shop outline, for crowds to stand and steer clear of. The inside points start 1.5 m in, past the reach of people outside, so they only stop placement indoors.
 - `defs_from_json`: The save's `spectators` list: each `{x, z, r, n}`.
 - `params_from`: The crowd's `config/game.toml` tuning as `Params`.
 - `set_extra`: Replaces the groups added on top of the save's own, dropping any of the old ones alive.
@@ -939,7 +939,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world.rs`
 
-- `building_footprints`: The outline of every baked building, farm part and shop, for the minimap and the ground's ambient occlusion. A shop with a bad box is left out here; `scenery` refuses to load it.
+- `building_footprints`: The outline of every baked building, farm part and shop, for the minimap, the ground's ambient occlusion and the crowds' `footprint_points`. A shop with a bad box is left out here; `scenery` refuses to load it.
 - `scenery`: Everything solid that isn't trees, fences or bushes, in a fixed order (buildings and shops, then piles, then the edge wall). `buildings_bin` is the level's `.buildings.bin`.
 - `scenery`: crops have no collider
 - `rally_lines`: Where each end of rally `name` (the level JSON's `rallies`) stands and which baked variant it draws: `(seed, x, z, yaw)`, start then finish. Empty for an unknown name or no variants.
