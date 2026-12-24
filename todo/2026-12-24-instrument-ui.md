@@ -76,19 +76,19 @@ instrument: pure black panels, thin lines, light tags, pixel type, a soft glow. 
 **Detail on the parts** (moving bits are slow and small, and only on the selected or main thing):
 
 - **Top and bottom bars stay plain:** black with one thin line at the edge. Their buttons and the money box have a plain
-  outline; the main button is solid green with the highlight's brackets.
+  outline; the main button is solid green, with a white underline when selected.
 - **Tag:** four fading bars trail off its right end. Section headings above a list have no trail.
-- **Panel:** brighter corners on the thin outline.
+- **Panel:** a plain thin outline.
 - **Row:** a bar down its left edge, and a dotted line leading from the label to its value or arrow. When selected, the
   bar turns green, a dotted green fade runs in from it, and the arrow becomes three that light up in turn.
-- **Highlight:** the brackets breathe slowly and a glint runs along the green underline.
+- **Highlight:** a glint runs along the green underline.
 - **Slider:** a bar of 50 small blocks with a tick every 10%, and a gripped handle.
 - **Stage strip:** three short lines link the stages, ticks along the bottom of those to come, and a slow dotted
   sweep through the current one.
 - **Label and value lines** (briefing, cleared, ready): a dotted rule with end stops between them.
-- **Part slots:** green corners when filled, diagonal hatching when empty.
+- **Part slots:** the part's icon when filled, diagonal hatching when empty.
 
-**One highlight at a time:** the selected thing has a faint green tint, a green underline and corner brackets.
+**One highlight at a time:** the selected thing has a faint green tint and a green underline.
 Solid green is only for a main action. A long list has a thin scroll bar at its right.
 A screen where you pick a card or row has no "Choose" button, so
 what Enter does is never in doubt.
@@ -121,7 +121,7 @@ performance index, this run's upgrades right.
 - **Key bindings:** a row for each action with a keyboard cell and a controller cell; only the cell is highlighted.
 - **Touch layouts:** a tall row with the small phone picture, name and how-to. The camera options use the same tall row
   without a picture.
-- **Touch controls:** same places and sizes as today, black with brighter corners, dotted green while held. One change: the
+- **Touch controls:** same places and sizes as today, black with a thin outline, dotted green while held. One change: the
   nitrous button is as tall as the gas button and level with it.
 - **Stage finished:** decision 12. **Photo mode:** plain Exit and Shoot buttons, where they
   are now; the key list on desktop is unchanged.
@@ -140,7 +140,7 @@ The font, its sizes, pure black panels and the icons stay as they are.
 ## Where it goes in the code
 
 - **Look:** `crates/ui/src/theme.rs` (`btn_box`, `panel_box`, `mark_selected`, `mark_panel_focused`,
-  `default_button_box`) and `crates/ui/src/draw.rs`. Outline, corner brackets, dotted fill and tag
+  `default_button_box`) and `crates/ui/src/draw.rs`. Outline, dotted fill and tag
   are new, all in the same single UI draw call.
 - **Frame and parts:** `crates/game/src/pages/common.rs` (`Frame`, `card_page`, `list_page`, `slider_row`,
   `grid_page`, `action_tile`, `CAROUSEL`). Most menus are built from these, so they change together.
@@ -160,7 +160,7 @@ The font, its sizes, pure black panels and the icons stay as they are.
 
 Each step leaves the game playable and has its tests written first.
 
-1. Look: outline, brackets, tag, dotted fill and line, and the one selected style, in `ui`.
+1. Look: outline, tag, dotted fill and line, and the one selected style, in `ui`.
 2. Frame, card and row in `pages::common`; every page built from them follows.
 3. The screens between stages: strip, briefing with route, ready, cleared, results.
 4. Damage report on the car.

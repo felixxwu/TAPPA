@@ -632,9 +632,7 @@ const SLOTS_STACK_BELOW: f32 = 760.0;
 pub fn scroll_list(tree: &mut Tree, parent: NodeId) -> NodeId {
     let scroll = tree.add(Some(parent), Kind::Scroll { follow_focus: true, scroll_y: 0.0 });
     tree.m(scroll).v_expand = true;
-    let o = theme::BRACKET_OUT;
-    let inset = tree.add(Some(scroll), Kind::Margin([o, o, o, o]));
-    tree.add(Some(inset), Kind::VBox { sep: theme::GAP_TIGHT as f32 })
+    tree.add(Some(scroll), Kind::VBox { sep: theme::GAP_TIGHT as f32 })
 }
 
 pub fn section_tag(tree: &mut Tree, parent: NodeId, text: &str) {
@@ -722,7 +720,7 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
         for e in row {
             let b = back_button(tree, line, &e.title);
             tree.m(b).h_expand = true;
-            let key_box = |focused| BoxStyle { margin: [KEYPAD_KEY_PAD, 6.0, KEYPAD_KEY_PAD, 6.0], corners: Some(theme::MUTED), ..theme::default_button_box(focused, false) };
+            let key_box = |focused| BoxStyle { margin: [KEYPAD_KEY_PAD, 6.0, KEYPAD_KEY_PAD, 6.0], ..theme::default_button_box(focused, false) };
             tree.m(b).style = Some(key_box(false));
             tree.m(b).focus_style = Some(key_box(true));
             page.key(b, &e.key);

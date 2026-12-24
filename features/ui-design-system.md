@@ -16,7 +16,7 @@ retro arcade / terminal aesthetic.
 Every menu looks like part of one measuring instrument:
 
 - **Pixel-grid font** (Jersey 10), so it stays sharp on the game's low-res frame.
-- **Pure-black, sharp-cornered boxes with a thin outline** (`LINE`, `LINE_W`) and small corner marks (`CORNER`).
+- **Pure-black, sharp-cornered boxes with a thin outline** (`LINE`, `LINE_W`) and no corner marks.
   No rounded corners, gradients or drop shadows. The glow comes from the bloom ([rendering.md](rendering.md)).
 - **Light tags** (`Kind::Tag`): a panel's name in black on a light strip, with fading bars after it.
 - **Patterns, not solid slabs**: checkers, hatches and dotted lines. Each is a mode of `ui.wgsl`, so a pattern
@@ -46,15 +46,16 @@ The HUD and touch controls are not menus but reuse the same palette and boxes
 
 ## Box styles
 
-A box is a `theme::BoxStyle`: fill, `outline`, `corners` (the small corner marks), a coloured left `edge`,
+A box is a `theme::BoxStyle`: fill, `outline`, a coloured left `edge`,
 `underline` and margins. The helpers:
 
-- `panel_box(alpha, pad)`: black panel with an outline and corner marks.
+- `panel_box(alpha, pad)`: black panel with an outline.
 - `btn_box` / `default_button_box(focused, disabled)`: the button faces.
 - `mark_selected` / `mark_panel_focused`: the selected look.
 
-**Selected** is one look for buttons, rows and cards. Setting `underline` gives all of it: a green tint, a green
-underline with a light running along it (`DrawList::time`), and brackets standing just outside the box (`BRACKET_OUT`).
+**Selected** is one look for buttons, rows and cards. Setting `underline` gives all of it: a green tint and a green
+underline with a light running along it (`DrawList::time`), all inside the box. The main button is already green, so its
+underline is `INK` (`main_button_box`).
 
 A dimmed node (`Node::alpha`, e.g. an unfocused card) fades all of its box together.
 

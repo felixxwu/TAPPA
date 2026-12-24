@@ -29,7 +29,6 @@ pub const PAGE_BOTTOM_MARGIN: f32 = 48.0;
 pub const SHADOW_OFFSET: i32 = (2.0 * UI_SCALE + 0.5) as i32;
 pub const LINE_W: f32 = 2.0;
 pub const HIGHLIGHT_LINE: f32 = 4.0;
-pub const BRACKET_OUT: f32 = 4.0;
 pub const CORNER: f32 = 10.0;
 
 pub const LINE_SPACING: f32 = 3.0;
@@ -74,14 +73,13 @@ pub fn role_color(role: Role) -> Color {
 pub struct BoxStyle {
     pub bg: Color,
     pub outline: Option<Color>,
-    pub corners: Option<Color>,
     pub edge: Option<Color>,
     pub underline: Option<(f32, Color)>,
     pub margin: [f32; 4],
 }
 
 impl BoxStyle {
-    pub const EMPTY: BoxStyle = BoxStyle { bg: [0.0; 4], outline: None, corners: None, edge: None, underline: None, margin: [0.0; 4] };
+    pub const EMPTY: BoxStyle = BoxStyle { bg: [0.0; 4], outline: None, edge: None, underline: None, margin: [0.0; 4] };
 
     pub fn min_size(&self) -> [f32; 2] {
         [self.margin[0] + self.margin[2], self.margin[1] + self.margin[3]]
@@ -97,11 +95,11 @@ pub fn btn_box(bg: Color, selected: bool) -> BoxStyle {
 }
 
 pub fn main_button_box(focused: bool) -> BoxStyle {
-    BoxStyle { bg: GREEN, outline: None, ..btn_box(GREEN, focused) }
+    BoxStyle { bg: GREEN, outline: None, underline: focused.then_some((HIGHLIGHT_LINE, INK)), ..btn_box(GREEN, false) }
 }
 
 pub fn panel_box(alpha: f32, pad: i32) -> BoxStyle {
-    BoxStyle { corners: (alpha > 0.0).then_some(MUTED), ..boxed([0.0, 0.0, 0.0, alpha], false, [pad as f32; 4]) }
+    boxed([0.0, 0.0, 0.0, alpha], false, [pad as f32; 4])
 }
 
 pub fn mark_selected(selected: bool) -> (BoxStyle, Color) {

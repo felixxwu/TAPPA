@@ -47,8 +47,8 @@ changing scheme drops every held finger.
   when present; its height is `mobile_pedal_band_frac` of the screen), and on the left
   either the steering **slider**, two **steer buttons**, or full-height **left/right halves**.
   Hit regions tile edge to edge and reach the screen edges; the drawn face is a smaller inset
-  (`shrink`, `BUTTON_SHRINK`), which gives the visible gap. Faces are black with a thin outline
-  and corner marks, checked green while held ([ui-design-system.md](ui-design-system.md)). NOS is drawn as tall as GAS and
+  (`shrink`, `BUTTON_SHRINK`), which gives the visible gap. Faces are black with a thin outline,
+  checked green while held ([ui-design-system.md](ui-design-system.md)). NOS is drawn as tall as GAS and
   level with it (`face`). Look check: `--ui-shot=touch_buttons` / `touch_slider`.
 - **Steering slider** (0 / 2): a finger pressing inside it captures it (`slider_owner`, one
   finger only); its X gives analog steer (`steer_from_x`, -1..+1). Lifting the finger

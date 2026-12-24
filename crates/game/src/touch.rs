@@ -365,7 +365,7 @@ impl Controls {
                 continue;
             }
             let face = face(*region, *hit);
-            out.style_box(face, &theme::BoxStyle { bg: theme::BLACK, outline: Some(theme::LINE), corners: Some(if held { theme::GREEN } else { theme::MUTED }), ..theme::BoxStyle::EMPTY });
+            out.style_box(face, &theme::BoxStyle { bg: theme::BLACK, outline: Some(theme::LINE), ..theme::BoxStyle::EMPTY });
             if held {
                 out.checker(face, [theme::GREEN[0], theme::GREEN[1], theme::GREEN[2], 0.35], [1.0, 1.0]);
             }
@@ -378,7 +378,7 @@ impl Controls {
             let cx = s.rect.x + s.rect.w * 0.5;
             let thumb = Rect::new((cx + self.out.steer * usable - s.thumb_w * 0.5).round(), s.rect.y, s.thumb_w, s.rect.h);
             out.checker(thumb, theme::MUTED, [1.0, 1.0]);
-            out.brackets(thumb, theme::CORNER, theme::GREEN);
+            out.outline(thumb, theme::LINE_W, theme::GREEN);
             out.solid(Rect::new((thumb.x + thumb.w * 0.5).round() - 2.0, thumb.y, 4.0, thumb.h), theme::INK);
         }
     }

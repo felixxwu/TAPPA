@@ -108,8 +108,6 @@ impl DrawList {
             }
             if now {
                 self.solid(Rect::new(b.x, b.bottom() - theme::HIGHLIGHT_LINE, b.w, theme::HIGHLIGHT_LINE), theme::GREEN);
-                let o = theme::LINE_W;
-                self.brackets(Rect::new(b.x - o, b.y - o, b.w + 2.0 * o, b.h + 2.0 * o), theme::CORNER, theme::GREEN);
             }
             let ink = if fill > 0.5 { theme::GREEN } else if now { theme::INK } else { theme::MUTED };
             self.text_in(font, &(i + 1).to_string(), b, theme::BODY, ink);
@@ -122,7 +120,6 @@ impl DrawList {
             let w = theme::LINE_W;
             self.hatch(Rect::new(r.x + w, r.y + w, r.w - 2.0 * w, r.h - 2.0 * w), theme::LINE);
         } else {
-            self.brackets(r, theme::CORNER, theme::GREEN);
             self.icon(font, icon, Rect::new(r.x + 6.0, r.y + 6.0, r.w - 12.0, r.h - 12.0), color);
         }
     }
@@ -198,9 +195,6 @@ impl DrawList {
                 d.solid(Rect::new((x + i as f32 * GLINT_W * 0.25).round(), line.y, GLINT_W * 0.25, line.h), [theme::INK[0], theme::INK[1], theme::INK[2], 0.8 * k * color[3]]);
             }
         });
-        let len = 14.0 + ((1.0 + (self.time * 4.0).sin()) * 2.0).round();
-        let o = theme::BRACKET_OUT;
-        self.brackets(Rect::new(r.x - o, r.y - o, r.w + 2.0 * o, r.h + 2.0 * o), len, color);
     }
 
     pub fn text_in(&mut self, font: &FontMetrics, s: &str, r: Rect, mult: u32, color: Color) {
@@ -361,9 +355,6 @@ impl DrawList {
         self.solid(r, b.bg);
         if let Some(c) = b.outline {
             self.outline(r, theme::LINE_W, c);
-        }
-        if let Some(c) = b.corners {
-            self.brackets(r, theme::CORNER, c);
         }
         if let (Some(c), true) = (b.edge, b.underline.is_some()) {
             self.checker(Rect::new(r.x, r.y, EDGE_FADE_W.min(r.w), r.h), c, [0.34, 0.0]);

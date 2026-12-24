@@ -523,7 +523,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `footer`: Buttons along the bottom, which never scroll away.
 - `backdrop`: Dim the game behind the page.
 - `list_page`: The vertical counterpart of `card_page`: titled, scrolling rows (label left, value right) over a row of footer buttons.
-- `list_page`: Room inside the scrolling area for the selected row's brackets, which it would otherwise cut off.
 - `list_page`: An unlettered button laid over the whole row takes the cursor and the taps.
 - `sample_list`: A list longer than the screen, for the navigation check and the UI shot.
 

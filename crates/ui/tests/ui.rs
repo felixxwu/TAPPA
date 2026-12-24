@@ -143,7 +143,7 @@ fn scroll_container_clips_and_clamps() {
     let mut d = DrawList::default();
     paint(&t, root, &font(), &mut d);
     assert!(!d.quads.is_empty());
-    assert!(d.quads.iter().all(|q| q.rect[1] >= 0.0 && q.rect[1] + q.rect[3] <= 100.0 + theme::BRACKET_OUT));
+    assert!(d.quads.iter().all(|q| q.rect[1] >= 0.0 && q.rect[1] + q.rect[3] <= 100.0));
 }
 
 #[test]
@@ -216,12 +216,27 @@ fn bounds(d: &DrawList) -> [f32; 4] {
 }
 
 #[test]
-fn a_plain_box_stays_inside_its_rect_and_a_selected_one_gets_brackets_just_outside() {
-    assert_eq!(bounds(&styled(theme::default_button_box(false, false), 0.0)), [100.0, 100.0, 300.0, 160.0]);
-    let o = theme::BRACKET_OUT;
-    for t in [0.0, 0.4, 1.7] {
-        assert_eq!(bounds(&styled(theme::default_button_box(true, false), t)), [100.0 - o, 100.0 - o, 300.0 + o, 160.0 + o]);
+fn a_box_stays_inside_its_rect_selected_or_not() {
+    for selected in [false, true] {
+        for t in [0.0, 0.4, 1.7] {
+            for b in [theme::default_button_box(selected, false), theme::main_button_box(selected)] {
+                assert_eq!(bounds(&styled(b, t)), [100.0, 100.0, 300.0, 160.0]);
+            }
+        }
     }
+}
+
+#[test]
+fn a_panel_is_plain_black_with_one_colour_of_outline() {
+    let d = styled(theme::panel_box(1.0, 0), 0.0);
+    assert!(d.quads.iter().all(|q| q.color == theme::BLACK || q.color == theme::LINE));
+}
+
+#[test]
+fn the_selected_main_button_has_an_underline_that_shows_on_its_green() {
+    let b = theme::main_button_box(true);
+    assert!(b.underline.is_some_and(|(_, c)| c != b.bg));
+    assert_eq!(theme::main_button_box(false).underline, None);
 }
 
 #[test]

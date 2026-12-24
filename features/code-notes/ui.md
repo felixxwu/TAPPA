@@ -18,7 +18,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `disc`: A filled circle as one-pixel rows (no anti-aliasing).
 - `triangle`: A filled triangle as one-pixel rows (no anti-aliasing).
 - `text`: Glyphs are placed on whole logical pixels, which are whole device pixels when the frame is drawn at an integer scale.
-- `style_box`: The underline is what marks a box as selected, so the tint, the moving light and the brackets are drawn from it.
+- `style_box`: The underline is what marks a box as selected, so the tint and the moving light are drawn from it.
 
 ## `crates/ui/src/layout.rs`
 
@@ -83,6 +83,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `LINE_SPACING`: Extra gap between the lines of a wrapped label.
 - `px`: Authored (400 px design height) pixels to this build's pixels.
 - `BODY`: The game's one text size is 18 px; text is drawn at a whole multiple of it, so a size is a multiplier (1 body, 2 title).
-- `BoxStyle`: A flat box: a fill, an optional bottom underline, content margins (left, top, right, bottom), and an outline with corner marks.
+- `BoxStyle`: A flat box: a fill, an optional bottom underline, content margins (left, top, right, bottom), and an outline.
 - `mark_selected`: The look of a menu row: green underline and text when selected, pure black when idle.
 - `default_button_box`: The box a button gets in each state when the page didn't style it.
