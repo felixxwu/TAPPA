@@ -243,6 +243,17 @@ mod force_feedback_tests {
     }
 
     #[test]
+    fn unplugging_the_wheel_lets_go_of_its_force_feedback_and_another_controller_does_not() {
+        let mut wheel = game::input::wheel::Wheel::new(game::input::wheel::script_config());
+        wheel.feed_from(1, game::input::wheel::SCRIPT_STEER, 0.0);
+        let mut ffb = Some("open device");
+        assert!(!unplug_wheel(&mut wheel, &mut ffb, 2));
+        assert!(ffb.is_some());
+        assert!(unplug_wheel(&mut wheel, &mut ffb, 1));
+        assert!(ffb.is_none(), "plugged back in, the wheel is opened afresh");
+    }
+
+    #[test]
     fn the_wheel_gets_speed_in_kmh_and_the_rumble_in_metres_per_second() {
         let mut game = test_game();
         game.car.vehicle.linear_velocity.x = 10.0;
@@ -1001,6 +1012,11 @@ mod spike_tests {
     }
 }
 
+fn unplug_wheel<F>(wheel: &mut game::input::wheel::Wheel, ffb: &mut Option<F>, pad: usize) -> bool {
+    wheel.unplugged(pad);
+    ffb.take_if(|_| !wheel.active()).is_some()
+}
+
 fn feel_in(game: &Game, live: bool, dt_s: f32) -> game::input::wheel::FeelIn {
     let c = &game.config;
     let direction = if game::persist::saved_ffb_invert(game) { -1.0 } else { 1.0 };
@@ -1342,7 +1358,11 @@ impl App for Player {
                 self.log.line(format_args!("pad_axis {axis:?} {value:+.3}"));
                 pause_pulled = axis_starts(&mut self.controls, PAUSE, &format!("{axis:?}"), *value);
             }
-            DeviceEvent::PadConnected { pad, connected: false } => self.wheel.unplugged(*pad),
+            DeviceEvent::PadConnected { pad, connected: false } => {
+                if unplug_wheel(&mut self.wheel, &mut self.ffb, *pad) {
+                    self.log.line(format_args!("ffb released (wheel unplugged)"));
+                }
+            }
             DeviceEvent::PadRawAxis { pad, code, value } if !self.opts.wheel_script => {
                 self.wheel.feed_from(*pad, code, *value);
                 if let Some(g) = &mut self.gfx {

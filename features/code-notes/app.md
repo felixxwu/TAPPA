@@ -121,6 +121,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `loading_frame`: The loading page gets two frames on screen before the (natively blocking) load starts.
 - `play_sound`: Called after `drive_cloud`, so the main screen is already open when the loading page lifts; both count as menus.
 - `take_input`: Hands a frame's input to the game, for the host and split-screen seats alike. Reset and shift taps wait in slot 10 until a tick reads them, because a frame can run no tick at all.
+- `unplug_wheel`: Also drops the open force feedback device, because its spring and damper are gone once the wheel has lost power and are only sent again when their value changes.
 - `feel_in`, `rumble_in`: What the force feedback and the road rumble read off the game each frame.
 - `run`: Opens the window and plays until it is closed (or `opts.frames` frames have run).
 
