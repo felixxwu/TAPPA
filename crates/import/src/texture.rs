@@ -12,12 +12,11 @@ pub struct Image {
     pub data: Vec<u8>,
 }
 
-pub fn decode(ext: &str, bytes: &[u8], svg_scale: f64) -> Result<Image, String> {
+pub fn decode(ext: &str, bytes: &[u8]) -> Result<Image, String> {
     match ext {
         "png" => decode_png(bytes),
         "jpg" | "jpeg" => decode_jpg(bytes),
         "webp" => decode_webp(bytes),
-        "svg" => crate::svg::render(std::str::from_utf8(bytes).map_err(|e| e.to_string())?, svg_scale),
         _ => Err(format!("no decoder for .{ext}")),
     }
 }
@@ -118,8 +117,7 @@ pub fn with_mipmaps(img: &Image) -> Vec<u8> {
 }
 
 pub fn import(ext: &str, bytes: &[u8], opts: &Settings) -> Result<(Map<String, Value>, Vec<Section>), String> {
-    let svg_scale = opts.float("svg/scale").unwrap_or(1.0);
-    let mut img = decode(ext, bytes, svg_scale)?;
+    let mut img = decode(ext, bytes)?;
     let mode = opts.int("compress/mode").unwrap_or(0);
     let stored = if mode == 2 { "VRAM" } else { "RGBA8" };
     let limit = opts.int("process/size_limit").unwrap_or(0) as usize;
@@ -225,7 +223,7 @@ mod tests {
             enc.set_depth(png::BitDepth::Eight);
             enc.write_header().unwrap().write_image_data(&[1, 2, 3, 4, 5, 6, 7, 8]).unwrap();
         }
-        let out = decode("png", &bytes, 1.0).unwrap();
+        let out = decode("png", &bytes).unwrap();
         assert_eq!((out.w, out.h, out.ch), (2, 1, 4));
         assert_eq!(out.data, vec![1, 2, 3, 4, 5, 6, 7, 8]);
     }

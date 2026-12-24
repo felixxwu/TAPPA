@@ -72,7 +72,7 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | [rust-spike.md](rust-spike.md) | Platform base: the physics, renderer and platform crates, the app entry points and the web build |
 | [rust-sim.md](rust-sim.md) | The simulation crates (`gdcompat`, `synth`, `level`, `terrain`, `engine_sim`, `physics`) |
 | [neutral-format.md](neutral-format.md) | The game's data files (`.bake.bin`, `.tapn` textures / scenes / fonts, resource JSON) in one zstd container, and the parity manifest |
-| [asset-importer.md](asset-importer.md) | `crates/import`: writes the `.tapn` files from the source assets listed in `assets.json` (glTF, textures, SVG, font, music) |
+| [asset-importer.md](asset-importer.md) | `crates/import`: writes the `.tapn` files from the source assets listed in `assets.json` (glTF, textures, font, music) |
 | [renderer.md](renderer.md) | The Rust wgpu renderer core: buffers, batches, GPU cull, slot pools, upload budget, texture upload, the WebGL2 (CPU-cull) fallback path |
 | [level-editor.md](level-editor.md) | **The game world:** the Hafren level (`game.toml` `level_path`) and `tools/level_editor_lab.html` (2D/3D level editor) that authors it, running the game's Rust roads and ground through `crates/labs` |
 | [spectators.md](spectators.md) | Roadside crowds (start/mid/end) — boids-style steering while upright, knocked into single-capsule ragdolls by the car; `tools/spectator_lab.html` procedural spectator generator |
