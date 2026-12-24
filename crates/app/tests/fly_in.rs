@@ -18,9 +18,7 @@ fn starting_the_stage_flies_the_camera_into_the_chosen_driving_view() {
     game.replay = None;
     game.run_menu_boot();
     let _ = game.config.set("run_fly_in_s", config::Value::Float(0.3));
-    for k in ["run_entry_below", "run_entry_above"] {
-        let _ = game.config.set(k, config::Value::Float(10_000.0));
-    }
+    let _ = game.config.set("run_entry_below", config::Value::Float(10_000.0));
     let opponent = game.opponents().remove(0);
     for mode in [Mode::Chase, Mode::Bonnet, Mode::Cockpit] {
         game.cameras.as_mut().unwrap().set_mode(mode as i64);

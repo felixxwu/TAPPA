@@ -497,9 +497,7 @@ mod tests {
         let mut host_shell = Shell::with_font(&gpu, font);
         host_shell.prepare(&gpu, Some(&host), (1280, 720), 1.0 / 60.0, 1.0);
         host_shell.run_step(&mut host);
-        for k in ["run_entry_below", "run_entry_above"] {
-            let _ = host.config.set(k, config::Value::Float(10_000.0));
-        }
+        let _ = host.config.set("run_entry_below", config::Value::Float(10_000.0));
         host.run_key("start");
         let opponent = host.opponents().into_iter().find(|o| host.opponent_open(o)).expect("a rally open");
         host.run_key(&format!("opp:{opponent}"));

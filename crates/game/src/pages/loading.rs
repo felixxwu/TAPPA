@@ -28,7 +28,7 @@ pub const TIPS: [&str; 28] = [
     "Press R to go back to the last checkpoint you passed.",
     "Beat every stage and the car you raced is yours.",
     "Money buys parts. Each car has room for three, and keeps what you buy for it.",
-    "A rally opens when one of your cars scores inside its entry band.",
+    "A rally opens when one of your cars reaches its minimum PI.",
     "Some upgrades can be picked again to take them to the next level, for that run.",
     "All-wheel drive gives the most grip and the least drama.",
     "A turbo hits hard but takes a moment to spool up.",

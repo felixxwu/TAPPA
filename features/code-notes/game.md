@@ -1107,7 +1107,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_finishing`: Just past the finish: the car is braked to a stop on its own while the finish screen shows, or while a lobby waits for the others.
 - `run_held`: The car is held on the line (countdown, or a screen between stages).
 - `opponents`: Every car that can ever be raced, cheapest first: all but the one a new player starts with.
-- `can_enter`: Whether a car may start a rally: its score must be in the entry band, except in a lobby, where a guest may own no car that fits.
+- `can_enter`: Whether a car may start a rally: its PI must reach the rally's minimum, except in a lobby, where a guest may own no car that does.
 - `owned_ids`: The player's cars, cheapest first, which puts the fastest last.
 - `catalogue_ids`: Every catalogue car id, in catalogue order.
 - `car_figures`: A car's stock power, weight and layout in one line.

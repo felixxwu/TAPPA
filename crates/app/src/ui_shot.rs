@@ -161,13 +161,20 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "pause_settings" => pause(tree, "Settings"),
         "settings_list" => settings::build(tree, SettingsPage::List, &SettingsModel::default()),
         "opponents" => {
-            let entry = |n: u32, id: &str, name: &str, open: bool| {
-                let mut e = game::pages::common::Entry::new(&format!("opp:{id}"), &format!("Rally {n}")).car(id).desc(&format!("Opponent: {name}"));
-                e.subtitle = "95 hp, 950 kg, FWD".into();
-                e.dim_extra = n != 2; if n == 3 { e.greyed = true; e.car.clear(); e.icon = "lock".into(); e.extra = "Level 4".into() } else { e.extra = if open { "Won, £2,000 a stage" } else { "£3,500 a stage" }.into() }
+            let entry = |n: u32, id: &str, name: &str, min: i64, open: bool| {
+                let mut e = game::pages::common::Entry::new(&format!("opp:{id}"), &format!("Rally {n}")).desc(&format!("Opponent: {name}"));
+                e.extra = format!("MIN. PI {min}");
+                e.greyed = !open;
+                e.role = Some(if open { ui::theme::Role::Green } else { ui::theme::Role::Muted });
+                if open {
+                    e.car = id.into();
+                } else {
+                    e.note = "Your cars are too slow".into();
+                    e.icon = "lock".into();
+                }
                 e
             };
-            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick a rally".into(), header: vec!["Beat all 6 stages to win their car".into()], entries: vec![entry(1, "beast", "The Beast", true), entry(2, "twingo", "Rondel Twist", false), entry(3, "viper", "Serpent RT/10", false)], back_key: Some("back".into()), ..Default::default() })
+            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick a rally".into(), header: vec!["Beat all 6 stages to win their car".into()], entries: vec![entry(1, "beast", "The Beast", 100, true), entry(2, "twingo", "Rondel Twist", 230, true), entry(3, "viper", "Serpent RT/10", 350, false)], back_key: Some("back".into()), ..Default::default() })
         }
         "stats" => {
             use game::pages::common::{Entry, Row};

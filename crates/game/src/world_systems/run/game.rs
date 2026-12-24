@@ -355,28 +355,26 @@ impl Game {
         ids
     }
 
-    pub fn entry_band(&self, id: &str) -> (i64, i64) {
+    pub fn entry_min(&self, id: &str) -> i64 {
         let score = self.perf_of(&fitting::record(id, &[])).unwrap_or(super::perf::MIN_SCORE);
-        let (below, above) = (self.config.f64("run_entry_below").round() as i64, self.config.f64("run_entry_above").round() as i64);
-        let (lo, hi) = (score - below, score + above);
-        ((lo.div_euclid(10) * 10).max(super::perf::MIN_SCORE), ((hi + 9).div_euclid(10) * 10).min(super::perf::MAX_SCORE))
+        let min = score - self.config.f64("run_entry_below").round() as i64;
+        (min.div_euclid(10) * 10).max(super::perf::MIN_SCORE)
     }
 
     pub fn opponent_open(&self, id: &str) -> bool {
-        self.is_opponent(id) && self.owned_ids().iter().any(|car| self.in_entry_band(car, id))
+        self.is_opponent(id) && self.owned_ids().iter().any(|car| self.meets_entry(car, id))
     }
 
     fn is_opponent(&self, id: &str) -> bool {
         self.catalogue_ids().iter().any(|o| o == id) && !self.is_starter(id)
     }
 
-    fn in_entry_band(&self, car: &str, opponent: &str) -> bool {
-        let (lo, hi) = self.entry_band(opponent);
-        self.perf_of_car(car).is_some_and(|p| (lo..=hi).contains(&p))
+    fn meets_entry(&self, car: &str, opponent: &str) -> bool {
+        self.perf_of_car(car).is_some_and(|p| p >= self.entry_min(opponent))
     }
 
     pub fn can_enter(&self, car: &str, opponent: &str) -> bool {
-        self.owns(car) && self.is_opponent(opponent) && (self.systems.lobby.is_some() || self.in_entry_band(car, opponent))
+        self.owns(car) && self.is_opponent(opponent) && (self.systems.lobby.is_some() || self.meets_entry(car, opponent))
     }
 
     pub fn owns(&self, id: &str) -> bool {
@@ -764,13 +762,12 @@ impl Game {
                     .iter()
                     .enumerate()
                     .map(|(n, id)| {
-                        let (lo, hi) = self.entry_band(id);
                         let mut e = Entry::new(&format!("opp:{id}"), &format!("Rally {}", n + 1)).desc(&format!("Opponent: {}", self.car_name(id)));
-                        e.extra = format!("Entry {lo}-{hi}");
+                        e.extra = format!("MIN. PI {}", self.entry_min(id));
                         e.greyed = !self.opponent_open(id);
                         e.role = Some(if e.greyed { Role::Muted } else { Role::Green });
                         if e.greyed {
-                            e.note = "No car of yours in this range".into();
+                            e.note = "Your cars are too slow".into();
                             e.icon = "lock".into();
                         } else {
                             e.car = id.clone();
@@ -787,14 +784,14 @@ impl Game {
             Screen::Cars => {
                 page.title = format!("vs {}: pick your car", self.car_name(&self.systems.run_opponent));
                 page.header = vec!["Your cars with the parts fitted".into()];
-                let (lo, hi) = self.entry_band(&self.systems.run_opponent);
+                let min = self.entry_min(&self.systems.run_opponent);
                 page.entries = owned
                     .iter()
                     .map(|id| {
                         let mut e = Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.car_figures(id)).perf(&self.perf_text(id)).extra(&self.slots_text(id), true);
                         if !self.can_enter(id, &self.systems.run_opponent) {
                             e.greyed = true;
-                            e.note = format!("Entry is PI {lo}-{hi}");
+                            e.note = format!("MIN. PI {min}");
                         }
                         e
                     })

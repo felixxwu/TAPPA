@@ -24,8 +24,8 @@ fn load_car(index: usize, wide_entry: bool) -> Option<Game> {
     let authored = config::Config::defaults();
     let mut cfg = authored.clone();
     let car = catalogue.apply_car(&mut cfg, &authored, index);
-    for k in ["run_entry_below", "run_entry_above"].into_iter().filter(|_| wide_entry) {
-        let _ = cfg.set(k, config::Value::Float(10_000.0));
+    if wide_entry {
+        let _ = cfg.set("run_entry_below", config::Value::Float(10_000.0));
     }
     let first = rec.pose(0).unwrap();
     let spawn = Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
@@ -439,7 +439,7 @@ fn whatever_rallies_you_win_in_whatever_order_you_are_never_stuck() {
     let score = |id: &str| g.perf_of(&game::fitting::record(id, &[])).unwrap();
     let mine = g.perf_of_car(&starter).unwrap();
     let prizes: Vec<i64> = opponents.iter().map(|id| score(id)).collect();
-    let bands: Vec<(i64, i64)> = opponents.iter().map(|id| g.entry_band(id)).collect();
+    let needed: Vec<i64> = opponents.iter().map(|id| g.entry_min(id)).collect();
     let mut seen = std::collections::HashSet::new();
     let mut stack = vec![0u32];
     while let Some(won) = stack.pop() {
@@ -447,7 +447,7 @@ fn whatever_rallies_you_win_in_whatever_order_you_are_never_stuck() {
             continue;
         }
         let owned = |i: usize| won >> i & 1 == 1;
-        let fits = |i: usize| (bands[i].0..=bands[i].1).contains(&mine) || (0..opponents.len()).any(|j| owned(j) && (bands[i].0..=bands[i].1).contains(&prizes[j]));
+        let fits = |i: usize| mine >= needed[i] || (0..opponents.len()).any(|j| owned(j) && prizes[j] >= needed[i]);
         let next: Vec<usize> = (0..opponents.len()).filter(|&i| !owned(i) && fits(i)).collect();
         let owned_names: Vec<&String> = (0..opponents.len()).filter(|&i| owned(i)).map(|i| &opponents[i]).collect();
         assert!(next.len() > 0 || owned_names.len() == opponents.len(), "stuck owning {owned_names:?} after starting on {starter}");

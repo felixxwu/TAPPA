@@ -57,9 +57,7 @@ fn pump(h: &mut Game, g: &mut Game) {
 
 fn link(h: &mut Game, g: &mut Game) {
     for x in [&mut *h, &mut *g] {
-        for k in ["run_entry_below", "run_entry_above"] {
-            let _ = x.config.set(k, config::Value::Float(10_000.0));
-        }
+        let _ = x.config.set("run_entry_below", config::Value::Float(10_000.0));
         let car = x.catalogue_ids()[0].clone();
         x.profile.cars = vec![json!(car)];
         game::fitting::switch_to(x, &car);

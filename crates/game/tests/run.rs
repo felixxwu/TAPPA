@@ -69,30 +69,33 @@ fn the_main_screen_leads_to_the_opponents_garage_and_stats_and_back() {
 }
 
 #[test]
-fn a_rally_opens_when_a_car_you_own_scores_inside_its_entry_band() {
+fn a_rally_opens_when_a_car_you_own_scores_its_minimum_or_more() {
     let Some(mut g) = game() else { return };
     let starter = new_player(&mut g);
     let mine = g.perf_of_car(&starter).unwrap();
     for id in g.opponents() {
-        let (lo, hi) = g.entry_band(&id);
-        assert!(lo <= hi, "{id}");
-        assert_eq!(g.opponent_open(&id), (lo..=hi).contains(&mine), "{id}");
+        assert_eq!(g.opponent_open(&id), mine >= g.entry_min(&id), "{id}");
     }
-    for k in ["run_entry_below", "run_entry_above"] {
-        let _ = g.config.set(k, config::Value::Float(10_000.0));
-    }
-    assert!(g.opponents().iter().all(|id| g.opponent_open(id)), "a wide band lets every car in");
-    for k in ["run_entry_below", "run_entry_above"] {
-        let _ = g.config.set(k, config::Value::Float(0.0));
-    }
+    let _ = g.config.set("run_entry_below", config::Value::Float(10_000.0));
+    assert!(g.opponents().iter().all(|id| g.opponent_open(id)), "a low minimum lets every car in");
+    let _ = g.config.set("run_entry_below", config::Value::Float(0.0));
     for id in g.opponents() {
-        let (lo, hi) = g.entry_band(&id);
+        let min = g.entry_min(&id);
         let score = g.perf_of(&game::fitting::record(&id, &[])).unwrap();
-        assert!(lo <= score && score <= hi, "the band always holds the opponent's own score");
-        assert_eq!(lo % 10, 0, "{id}");
-        assert!(hi % 10 == 0 || hi == 999, "{id}");
-        assert!(score - lo < 10 && (hi - score < 10 || hi == 999), "no margin rounds only to the neighbouring tens");
+        assert_eq!(min % 10, 0, "{id}");
+        assert!((0..10).contains(&(score - min)), "no margin rounds only down to the ten below the opponent's own score");
     }
+}
+
+#[test]
+fn a_car_far_better_than_the_opponent_can_still_enter() {
+    let mut g = game().unwrap();
+    let (slow, _) = field_with_a_slow_car_below_the_minimum(&mut g);
+    g.profile.cars = g.catalogue_ids().into_iter().map(|id| json!(id)).collect();
+    g.config.set("level_car_id", config::Value::Str(String::new())).unwrap();
+    let fast = g.catalogue_ids().into_iter().max_by_key(|id| g.perf_of_car(id)).unwrap();
+    assert!(g.perf_of_car(&fast) > g.perf_of_car(&slow));
+    assert!(g.can_enter(&fast, &slow));
 }
 
 #[test]
@@ -101,10 +104,8 @@ fn a_closed_rally_shows_a_lock_where_an_open_one_shows_its_car() {
     new_player(&mut g);
     g.run_menu_boot();
     g.run_key("start");
-    for (band, open) in [(10_000.0, true), (-10_000.0, false)] {
-        for k in ["run_entry_below", "run_entry_above"] {
-            let _ = g.config.set(k, config::Value::Float(band));
-        }
+    for (below, open) in [(10_000.0, true), (-10_000.0, false)] {
+        let _ = g.config.set("run_entry_below", config::Value::Float(below));
         for e in g.run_page().unwrap().entries {
             let id = e.key.trim_start_matches("opp:");
             assert_eq!(g.opponent_open(id), open, "{id}");
@@ -115,7 +116,7 @@ fn a_closed_rally_shows_a_lock_where_an_open_one_shows_its_car() {
 }
 
 #[test]
-fn a_rally_card_shows_its_opponent_and_its_entry_band_and_nothing_else() {
+fn a_rally_card_shows_its_opponent_and_its_minimum_and_nothing_else() {
     let Some(mut g) = game() else { return };
     let starter = new_player(&mut g);
     g.run_menu_boot();
@@ -125,12 +126,11 @@ fn a_rally_card_shows_its_opponent_and_its_entry_band_and_nothing_else() {
     assert!(!g.opponents().contains(&starter), "the starter car is nobody's prize");
     for e in &page.entries {
         let id = e.key.trim_start_matches("opp:");
-        let (lo, hi) = g.entry_band(id);
         assert!(e.title.starts_with("Rally "));
         assert!(e.desc.starts_with("Opponent: "), "the car on a card is never taken for the player's");
         assert!(e.perf.is_empty() && e.subtitle.is_empty(), "{id}");
-        assert_eq!(e.note, if g.opponent_open(id) { "" } else { "No car of yours in this range" }, "{id}");
-        assert_eq!(e.extra, format!("Entry {lo}-{hi}"), "{id}");
+        assert_eq!(e.note, if g.opponent_open(id) { "" } else { "Your cars are too slow" }, "{id}");
+        assert_eq!(e.extra, format!("MIN. PI {}", g.entry_min(id)), "{id}");
         let want = if g.opponent_open(id) { ui::theme::Role::Green } else { ui::theme::Role::Muted };
         assert_eq!(e.role, Some(want), "the requirement is green when you can enter and grey when you can't");
         assert_eq!(e.greyed, !g.opponent_open(id), "{id}");
@@ -151,10 +151,8 @@ fn a_rally_card_shows_its_opponent_and_its_entry_band_and_nothing_else() {
     assert_eq!(g.systems.run_screen, Screen::Cars, "back to where the parts were opened from");
 }
 
-fn band_with_a_slow_car_outside(g: &mut Game) -> (String, String) {
-    for k in ["run_entry_below", "run_entry_above"] {
-        g.config.set_num(k, 0.0).unwrap();
-    }
+fn field_with_a_slow_car_below_the_minimum(g: &mut Game) -> (String, String) {
+    g.config.set_num("run_entry_below", 0.0).unwrap();
     let opponent = g.opponents().pop().unwrap();
     let slow = g.catalogue_ids().into_iter().find(|id| *id != opponent).unwrap();
     for spec in &mut g.catalogue.cars {
@@ -166,17 +164,17 @@ fn band_with_a_slow_car_outside(g: &mut Game) -> (String, String) {
             *mass = config::Value::Float(100_000.0);
         }
     }
-    assert!(g.perf_of_car(&slow).unwrap() < g.entry_band(&opponent).0, "the slow car is below the band");
+    assert!(g.perf_of_car(&slow).unwrap() < g.entry_min(&opponent), "the slow car is below the minimum");
     (slow, opponent)
 }
 
 #[test]
-fn the_car_pick_greys_out_cars_outside_the_entry_band_and_wont_start_with_them() {
+fn the_car_pick_greys_out_cars_below_the_minimum_and_wont_start_with_them() {
     let Some(mut g) = game() else { return };
-    let (outside, opponent) = band_with_a_slow_car_outside(&mut g);
+    let (outside, opponent) = field_with_a_slow_car_below_the_minimum(&mut g);
     g.profile.cars = g.catalogue_ids().into_iter().map(|id| json!(id)).collect();
-    let (lo, hi) = g.entry_band(&opponent);
-    let fits = |g: &Game, id: &str| g.perf_of_car(id).is_some_and(|p| (lo..=hi).contains(&p));
+    let min = g.entry_min(&opponent);
+    let fits = |g: &Game, id: &str| g.perf_of_car(id).is_some_and(|p| p >= min);
     g.run_menu_boot();
     g.run_key("start");
     g.run_key(&format!("opp:{opponent}"));
@@ -184,7 +182,7 @@ fn the_car_pick_greys_out_cars_outside_the_entry_band_and_wont_start_with_them()
     for e in &page.entries {
         let ok = fits(&g, e.key.trim_start_matches("car:"));
         assert_eq!(e.greyed, !ok, "{}", e.key);
-        assert_eq!(e.note, if ok { String::new() } else { format!("Entry is PI {lo}-{hi}") }, "{}", e.key);
+        assert_eq!(e.note, if ok { String::new() } else { format!("MIN. PI {min}") }, "{}", e.key);
     }
     assert!(!page.entries[page.selected].greyed, "the pick opens on a car that can enter");
     assert!(!g.can_enter(&outside, &opponent));
@@ -192,19 +190,19 @@ fn the_car_pick_greys_out_cars_outside_the_entry_band_and_wont_start_with_them()
     assert_eq!(g.systems.run_screen, Screen::Cars);
     assert!(g.systems.run.is_none());
     g.run_key(&format!("fit:car:{outside}"));
-    assert_eq!(g.systems.run_screen, Screen::Parts, "parts can still bring the car into range");
+    assert_eq!(g.systems.run_screen, Screen::Parts, "parts can still bring the car up to the minimum");
 }
 
 #[test]
 fn a_lobby_lets_every_player_bring_any_car() {
     let Some(mut g) = game() else { return };
-    let (outside, opponent) = band_with_a_slow_car_outside(&mut g);
+    let (outside, opponent) = field_with_a_slow_car_below_the_minimum(&mut g);
     g.profile.cars = vec![json!(outside)];
     g.systems.lobby = Some(game::world_systems::run::lobby::Lobby::guest("K7Q2", "g", "h"));
     g.systems.run_opponent = opponent.clone();
     g.systems.run_screen = Screen::Cars;
     assert!(g.run_page().unwrap().entries.iter().all(|e| !e.greyed));
-    assert!(g.can_enter(&outside, &opponent), "a guest who has no car in the band still starts with everyone else");
+    assert!(g.can_enter(&outside, &opponent), "a guest who has no car good enough still starts with everyone else");
 }
 
 #[test]
@@ -645,7 +643,6 @@ fn a_wreck_is_watched_for_a_while_before_the_stage_is_lost_unless_it_rolls_over_
 fn a_run_with_no_stage_to_drive_is_not_counted_as_started() {
     let Some(mut g) = game() else { return };
     g.config.set_num("run_entry_below", 1e6).unwrap();
-    g.config.set_num("run_entry_above", 1e6).unwrap();
     let car = first_car(&g);
     g.profile.cars = vec![json!(car)];
     let opponent = g.opponents().into_iter().find(|id| g.opponent_open(id)).expect("someone to race");
@@ -1605,9 +1602,7 @@ fn the_pickers_open_on_the_next_rally_and_the_best_car() {
     let starter = new_player(&mut g);
     let prize = g.opponents()[0].clone();
     g.profile.cars.push(json!({"model_id": prize}));
-    for k in ["run_entry_below", "run_entry_above"] {
-        let _ = g.config.set(k, config::Value::Float(10_000.0));
-    }
+    let _ = g.config.set("run_entry_below", config::Value::Float(10_000.0));
     g.run_menu_boot();
     g.run_key("start");
     let page = g.run_page().unwrap();

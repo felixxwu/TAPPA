@@ -731,7 +731,7 @@ run_draw_brake_grip = 1.0
 # `cargo run --release -p bake --example run_balance` fits it and shows each opponent's margin.
 # Every stage target's effort times this: below 1 leaves room for a driver who isn't perfect (the tables time a perfect one).
 run_effort_scale = 0.95
-run_effort = [0.47, 0.59, 0.7, 0.81, 0.91, 1.0]
+run_effort = [0.6, 0.68, 0.76, 0.84, 0.92, 1.0]
 run_stage_pay_base = 1000.0
 run_stage_pay_growth = 1.0
 run_fast_bonus_per_s = 50.0
@@ -788,9 +788,8 @@ run_part_slots = 3
 # A car's price (never below the floor) over the floor, to this power, scales its stage pay as an opponent and its part prices.
 run_price_floor = 3000.0
 run_pay_price_exponent = 0.7
-# A rally's entry band is its opponent's stock performance score minus `below` to plus `above`; any owned car scoring inside it can enter.
+# A rally's minimum PI is its opponent's stock PI minus this; any owned car at or above it can enter.
 run_entry_below = 135.0
-run_entry_above = 40.0
 # Stage weather is drawn per run from this pool, easiest first: stage 1 gets the first, later stages lean harder, and the last `run_weather_hard_last` never get the first.
 run_stage_weather = "dry,fog,night,storm,snow"
 run_weather_hard_last = 2.0
