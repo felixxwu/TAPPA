@@ -466,6 +466,18 @@ fn in_manual_mode_a_shift_press_changes_gear_and_in_automatic_it_does_not() {
     assert_eq!(g.car.drivetrain.engine.gear, start);
 }
 
+#[test]
+fn a_manual_gearbox_shifts_itself_while_the_car_is_driven_by_touch_which_has_no_shift_buttons() {
+    let Some(mut g) = game() else { return };
+    drive(&mut g, &[]);
+    g.profile.set_setting(game::tick::MANUAL_GEARBOX_KEY, true.into(), 0.0);
+    for touch in [true, false] {
+        g.touch_driving = touch;
+        g.tick(&game::TickInput::default());
+        assert_eq!(g.car.drivetrain.engine.auto, touch);
+    }
+}
+
 fn set_diffs(g: &mut Game, mode: i64, axle: Option<f64>, centre: Option<f64>) {
     let mut spec = g.catalogue.cars[0].to_json();
     spec["drive_mode"] = json!(mode);

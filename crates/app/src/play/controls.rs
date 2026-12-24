@@ -219,6 +219,7 @@ impl Player {
         };
         if let Some(p) = &mut self.play {
             p.game.wheel_driving = wheel;
+            p.game.touch_driving = !wheel && self.gfx.as_ref().is_some_and(|g| g.shell.touch.active);
         }
         let s = [throttle, brake, left, right, c.strength(HANDBRAKE).max(on(wheel_handbrake)), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS).max(on(t.nitrous)), 0.0, if wheel { self.wheel.clutch() } else { 0.0 }];
         let edges = self.controls.take_tick_edges();

@@ -42,7 +42,8 @@ changing scheme drops every held finger.
 
 - **Outputs, not key presses.** `Controls::update(gravity)` returns `Outputs { gas, brake,
   nitrous, steer }`; `play/controls.rs` `drive_input` merges them with keyboard and pad input, so the
-  car needs no touch awareness. See [controls.md](controls.md).
+  car needs no touch awareness beyond the gearbox: `Game::touch_driving` makes a manual one shift itself, as
+  there are no shift buttons here. See [controls.md](controls.md).
 - **Layout** (`compute_layout`): a right-hand pedal column (BRAKE at the bottom, GAS above
   when present; its height is `mobile_pedal_band_frac` of the screen), and on the left
   either the steering **slider**, two **steer buttons**, or full-height **left/right halves**.

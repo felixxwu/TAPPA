@@ -153,7 +153,7 @@ impl Game {
         let parked = self.run_finishing() || self.menu_up;
         let input = if self.driverless() { &idle } else if parked { &stopping } else if self.run_held() { &revving } else { input };
         self.car.steer_assist = steer_assist_on(self);
-        self.car.drivetrain.engine.auto = !manual_gearbox_on(self);
+        self.car.drivetrain.engine.auto = self.touch_driving || !manual_gearbox_on(self);
         self.car.direct_steering = self.wheel_driving;
         self.record_stage_tick(input);
         self.car.damage.min_hp = if self.roaming() { ROAM_MIN_HP } else { 0.0 };

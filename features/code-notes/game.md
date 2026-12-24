@@ -454,6 +454,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `Game`: Everything one run of the game holds. A system a game was made without is absent (`None`), not stubbed with fake state.
 - `wheel_driving`: A calibrated racing wheel is driving: the car steers directly from the wheel angle.
+- `touch_driving`: The on-screen controls are driving. They have no shift buttons, so the gearbox shifts itself even when set to manual.
 - `look_stick`: Right-stick look this tick, -1..1 (positive swings the chase camera to the right); the app sets it before `tick`.
 - `car_swaps`: Counts `swap_car` calls and stage-replay jumps (`stage_replay`), so the renderer can drop the old tyre marks and particles.
 - `fitted`: `config` with the driven car, its engine and its fitted parts applied.

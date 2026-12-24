@@ -55,7 +55,8 @@ Two keys are handled by the shell directly, not through the action table
 (`crates/app/src/play/saving.rs`, see [debug-tools.md](debug-tools.md)).
 
 **Gearbox.** The transmission is automatic unless Settings → Controls → `Gearbox` is set to
-manual ([wheel-input.md](wheel-input.md)). `Car::physics_process` only calls
+manual ([wheel-input.md](wheel-input.md)); on touch it is always automatic
+(`Game::touch_driving`), as the on-screen controls have no shift buttons. `Car::physics_process` only calls
 `Engine::request_shift` from the shift actions when the engine is not automatic. They are
 not offered for rebinding.
 
