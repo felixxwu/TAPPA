@@ -3,7 +3,7 @@
 use super::common::PANEL_GAP;
 use super::panels::{columns, ease, fade, panel, under_strip, THREE_COLUMNS_MIN_W};
 use ui::theme;
-use ui::{DrawList, FontMetrics, Rect};
+use ui::{DrawList, FontMetrics, Quad, Rect};
 
 pub const TUNE: &str = "tune";
 
@@ -76,6 +76,49 @@ pub fn paint(m: &Ready, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawLi
     paint_parts(m, t, rows, font, out);
     let rows = panel(out, font, lay.upgrades, "This run");
     paint_upgrades(m, t, rows, font, out);
+}
+
+pub const LEAVE_S: f32 = 0.5;
+const PATTERN_PERIOD: f32 = 4.0;
+
+pub struct Leaving {
+    quads: Vec<Quad>,
+    layout: Layout,
+    foot: f32,
+    screen: [f32; 2],
+    t: f32,
+}
+
+impl Leaving {
+    pub fn new(m: &Ready, area: Rect, screen: [f32; 2], quads: Vec<Quad>) -> Leaving {
+        Leaving { quads, layout: layout(m, area), foot: area.bottom(), screen, t: 0.0 }
+    }
+
+    pub fn step(&mut self, dt: f32) -> bool {
+        self.t += dt;
+        self.t < LEAVE_S
+    }
+
+    fn way_out(&self, q: &Quad) -> [f32; 2] {
+        let c = [q.rect[0] + q.rect[2] * 0.5, q.rect[1] + q.rect[3] * 0.5];
+        if c[1] < self.layout.strip.bottom() {
+            [0.0, -self.layout.strip.bottom()]
+        } else if c[1] >= self.foot {
+            [0.0, self.screen[1] - self.foot]
+        } else if self.layout.parts.contains(c) {
+            [-self.layout.parts.right(), 0.0]
+        } else {
+            [self.screen[0] - self.layout.upgrades.x, 0.0]
+        }
+    }
+
+    pub fn paint(&self, out: &mut DrawList) {
+        let k = (self.t / LEAVE_S).clamp(0.0, 1.0).powi(2);
+        out.quads.extend(self.quads.iter().map(|q| {
+            let by = self.way_out(q).map(|d| d.signum() * (d.abs() * k / PATTERN_PERIOD).ceil() * PATTERN_PERIOD);
+            q.moved(by)
+        }));
+    }
 }
 
 struct Rows {

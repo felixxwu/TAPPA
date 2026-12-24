@@ -661,6 +661,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Upgrade::level`, `top`: The level the car is on and the highest it can reach, drawn as filled and empty squares. A system nothing was added to counts as level 1.
 - `Upgrade::change`: What this run's levels changed, against the car as it left the garage.
 - `layout`: Panels sit either side of the car; on a narrow screen they stack. `roomy` rows have an icon and the change under the name; when they don't fit, every row is one line of text.
+- `Leaving`: The last frame of the page, replayed with each quad moved towards its edge while the countdown runs. Offsets are whole `PATTERN_PERIOD`s, as checkers are fixed to the screen and would flicker between other steps.
 - `fit_change`: Drops whole pieces from the end of a long change rather than cutting one short.
 
 ## `crates/game/src/pages/roadmap.rs`

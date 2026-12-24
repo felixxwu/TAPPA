@@ -12,6 +12,17 @@ pub struct Quad {
     pub color: Color,
 }
 
+impl Quad {
+    pub fn moved(mut self, by: [f32; 2]) -> Quad {
+        self.rect[0] += by[0];
+        self.rect[1] += by[1];
+        if self.uv[0] == DOTTED || self.uv[0] == HATCH {
+            self.uv[3] += by[0];
+        }
+        self
+    }
+}
+
 pub const PREVIEW_PX: f32 = 240.0;
 pub const PREVIEW_CELLS: usize = 16;
 pub const PREVIEW_SHEET: [f32; 2] = [1920.0, 600.0];

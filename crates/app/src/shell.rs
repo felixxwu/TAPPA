@@ -13,6 +13,7 @@ use game::hud::map_page::MapInput;
 use game::hud::hud::Hud;
 use game::pages::loading::{self, Loading, LoadingPage};
 use game::pages::menus::{caret_visible, Menus};
+use game::pages::ready::Leaving;
 use game::shell::orbit::{FlyIn, IdleOrbit, Orbit};
 use game::Game;
 use gdcompat::Vec3;
@@ -100,6 +101,8 @@ pub struct Shell {
     run_rev: u64,
     painted: String,
     painted_t: f32,
+    ready_quads: Option<std::ops::Range<usize>>,
+    leaving: Option<Leaving>,
     pub map_touch: crate::map_input::MapTouch,
 }
 
@@ -127,7 +130,7 @@ impl Shell {
     pub fn with_font(gpu: &Gpu, font: FontMetrics) -> Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, shown_bindings: None, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], command: false, alt: false, banner: Banner::default(), wrong_way: false, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, painted: String::new(), painted_t: 0.0, map_touch: Default::default() }
+        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, shown_bindings: None, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], command: false, alt: false, banner: Banner::default(), wrong_way: false, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, painted: String::new(), painted_t: 0.0, ready_quads: None, leaving: None, map_touch: Default::default() }
     }
 
     pub fn missing_previews(&self) -> Vec<String> {
@@ -516,6 +519,7 @@ impl Shell {
         match game.run_page() {
             Some(page) => {
                 self.fly_in = None;
+                self.leaving = None;
                 if page.replay || game.flyover_wanted() {
                     self.intro_cam = None;
                 } else {
@@ -527,12 +531,19 @@ impl Shell {
                 self.menus.open_run(page);
             }
             None => {
+                self.leaving = if game.run_countdown().is_some() { self.leave_ready() } else { None };
                 self.menus.close_run();
                 let beside = |c: &IntroCam| (c.orbit.centre - car_centre(game)).length() < FLY_IN_REACH_M;
                 self.fly_in = self.intro_cam.take().filter(|c| game.run_countdown().is_some() && beside(c)).map(|c| FlyIn::new(&game.config, c.orbit, c.fov, platform::now_ms() / 1000.0));
             }
         }
         self.hold(game);
+    }
+
+    fn leave_ready(&self) -> Option<Leaving> {
+        let quads = self.list.quads.get(self.ready_quads.clone()?)?.to_vec();
+        let (page, area) = self.menus.painted()?;
+        Some(Leaving::new(page.ready.as_ref()?, area, self.screen, quads))
     }
 
     fn start_car_orbit(&mut self, game: &Game, radius_key: &str) {
@@ -696,6 +707,7 @@ impl Shell {
         let [lo, hi] = ui::stretch::safe_insets([self.window.0 as i32, self.window.1 as i32], self.menu_safe_px, [screen[0] as i32, screen[1] as i32]);
         let area = Rect::new(lo[0], lo[1], (screen[0] - lo[0] - hi[0]).max(1.0), (screen[1] - lo[1] - hi[1]).max(1.0));
         self.list.quads.clear();
+        self.ready_quads = None;
         self.list.preview_cells.clear();
         self.list.preview_px = ui::PREVIEW_PX;
         self.list.time = seconds;
@@ -718,6 +730,12 @@ impl Shell {
                 self.paint_hud(g, safe, dt, seconds);
                 shift_quads(&mut self.list.quads[from..], start);
             }
+            self.leaving = self.leaving.take().filter(|_| !self.menus.is_open() && self.photo.is_none());
+            self.leaving.take_if(|l| !l.step(dt));
+            if let Some(l) = &self.leaving {
+                l.paint(&mut self.list);
+            }
+            let menu_from = self.list.quads.len();
             self.menus.set_width(area.w);
             self.menus.update();
             for (layer, root) in self.menus.roots().into_iter().enumerate() {
@@ -732,6 +750,7 @@ impl Shell {
                 self.painted_t = if self.painted == page.id { self.painted_t + dt } else { 0.0 };
                 self.painted.clone_from(&page.id);
                 page.paint(self.painted_t, field, &self.font, &mut self.list);
+                self.ready_quads = page.ready.is_some().then(|| menu_from..self.list.quads.len());
             } else {
                 self.painted.clear();
             }
@@ -873,6 +892,25 @@ mod tests {
         let gpu = assets::testing::or_skip(pollster::block_on(Gpu::new(false)))?;
         let shell = Shell::with_font(&gpu, font);
         Some((gpu, shell))
+    }
+
+    #[test]
+    fn starting_the_stage_slides_the_ready_screen_away_and_then_it_is_gone() {
+        let Some((gpu, mut shell)) = shell() else { return };
+        let game = game();
+        shell.menus.open_run(crate::ui_shot::ready_page());
+        shell.prepare(&gpu, Some(&game), (1280, 720), 0.0, 0.0);
+        let ready = shell.ready_quads.clone().expect("the ready screen is up").len();
+        shell.leaving = shell.leave_ready();
+        assert!(shell.leaving.is_some());
+        shell.menus.close_run();
+        shell.prepare(&gpu, Some(&game), (1280, 720), game::pages::ready::LEAVE_S * 0.5, 0.0);
+        assert!(shell.leaving.is_some());
+        let sliding = shell.list.quads.len();
+        assert!(shell.leave_ready().is_none(), "only a ready screen on show can leave");
+        shell.prepare(&gpu, Some(&game), (1280, 720), game::pages::ready::LEAVE_S, 0.0);
+        assert!(shell.leaving.is_none());
+        assert_eq!(shell.list.quads.len() + ready, sliding, "only the driving screen is left");
     }
 
     #[test]

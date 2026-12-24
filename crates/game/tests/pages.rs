@@ -2419,6 +2419,42 @@ fn the_briefing_shows_your_car_left_of_the_opponents_at_every_size() {
 }
 
 #[test]
+fn every_part_of_the_ready_screen_slides_off_the_nearest_edge() {
+    use game::pages::ready::{layout, Leaving, LEAVE_S};
+    let Some(font) = font() else { return };
+    let run = ready_page(&sample_ready(1));
+    for (w, h) in FRAMES {
+        let (mut tree, page) = laid(&run, w, h, &font);
+        tree.bleed_backdrops(page.root, Rect::new(0.0, 0.0, w, h));
+        let mut shown = ui::DrawList::default();
+        ui::paint(&tree, page.root, &font, &mut shown);
+        let area = tree.n(page.area.unwrap()).rect;
+        run.paint(10.0, area, &font, &mut shown);
+        let ready = run.ready.as_ref().unwrap();
+        let mut leaving = Leaving::new(ready, area, [w, h], shown.quads.clone());
+        let at = |l: &Leaving| {
+            let mut out = ui::DrawList::default();
+            l.paint(&mut out);
+            out.quads
+        };
+        assert_eq!(at(&leaving), shown.quads, "{w}x{h}: it starts where it stood");
+        assert!(leaving.step(LEAVE_S * 0.5));
+        let lay = layout(ready, area);
+        for (a, b) in shown.quads.iter().zip(at(&leaving)) {
+            let (cx, cy) = (a.rect[0] + a.rect[2] * 0.5, a.rect[1] + a.rect[3] * 0.5);
+            let (dx, dy) = (b.rect[0] - a.rect[0], b.rect[1] - a.rect[1]);
+            let right_way = if cy < lay.strip.bottom() { dy < 0.0 && dx == 0.0 } else if cy > area.bottom() { dy > 0.0 && dx == 0.0 } else if lay.parts.contains([cx, cy]) { dx < 0.0 && dy == 0.0 } else { dx > 0.0 && dy == 0.0 };
+            assert!(right_way, "{w}x{h}: {a:?} moved by {dx}, {dy}");
+        }
+        assert!(!leaving.step(LEAVE_S));
+        for q in at(&leaving) {
+            let [x, y, qw, qh] = q.rect;
+            assert!(x + qw <= 0.0 || y + qh <= 0.0 || x >= w || y >= h, "{w}x{h}: {q:?} is still on screen");
+        }
+    }
+}
+
+#[test]
 fn the_ready_screen_leaves_the_car_on_the_road_in_clear_view() {
     let Some(font) = font() else { return };
     let run = ready_page(&sample_ready(1));
