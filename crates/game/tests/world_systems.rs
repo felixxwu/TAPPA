@@ -52,7 +52,7 @@ fn variant_pick_is_stable_and_from_the_seeds() {
 
 mod spectators {
     use game::crowd::{point_grid, RoadCells, V2};
-    use game::spectators::{assign_models, edge_homes, place, umbrella_weather, wants_alive};
+    use game::spectators::{assign_models, edge_homes, near_point, place, umbrella_weather, wants_alive};
 
     fn strip() -> (Vec<(i32, i32)>, RoadCells) {
         let cells: Vec<(i32, i32)> = (-40..40).flat_map(|x| (-4..4).map(move |z| (x, z))).collect();
@@ -87,13 +87,26 @@ mod spectators {
     fn homes_step_back_from_the_edge_and_stay_off_the_road() {
         let (cells, road) = strip();
         let members: Vec<V2> = (0..6).map(|i| V2::new(i as f32 * 2.0 - 5.0, 6.0)).collect();
-        let homes = edge_homes(&members, &cells, &road, 0.75, 1.5);
+        let homes = edge_homes(&members, &cells, &road, &|_| false, 0.75, 1.5);
         assert_eq!(homes.len(), members.len());
         for (h, m) in homes.iter().zip(&members) {
             assert!(!road.contains(&game::crowd::cell_of(*h)));
             assert!(h.distance_to(*m) < 8.0);
         }
-        assert_eq!(edge_homes(&members, &[], &RoadCells::new(), 0.75, 1.5), members);
+        assert_eq!(edge_homes(&members, &[], &RoadCells::new(), &|_| false, 0.75, 1.5), members);
+    }
+
+    #[test]
+    fn a_home_steps_back_past_a_wall_at_the_road_edge() {
+        let (cells, road) = strip();
+        let wall = point_grid(&[V2::new(0.0, 3.0)], 1.5);
+        let blocked = |p: V2| near_point(p, &wall, 1.5, 1.5);
+        let member = V2::new(0.25, 9.0);
+        let open = edge_homes(&[member], &cells, &road, &|_| false, 0.75, 0.75)[0];
+        assert!(blocked(open), "with nothing in the way the home is where the wall stands: {open:?}");
+        let home = edge_homes(&[member], &cells, &road, &blocked, 0.75, 0.75)[0];
+        assert!(!blocked(home), "{home:?}");
+        assert!(home.y > open.y && home.y < member.y, "still as near the road as the wall allows: {home:?}");
     }
 
     #[test]

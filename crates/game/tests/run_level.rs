@@ -781,3 +781,26 @@ fn a_restarted_stage_drives_exactly_like_its_first_try() {
         assert!(a == b, "tick {i}\nfirst:\n{a}\nagain:\n{b}");
     }
 }
+
+#[test]
+fn nobody_beside_the_road_has_their_place_inside_a_building() {
+    let Some(mut game) = load() else { return };
+    let mut crowds = game.spectators.take().unwrap();
+    let bake = &game.streamer.as_ref().unwrap().terrain.bake;
+    let buildings = &game.level.as_ref().unwrap().building_footprints;
+    let indoors = |p: &game::crowd::V2| {
+        buildings.iter().any(|b| {
+            let (dx, dz) = (p.x - b.centre[0], p.y - b.centre[1]);
+            let [c, s] = b.length_dir;
+            (dx * c + dz * s).abs() < b.half_length_width[0] && (dz * c - dx * s).abs() < b.half_length_width[1]
+        })
+    };
+    let mut pose = game::spectators::CarPose::of(&game.car, game.half_length, game.half_width);
+    for (i, d) in crowds.defs.clone().into_iter().enumerate() {
+        pose.origin = Vec3::new(d.x as f32, 0.0, d.z as f32);
+        crowds.restart(&pose, &game.config, bake, &mut game.world);
+        let Some(live) = crowds.group(i) else { continue };
+        let inside: Vec<_> = live.group.home.iter().filter(|h| indoors(h)).collect();
+        assert!(inside.is_empty(), "group {i}: {inside:?}");
+    }
+}

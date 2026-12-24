@@ -154,7 +154,7 @@ pub fn place(centre: V2, radius: f64, count: usize, separation: f64, road: &Road
     out
 }
 
-pub fn edge_homes(members: &[V2], cells: &[(i32, i32)], road: &RoadCells, gap: f64, spacing: f64) -> Vec<V2> {
+pub fn edge_homes(members: &[V2], cells: &[(i32, i32)], road: &RoadCells, blocked: &dyn Fn(V2) -> bool, gap: f64, spacing: f64) -> Vec<V2> {
     let mut homes = members.to_vec();
     let mut edge = Vec::new();
     for c in cells {
@@ -193,7 +193,7 @@ pub fn edge_homes(members: &[V2], cells: &[(i32, i32)], road: &RoadCells, gap: f
                 if k == steps && k as f64 * spacing >= back.length() as f64 {
                     break;
                 }
-                if road.contains(&crowd::cell_of(p)) {
+                if road.contains(&crowd::cell_of(p)) || blocked(p) {
                     continue;
                 }
                 if taken.iter().all(|t| t.distance_to(p) as f64 >= spacing) {
@@ -422,15 +422,17 @@ impl Spectators {
         let centre = V2::new(g.x as f32, g.z as f32);
         let reach = g.r + p.road_probe_m + 2.0;
         let (cells, road) = if g.on_road { (Vec::new(), RoadCells::new()) } else { road_cells_near(centre, reach, &|x, z| road_weight_ignoring_gravel_pads(bake, x, z)) };
-        let mut obstacles = tree_points_near(bake, centre, reach + p.tree_avoid_m);
-        obstacles.extend(self.footprint.iter().filter(|q| q.distance_to(centre) as f64 <= reach + p.tree_avoid_m));
+        let road_box_corner_m = reach * std::f64::consts::SQRT_2;
+        let obstacle_reach = road_box_corner_m + p.tree_avoid_m;
+        let mut obstacles = tree_points_near(bake, centre, obstacle_reach);
+        obstacles.extend(self.footprint.iter().filter(|q| q.distance_to(centre) as f64 <= obstacle_reach));
         let grid = point_grid(&obstacles, p.tree_cell_m);
         let seed = (hash01(i as i64, 0, 0, 71) * 1_000_000.0) as i64;
         let members = place(centre, g.r, g.n, cfg.f64("spectator_separation_m"), &road, &grid, p.tree_cell_m, p.tree_avoid_m, seed);
         if members.is_empty() {
             return None;
         }
-        let homes = edge_homes(&members, &cells, &road, cfg.f64("level_spectator_edge_gap_m"), cfg.f64("spectator_separation_m") * 1.5);
+        let homes = edge_homes(&members, &cells, &road, &|q| near_point(q, &grid, p.tree_cell_m, p.tree_avoid_m), cfg.f64("level_spectator_edge_gap_m"), cfg.f64("spectator_separation_m") * 1.5);
         p.road_probe_m = cfg.f64("level_spectator_road_probe_m");
         p.w_anchor = cfg.f64("level_spectator_walk_mps");
         p.seed = seed;

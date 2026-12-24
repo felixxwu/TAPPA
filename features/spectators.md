@@ -15,7 +15,7 @@ car hits them. The level authors where each group stands (see "Level spectator g
 scaling), `crates/game/tests/world_systems.rs` (`mod spectators`: spawn/despawn
 hysteresis, seeded placement off the road, edge homes, model assignment),
 `crates/physics/src/ragdoll.rs`, `crates/game/tests/stunts.rs` (spectator stunt pay),
-`crates/game/tests/run_level.rs` (a restarted stage has its crowd standing again),
+`crates/game/tests/run_level.rs` (a restarted stage has its crowd standing again, nobody's home is inside a building),
 `crates/models/src/spectators.rs` (`#[cfg(test)]`: the same seed gives the same person, root scaling, long hair),
 `crates/game/src/spectators.rs` (`#[cfg(test)]`: changing the weather swaps a live group between the dry and umbrella model sets, a knocked member keeps its facing, a car flying over knocks nobody).
 
@@ -114,7 +114,8 @@ drops any edited by hand.
   `spectator_separation_m` apart;
 - `edge_homes` sets each member's home: nearest-road members take spots
   `level_spectator_edge_gap_m` off the road edge, later ones step back toward their own
-  spot in `spectator_separation_m × 1.5` steps until clear of earlier homes, so they
+  spot in `spectator_separation_m × 1.5` steps until clear of earlier homes and of the same
+  obstacles `place` avoids (a road edge can run past a wall), so they
   shuffle to the verge on spawn and stay put;
 - level groups use `level_spectator_road_probe_m` as their road probe (so road avoidance
   doesn't hold them off the edge) and walk home at `level_spectator_walk_mps` (passed as
