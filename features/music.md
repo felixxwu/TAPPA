@@ -26,7 +26,7 @@ Six songs ship (`library.rs` `SONGS`), as Ogg Vorbis. `MENU` is the menu pool (`
 `skillz`), `RALLY` the driving pool (`skillz`, `deadlock`, `nightandday`, `threaded`,
 `whoyouare`). `Library::track_id` numbers each song's segments for the mixer;
 `authored_files` lists the files `Sound::load_music` fetches and decodes on worker threads at
-start-up (`play.rs`). All 24 stay decoded in memory, as 16-bit samples (`Track`): about 100 MiB at 48 kHz. A segment that hasn't finished decoding yet plays nothing. One that fails to
+start-up (`play/startup.rs`). All 24 stay decoded in memory, as 16-bit samples (`Track`): about 100 MiB at 48 kHz. A segment that hasn't finished decoding yet plays nothing. One that fails to
 download or decode is logged (`platform::warn`), and once the rest are decoded the next loaded segment of
 the same song plays in its place (`MusicLoad`, `same_song_ids`). A song with no loaded segment is silent.
 

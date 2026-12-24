@@ -108,7 +108,7 @@ proportion to the wheel or touchpad movement, so a slow two-finger swipe moves i
 On the drive screen the pause button (top right, `crates/game/src/hud/chrome.rs`
 `pause_button`, `Shell::pause_button_hit`) opens the pause menu on click or touch; the
 fullscreen button left of it is pointer-only, and keyboard / pad reach fullscreen through
-F11 (`play.rs`) and Settings → Display. While driving, left click is gas and right click
+F11 (`play/controls.rs`) and Settings → Display. While driving, left click is gas and right click
 brake (`Player::mouse_pedal`, `Shell::pedal_click`).
 
 ## Pages and the controller
