@@ -73,6 +73,8 @@ car tick; trees come from `physics` `Trees::standing_near`. Tuning: `stunt_*` in
   felling a tree spoils the near misses (`spoil_near`); being placed (reset, teleport, respawn, car
   swap: `suppress_impact_frames`) clears everything (`reset`). A wrecked car and free roam earn
   nothing.
+- The end of a stage ends whatever is under way (`Stunts::settle`, `Game::settle_stunts`), so a drift, jump or
+  top-speed run across the finish line counts in that stage's pay. Nothing scores after it until the next stage.
 - Pay goes straight into `profile.money` with a beep (`stunt_sfx_*`) and "Drift +£n" above the
   minimap (`hud/live.rs` → `chrome::paint_stunt`). `Stunts::earned` lets a run count the stunt
   money made on a stage (`systems.stunt_base`), and `Stunts::ended` feeds the Stats page.

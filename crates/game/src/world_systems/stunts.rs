@@ -127,6 +127,11 @@ impl Stunts {
         out
     }
 
+    pub fn settle(&mut self, c: &Config) -> Vec<Payout> {
+        let stopped = Reading { wheels_down: 4, ..Default::default() };
+        self.step(c.f64("stunt_grace_s"), &stopped, c)
+    }
+
     pub fn hit(&mut self) {
         (self.drift, self.reverse, self.fast) = Default::default();
         self.drift_m = 0.0;

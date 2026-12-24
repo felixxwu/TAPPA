@@ -126,6 +126,42 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
 }
 
 #[test]
+fn a_stunt_under_way_at_the_finish_line_is_in_that_stages_pay_and_nothing_scores_after_it() {
+    use game::world_systems::stunts::Reading;
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    game.run_key("go");
+    game.run_key("go");
+    while game.systems.run.as_ref().unwrap().phase == Phase::Countdown {
+        game.tick(&TickInput::default());
+    }
+    let money = game.profile.money;
+    let jump = |game: &mut Game| {
+        for wheels_down in [4, 0] {
+            game.systems.stunts.step(1.0, &Reading { wheels_down, ..Default::default() }, &game.config);
+        }
+    };
+    jump(&mut game);
+    let run = game.systems.run.as_mut().unwrap();
+    run.progress = run.stage.as_ref().unwrap().line.len() - 1;
+    game.tick(&TickInput::default());
+    let run = game.systems.run.as_ref().unwrap();
+    assert_eq!(run.phase, Phase::Cleared);
+    assert!(run.pay.stunts > 0, "the jump counts although it had not been paid yet");
+    assert_eq!((run.earned, game.profile.money - money), (run.pay.total(), run.pay.total()));
+    let money = game.profile.money;
+    jump(&mut game);
+    for _ in 0..120 {
+        game.tick(&TickInput::default());
+    }
+    assert_eq!(game.profile.money, money, "the stage is over");
+}
+
+#[test]
 fn holding_the_throttle_past_the_finish_line_leaves_the_stopped_car_where_it_is() {
     let Some(mut game) = load() else { return };
     let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();

@@ -1019,7 +1019,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `tick_snow`: Snow under the car bogs it down.
 - `after_car`: What `car.tick` leaves for the level: felled trees start falling, an engine giving up wrecks the car.
 - `tick_stunts`: The car was just placed somewhere, so nothing under way counts.
-- `tick_stunts`: Free roam pays nothing, stunts included.
+- `tick_stunts`: Free roam pays nothing, stunts included, and neither does driving on after a stage has ended.
+- `settle_stunts`: Pays what is under way as the stage ends and returns the money, so it is in the stage's pay and not only in the purse.
 - `tick_stunts`: ponytail: the car counts as a circle, so a tree off a corner reads a little far; use the hull if that shows.
 - `driverless`: True once the wreck page would be up (the delay after the engine gave up): the car then gets no driver input, and a stage counts as lost.
 - `new_car_unwrecked`: A car put in the old one's place starts its give-up and impact counts at zero.
@@ -1468,6 +1469,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `step`: Counts the time `on`; once it has been off for `grace` seconds, returns how long it lasted.
 - `step`: Travelling tail first but still sideways; dead straight is only reversing.
 - `step`: Pays only if the car gets its nose back in front without losing its speed, so a spin-out earns nothing.
+- `settle`: Ends and pays everything under way, as if the car had stopped for the grace time.
 - `hit`: A hit spoils the drift, the reverse entry, the speed run and the trees close by; a jump survives, as every landing is a hit.
 - `reset`: The car was put somewhere else: nothing under way counts.
 

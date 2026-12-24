@@ -452,6 +452,13 @@ impl Run {
         true
     }
 
+    pub fn add_stunts(&mut self, money: i64) {
+        self.pay.stunts += money;
+        if self.phase == Phase::Cleared {
+            self.earned += money;
+        }
+    }
+
     pub fn roll_draft(&mut self, pool: &[String]) -> Vec<String> {
         let mut pool = pool.to_vec();
         self.rng.shuffle(&mut pool);

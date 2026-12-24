@@ -152,6 +152,22 @@ fn being_moved_elsewhere_drops_everything_under_way() {
 }
 
 #[test]
+fn settling_ends_and_pays_everything_under_way_once() {
+    let mut s = Stunts::default();
+    let busy = Reading { slip: 0.5, speed: 60.0, ..beside(2.0) };
+    run(&mut s, &busy, 9);
+    run(&mut s, &Reading { knocked: 1, ..busy }, 1);
+    let mut paid: Vec<_> = s.settle(&cfg()).iter().map(|p| (p.label, p.money)).collect();
+    paid.sort();
+    assert_eq!(paid, [("Bowling", 30), ("Drift", 10), ("Near miss", 100), ("Speed", 20)]);
+    assert!(s.settle(&cfg()).is_empty());
+    run(&mut s, &Reading { wheels_down: 0, ..cruise() }, 10);
+    assert_eq!(s.settle(&cfg()), [Payout { label: "Jump", money: 100 }]);
+    run(&mut s, &drift(), 5);
+    assert!(s.settle(&cfg()).is_empty(), "too short to pay");
+}
+
+#[test]
 fn a_message_shows_until_its_time_is_up() {
     let mut s = Stunts::default();
     s.say("Jump".into(), 0.3);

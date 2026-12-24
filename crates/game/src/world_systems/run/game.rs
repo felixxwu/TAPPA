@@ -645,6 +645,9 @@ impl Game {
             self.audio.play_beep(self.config.f64("stunt_sfx_freq_hz"), self.config.f64("stunt_sfx_duration_s"), 0.0);
         }
         if changed && run.phase != was {
+            if was == Phase::Driving {
+                run.add_stunts(self.settle_stunts());
+            }
             if run.phase == Phase::Cleared {
                 self.end_wreck();
             }

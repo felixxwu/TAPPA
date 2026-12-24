@@ -405,7 +405,8 @@ impl Game {
             let speed = self.car.vehicle.linear_velocity.length() as f64;
             self.note_driving(speed, DT);
         }
-        if self.systems.wrecked || self.level.is_none() || self.systems.roam.is_some() {
+        let stage_over = self.systems.run.is_some() && !self.run_active();
+        if self.systems.wrecked || self.level.is_none() || self.systems.roam.is_some() || stage_over {
             self.systems.knocked = 0;
             return;
         }
@@ -418,6 +419,20 @@ impl Game {
         let near = self.trees.as_ref().map_or_else(Default::default, |t| t.standing_near(p.x, p.z, (reach + half) as f32).into_iter().map(|(id, d)| (id, (d as f64 - half).max(0.0))).collect());
         let reading = stunts::Reading { slip, speed: v.linear_velocity.length() as f64, wheels_down: v.wheels_in_contact(), near, knocked: std::mem::take(&mut self.systems.knocked) };
         let paid = self.systems.stunts.step(DT, &reading, &self.config);
+        self.pay_stunts(paid);
+    }
+
+    pub(crate) fn settle_stunts(&mut self) -> i64 {
+        if self.systems.wrecked {
+            return 0;
+        }
+        let before = self.systems.stunts.earned;
+        let paid = self.systems.stunts.settle(&self.config);
+        self.pay_stunts(paid);
+        self.systems.stunts.earned - before
+    }
+
+    fn pay_stunts(&mut self, paid: Vec<stunts::Payout>) {
         if !paid.is_empty() {
             let ended = std::mem::take(&mut self.systems.stunts.ended);
             self.stat(|s| s.stunts(&paid, &ended));
