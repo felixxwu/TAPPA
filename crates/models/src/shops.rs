@@ -151,17 +151,19 @@ fn roof(s: &mut Scene, g: &M4, kind: &str, w: f64, d: f64, h: f64, y: f64, c: &s
     }
 }
 
+const WIN_Y: f64 = 1.7;
+
 enum Slot {
     Roller(f64, f64),
     Door(&'static str),
-    Win(f64),
+    Win(f64, f64),
     Barn(f64, f64, String),
 }
 
 impl Slot {
     fn w(&self) -> f64 {
         match self {
-            Slot::Roller(w, _) | Slot::Win(w) | Slot::Barn(w, _, _) => *w,
+            Slot::Roller(w, _) | Slot::Win(w, _) | Slot::Barn(w, _, _) => *w,
             Slot::Door(_) => 1.0,
         }
     }
@@ -180,7 +182,7 @@ impl Slot {
                 layer(s, g, ww, 2.0, x, 1.0, z, 0.08, pal.trim);
                 layer(s, g, ww - 0.2, 1.9, x, 0.95, z, 0.14, c);
             }
-            Slot::Win(_) => win(s, g, x, 1.7, z, ww, 0.9, pal.trim),
+            Slot::Win(_, y) => win(s, g, x, *y, z, ww, 0.9, pal.trim),
             Slot::Barn(_, h, c) => {
                 layer(s, g, ww + 0.3, h + 0.15, x, h / 2.0 + 0.07, z, 0.08, "#2a1e14");
                 for sd in [-1.0, 1.0] {
@@ -291,7 +293,7 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             slots.push(Slot::Door("#5a3a22"));
             let mut i = (r.next() * 3.0).floor() as i32;
             while i > 0 {
-                slots.push(Slot::Win(1.3));
+                slots.push(Slot::Win(1.3, WIN_Y));
                 i -= 1;
             }
             shuf(r, &mut slots);
@@ -307,7 +309,7 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
                 if sd < 0.0 { ext_l += lw } else { ext_r += lw }
                 lean = " + lean-to";
             }
-            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.5 } else { wh - 0.5 }, pz: None, sw: (bw * 0.55).min(5.6), wall_c: pal.wall.into(), signs: &["fascia", "fascia", "pole", "painted"], desc: format!("{kind} roof, {}m roller doors{lean}", fixed1(rh2)), no_posts: false, body_x: None, bunting_at: None }
+            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.25 * sz } else { wh - 0.5 }, pz: None, sw: (bw * 0.55).min(5.6), wall_c: pal.wall.into(), signs: &["fascia", "fascia", "pole", "painted"], desc: format!("{kind} roof, {}m roller doors{lean}", fixed1(rh2)), no_posts: false, body_x: None, bunting_at: None }
         }
         "barn" => {
             let bw = (9.5 + r.next() * 3.0) * sz;
@@ -329,9 +331,9 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             }
             roof(s, g, kind, bw, bd, rh, wh, slate, stone, dir);
             let door_c = pick(r, &["#6a4a2c", "#3a4a5a", "#7a3a2a"]).to_string();
-            let mut slots = vec![Slot::Barn(3.4 * sz, wh - 0.8, door_c), Slot::Door("#5a3a22"), Slot::Win(0.9)];
+            let mut slots = vec![Slot::Barn(3.4 * sz, wh - 0.8, door_c), Slot::Door("#5a3a22"), Slot::Win(0.9, WIN_Y)];
             if r.next() < 0.6 {
-                slots.push(Slot::Win(0.9));
+                slots.push(Slot::Win(0.9, WIN_Y));
             }
             shuf(r, &mut slots);
             front(s, g, pal, bw, &slots, bd / 2.0, 0.0);
@@ -363,13 +365,13 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             }
             let mut slots = vec![Slot::Roller(3.4 * sz, 2.4 * sz), Slot::Door("#5a3a22")];
             if r.next() < 0.6 {
-                slots.push(Slot::Win(1.3));
+                slots.push(Slot::Win(1.3, WIN_Y.min(1.7 * sz)));
             }
             shuf(r, &mut slots);
             front(s, g, pal, bw * 0.75, &slots, bd / 2.0 + 0.06, 0.0);
             let fx = sign_of(r) * 1.5;
             flue(s, g, fx, h * 0.9, -bd / 4.0, "#444");
-            A { bw, bd, wh: h, ext_l: bw / 2.0, ext_r: bw / 2.0, fz: bd / 2.0, fy: h, py: (h - 0.7).min(2.4 * sz + 0.6), pz: Some(bd / 2.0 + 0.12), sw: 3.6 * sz, wall_c: end_c.into(), signs: &["painted", "painted", "pole"], desc: format!("curved corrugated vault, {} end wall", if end_c == "#8a4a3a" { "brick" } else { "plain" }), no_posts: false, body_x: None, bunting_at: Some([0.7 * bw / 2.0, 0.7 * h]) }
+            A { bw, bd, wh: h, ext_l: bw / 2.0, ext_r: bw / 2.0, fz: bd / 2.0, fy: h, py: (h - 0.7 * sz).min(2.4 * sz + 0.6), pz: Some(bd / 2.0 + 0.12), sw: 3.6 * sz, wall_c: end_c.into(), signs: &["painted", "painted", "pole"], desc: format!("curved corrugated vault, {} end wall", if end_c == "#8a4a3a" { "brick" } else { "plain" }), no_posts: false, body_x: None, bunting_at: Some([0.7 * bw / 2.0, 0.7 * h]) }
         }
         "showroom" => {
             let bw = (14.0f64).min(9.0 + n * 0.8 + r.next() * 2.0) * sz;
@@ -417,7 +419,7 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             bx(s, &cg, cw, ch, bd, 0.0, ch / 2.0, 0.0, cc);
             ribs(s, &cg, cw, ch, bd / 2.0 + 0.01, &shade(cc, 0.85), 1.2);
             roof(s, &cg, "mono", cw, bd, 0.25, ch, &shade(cc, 0.8), cc, 1.0);
-            let mut slots = vec![Slot::Door("#3a3a3a"), Slot::Win(1.8), Slot::Win(1.2)];
+            let mut slots = vec![Slot::Door("#3a3a3a"), Slot::Win(1.8, WIN_Y), Slot::Win(1.2, WIN_Y)];
             shuf(r, &mut slots);
             if let Some(door_x) = front(s, &cg, pal, cw, &slots, bd / 2.0, 0.0) {
                 bx(s, &cg, 1.4, 0.3, 0.9, door_x, 0.15, bd / 2.0 + 0.5, "#777");
@@ -452,12 +454,12 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             bx(s, g, bw, wh, bd, 0.0, wh / 2.0, 0.0, tc);
             ribs(s, g, bw, wh, bd / 2.0 + 0.01, &shade(tc, 0.75), 0.3);
             roof(s, g, kind, bw, bd, rh, wh, rc, tc, dir);
-            let mut slots = vec![Slot::Barn(3.0 * sz, wh - 0.8, shade(tc, 1.2)), Slot::Win(1.3)];
+            let mut slots = vec![Slot::Barn(3.0 * sz, wh - 0.8, shade(tc, 1.2)), Slot::Win(1.3, WIN_Y)];
             if r.next() < 0.5 {
                 slots.push(Slot::Door("#5a3a22"));
             }
             if r.next() < 0.5 {
-                slots.push(Slot::Win(1.3));
+                slots.push(Slot::Win(1.3, WIN_Y));
             }
             shuf(r, &mut slots);
             front(s, g, pal, bw, &slots, bd / 2.0, 0.0);
@@ -469,7 +471,7 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             }
             cy(s, g, 0.1, wh + 0.8, -sd * (bw / 2.0 + 0.1), (wh + 0.8) / 2.0, -bd / 4.0, "#444", 6);
             cy(s, g, 0.16, 0.1, -sd * (bw / 2.0 + 0.1), wh + 0.85, -bd / 4.0, "#333", 8);
-            A { bw, bd, wh, ext_l: bw / 2.0 + if sd < 0.0 { lw } else { 0.0 }, ext_r: bw / 2.0 + if sd > 0.0 { lw } else { 0.0 }, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.45 } else { wh - 0.4 }, pz: None, sw: (bw * 0.5).min(5.0), wall_c: tc.into(), signs: &["fascia", "painted", "painted", "pole"], desc: format!("{kind} roof, battened timber, open lean-to"), no_posts: false, body_x: None, bunting_at: None }
+            A { bw, bd, wh, ext_l: bw / 2.0 + if sd < 0.0 { lw } else { 0.0 }, ext_r: bw / 2.0 + if sd > 0.0 { lw } else { 0.0 }, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.45 * sz } else { wh - 0.4 }, pz: None, sw: (bw * 0.5).min(5.0), wall_c: tc.into(), signs: &["fascia", "painted", "painted", "pole"], desc: format!("{kind} roof, battened timber, open lean-to"), no_posts: false, body_x: None, bunting_at: None }
         }
     }
 }
@@ -842,6 +844,33 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_painted_sign_fits_on_its_wall_with_nothing_over_it() {
+        let mut bad = std::collections::BTreeMap::new();
+        for (id, _) in STYLES {
+            for size in [0.8, 1.0, 1.3, 1.6] {
+                for seed in 0..60 {
+                    let shop = build(seed, &Options { style: id.into(), size, bunting: false, ..Options::default() });
+                    if shop.info.sign_style != "painted" {
+                        continue;
+                    }
+                    let t = &shop.texts[0];
+                    let [x, y, z] = t.p.map(|v| v as f32);
+                    let (w, h) = (t.w as f32 / 2.0, t.h as f32 / 2.0);
+                    for (cx, cy) in [(-w, -h), (0.0, -h), (w, -h), (-w, h), (0.0, h), (w, h)] {
+                        let near: Vec<f32> = shop.mesh.pos.chunks(9).filter_map(|t| z_at(t, x + cx, y + cy)).map(|at| at - z).filter(|d| (-0.2..0.5).contains(d)).collect();
+                        let front = near.iter().copied().fold(f32::MIN, f32::max);
+                        if !(-0.2..0.06).contains(&front) {
+                            bad.entry(format!("{id} x{size}, {}", shop.info.desc)).or_insert((seed, cx, cy, front));
+                        }
+                    }
+                }
+            }
+        }
+        let list: Vec<String> = bad.iter().map(|(shop, at)| format!("{shop}: {at:.2?}")).collect();
+        assert!(list.is_empty(), "{}", list.join("\n"));
     }
 
     fn z_at(t: &[f32], x: f32, y: f32) -> Option<f32> {
