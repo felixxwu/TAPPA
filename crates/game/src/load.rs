@@ -144,6 +144,7 @@ impl Game {
 
     pub fn swap_car(&mut self, setup: &CarSetup) {
         let t = self.car.vehicle.transform;
+        let worn = self.car.damage.clone();
         self.world.remove(self.car.id);
         self.car = Car::spawn_from(&mut self.world, setup, [t.origin.x, t.origin.y, t.origin.z], physics::vehicle::quat_from_basis(&t.basis), self.config.i64("track_seed"));
         self.car.vehicle.sync(&mut self.world);
@@ -157,6 +158,11 @@ impl Game {
             self.show_weather(&weather);
         }
         crate::fitting::start(self);
+        if worn.hp > 0.0 {
+            let Car { damage, dcfg, .. } = &mut self.car;
+            damage.take_wear(&worn, dcfg);
+            damage.carry_hp(worn.hp);
+        }
         if let Some(c) = self.chase.as_mut() {
             c.retarget();
         }

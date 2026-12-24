@@ -99,7 +99,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_toe_from_slice`: Loads toe in `WHEEL_NAMES` order; a short slice leaves the remaining wheels straight.
 - `fit_body`: Tells the model the body box and where the hubs are; without it (unit tests) hits dent nothing.
 - `dent`: Pushes the body in where it was hit, then bends the wheels to match.
-- `take_wear`: Copies dents and damper wear from the car this one replaces, for a refit.
+- `take_wear`: Copies dents, damper wear and a broken radiator from the car this one replaces (`Game::swap_car`).
 - `load_dents`: Dents from a saved list; an empty or malformed one is an undamaged body.
 - `corners_hurt`: How far this hit pushed each wheel's corner in, 0 to 1; 1 for a car with no known body.
 - `wear_dampers`: Weakens each damper by a small random amount, scaled by the crash and by `corners_hurt`.

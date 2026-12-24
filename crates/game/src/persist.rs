@@ -263,6 +263,9 @@ impl Persist {
         let saved = p.get_setting(CAR).filter(|c| c["model_id"].as_str().is_some_and(|m| game.catalogue.cars.iter().any(|s| s.get("id").and_then(config::Value::as_str) == Some(m)))).cloned();
         if let Some(car) = saved {
             let id = car["model_id"].as_str().unwrap_or("").to_string();
+            if id != crate::fitting::car_id(game) {
+                game.respawn_mend();
+            }
             let _ = game.config.set("level_car_id", config::Value::Str(id));
             game.profile.owned = car;
             crate::fitting::start(game);

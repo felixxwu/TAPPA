@@ -237,6 +237,7 @@ impl Damage {
 
     pub fn take_wear(&mut self, from: &Damage, cfg: &DamageConfig) {
         self.damper_wear = from.damper_wear;
+        self.cooling_broken = from.cooling_broken;
         self.load_dents(&from.dents.to_flat(), cfg);
     }
 
@@ -690,7 +691,9 @@ mod tests {
         let cfg = DamageConfig::default();
         let (mut old, mut new) = (bodied(), bodied());
         old.register_deceleration(30.0, DT, Some(LEFT_WING), &cfg);
+        old.cooling_broken = true;
         new.take_wear(&old, &cfg);
+        assert!(new.cooling_broken);
         assert_eq!((&new.dents, new.mounts, new.wheel_toe, new.damper_wear), (&old.dents, old.mounts, old.wheel_toe, old.damper_wear));
     }
 

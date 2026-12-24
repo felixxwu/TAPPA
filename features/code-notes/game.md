@@ -467,7 +467,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `SAPLING_RADIUS_M`: How wide a tree too small for a hitbox is to the car, as a bush radius.
 - `hull_half`: Half the hull's size along axis `k` (0 across, 2 along the car).
 - `load`: `config` is the live tunables; `setup` is the car from `config::apply_car` with its geometry. The ground around `spawn` is built before this returns.
-- `swap_car`: Puts a different car model (`setup`, geometry included) in the driven car's place, where it stands, then fields it from the profile. Fielding a car with a swapped engine calls `swap_car` again, so the new body's pose is synced first; without that the second swap would read an unset pose and put the car at the map's centre.
+- `swap_car`: Puts a different car model (`setup`, geometry included) in the driven car's place, where it stands, then fields it from the profile. Fielding a car with a swapped engine calls `swap_car` again, so the new body's pose is synced first; without that the second swap would read an unset pose and put the car at the map's centre. Health and wear carry over: the profile switches to a car before its model has loaded, so the damage on the old body (a continued run's, say) already belongs to the new one. A car at 0 HP comes back whole.
 - `put_car`: Every move of the driven car to a new spot (reset, respawn, teleport, stage start) goes through here: it stops the car dead, so the chase camera drops its velocity history too.
 - `place_car_at`: The car upright on the ground at (`x`, `z`), turned `yaw` radians about the vertical.
 - `focus`: Where the world is built around: the camera, moving with whatever it follows (the car, or a player being watched).

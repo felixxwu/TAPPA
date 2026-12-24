@@ -1852,6 +1852,31 @@ fn a_saved_run_comes_back_with_the_same_dents_and_bent_wheels() {
 }
 
 #[test]
+fn a_continued_run_keeps_its_damage_when_its_car_model_loads_later() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    let struck = physics::dents::Hit { at: gdcompat::Vec3::new(-0.9, 0.0, -1.6), push: gdcompat::Vec3::new(1.0, 0.0, 0.0) };
+    let dcfg = g.car.dcfg.clone();
+    g.car.damage.dent(struck, dcfg.impact_max_loss, &dcfg);
+    g.car.damage.hp = g.car.damage.max_hp * 0.25;
+    g.car.damage.cooling_broken = true;
+    g.car.damage.damper_wear = [0.1, 0.2, 0.3, 0.4];
+    let hp = g.car.damage.hp;
+    for key in ["save_quit", "start", "continue"] {
+        g.run_key(key);
+    }
+    let d = &g.car.damage;
+    let before = (d.hp, d.cooling_broken, d.damper_wear, d.dents.to_flat());
+    assert_eq!((before.0, before.1), (hp, true));
+    let id = game::fitting::car_id(&g);
+    let index = g.catalogue.cars.iter().position(|c| c.get("id").and_then(config::Value::as_str) == Some(id.as_str())).unwrap();
+    let setup = g.catalogue.apply_car(&mut g.authored.clone(), &g.authored, index);
+    g.swap_car(&setup);
+    let d = &g.car.damage;
+    assert_eq!((d.hp, d.cooling_broken, d.damper_wear, d.dents.to_flat()), before, "the car's own body arriving is not a repair");
+}
+
+#[test]
 fn a_cars_tuning_is_kept_through_runs_free_roam_and_other_cars() {
     use game::fitting::{set_tuning, switch_to, tuning_default_of, tuning_of};
     use game::world_systems::run::game::roam::{CHANGE_CAR, LEAVE};

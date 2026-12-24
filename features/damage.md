@@ -97,7 +97,7 @@ both follow it.
 - **Other players' cars** show the same dents, bent wheels and dead lamps (`Msg::Dents`, see
   [multiplayer.md](multiplayer.md)). The pace ghost never dents, glass doesn't break and no parts fall off.
 - **How long:** dents and bent wheels stay until a repair, a respawn or a new run. They carry over between
-  stages, through a saved run (`SavedRun::dents`), an upgrade that rebuilds the car (`Damage::take_wear`) and
+  stages, through a saved run (`SavedRun::dents`), a car body swapped in when its model loads or an upgrade rebuilds it (`Game::swap_car`) and
   F9 states.
 - **Look check:** `viewer --game-shot=0 --car=<id> --wheel-scene=crash-corner` ([debug-tools.md](debug-tools.md)).
 
