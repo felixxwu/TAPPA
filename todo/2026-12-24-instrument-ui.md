@@ -36,6 +36,21 @@ instrument: pure black panels, thin lines, light tags, pixel type, a soft glow. 
    top and bottom bars.
 9. Card menus (main menu, pick a rally, pick an upgrade) keep today's layout and card size: the selected card in the middle of the
    screen, the others in a row to either side, sliding as the selection moves.
+10. The cleared screen keeps today's money count-up: a "Money" line, last in the Earned panel, counts up to the new total as
+   the coins burst (`pay_rows` and `paint_burst` in `results.rs`). The money in the top bar
+   counts up in step with it, so it doesn't give the total away early.
+11. Repair and Upgrade car, on the damage report, are two equal cards side by side in place of the bottom bar, not a lesser and a
+   main button. Each has an icon, its name, what you gain in green ("Health 20% -> 100%, radiator fixed" / "Pick 1 of 3 upgrades")
+   and what you give up in gold ("No upgrade this stage" / "Start stage 4 on 20% health"). Neither is solid green; the selected
+   one has the usual highlight. The radiator is only mentioned when it is broken. The panels above are 400 high to make room.
+   The popup that confirms Repair above 50% health (`repair_confirm`) stays.
+12. The stage finished screen (`Screen::Finish`) is a timing board at the bottom left, clear of the car: a panel tagged "Stage 3
+   finished" with a row each for the player and the opponent, fastest first and the player's highlighted, then the gap at title
+   size ("Ahead by" in green, "Behind by" in red). The panel slides in, then the opponent's row and the gap appear. There is
+   no bottom bar: Continue sits alone at the bottom right, over the world. A cut penalty adds a red line under the player's row
+   ("Includes a 2.50 s cut penalty"). A player stopped because someone else cleared the stage has "DNF" as their time, and the
+   red line says why. The mockup shows neither.
+13. The stage replay (`Screen::Replay`) has no bottom bar either, only Continue at the bottom right.
 
 ### Proposed in the mockups and accepted with them
 
@@ -43,7 +58,7 @@ instrument: pure black panels, thin lines, light tags, pixel type, a soft glow. 
 
 - **Top bar**, 80 high: title at the left (48 in, at 36), a short muted note beside it, money and fullscreen at the right.
 - **Bottom bar**, 88 high: Back, or the lesser action, always bottom left; the main action always bottom right.
-  No bar when a screen has no buttons.
+  No bar when a screen has no buttons, nor on the screens in decisions 11 to 13.
 - **Stage strip** (1 to 6) directly under the top bar on every screen between stages. Done stages have a
   dotted green fill with the number on a dark square, so the glow can't wash the number out.
 - **Card row:** today's `CAROUSEL`: the same card size and spacing, centred on the selected card and running off the
@@ -106,8 +121,9 @@ performance index, this run's upgrades right.
 - **Key bindings:** a row for each action with a keyboard cell and a controller cell; only the cell is highlighted.
 - **Touch layouts:** a tall row with the small phone picture, name and how-to. The camera options use the same tall row
   without a picture.
-- **Touch controls:** same places and sizes as today, black with brighter corners, dotted green while held.
-- **Stage finished:** gold tag at the top, Continue bottom right. **Photo mode:** plain Exit and Shoot buttons, where they
+- **Touch controls:** same places and sizes as today, black with brighter corners, dotted green while held. One change: the
+  nitrous button is as tall as the gas button and level with it.
+- **Stage finished:** decision 12. **Photo mode:** plain Exit and Shoot buttons, where they
   are now; the key list on desktop is unchanged.
 - **No picture needed, built from the same parts:** stats and the other settings pages (rows), engines and free roam cars
   (card row), account and cloud prompts (rows and popup), lobby waiting pages (rows), DNF on the cleared screen (red).
@@ -170,8 +186,7 @@ Each step leaves the game playable and has its tests written first.
 
 ## Open questions
 
-- Repair and Upgrade become ordinary buttons. Is that enough weight for a choice that matters?
-- The cleared screen's "Money" line is gone because the top bar shows it. Does the count-up still land there?
+None.
 
 ## Done when
 
