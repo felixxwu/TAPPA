@@ -673,6 +673,23 @@ fn an_opened_link_signs_in_with_the_code_it_carries() {
     assert!(!d.cloud.is_signed_in());
 }
 
+#[test]
+fn an_app_link_wrapping_the_sign_in_link_signs_in_opened_or_pasted() {
+    let wrapped = "https://tapparally.web.app/__/auth/links?link=https://tapparally.firebaseapp.com/__/auth/action?apiKey%3Dk%26mode%3DsignIn%26oobCode%3Dabc123%26continueUrl%3Dhttps://tappa.felixwu.me/sign-in%26lang%3Den";
+    let (server, mut d) = setup();
+    let sent = d.cloud.send_sign_in_link("a@b.co");
+    assert!(d.finish(sent).ok);
+    d.cloud.open_link(wrapped);
+    d.run(3.0);
+    assert!(d.cloud.is_signed_in());
+    d.cloud.sign_out();
+    let op = d.cloud.sign_in_with_link(wrapped, "a@b.co");
+    assert!(d.finish(op).ok);
+    let log = &server.borrow().log;
+    let codes: Vec<&Value> = log.iter().filter(|(_, u, _)| u.contains("signInWithEmailLink")).map(|(_, _, b)| &b.as_ref().unwrap()["oobCode"]).collect();
+    assert_eq!(codes, ["abc123", "abc123"]);
+}
+
 fn last_message(d: &Device) -> Option<String> {
     d.cloud.take_events().into_iter().rev().find_map(|e| if let Event::AccountMessage(m) = e { Some(m) } else { None })
 }

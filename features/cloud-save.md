@@ -56,7 +56,8 @@ device's other settings (`Profile::adopt_profile`).
      spent code; `Persist::start` hands it to `Cloud::open_link`.
    - **Store builds on iOS and Android** ask Firebase for an app link instead (`iOSBundleId` /
      `androidPackageName` and `linkDomain`); on Android `platform::storage::take_launch_link` reads the
-     opening link.
+     opening link. Firebase Hosting wraps the sign-in link in that one's `link` parameter
+     (`/__/auth/links?link=...`), which `auth::code_in_link` unwraps.
    - **Other native builds:** the link opens `docs/sign-in.html`, served at `SIGN_IN_LANDING_URL`
      (`/sign-in`), which shows the code with a copy button; the player pastes it on the Account page.
      `auth::code_from` also accepts a whole pasted link.

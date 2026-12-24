@@ -150,8 +150,8 @@ impl Cloud {
     }
 
     pub fn open_link(&mut self, url: &str) {
-        if url.contains("oobCode=") {
-            let (core, code) = (self.core.clone(), auth::code_from(url));
+        if let Some(code) = auth::code_in_link(url) {
+            let core = self.core.clone();
             drop(self.tasks.spawn(async move { core.finish_link_from_page(code).await }));
         }
     }

@@ -39,12 +39,18 @@ pub fn looks_like_email(a: &str) -> bool {
     a.find('@').is_some_and(|at| at > 0 && a[at..].find('.').is_some_and(|d| d > 1) && !a.ends_with('.') && !a.contains(char::is_whitespace))
 }
 
+fn query_param(url: &str, name: &str) -> Option<String> {
+    let query = url.split_once('?').map_or(url, |(_, q)| q);
+    query.split(['&', '#']).find_map(|part| part.strip_prefix(name)?.strip_prefix('=')).map(uri_decode)
+}
+
+pub fn code_in_link(url: &str) -> Option<String> {
+    query_param(url, "oobCode").or_else(|| query_param(&query_param(url, "link")?, "oobCode"))
+}
+
 pub fn code_from(text: &str) -> String {
     let text = text.trim();
-    match text.find("oobCode=") {
-        None => text.to_string(),
-        Some(at) => uri_decode(text[at + 8..].split('&').next().unwrap_or("").split('#').next().unwrap_or("")),
-    }
+    code_in_link(text).unwrap_or_else(|| text.to_string())
 }
 
 impl Auth {

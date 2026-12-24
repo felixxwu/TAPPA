@@ -94,7 +94,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `GUEST_AUTH_KEY`: Where the multiplayer guest session is kept, apart from the cloud-save account so a guest never syncs a save.
 - `sign_outs`: Counts sign-outs so the manager can reset sync after one, whoever caused it.
-- `code_from`: The code from a pasted link (its `oobCode=` value) or a bare code.
+- `code_in_link`: A link's `oobCode`. Links that open the app come from Firebase Hosting as `/__/auth/links?link=<the sign-in link, percent-encoded>`, so the code is looked for inside `link` too.
+- `code_from`: The code from a pasted link or a bare code.
 - `guest`: A separate session for multiplayer guests, stored under its own key.
 - `token_fresh`: True when the id token can be sent as is, without a refresh first.
 - `sign_in_anonymously`: A guest account with a real uid and no email, for players who never signed in.
