@@ -2,6 +2,7 @@
 
 use super::super::lobby::Pose;
 use crate::camera::{LookInput, Target, View};
+use crate::spectators::CarPose;
 use crate::Game;
 use gdcompat::{Transform3D, Vec3};
 
@@ -61,6 +62,11 @@ impl Game {
     pub fn spectate_ground(&self) -> Option<([f32; 2], [f32; 2])> {
         let t = self.spectate_target()?.transform;
         Some(([t.origin.x, t.origin.z], [-t.basis.column(2).x, -t.basis.column(2).z]))
+    }
+
+    pub(crate) fn spectate_crowd_pose(&self) -> Option<CarPose> {
+        let t = self.spectate_target()?;
+        Some(CarPose::at(self.car.id, &t.transform, t.velocity, t.half_length, self.half_width))
     }
 
     pub(crate) fn lobby_now(&self) -> f64 {

@@ -2,7 +2,7 @@
 use crate::crowd::{self, cell_key, point_grid, CarSpine, Group, Params, PointGrid, RoadCells, V2};
 use config::Config;
 use gdcompat::streams::hash01;
-use gdcompat::{smoothstep, Rng, Vec3};
+use gdcompat::{smoothstep, Rng, Transform3D, Vec3};
 use level::Bake;
 use physics::car::{Car, STORM_WEATHER};
 use physics::ragdoll::{RagdollPose, RagdollSpec, Ragdolls};
@@ -67,8 +67,12 @@ pub struct CarPose {
 
 impl CarPose {
     pub fn of(car: &Car, half_length: f32, half_width: f32) -> CarPose {
-        let f = car.vehicle.transform.basis.column(2);
-        CarPose { id: car.id, origin: car.vehicle.transform.origin, forward: Vec3::new(-f.x, -f.y, -f.z), velocity: car.vehicle.linear_velocity, spine_half_m: (half_length - half_width).max(0.0) }
+        CarPose::at(car.id, &car.vehicle.transform, car.vehicle.linear_velocity, half_length, half_width)
+    }
+
+    pub fn at(id: u32, transform: &Transform3D, velocity: Vec3, half_length: f32, half_width: f32) -> CarPose {
+        let f = transform.basis.column(2);
+        CarPose { id, origin: transform.origin, forward: Vec3::new(-f.x, -f.y, -f.z), velocity, spine_half_m: (half_length - half_width).max(0.0) }
     }
 
     fn xz(&self) -> V2 {

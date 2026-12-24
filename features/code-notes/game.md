@@ -883,7 +883,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `step_snow`: Snow under the car (`tick_snow`), only on a level.
 - `course_afresh`: Felled trees and everyone near the car stand in their place again, for a stage starting or starting over.
 - `crowds_afresh`: Everyone near the car stands in their place again, at once.
-- `step_spectators`: The roadside crowds: refresh by distance, steer, knock and ragdoll. Runs before the car, so it sees last tick's pose.
+- `step_spectators`: The roadside crowds: refresh by distance, steer, knock and ragdoll, round the watched player's car while spectating (its knocks neither pay nor slow this player's car). Runs before the car, so it sees last tick's pose.
 - `step_car`: The car's own tick (`Car::tick`): input, bushes, the physics step, then `after_car`.
 - `step_car`: On the line the handbrake is held, which declutches, so the throttle only revs the engine. Past the finish line, and behind any menu, the driver stands on the brakes and the handbrake (just the handbrake once stopped, so the brake pedal doesn't select reverse).
 - `step_car`: Past the finish line or behind a menu nothing the car meets damages it.
@@ -1215,6 +1215,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `lobby_wait_hud`: For a player still driving once someone else has finished: how long is left before the stage ends for everyone.
 - `pace_at`: The ghost line's pace at a point: the nearest leg the car is heading along, so a hairpin reads the leg being driven (any leg when none faces that way).
 - `spectate_ground`: The watched player's car on the ground: where it is and the way it faces, for the minimap.
+- `spectate_crowd_pose`: The watched player's car as the crowds see it. It keeps this player's car id, the body the ragdolls must not touch; the watched car has none.
 - `lobby_now`: The lobby's clock in seconds; it only has to agree with itself. ponytail: game ticks, so it stops while paused; swap for a host clock if the wait must run behind a menu.
 - `spectate_pose`: Where the watched player is now, smoothed between their messages the same way their ghost car is drawn.
 - `spectate_target`: Measured across a tenth of a second of the smoothed path, so the camera reads no jolt where one message hands over to the next.

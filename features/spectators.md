@@ -15,7 +15,7 @@ car hits them. The level authors where each group stands (see "Level spectator g
 scaling), `crates/game/tests/world_systems.rs` (`mod spectators`: spawn/despawn
 hysteresis, seeded placement off the road, edge homes, model assignment),
 `crates/physics/src/ragdoll.rs`, `crates/game/tests/stunts.rs` (spectator stunt pay),
-`crates/game/tests/run_level.rs` (a restarted stage has its crowd standing again, nobody's home is inside a building),
+`crates/game/tests/run_level.rs` (a restarted stage has its crowd standing again, nobody's home is inside a building, the crowds follow a watched player's car),
 `crates/models/src/spectators.rs` (`#[cfg(test)]`: the same seed gives the same person, root scaling, long hair),
 `crates/game/src/spectators.rs` (`#[cfg(test)]`: changing the weather swaps a live group between the dry and umbrella model sets, a knocked member keeps its facing, a car flying over knocks nobody).
 
@@ -91,7 +91,9 @@ step** (before the decimation), so fast cars still topple the crowd on contact.
 `spectators::defs_from_json` reads the level's top-level `spectators: [{x, z, r, n}]`
 (centre m, radius m, count) into `GroupDef`s. Every `CHECK_S` (0.5 s of ticks)
 `Spectators::refresh` brings a group alive within `level_spectator_spawn_m` of its centre
-and drops it past `level_spectator_despawn_m` (`wants_alive`, with hysteresis). The seed
+and drops it past `level_spectator_despawn_m` (`wants_alive`, with hysteresis). While another player in a lobby is
+watched, all of this follows that player's car (`Game::spectate_crowd_pose`): crowds stand along their road, flee and
+are knocked over by it. Each machine works this out for itself, so two people may see different spectators fall. The seed
 comes from the group index, so a respawn looks identical. A group whose placement finds no
 spot is kept as an empty entry until the car leaves, so it isn't retried every check.
 `spectators` is in the bake's ignored keys (`crates/bake/src/key.rs` `KEY_IGNORES`), so

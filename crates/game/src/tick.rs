@@ -130,10 +130,14 @@ impl Game {
     }
 
     fn step_spectators(&mut self) {
+        let watched = if self.replaying() { None } else { self.spectate_crowd_pose() };
+        let pose = watched.unwrap_or_else(|| crate::spectators::CarPose::of(&self.car, self.half_length, self.half_width));
         let (Some(s), Some(streamer)) = (self.spectators.as_mut(), self.streamer.as_ref()) else { return };
         s.set_weather(&self.systems.shown);
-        let pose = crate::spectators::CarPose::of(&self.car, self.half_length, self.half_width);
         let knocks = s.tick(TICK_DT, &pose, &self.config, &streamer.terrain.bake, &mut self.world);
+        if watched.is_some() {
+            return;
+        }
         self.systems.knocked += knocks;
         let strength = self.config.f64("spectator_drag_strength");
         for _ in 0..knocks {

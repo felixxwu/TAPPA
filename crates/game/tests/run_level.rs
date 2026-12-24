@@ -807,3 +807,39 @@ fn nobody_beside_the_road_has_their_place_inside_a_building() {
         assert!(inside.is_empty(), "group {i}: {inside:?}");
     }
 }
+
+#[test]
+fn the_crowds_beside_a_watched_player_react_to_that_players_car() {
+    use game::world_systems::run::lobby::{Lobby, Pose};
+    let Some(mut game) = load() else { return };
+    game.tick(&TickInput::default());
+    let away = |g: &Game, d: &game::spectators::GroupDef| {
+        let own = g.car.vehicle.transform.origin;
+        (d.x - own.x as f64).hypot(d.z - own.z as f64)
+    };
+    let far_off = 2.0 * game.config.f64("level_spectator_despawn_m");
+    let crowd = game.spectators.as_ref().unwrap().defs.iter().position(|d| away(&game, d) > far_off).expect("a crowd far from the player's own car");
+    let def = game.spectators.as_ref().unwrap().defs[crowd];
+    let watched_at = |g: &mut Game, x: f32, z: f32| {
+        let y = g.ground_height(x as f64, z as f64) as f32 + 0.5;
+        g.systems.remote.insert("b".into(), Default::default());
+        g.systems.remote.get_mut("b").unwrap().push(Pose { id: "b".into(), t: 5.0, pos: [x, y, z], rot: [0.0, 0.0, 0.0, 1.0], ..Default::default() }, 5.0);
+    };
+    game.systems.lobby = Some(Lobby::host("ABCD", "me"));
+    game.systems.net_now = 5.0;
+    watched_at(&mut game, def.x as f32, def.z as f32 + 40.0);
+    game.systems.spectate = Some("b".into());
+    for _ in 0..60 {
+        game.tick(&TickInput::default());
+    }
+    let someone = game.spectators.as_ref().unwrap().group(crowd).expect("the crowd beside the watched car is there").group.pos[0];
+    watched_at(&mut game, someone.x, someone.y);
+    game.tick(&TickInput::default());
+    let crowds = game.spectators.as_ref().unwrap();
+    assert!(!crowds.fallen(&game.world).is_empty(), "the watched car knocks people over");
+    game.systems.spectate = None;
+    for _ in 0..60 {
+        game.tick(&TickInput::default());
+    }
+    assert!(game.spectators.as_ref().unwrap().group(crowd).is_none(), "back at the player's own car");
+}
