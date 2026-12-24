@@ -366,7 +366,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `show_line`: Builds the start line standing at `pose` into its mesh, its coarser levels after the full one.
 - `line_slot`: Room for any start line on any ground: no slope adds vertices to a flat one, and each coarser level is a part of it.
 - `line_slot`: Two corners give the slot a bounding sphere that holds any line.
-- `plot_building`: A level plot growing its `crop` as a building mesh: soil and plants following the ground, with its coarser levels.
+- `plot_building`: A level plot growing its `crop` as a building mesh: soil and plants following the ground, with its coarser levels, and where it stands.
 - `placed_buildings`: The mesh and place of every baked building that stands in the world, then of every crop plot.
 - `TERRAIN_SLOTS`: How many chunks of each ground level (near to horizon) fit on the GPU at once.
 - `ground_n`: Vertices along one side of a ground chunk of `level`.

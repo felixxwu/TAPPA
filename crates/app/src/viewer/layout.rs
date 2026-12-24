@@ -143,7 +143,7 @@ fn building_rows(head: &Value, bake: &LevelBake) -> Option<[[f32; 4]; 3]> {
     let h = |x: f32, z: f32| ground(bake, x, z);
     match head["kind"].as_str().unwrap_or("") {
         "shop" => Some(yaw_rows(f("yaw"), [f("x"), h(f("x"), f("z")), f("z")])),
-        "farm" | "plot" => Some(yaw_rows(0.0, [f("x"), h(f("x"), f("z")), f("z")])),
+        "farm" => Some(yaw_rows(0.0, [f("x"), h(f("x"), f("z")), f("z")])),
         "spectator" => None,
         _ => {
             let (rot, half_l, half_w) = (f("rot"), f("L") / 2.0, f("W") / 2.0);
@@ -185,20 +185,22 @@ fn line_slot() -> MeshSource {
     MeshSource { vertices, lods: vec![(0..n as u32).collect()], pipe: Pipe::Prop, coarse }
 }
 
-fn plot_building(plot: &Value, seed: u32, bake: &LevelBake) -> Option<Building> {
+fn plot_building(plot: &Value, seed: u32, bake: &LevelBake) -> Option<(MeshSource, [[f32; 4]; 3])> {
     let crop = plot["crop"].as_str().unwrap_or(models::crops::CROPS[0]);
     let pts: Vec<(f64, f64)> = plot["pts"].as_array()?.iter().filter_map(|q| Some((q["x"].as_f64()?, q["z"].as_f64()?))).collect();
     let n = pts.len() as f64;
     let (cx, cz) = (pts.iter().map(|q| q.0).sum::<f64>() / n, pts.iter().map(|q| q.1).sum::<f64>() / n);
     let height = |x: f64, z: f64| ground(bake, x as f32, z as f32) as f64;
     let mid = height(cx, cz);
-    let (m, lods) = models::crops::build_with_lods(crop, seed, &pts, plot["rows"].as_f64().unwrap_or(0.0), &|x, z| height(cx + x, cz + z) - mid)?;
-    Some(Building { head: json!({ "kind": "plot", "x": cx, "z": cz, "lods": lods }), p: m.pos, n: m.nrm, uv: m.uv, c: m.col })
+    let local = |x: f64, z: f64| height(cx + x, cz + z) - mid;
+    let (m, lods) = models::crops::build_with_lods(crop, seed, &pts, plot["rows"].as_f64().unwrap_or(0.0), &local)?;
+    let b = Building { head: json!({ "lods": lods }), p: m.pos, n: m.nrm, uv: m.uv, c: m.col };
+    Some((building_mesh_on(&b, &|x, z| local(x as f64, z as f64) as f32), translation([cx as f32, mid as f32, cz as f32])))
 }
 
 fn placed_buildings(buildings: &[Building], plots: &Value, bake: &LevelBake) -> Result<Vec<(MeshSource, [[f32; 4]; 3])>, String> {
     let plots = plots.as_array().into_iter().flatten().enumerate().map(|(i, p)| plot_building(p, i as u32 + 1, bake).ok_or("bad crop plot")).collect::<Result<Vec<_>, _>>()?;
-    Ok(buildings.iter().chain(&plots).filter_map(|b| building_rows(&b.head, bake).map(|rows| (building_mesh(b), rows))).collect())
+    Ok(buildings.iter().filter_map(|b| building_rows(&b.head, bake).map(|rows| (building_mesh(b), rows))).chain(plots).collect())
 }
 
 fn ground_n(level: usize) -> usize {
@@ -287,6 +289,16 @@ mod tests {
         assert!(!grown.coarse.is_empty() && grown.coarse.iter().all(|(_, ids)| !ids.is_empty()));
         assert_eq!([at[0][3], at[2][3]], [20.0, 15.0]);
         assert!(placed_buildings(&[], &json!([plot("Turnips")]), &bake).is_err());
+    }
+
+    #[test]
+    fn a_crop_plot_on_a_slope_is_no_darker_downhill() {
+        let bake = LevelBake { size: 100.0, step: 100.0, n: 2, heights: [0u16, 1000, 0, 1000].iter().flat_map(|h| h.to_le_bytes()).collect(), ..Default::default() };
+        let plot = json!([{ "crop": "Empty", "rows": 0, "pts": [{ "x": 10, "z": 5 }, { "x": 30, "z": 5 }, { "x": 30, "z": 25 }, { "x": 10, "z": 25 }] }]);
+        let (mesh, _) = &placed_buildings(&[], &plot, &bake).unwrap()[0];
+        let reds = || mesh.vertices.iter().map(|v| v.color[0]);
+        let (dark, bright) = (reds().fold(f32::MAX, f32::min), reds().fold(f32::MIN, f32::max));
+        assert!(bright - dark < 0.01 * bright, "bare soil on an even slope is one shade: {dark} to {bright}");
     }
 
     #[test]

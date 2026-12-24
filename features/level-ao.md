@@ -16,4 +16,4 @@ Cheap fake AO for the level: the world is lit by a flat sky colour plus lamps, s
 ## Layer 2: objects
 
 - Trees (`tree.wgsl`) and bushes (`cover.wgsl`) darken toward their base by model height; the amount and height are rows 4 and 2 of `params::table` (`level_ao_tree_base*`, `level_ao_bush_base*`). Log piles do the same in `props.wgsl` (`level_ao_log_base*`, passed as the log surface's `mode`).
-- Buildings, shops and start lines get the darkening in their vertex colours when their mesh is built (`viewer::layout::building_mesh_on`, `level_ao_building_base` over `level_ao_building_base_height_m` above the ground), so it costs nothing at draw time. Spectators get the same once at load (`spectator_meshes` in `viewer/load.rs`); they move, so they cast no ground AO.
+- Buildings, shops, start lines and crop plots get the darkening in their vertex colours when their mesh is built (`viewer::layout::building_mesh_on`, `level_ao_building_base` over `level_ao_building_base_height_m` above the ground), so it costs nothing at draw time. Spectators get the same once at load (`spectator_meshes` in `viewer/load.rs`); they move, so they cast no ground AO.
