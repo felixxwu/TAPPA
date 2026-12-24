@@ -78,6 +78,7 @@ pub fn first_player_holds_wheel(first: Option<Device>, wheel: &Wheel) -> bool {
 }
 
 pub type CarLoad = Option<(String, Receiver<Result<(CarSource, Option<config::CarSetup>), String>>)>;
+pub type SeatLoad = Option<(Device, Receiver<Result<SeatParts, String>>)>;
 pub type SourceLoad = Option<(String, Receiver<Result<CarSource, String>>)>;
 
 pub fn pane_rects(count: usize, window: (u32, u32)) -> Vec<[u32; 4]> {

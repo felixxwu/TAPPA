@@ -345,6 +345,25 @@ mod local_slot_tests {
         assert_eq!(slot_label(&seats::Device::Keyboard), "Keyboard");
         assert_eq!(slot_label(&seats::Device::Pad(1)), "Controller 2");
     }
+
+    #[test]
+    fn a_player_still_loading_takes_the_next_slot() {
+        use seats::Device::{Keyboard, Pad};
+        assert_eq!(slot_labels(Some(Keyboard), [Pad(0)].into_iter(), Some(Pad(1))), ["Keyboard", "Controller 1", "Controller 2 · joining"]);
+        assert_eq!(slot_labels(Some(Keyboard), [].into_iter(), None), ["Keyboard"]);
+    }
+
+    #[test]
+    fn removing_the_last_player_calls_off_one_still_loading_before_anyone_seated() {
+        let mut game = test_game();
+        let (_loader, rx) = std::sync::mpsc::channel();
+        let (mut joining, mut seated, mut first) = (Some((seats::Device::Pad(0), rx)), Vec::new(), Some(seats::Device::Keyboard));
+        remove_last_player(&mut game, &mut joining, &mut seated, &mut first);
+        assert!(joining.is_none(), "the loading player is dropped");
+        assert_eq!(first, Some(seats::Device::Keyboard), "the first player keeps their slot");
+        remove_last_player(&mut game, &mut joining, &mut seated, &mut first);
+        assert_eq!(first, None);
+    }
 }
 
 #[cfg(test)]
@@ -468,7 +487,7 @@ struct Player {
     seats: Vec<Seat>,
     was_split: bool,
     primary_dev: Option<seats::Device>,
-    seat_rx: Option<(seats::Device, Receiver<Result<seats::SeatParts, String>>)>,
+    seat_rx: seats::SeatLoad,
     seat_files: Option<platform::SharedLoads>,
     preview_failed: Vec<String>,
     gfx: Option<Gfx>,
@@ -640,6 +659,23 @@ fn slot_label(device: &seats::Device) -> String {
     device.label()
 }
 
+fn slot_labels(first: Option<seats::Device>, seated: impl Iterator<Item = seats::Device>, joining: Option<seats::Device>) -> Vec<String> {
+    let settled = first.into_iter().chain(seated).map(|d| slot_label(&d));
+    settled.chain(joining.map(|d| format!("{} · joining", slot_label(&d)))).collect()
+}
+
+fn remove_last_player(game: &mut Game, joining: &mut seats::SeatLoad, seated: &mut Vec<Seat>, first: &mut Option<seats::Device>) -> bool {
+    if joining.take().is_some() {
+        return false;
+    }
+    let Some(seat) = seated.pop() else {
+        *first = None;
+        return false;
+    };
+    game.lobby_left(&seat.id);
+    true
+}
+
 fn update_local_slots(game: &mut Game, slots: Vec<String>) -> bool {
     if game.systems.local_slots == slots {
         return false;
@@ -773,12 +809,7 @@ impl Player {
             }
         }
         if std::mem::take(&mut play.game.systems.local_remove) {
-            if let Some(s) = self.seats.pop() {
-                play.game.lobby_left(&s.id);
-                changed = true;
-            } else {
-                self.primary_dev = None;
-            }
+            changed |= remove_last_player(&mut play.game, &mut self.seat_rx, &mut self.seats, &mut self.primary_dev);
         }
         let ready = self.seat_rx.as_ref().and_then(|(d, rx)| rx.try_recv().ok().map(|r| (*d, r)));
         if let Some((device, parts)) = ready {
@@ -802,7 +833,7 @@ impl Player {
                 Err(e) => platform::warn(&format!("local player: {e}")),
             }
         }
-        let slots = self.primary_dev.iter().map(slot_label).chain(self.seats.iter().map(|s| slot_label(&s.device))).collect();
+        let slots = slot_labels(self.primary_dev, self.seats.iter().map(|s| s.device), self.seat_rx.as_ref().map(|(d, _)| *d));
         if update_local_slots(&mut play.game, slots) {
             changed = true;
         }
