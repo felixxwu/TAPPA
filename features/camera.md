@@ -9,7 +9,8 @@
 (`the_chase_camera_steps_each_tick_and_the_view_follows_it`,
 `putting_a_moving_car_somewhere_else_does_not_jolt_the_chase_camera`,
 `the_chase_camera_is_at_its_usual_height_at_once_when_the_car_is_put_lower_down`,
-`the_chase_camera_is_behind_the_car_at_once_after_a_slide_ends_in_a_reset`); `crates/game/tests/spectate.rs`
+`the_chase_camera_is_behind_the_car_at_once_after_a_slide_ends_in_a_reset`,
+`the_look_stick_swings_the_chase_camera_only_while_no_menu_is_up`); `crates/game/tests/spectate.rs`
 (`the_camera_is_behind_the_next_watched_car_at_once`,
 `the_camera_keeps_its_distance_from_the_tail_of_a_longer_or_shorter_watched_car`,
 `the_camera_button_leaves_the_saved_camera_alone_while_watching_another_player`); `crates/game/tests/shell.rs` (`photo_*`,
@@ -139,9 +140,11 @@ second). Sensitivities: `chase_look_mouse_sensitivity`, `chase_look_touch_sensit
 
 The swivel is added to the follow direction (yaw only), so the camera keeps following the car's travel
 from that side. With no look input for `chase_look_hold_s`, no finger on a look drag and the car moving,
-it eases back to 0 at `chase_look_return_rate`. While another mode is active, or a menu is up, look input
-is ignored and the swivel is held at 0. Spectating always shows the chase camera, so looking round works there
-whatever mode is saved (`Game::chase_current`; `mouse_and_touch_look_round_the_watched_car_whatever_camera_is_saved`
+it eases back to 0 at `chase_look_return_rate`. While another mode is active, look input
+is ignored and the swivel is held at 0. While a menu or photo mode is up, mouse, touch and stick
+(`Game::free_look_stick`) are ignored, even in a lobby,
+where the world keeps moving. Spectating always shows the chase camera, so looking round works there
+whatever mode is saved (`Game::chase_current`; `mouse_touch_and_stick_look_round_the_watched_car_whatever_camera_is_saved`
 in `crates/game/tests/spectate.rs`). `ChaseCamera::paused` drops a look drag whose release would
 never arrive.
 

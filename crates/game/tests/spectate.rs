@@ -146,7 +146,7 @@ fn friend(id: &str, t: f64, x: f32) -> Pose {
 }
 
 #[test]
-fn mouse_and_touch_look_round_the_watched_car_whatever_camera_is_saved() {
+fn mouse_touch_and_stick_look_round_the_watched_car_whatever_camera_is_saved() {
     use game::camera::{manager::Mode, CameraManager, ChaseCamera, ChaseParams};
     for mode in [Mode::Chase, Mode::Bonnet, Mode::Cockpit] {
         let Some(mut g) = game() else { return };
@@ -171,6 +171,14 @@ fn mouse_and_touch_look_round_the_watched_car_whatever_camera_is_saved() {
         g.look_touch_released(7);
         g.look_touch_drag(7, 50.0);
         assert_eq!(yaw(&g), dragged, "{mode:?}: a lifted finger no longer looks");
+
+        g.look_stick = 1.0;
+        g.menu_up = true;
+        g.spectate_tick();
+        assert_eq!(yaw(&g), dragged, "{mode:?}: the stick is the menu's while one is up");
+        g.menu_up = false;
+        g.spectate_tick();
+        assert_ne!(yaw(&g), dragged, "{mode:?}: stick");
     }
 }
 

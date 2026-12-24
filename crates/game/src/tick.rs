@@ -166,6 +166,7 @@ impl Game {
     }
 
     pub(crate) fn step_chase_camera(&mut self) {
+        let stick = self.free_look_stick();
         let (Some(chase), Some(cameras)) = (self.chase.as_mut(), self.cameras.as_ref()) else { return };
         let car = &self.car;
         let target = Target {
@@ -176,7 +177,15 @@ impl Game {
             wheelspin_excess: Some(car.drivetrain.drive_wheelspin_excess()),
         };
         chase.follow(None);
-        chase.tick(&target, LookInput { stick: self.look_stick as f64, current: cameras.mode() == Mode::Chase }, TICK_DT);
+        chase.tick(&target, LookInput { stick, current: cameras.mode() == Mode::Chase }, TICK_DT);
+    }
+
+    pub(crate) fn free_look_stick(&self) -> f64 {
+        if self.menu_up {
+            0.0
+        } else {
+            self.look_stick as f64
+        }
     }
 
     pub fn look_mouse(&mut self, dx: f64, may_look: bool) {

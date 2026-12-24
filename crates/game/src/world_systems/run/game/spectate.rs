@@ -27,7 +27,7 @@ impl Game {
     pub fn spectate_tick(&mut self) -> bool {
         self.spectate_follow_on();
         let Some(target) = self.spectate_target() else { return false };
-        let look = LookInput { stick: self.look_stick as f64, current: true };
+        let look = LookInput { stick: self.free_look_stick(), current: true };
         let Some(chase) = self.chase.as_mut() else { return false };
         chase.follow(self.systems.spectate.as_deref());
         let shake = std::mem::replace(&mut chase.params.shake_max, 0.0);
