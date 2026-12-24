@@ -62,6 +62,8 @@ added in that order, each only if it is clear of those before it.
 HP an impact took since the previous frame bumps `Hud::impact_flash` (sized to the loss, capped at
 `IMPACT_FLASH_MAX`), drawn as a red full-screen overlay that fades out each frame. HP that is lower for
 another reason, such as changing to a weaker car, doesn't flash (`Damage::impact_loss_total` has to rise too).
+The HUD is laid out inside the phone's safe area, so the flash and the full-screen map's backdrop are drawn
+with `chrome::past_edges`, which also covers the strips beside a notch or home bar.
 
 ## Top of the screen and the minimap
 

@@ -997,6 +997,21 @@ mod tests {
     }
 
     #[test]
+    fn the_impact_flash_reaches_every_window_edge_past_a_notch() {
+        let Some((gpu, mut shell)) = shell() else { return };
+        let mut game = game();
+        game.menu_up = false;
+        shell.loading = None;
+        shell.set_window((1280, 720));
+        let safe = [60, 10, 1180, 690];
+        shell.set_safe_areas(platform::window::SafeAreas { hud: safe, menu: safe });
+        shell.hud.impact_flash = 0.5;
+        shell.prepare(&gpu, Some(&game), (1280, 720), 0.0, 0.0);
+        let r = shell.list.quads[0].rect;
+        assert!(r[0] <= 0.0 && r[1] <= 0.0 && r[0] + r[2] >= 1280.0 && r[1] + r[3] >= 720.0, "{r:?}");
+    }
+
+    #[test]
     fn a_modifier_held_while_the_window_loses_focus_is_let_go() {
         let Some((_gpu, mut shell)) = shell() else { return };
         for code in ["MetaLeft", "AltLeft"] {

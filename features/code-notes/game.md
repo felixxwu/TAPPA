@@ -253,6 +253,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/hud/chrome.rs`
 
+- `past_edges`: A box well beyond the HUD's screen on every side, for anything that must cover the whole window: that screen is only the phone's safe area.
 - `map_close`: The full-screen map's bottom-left `< Back` button (drawn by `paint_map_frame`); a press there closes the map.
 - `BARS`: The glyph's two bars, relative to the button's top-left.
 - `paint_fullscreen_button`: Four corner brackets.

@@ -110,7 +110,7 @@ impl Default for Hud {
 impl Hud {
     pub fn paint_flash(&self, screen: [f32; 2], out: &mut DrawList) {
         if self.impact_flash > 0.0 {
-            out.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), [1.0, 0.15, 0.1, self.impact_flash]);
+            out.solid(super::chrome::past_edges(screen), [1.0, 0.15, 0.1, self.impact_flash]);
         }
     }
 

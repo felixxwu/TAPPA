@@ -349,7 +349,7 @@ impl LiveHud {
 
     pub fn paint_map(&mut self, (car, fwd): (V, V), screen: V, font: &FontMetrics, out: &mut DrawList) {
         self.map_picture(screen);
-        out.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), theme::BLACK);
+        out.solid(chrome::past_edges(screen), theme::BLACK);
         let v = self.view(screen);
         if let Some(shot) = &self.shot {
             let (r, scale) = shot.place(&v);
@@ -476,6 +476,20 @@ mod tests {
         assert_eq!(side as f32, map_side(screen));
         assert_eq!(pix.len(), (side * side * 4) as usize);
         assert_eq!(hud.shot, Some(MapShot { center: [0.0, 0.0], zoom: hud.page.zoom, side: map_side(screen) }));
+    }
+
+    #[test]
+    fn the_map_hides_the_drive_beside_a_notch() {
+        let Some(bytes) = assets::testing::repo_file("build/neutral/fonts/Jersey10.ttf.tapn") else { return };
+        let font = FontMetrics::from_font(&assets::font::Font::load(&bytes).unwrap()).unwrap();
+        let mut hud = LiveHud::with_data(minimap_paint::tests::blank());
+        let (screen, notch) = ([800.0, 400.0], 60.0);
+        hud.open_at([0.0, 0.0], screen);
+        let mut out = DrawList::default();
+        hud.paint_map(([0.0, 0.0], [0.0, -1.0]), screen, &font, &mut out);
+        let q = &out.quads[0];
+        assert_eq!(q.color, theme::BLACK);
+        assert!(q.rect[0] <= -notch && q.rect[0] + q.rect[2] >= screen[0] + notch, "{:?}", q.rect);
     }
 
     #[test]

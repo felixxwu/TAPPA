@@ -9,6 +9,10 @@ pub const PAUSE_BUTTON: [f32; 4] = [-58.0, 8.0, 50.0, 40.0];
 
 const PAST_EDGES: f32 = 400.0;
 
+pub fn past_edges(screen: [f32; 2]) -> Rect {
+    Rect::new(-PAST_EDGES, -PAST_EDGES, screen[0] + 2.0 * PAST_EDGES, screen[1] + 2.0 * PAST_EDGES)
+}
+
 const BARS: [[f32; 4]; 2] = [[18.0, 13.0, 6.0, 14.0], [26.0, 13.0, 6.0, 14.0]];
 
 pub fn pause_button(screen: [f32; 2]) -> Rect {
