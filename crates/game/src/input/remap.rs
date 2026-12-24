@@ -101,8 +101,10 @@ impl Remap {
             return false;
         }
         let given_up = self.current_event(action, slot);
-        let already_had_it = given_up.is_some_and(|e| same_input(e, ev));
-        for (other, _) in REBINDABLE.into_iter().filter(|r| r.0 != action && !already_had_it) {
+        if given_up.is_some_and(|e| same_input(e, ev)) {
+            return true;
+        }
+        for (other, _) in REBINDABLE.into_iter().filter(|r| r.0 != action) {
             let (taken, kept): (Vec<Ev>, Vec<Ev>) =
                 self.events(other).into_iter().filter(|e| slot_for_event(*e) == slot).partition(|e| same_input(*e, ev));
             if !taken.is_empty() {
@@ -187,6 +189,18 @@ mod tests {
         assert!(i.pressed(ACCELERATE) && !i.pressed(HANDBRAKE));
         i.key("KeyE", true);
         assert!(i.pressed(HANDBRAKE));
+    }
+
+    #[test]
+    fn picking_the_input_a_slot_already_shows_keeps_its_second_default() {
+        let mut r = Remap::default();
+        for (action, _) in REBINDABLE {
+            for slot in [SLOT_KEYBOARD, SLOT_CONTROLLER] {
+                let before = r.events(action);
+                assert!(r.rebind(action, slot, r.current_event(action, slot).unwrap()));
+                assert_eq!(r.events(action), before, "{} {slot}", ACTIONS[action].name);
+            }
+        }
     }
 
     #[test]

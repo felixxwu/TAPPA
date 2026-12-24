@@ -94,7 +94,7 @@ The model is `Remap` (`remap.rs`):
 - One key or button does one driving job. `Remap::rebind` takes it from the rebindable action that
   had it: that action keeps its other default key if it has one, otherwise it gets the key just given
   up (a swap). Saves from before this rule can hold a shared key; picking the key an action already
-  shows leaves the others alone, so no action ends up without one. The actions that can't be rebound but share the controls (`YIELD_TO_REBINDS`: map,
+  shows changes nothing, so no action ends up without one and a second default key (↑ beside W) stays. The actions that can't be rebound but share the controls (`YIELD_TO_REBINDS`: map,
   manual shifts, `look_*`, the H and P overlays) stop reacting to a key the player has bound, until
   it is bound elsewhere or reset.
 - A rebound pause key is translated into an Esc press, and the stock Esc / Start are
