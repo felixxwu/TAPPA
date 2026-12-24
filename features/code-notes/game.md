@@ -919,7 +919,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `configure`: Adopts the scheme, screen size, nitrous fitting and tuning, re-laying out when any changed; a new scheme drops everything held.
 - `clear`: Lets go of every finger (a menu opened, the app was hidden, or the scheme changed).
 - `press`: A finger lands; one that is still thought down lost its release, so its old hold is dropped first.
-- `drag`: A finger moves: the slider's finger keeps steering even off the rail, any other re-tests which button it is over.
+- `take`: Gives a finger whatever control is under it: the slider if no other finger has it, else a button, else nothing.
+- `drag`: A finger moves: the slider's finger keeps steering even off the rail, any other takes what it is over now, so a thumb held through a menu (which drops every hold) steers again.
 - `release`: A finger lifts; letting go of the slider springs the steering back to centre.
 - `update`: Works out this frame's outputs; `gravity` is the screen-space reading for the tilt scheme (none reads as level).
 - `paint`: Draws the buttons and slider: black outlined faces, checked green while held.

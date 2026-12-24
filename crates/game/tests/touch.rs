@@ -124,6 +124,31 @@ fn the_slider_is_captured_by_one_finger_only() {
 }
 
 #[test]
+fn a_thumb_kept_on_the_slider_through_a_menu_steers_again_when_it_moves() {
+    let mut c = controls(SCHEME_SLIDER_GAS_BRAKE, false);
+    let s = c.layout().slider.unwrap();
+    let right_end = [s.rect.right() - 2.0, s.rect.y + 5.0];
+    c.press(1, centre(s.rect));
+    c.clear();
+    c.drag(1, right_end);
+    assert_eq!(c.update(None).steer, 1.0);
+    c.drag(1, [-50.0, 5.0]);
+    assert_eq!(c.update(None).steer, -1.0);
+}
+
+#[test]
+fn sliding_from_a_pedal_onto_the_slider_lets_the_pedal_go() {
+    let mut c = controls(SCHEME_SLIDER_GAS_BRAKE, false);
+    let l = c.layout().clone();
+    let s = l.slider.unwrap();
+    c.press(1, centre(l.rect(Region::Gas).unwrap()));
+    c.drag(1, [s.rect.x + 2.0, s.rect.y + 5.0]);
+    let o = c.update(None);
+    assert!(!o.gas);
+    assert_eq!(o.steer, -1.0);
+}
+
+#[test]
 fn auto_gas_runs_until_braking() {
     let mut c = controls(SCHEME_BUTTONS_BRAKE_AUTO, false);
     assert!(c.update(None).gas);

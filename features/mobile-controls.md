@@ -52,7 +52,8 @@ changing scheme drops every held finger.
   level with it (`face`). Look check: `--ui-shot=touch_buttons` / `touch_slider`.
 - **Steering slider** (0 / 2): a finger pressing inside it captures it (`slider_owner`, one
   finger only); its X gives analog steer (`steer_from_x`, -1..+1). Lifting the finger
-  re-centres steering.
+  re-centres steering. A finger sliding onto a free slider captures it too, so a thumb kept down through
+  the pause menu steers again as soon as it moves.
 - **Steer buttons** (1 / 3): full left/right. The pair spans `mobile_steer_width_frac` of the
   screen width, capped at `mobile_steer_max_px`.
 - **Simple left/right** (4): one side steers that way; both at once brake and cancel steering.

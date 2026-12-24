@@ -276,9 +276,11 @@ impl Controls {
     }
 
     pub fn press(&mut self, id: u64, p: [f32; 2]) {
-        if self.slider_owner == Some(id) {
-            self.slider_owner = None;
-        }
+        self.release(id);
+        self.take(id, p);
+    }
+
+    fn take(&mut self, id: u64, p: [f32; 2]) {
         self.pointers.remove(&id);
         if let (Some(s), None) = (self.layout.slider, self.slider_owner) {
             if s.rect.contains(p) {
@@ -295,10 +297,8 @@ impl Controls {
     pub fn drag(&mut self, id: u64, p: [f32; 2]) {
         if self.slider_owner == Some(id) {
             self.slider_x = p[0];
-        } else if let Some(r) = self.layout.region_at(p) {
-            self.pointers.insert(id, r);
         } else {
-            self.pointers.remove(&id);
+            self.take(id, p);
         }
     }
 
