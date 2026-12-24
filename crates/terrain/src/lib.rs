@@ -201,19 +201,35 @@ impl Terrain {
             self.pack_at(job, &heights, &mut a, i, snowy);
         }
         let stitch = if job.tile { mask } else { 0 };
-        if stitch != 0 {
-            self.stitch(&mut a.verts, &heights, n, job.stride, stitch);
-        }
-        let drop = job.level.skirt_drop();
+        self.shape_edges(&mut a.verts, &heights, job, stitch);
         for (k, &src) in perimeter(n).iter().enumerate() {
             let src = src as usize;
-            let v = a.verts[src];
-            a.verts[n * n + k] = [v[0], v[1] - drop as f32, v[2]];
             a.colors[n * n + k] = a.colors[src];
             a.uvs[n * n + k] = a.uvs[src];
             a.uv2s[n * n + k] = [-1.0, a.uv2s[src][1]];
         }
         Chunk { job: job.clone(), heights, arrays: a, stitch }
+    }
+
+    pub fn restitch(&self, tile: &mut Chunk, mask: i64) {
+        let (n, m) = (tile.job.n, tile.job.n + 2 * HALO);
+        for (i, v) in tile.arrays.verts[..n * n].iter_mut().enumerate() {
+            v[1] = tile.heights[(i / n + HALO) * m + i % n + HALO];
+        }
+        self.shape_edges(&mut tile.arrays.verts, &tile.heights, &tile.job, mask);
+        tile.stitch = mask;
+    }
+
+    fn shape_edges(&self, verts: &mut [[f32; 3]], heights: &[f32], job: &Job, stitch: i64) {
+        let n = job.n;
+        if stitch != 0 {
+            self.stitch(verts, heights, n, job.stride, stitch);
+        }
+        let drop = job.level.skirt_drop();
+        for (k, &src) in perimeter(n).iter().enumerate() {
+            let v = verts[src as usize];
+            verts[n * n + k] = [v[0], v[1] - drop as f32, v[2]];
+        }
     }
 
     fn pack_at(&self, job: &Job, heights: &[f32], a: &mut Arrays, i: usize, snowy: bool) {
@@ -304,23 +320,21 @@ impl Terrain {
         }
     }
 
-    pub fn collision_tile(&self, t: [i64; 2], level: Level) -> TileCollision {
-        let s = &self.settings;
-        let (job, off) = match level {
-            Level::Near => (self.job(Level::Near, t), [0, 0]),
+    pub fn collision_tile(&self, t: [i64; 2], ground: &Chunk) -> TileCollision {
+        let (s, job) = (&self.settings, &ground.job);
+        let off = match job.level {
+            Level::Near => [0, 0],
             Level::Mid => {
-                let c = self.settings.chunk_of_tile(t);
                 let per_tile = (s.near_tile_m / s.mid_stride_m) as i64;
                 let tpc = s.tiles_per_chunk();
-                (self.job(Level::Mid, c), [(t[0] - c[0] * tpc) * per_tile, (t[1] - c[1] * tpc) * per_tile])
+                [(t[0] - job.coord[0] * tpc) * per_tile, (t[1] - job.coord[1] * tpc) * per_tile]
             }
             _ => panic!("collision comes from a near or mid grid"),
         };
-        let heights = self.heights(&job);
         let n = (s.near_tile_m / job.stride) as usize + 1;
         let half = s.near_tile_m * 0.5;
         TileCollision {
-            samples: tile_samples(&heights, job.n + 2 * HALO, n, [off[0] as usize, off[1] as usize]),
+            samples: tile_samples(&ground.heights, job.n + 2 * HALO, n, [off[0] as usize, off[1] as usize]),
             n,
             stride: job.stride,
             position: [(t[0] as f64 * s.near_tile_m + half) as f32, 0.0, (t[1] as f64 * s.near_tile_m + half) as f32],

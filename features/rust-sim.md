@@ -66,8 +66,8 @@ The road graph and sat-nav routes live in `game::world_systems::roads`.
 
 - `Terrain::new(level::Bake, &level_json, Settings, Tuning)`; `job(Level, coord)` gives a
   `Job`; `heights(&job)`; `build(&job, mask)` returns a `Chunk` (heights, vertex arrays,
-  stitch); `stitch`; `collision_tile(tile, Level)` gives the samples a collision tile is cut
-  from. `snow_at` / `snow` / `set_snow` are one level-wide on/off switch, not a map.
+  stitch); `stitch`; `restitch(&mut Chunk, mask)`; `collision_tile(tile, &Chunk)` cuts a tile's collision samples
+  from a built mesh's heights. `snow_at` / `snow` / `set_snow` are one level-wide on/off switch, not a map.
 - `mesh.rs`: grid indices and skirts, tile samples, the stitch mask. `cover.rs`: the
   ground-cover raster (`decode_cover`, `rle_decode`), tints and bush shade.
   `placement.rs`: ground-cover placement (`placements`, `build_tuft`, `build_far_bush`).

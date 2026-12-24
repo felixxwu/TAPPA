@@ -69,8 +69,9 @@ again (`Planner::complete` clears `ChunkState::hole_mid`): `Streamer::holes` can
 the last time the camera was there. **Stitching:** a near tile edge that meets coarser ground
 (`mesh::stitch_mask`) is blended onto the coarse line over `STITCH_BLEND_M`
 (`Terrain::stitch`); a neighbour change on any drawn near tile
-(`Change::Restitch`) rebuilds it with the new edges. A tile whose neighbours changed while
-its job was in flight is rebuilt when it comes back (`Streamer::finish`).
+(`Change::Restitch`) gives it the new edges (`Terrain::restitch`, from the heights the tile already
+holds). A tile whose neighbours changed while its job was in flight gets them when it comes back
+(`Streamer::finish`).
 Collision keeps the true heights. **Skirts** hang below every edge
 (`Level::skirt_drop`); `terrain.wgsl` draws them flat.
 
@@ -79,7 +80,7 @@ Collision keeps the true heights. **Skirts** hang below every edge
 Collision covers the 2×2 chunks round the chunk corner nearest the focus
 (`Planner::collision_block_of`), built per tile from the finest grid there
 (`Planner::collide_tile`, `TileState::body`): mid first, rebuilt from the near grid when
-that attaches.
+that attaches. The samples are cut from the heights the drawn mesh was built with, never sampled again.
 
 **Safety net:** every tick `Streamer::guard_collision` runs for both the focus and the
 car. A tile within `CAR_REACH_M` of it, or of where it will be in `collision_rush_s`, that has

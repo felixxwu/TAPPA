@@ -66,6 +66,23 @@ fn a_stitched_edge_still_ends_on_the_coarse_corner_when_its_length_is_not_a_mult
 }
 
 #[test]
+fn a_tile_given_new_edges_is_the_tile_built_with_them() {
+    let n = 11usize;
+    let mut raw = LevelBake { size: 100.0, step: 10.0, n: n as i64, frame_n: 51, frame: vec![0; 51 * 51 * 4], ..Default::default() };
+    for i in 0..n * n {
+        raw.heights.extend_from_slice(&((2000.0 + 900.0 * (i as f64 * 0.9).sin()) as u16).to_le_bytes());
+    }
+    let t = Terrain::new(Bake::new(raw), Default::default(), &json!({}), Settings::default(), Tuning::default());
+    let job = t.job(Level::Near, [0, 0]);
+    let mut tile = t.build(&job, 0b1111);
+    for mask in [0b0101, 0, 0b0010] {
+        t.restitch(&mut tile, mask);
+        let built = t.build(&job, mask);
+        assert_eq!((tile.stitch, &tile.arrays, &tile.heights), (built.stitch, &built.arrays, &built.heights), "edges {mask:04b}");
+    }
+}
+
+#[test]
 fn an_edge_is_stitched_only_where_no_near_neighbour_is_coming() {
     let t = [5, 5];
     assert_eq!(stitch_mask(t, |_| false), 0b1111);
@@ -177,7 +194,7 @@ fn a_near_tiles_collision_is_the_inner_grid_of_its_heights() {
     let tile = [1, 0];
     let job = t.job(Level::Near, tile);
     let built = t.build(&job, 0);
-    let c = t.collision_tile(tile, Level::Near);
+    let c = t.collision_tile(tile, &built);
     let (n, m) = (job.n, job.n + 2);
     assert_eq!(c.n, n);
     assert_eq!(c.stride, 1.5);
@@ -194,7 +211,7 @@ fn a_near_tiles_collision_is_the_inner_grid_of_its_heights() {
 #[test]
 fn a_tiles_collision_from_the_mid_grid_is_the_quarter_of_the_chunk_under_it() {
     let t = terrain();
-    let c = t.collision_tile([1, 1], Level::Mid);
+    let c = t.collision_tile([1, 1], &t.build(&t.job(Level::Mid, [0, 0]), 0));
     assert_eq!((c.n, c.stride), (5, 6.0));
     for gz in 0..5 {
         for gx in 0..5 {

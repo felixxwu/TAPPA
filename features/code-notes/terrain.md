@@ -18,7 +18,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pack_vertex`: Sun shading and the cover's tint into the colour, uprightness into alpha, snow and its lift into UV.
 - `snow_at`: 1 everywhere while the map is snowy, else 0. Chunks built before a change keep the old look: the streamer rebuilds them.
 - `stitch`: Pulls a near tile's masked edge vertices onto the straight line between the mid grid's samples, fading out over `STITCH_BLEND_M`.
-- `collision_tile`: The collision samples of near tile `t` from the grid of `level` (`Near`, or `Mid` while no near mesh exists), as `planner::Planner::collide_tile` asks for them.
+- `restitch`: Gives a built near tile the edges of a new stitch mask from the heights it carries: the same tile `build` would make, without sampling the ground or shading it again.
+- `collision_tile`: The collision samples of near tile `t` cut from the heights `ground` was built with: its own near mesh, or its chunk's mid mesh while it has none, as `planner::Planner::collide_tile` picks.
 
 ## `crates/terrain/src/mesh.rs`
 

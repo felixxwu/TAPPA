@@ -62,8 +62,14 @@ impl Streamer {
 
     fn add_bodies(&mut self, tiles: Vec<(Coord, Level)>) {
         for (t, level) in tiles {
-            self.bodies.insert(t, self.terrain.collision_tile(t, level));
+            self.add_body(t, level);
         }
+    }
+
+    fn add_body(&mut self, t: Coord, level: Level) {
+        let square = if level == Level::Near { t } else { self.terrain.settings.chunk_of_tile(t) };
+        let ground = &self.chunks[&(level as u8, square)];
+        self.bodies.insert(t, self.terrain.collision_tile(t, ground));
     }
 
     fn work(&self, id: JobId) -> Work {
@@ -74,10 +80,12 @@ impl Streamer {
 
     pub fn finish(&mut self, id: JobId, built: Chunk) {
         self.inflight.remove(&id);
-        let built = if self.stale.remove(&id) && self.planner.jobs.contains_key(&id) { self.work(id).run(&self.terrain).1 } else { built };
+        let mut built = if self.stale.remove(&id) && self.planner.jobs.contains_key(&id) { self.work(id).run(&self.terrain).1 } else { built };
         let done = self.planner.complete(id);
         if let Some((level, coord)) = done.attached {
-            let built = if built.stitch == done.stitch { built } else { self.terrain.build(&built.job, done.stitch) };
+            if built.stitch != done.stitch {
+                self.terrain.restitch(&mut built, done.stitch);
+            }
             self.chunks.insert((level as u8, coord), built);
         }
         self.add_bodies(done.bodies);
@@ -88,9 +96,7 @@ impl Streamer {
         for (t, rush) in self.planner.guard_collision(here, vel) {
             match rush {
                 Rush::Have => {}
-                Rush::Built(level) => {
-                    self.bodies.insert(t, self.terrain.collision_tile(t, level));
-                }
+                Rush::Built(level) => self.add_body(t, level),
                 Rush::Needs(id) if self.planner.jobs[&id].done => {}
                 Rush::Needs(id) => {
                     let (id, built) = self.work(id).run(&self.terrain);
@@ -142,9 +148,8 @@ impl Streamer {
                     self.horizon_cut.remove(&b);
                 }
                 Change::Restitch(t, mask) => {
-                    if let Some(old) = self.chunks.get(&(Level::Near as u8, t)) {
-                        let rebuilt = self.terrain.build(&old.job, mask);
-                        self.chunks.insert((Level::Near as u8, t), rebuilt);
+                    if let Some(tile) = self.chunks.get_mut(&(Level::Near as u8, t)) {
+                        self.terrain.restitch(tile, mask);
                     }
                 }
             }
