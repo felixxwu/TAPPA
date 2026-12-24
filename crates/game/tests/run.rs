@@ -474,6 +474,22 @@ fn the_damage_report_shows_the_stage_health_timeline_and_final_percentage() {
 }
 
 #[test]
+fn the_damage_report_never_calls_a_scratched_car_perfect_or_a_running_one_dead() {
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    game::fitting::switch_to(&mut g, &car);
+    cleared_run(&mut g, &car);
+    g.systems.run_screen = Screen::Damage;
+    for (health, shown, next) in [(1.0, 100, 100), (0.998, 99, 99), (0.5, 50, 50), (0.001, 1, 1), (0.0, 0, 1)] {
+        g.car.damage.hp = g.car.damage.max_hp * health;
+        let page = g.run_page().unwrap();
+        assert_eq!(page.damage.unwrap().percent(), shown);
+        assert_eq!(page.entries[0].desc, format!("Health {shown}% -> 100%"));
+        assert_eq!(page.entries[1].note, format!("Start stage 2 on {next}% health"), "a wreck that rolled over the line limps into the next stage");
+    }
+}
+
+#[test]
 fn the_damage_report_grades_the_corner_and_radiator_the_car_has_lost() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();

@@ -99,7 +99,7 @@ impl DamageReport {
     }
 
     pub fn percent(&self) -> i32 {
-        (self.health.clamp(0.0, 1.0) * 100.0).round() as i32
+        health_percent(self.health)
     }
 
     fn tyre_degrees_clockwise(&self, i: usize) -> f32 {
@@ -113,6 +113,16 @@ impl DamageReport {
 
     pub fn scanned(&self, t: f32) -> usize {
         scanned_blocks(t)
+    }
+}
+
+pub fn health_percent(health: f32) -> i32 {
+    if health <= 0.0 {
+        0
+    } else if health >= 1.0 {
+        100
+    } else {
+        ((health * 100.0).round() as i32).clamp(1, 99)
     }
 }
 

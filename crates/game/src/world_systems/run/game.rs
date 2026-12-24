@@ -1537,15 +1537,15 @@ fn strip(run: &Run, done: usize, current: Option<usize>) -> Strip {
 }
 
 fn damage_choices(run: &Run, damage: &physics::damage::Damage, upgrades: usize) -> Vec<Entry> {
-    let percent = (damage.hp / damage.max_hp.max(1e-9) * 100.0).round() as i64;
-    let mut gain = format!("Health {percent}% -> 100%");
+    let percent = |hp: f64| crate::pages::damage::health_percent((hp / damage.max_hp.max(1e-9)) as f32);
+    let mut gain = format!("Health {}% -> 100%", percent(damage.hp));
     if damage.cooling_broken {
         gain.push_str(", radiator fixed");
     }
     let mut repair = Entry::new("damage:repair", "Repair").icon("repair").desc(&gain);
     repair.note = "No upgrade this stage".into();
     let mut upgrade = Entry::new("damage:upgrade", "Upgrade car").icon("engine_swap").desc(&format!("Pick 1 of {upgrades} upgrades"));
-    upgrade.note = format!("Start stage {} on {percent}% health", run.k + 2);
+    upgrade.note = format!("Start stage {} on {}% health", run.k + 2, percent(damage.hp.max(LIMPING_HP)));
     vec![repair, upgrade]
 }
 

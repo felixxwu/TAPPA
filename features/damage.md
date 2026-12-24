@@ -236,13 +236,14 @@ paints two panels. The top bar and the stage strip are the shared frame's:
   with `Grading`: a value reads light, heavy or severe once it reaches `damage_report_light_frac`,
   `damage_report_heavy_frac` or `damage_report_severe_frac` of its limit (`damage_wheel_toe_max`,
   `damage_damper_wear_max`). No angle or wear number is shown. The drawing shrinks to fit a phone held sideways (`car_scale`); below `DRAWN_MIN`, as on an upright phone, it becomes a table of the same words.
-- **Health**: the exact **% health**, counting up, and the stage's HP over time as bars. `Run::hp_history` is
+- **Health**: the **% health** to the nearest whole number, counting up (`health_percent`, which the cards below use too: only an
+  unhurt car reads 100% and only a wrecked one 0%), and the stage's HP over time as bars. `Run::hp_history` is
   captured in `Game::run_settle` from the stage tape's `CarState` keyframes (`stage_replay::Tape::hp_timeline`), ending at
   the car's final HP and falling back to the current HP when there is no tape.
 
 Under them, in place of a bottom bar, are two equal cards (`common::choice_card`, filled by `run/game.rs` `damage_choices`):
 **Repair** on the left and **Upgrade car** on the right, which is focused on open. Each says what you gain in green and what
-it costs in gold; the radiator is only named when it is broken. The cards are dealt only when the draft opens, so the
+it costs in gold; the radiator is only named when it is broken, and a wreck that rolled over the line reads the 1 HP it starts the next stage on (`LIMPING_HP`). The cards are dealt only when the draft opens, so the
 upgrade count is worked out ahead of that (`Game::upgrades_to_offer`).
 
 **Repair** (`Damage::repair`, engine cooled) advances straight to the next stage, skipping the draft;
