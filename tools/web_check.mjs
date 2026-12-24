@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs one viewer check (jolt | jolt_worker | gpu | play | replay) in headless Chromium and prints {ok, detail}.
-// `play` starts the game, presses keys and steers; `replay` drives the recorded stage. Both use the real GPU, fail on
+// `play` starts the game, presses keys, steers and takes a photo; `replay` drives the recorded stage. Both use the real GPU, fail on
 // any page error, and save screenshots to build/web-check/ for a person or agent to look at.
 // usage: node tools/web_check.mjs <check> [--expect=<native-output.json>] [--port=<n>, default any free one]
 // Needs `playwright` resolvable (npm i -g playwright@<pin>, or PLAYWRIGHT_MODULE=<path to its index.mjs>).
@@ -48,6 +48,23 @@ if (wholeGame) {
   mkdirSync(SHOTS, { recursive: true });
 }
 
+// Pause menu mid-stage: Resume, Restart stage, Reset to road, Car, Photo Mode.
+const DOWN_TO_PHOTO_MODE = 4;
+
+async function takePhoto(page, shoot) {
+  const press = async (key) => { await page.keyboard.press(key, { delay: 60 }); await page.waitForTimeout(400); };
+  await press('Escape');
+  for (let i = 0; i < DOWN_TO_PHOTO_MODE; i++) await press('ArrowDown');
+  await shoot('play-9-pause');
+  await press('Enter');
+  const download = page.waitForEvent('download', { timeout: 10000 }).catch(() => { throw new Error('P in photo mode saved no picture (see play-9-pause.png: the cursor should be on Photo Mode)'); });
+  await press('KeyP');
+  await (await download).saveAs(`${SHOTS}/play-10-photo.png`);
+  await page.waitForTimeout(600);
+  await shoot('play-11-photo-saved');
+  await press('Escape');
+}
+
 async function runWholeGame(page) {
   const shoot = (name) => page.screenshot({ path: `${SHOTS}/${name}.png` });
   const failed = () => page.evaluate(() => window.__check?.detail || document.querySelector('#boot .err:not([hidden])')?.textContent || '');
@@ -85,6 +102,8 @@ async function runWholeGame(page) {
   await page.waitForTimeout(1000);
   await shoot('play-8-driving');
   await page.keyboard.up('KeyA');
+  await page.keyboard.up('KeyW');
+  await takePhoto(page, shoot);
   const why = await failed();
   if (why) throw new Error(why);
   const saved = () => page.evaluate(() => localStorage.getItem('profile.json'));

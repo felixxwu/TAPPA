@@ -755,7 +755,13 @@ impl Shell {
             }
         }
         if let Some(p) = &self.photo {
-            p.paint(self.touch.active, safe, start, &self.font, &mut self.list);
+            self.banner.tick(dt);
+            if p.framing() {
+                p.paint(self.touch.active, safe, start, &self.font, &mut self.list);
+                let from = self.list.quads.len();
+                self.banner.paint(safe, 0.0, &self.font, &mut self.list);
+                shift_quads(&mut self.list.quads[from..], start);
+            }
         }
         if self.menus.busy_visible() {
             self.list.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), [0.0, 0.0, 0.0, 0.6]);

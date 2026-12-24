@@ -15,6 +15,7 @@ pub mod input;
 pub mod lifecycle;
 pub mod memory;
 pub mod pads;
+pub mod pictures;
 pub mod window;
 pub mod worker_load;
 

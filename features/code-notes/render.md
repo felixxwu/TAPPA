@@ -288,7 +288,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `resize`: Re-makes the colour, depth and post targets at `size`; whoever shows `color_view` must rebind it.
 - `set_post`: Runs the PS1 grade and dither over every frame; `virtual_resolution` is the dither grid, not a render size.
 - `draw_over`: Hook for the UI: runs `draw` in a pass over the finished frame (after `Post`), at the renderer's logical size, keeping what is there.
-- `read_color`: The last frame's colour as tightly packed RGBA8 rows.
+- `read_color`: The last frame's colour as tightly packed RGBA8 rows. The copy is queued by the call itself, so awaiting it later still gives that frame.
 - `pending`: Changes still waiting on the upload budget.
 - `apply_all`: Applies one frame's changes; instance slots that sit side by side go up in a single write, because thousands of tiny writes cost far more than the bytes.
 - `set_places`: Where each mesh with `coarse` levels stands, as (mesh, centre, radius); one not listed draws in full.

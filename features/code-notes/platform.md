@@ -76,6 +76,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `monitor`: Prints the connected controllers, then every raw event until `seconds` pass (or forever with `None`; stop with Ctrl+C).
 - `monitor`: A steady axis that only jitters is not worth a line each time.
 
+## `crates/platform/src/pictures.rs`
+
+- `save`: Returns where the picture went, for the player to read.
+- `KEEP_FOR_DOWNLOAD_MS`: The browser reads the picture after the click returns, so its URL has to outlive the call.
+
 ## `crates/platform/src/storage.rs`
 
 - `set`: Writes a temp file then renames it, so a crash never leaves a half-written key. A file already there that cannot be read as text is moved to `<key>.unreadable.bak` first, so a damaged save is never lost for good.

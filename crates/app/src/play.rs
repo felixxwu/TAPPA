@@ -435,6 +435,7 @@ struct Player {
     last_ms: f64,
     start_ms: f64,
     snapshot: bool,
+    photo_rx: Option<Receiver<Result<String, String>>>,
     keyboard_up: bool,
     pub persist: Persist,
 }
@@ -845,27 +846,30 @@ impl Player {
         g.shell.banner.show("State sent", "?state=state.json");
     }
 
-    #[cfg(target_arch = "wasm32")]
-    fn save_photo(&mut self) {}
-
-    #[cfg(not(target_arch = "wasm32"))]
     fn save_photo(&mut self) {
+        let Some(g) = &self.gfx else { return };
+        let (width, height) = g.world.size;
+        let pixels = g.world.renderer.read_color();
+        self.photo_rx = Some(later(async move { platform::pictures::save(&crate::shot::encode_png(width, height, &pixels.await)) }));
+    }
+
+    fn report_photo(&mut self) {
+        let Some(saved) = self.photo_rx.as_ref().and_then(|rx| rx.try_recv().ok()) else { return };
+        self.photo_rx = None;
         let Some(g) = &mut self.gfx else { return };
-        let rgba = pollster::block_on(g.world.renderer.read_color());
-        let png = crate::shot::encode_png(g.world.size.0, g.world.size.1, &rgba);
-        let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_else(|_| ".".into());
-        let dir = std::path::PathBuf::from(home).join("Pictures").join("Rally Photos");
-        let file = dir.join(format!("rally_{}.png", platform::now_ms() as u64 / 1000));
-        match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&file, png)) {
-            Ok(()) => g.shell.banner.show("Photo saved", &file.display().to_string()),
-            Err(e) => g.shell.banner.show("Photo failed", &e.to_string()),
+        match saved {
+            Ok(place) => g.shell.banner.show("Photo saved", &place),
+            Err(e) => {
+                platform::warn(&format!("photo failed: {e}"));
+                g.shell.banner.show("Photo failed", &e);
+            }
         }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn save_snapshot(&mut self) {
         let (Some(p), Some(g)) = (&self.play, &self.gfx) else { return };
-        let dir = std::path::PathBuf::from(format!("snapshots/{}", platform::now_ms() as u64 / 1000));
+        let dir = std::path::PathBuf::from(format!("snapshots/{}", platform::unix_s() as u64));
         let v = &p.game.car.vehicle;
         let mut state = format!("tick {}\ntransform {:?}\nlinear_velocity {:?}\nangular_velocity {:?}\nspin_angle {:?}\n", p.game.tick_no, v.transform, v.linear_velocity, v.angular_velocity, p.game.car.drivetrain.spin_angle);
         for (i, (params, wheel)) in v.params.iter().zip(&v.wheels).enumerate() {
@@ -1536,6 +1540,7 @@ impl App for Player {
         if gfx_shot(&mut self.gfx) {
             self.save_photo();
         }
+        self.report_photo();
         self.frame_no += 1;
         if self.opts.frames > 0 && self.frame_no >= self.opts.frames {
             self.finish();
@@ -1620,6 +1625,7 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         last_ms: 0.0,
         start_ms: 0.0,
         snapshot: false,
+        photo_rx: None,
         keyboard_up: false,
         persist: Persist::new(
             Rc::new(PlatformStore(Storage::new(platform::storage::save_dir()))),

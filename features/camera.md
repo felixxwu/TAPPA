@@ -24,7 +24,8 @@
 (`faces_of_different_colours_never_share_a_plane_where_they_overlap`,
 `the_ground_beside_the_car_is_hidden_below_the_side_windows`), and
 `crates/app/src/shell/photo.rs` (`the_photo_camera_stops_when_the_window_loses_focus_with_keys_and_mouse_held`,
-`a_second_finger_or_a_thumb_on_shoot_does_not_swing_the_photo_camera`).
+`a_second_finger_or_a_thumb_on_shoot_does_not_swing_the_photo_camera`,
+`the_photo_saved_band_shows_in_photo_mode_but_never_in_the_next_picture`).
 
 The driving camera has three modes, `ORDER = [Chase, Bonnet, Cockpit]` (chase is the default),
 cycled with the `cycle_camera` action (C, or gamepad Y / North; `crates/game/src/input/table.rs`) or
@@ -209,6 +210,7 @@ reopens the pause menu at "Photo Mode".
   `photo_move_speed`. Zoom clamps the FOV to `photo_fov_min` / `photo_fov_max`; the opening FOV is not
   clamped, so the shot opens exactly as seen. Looking is slowed by `zoom_look_scale` when zoomed in, so a
   drag moves the picture by the same share of the screen.
-- **Taking a photo** (native only; web does nothing, `play.rs` `save_photo`) saves the frame as
-  `~/Pictures/Rally Photos/rally_<unix time>.png` and shows a "Photo saved" banner. The legend and buttons
-  are left out of that frame.
+- **Taking a photo** (`play.rs` `save_photo`, `platform::pictures::save`) saves the frame as
+  `~/Pictures/Rally Photos/rally_<unix time in ms>.png`, or downloads it under that name on web, then shows a
+  "Photo saved" (or "Photo failed") banner. The legend, buttons and banner are left out of the picture.
+  `node tools/web_check.mjs play` takes one in the browser.

@@ -127,10 +127,11 @@ impl Photo {
         ready
     }
 
+    pub(super) fn framing(&self) -> bool {
+        self.shot == Shot::Idle
+    }
+
     pub(super) fn paint(&self, touch: bool, safe: [f32; 2], start: [f32; 2], font: &FontMetrics, list: &mut DrawList) {
-        if self.shot != Shot::Idle {
-            return;
-        }
         if touch {
             let from = list.quads.len();
             chrome::paint_photo_buttons(safe, font, list);
@@ -252,6 +253,23 @@ mod tests {
             shell.input(&leave, &mut game);
             assert!(shell.photo.is_none() && shell.menu_open());
         }
+    }
+
+    #[test]
+    fn the_photo_saved_band_shows_in_photo_mode_but_never_in_the_next_picture() {
+        let Some((gpu, mut shell)) = shell() else { return };
+        let mut game = game();
+        shell.loading = None;
+        shell.photo = Some(photo());
+        shell.input(&DeviceEvent::Key { code: "KeyH".into(), pressed: true }, &mut game);
+        shell.prepare(&gpu, Some(&game), (640, 360), 0.1, 0.0);
+        assert!(shell.list.quads.is_empty(), "with the legend hidden nothing covers the view");
+        shell.banner.show("Photo saved", "rally.png");
+        shell.prepare(&gpu, Some(&game), (640, 360), 0.1, 0.0);
+        assert!(!shell.list.quads.is_empty(), "the player is told at once, not after leaving photo mode");
+        shell.input(&DeviceEvent::Key { code: "KeyP".into(), pressed: true }, &mut game);
+        shell.prepare(&gpu, Some(&game), (640, 360), 0.1, 0.0);
+        assert!(shell.take_photo_shot() && shell.list.quads.is_empty());
     }
 
     fn left_stick_y(shell: &mut Shell, game: &mut Game, value: f32) {

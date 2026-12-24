@@ -580,8 +580,8 @@ impl Renderer {
         &self.color_view
     }
 
-    pub async fn read_color(&self) -> Vec<u8> {
-        read_texture(&self.device, &self.queue, &self.color).await
+    pub fn read_color(&self) -> impl std::future::Future<Output = Vec<u8>> + 'static {
+        read_texture(&self.device, &self.queue, &self.color)
     }
 
     pub fn batch_count(&self) -> u32 {

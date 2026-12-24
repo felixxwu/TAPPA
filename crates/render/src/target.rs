@@ -46,7 +46,7 @@ impl TextureTarget {
     }
 }
 
-pub(crate) async fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Vec<u8> {
+pub(crate) fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> impl std::future::Future<Output = Vec<u8>> + 'static {
     let (w, h) = (texture.width() as usize, texture.height() as usize);
     let row = (w * 4).next_multiple_of(256);
     let buf = staging(device, (row * h) as u64);
@@ -57,6 +57,9 @@ pub(crate) async fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, tex
         wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
     );
     queue.submit([enc.finish()]);
-    let bytes = read_back(device, &buf).await;
-    (0..h).flat_map(|y| bytes[y * row..y * row + w * 4].iter().copied()).collect()
+    let device = device.clone();
+    async move {
+        let bytes = read_back(&device, &buf).await;
+        (0..h).flat_map(|y| bytes[y * row..y * row + w * 4].iter().copied()).collect()
+    }
 }
