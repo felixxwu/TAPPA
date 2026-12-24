@@ -174,8 +174,10 @@ A replaced profile raises `Event::ProfileReplaced` and bumps `Profile::replaceme
 Settings → Reset progress → Wipe all progress. The confirm body adds `CLOUD_WIPE_NOTE` while signed
 in (`menus::wipe_body`). `Persist::new_game` erases the progress settings, resets the profile
 (`Profile::reset_new_game`, which keeps `cloud_revision` / `cloud_uid` so the push lands above the old
-cloud copy) and calls `Cloud::publish_local_wipe` → `Sync::push_wipe`: wait out any upload, drop any
-conflict, force-push the blank profile. Signed out it does nothing.
+cloud copy) and calls `Cloud::publish_local_wipe` → `Sync::push_wipe`: wait out any upload or check, drop any
+conflict, read the cloud's revision (another device may have moved it on) and force-push the blank profile
+above it, so every other device takes the wipe. A check already under way when the wipe happens is dropped
+(`Profile::replacements` moved), so it can't bring the old progress back. Signed out it does nothing.
 
 The menu stays up under the busy cover ("Wiping your progress…" / "Clearing your cloud save…",
 `Menus::busy_text`, at least `MIN_COVER_VISIBLE_SEC`). When the cover is down, success or a

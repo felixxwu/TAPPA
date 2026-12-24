@@ -186,12 +186,7 @@ impl Sync {
             st.debounce_due = None;
             st.retry_due = None;
         }
-        while {
-            let st = self.st.borrow();
-            st.busy || st.pulling
-        } {
-            yield_now().await;
-        }
+        self.wait_for_round_trips().await;
     }
 
     pub async fn delete_document(&self) -> Out {
@@ -209,13 +204,17 @@ impl Sync {
         Out::ok()
     }
 
-    pub async fn pull(&self) -> Out {
+    async fn wait_for_round_trips(&self) {
         while {
             let st = self.st.borrow();
             st.busy || st.pulling
         } {
             yield_now().await;
         }
+    }
+
+    pub async fn pull(&self) -> Out {
+        self.wait_for_round_trips().await;
         self.st.borrow_mut().pulling = true;
         let out = self.pull_inner().await;
         self.st.borrow_mut().pulling = false;
@@ -227,6 +226,7 @@ impl Sync {
             return Out::state(false, "offline", "Not signed in.");
         }
         self.set_status(Status::Working, "Checking…");
+        let replacements = self.profile.borrow().replacements;
         let fresh = self.auth.ensure_fresh_token().await;
         if !fresh.ok {
             return self.fail_from_auth(fresh);
@@ -234,6 +234,10 @@ impl Sync {
         let r = self.rest.request_json("GET", &self.cfg.user_doc(&self.auth.uid()), json_headers(&self.auth.id_token()), None).await;
         if !self.can_sync() {
             return Out::state(false, "offline", "Not syncing now.");
+        }
+        let wiped_meanwhile = self.profile.borrow().replacements != replacements;
+        if wiped_meanwhile {
+            return Out::state(false, "superseded", "Your progress was reset.");
         }
         if !r.ok && r.status != 404 {
             return self.fail_from_response(r.status, r.network, &r.error);
@@ -383,14 +387,38 @@ impl Sync {
     }
 
     pub async fn push_wipe(&self) -> Out {
-        while self.st.borrow().busy {
-            yield_now().await;
+        self.wait_for_round_trips().await;
+        self.st.borrow_mut().pulling = true;
+        let out = self.push_wipe_inner().await;
+        self.st.borrow_mut().pulling = false;
+        out
+    }
+
+    async fn push_wipe_inner(&self) -> Out {
+        if !self.can_sync() {
+            return Out::fail("Not signed in.");
         }
         {
             let mut st = self.st.borrow_mut();
             st.conflict = None;
             st.blocked_by_conflict = false;
             st.pending = true;
+        }
+        self.set_status(Status::Working, "Saving to cloud…");
+        let fresh = self.auth.ensure_fresh_token().await;
+        if !fresh.ok {
+            return self.fail_from_auth(fresh);
+        }
+        let r = self.rest.request_json("GET", &self.cfg.user_doc(&self.auth.uid()), json_headers(&self.auth.id_token()), None).await;
+        if !self.can_sync() {
+            return Out::fail("Not syncing now.");
+        }
+        if !r.ok && r.status != 404 {
+            return self.fail_from_response(r.status, r.network, &r.error);
+        }
+        let cloud_revision = int_field(&fields_of(&r.json), "revision");
+        if cloud_revision > self.agreed_revision() {
+            self.adopt_bookkeeping(cloud_revision);
         }
         self.push(true).await
     }

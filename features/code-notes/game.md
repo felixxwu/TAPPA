@@ -153,7 +153,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `unresolved`: "Keep this device" failed; without a connection, sync is let go again so the next check asks the player once more.
 - `flush`: The last chance to upload (app closing); true when a pull should start now.
 - `stop`: Turns sync off and waits out any round trip already under way.
-- `push_wipe`: Uploads a freshly wiped profile above the old cloud copy, discarding any waiting conflict.
+- `push_wipe`: Uploads a freshly wiped profile above whatever revision the cloud holds now, discarding any waiting conflict. A lower revision would be ignored by devices further ahead, which would later upload the old progress again.
 - `apply_remote`: Replaces the local profile with the cloud's copy, optionally backing the old one up first.
 
 ## `crates/game/src/cover.rs`

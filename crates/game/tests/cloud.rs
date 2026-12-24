@@ -244,6 +244,61 @@ fn both_sides_moving_raises_a_conflict_that_either_choice_resolves() {
     assert_eq!(a.cloud.sync_status(), Status::Synced);
 }
 
+fn wipe(d: &mut Device) -> game::cloud::net::Op<Out> {
+    d.profile.reset_new_game(&*d.store);
+    d.cloud.publish_local_wipe()
+}
+
+fn cars(d: &Device) -> usize {
+    d.profile.doc["cars"].as_array().unwrap().len()
+}
+
+#[test]
+fn a_wipe_during_a_conflict_reaches_a_device_that_was_further_ahead() {
+    let (server, mut a) = setup();
+    a.sign_in("a@b.co");
+    let mut b = Device::new(&server, Config::new(false, "linux", false));
+    b.sign_in("a@b.co");
+    for _ in 0..3 {
+        a.earn(1);
+        a.run(12.0);
+    }
+    b.earn(2);
+    b.run(12.0);
+    assert_eq!(b.cloud.sync_status(), Status::Conflict);
+
+    let op = wipe(&mut b);
+    assert!(b.finish(op).ok);
+    assert!(b.revision() > a.revision());
+    a.cloud.resume();
+    a.run(2.0);
+    assert_eq!(cars(&a), 0, "the wiped save replaces the old career");
+    b.cloud.resume();
+    b.run(2.0);
+    assert_eq!(cars(&b), 0);
+    assert!(!b.cloud.has_conflict());
+}
+
+#[test]
+fn a_check_under_way_during_a_wipe_does_not_bring_the_old_career_back() {
+    let (server, mut a) = setup();
+    a.sign_in("a@b.co");
+    let mut b = Device::new(&server, Config::new(false, "linux", false));
+    b.sign_in("a@b.co");
+    a.earn(3);
+    a.run(12.0);
+
+    server.borrow_mut().hold_replies = true;
+    b.cloud.resume();
+    b.run(0.5);
+    let op = wipe(&mut b);
+    b.run(0.5);
+    server.borrow_mut().hold_replies = false;
+    assert!(b.finish(op).ok);
+    assert_eq!(cars(&b), 0);
+    assert!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().is_empty());
+}
+
 #[test]
 fn keeping_this_device_without_a_connection_asks_again_once_it_returns() {
     let (server, mut a) = setup();
