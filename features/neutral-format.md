@@ -75,7 +75,7 @@ Writer: `container::write` (zstd frames from ruzstd's `Fastest` level).
   Sections `m<i>.s<j>.<vertex|normal|color|uv|index>` (f32 values, `vertex` xyz,
   `color` rgba, `uv` xy; `index` i32).
 - **Font** `fonts/Jersey10.ttf.tapn` (kind `font`, `import::font`): header `sizes: {"18":
-  {ascent, descent, glyphs, textures}, "36": ...}`; `glyphs` rows as above, for U+0020-U+00FF;
+  {ascent, descent, glyphs, textures}, "36": ...}`; `glyphs` rows as above, for U+0020-U+00FF, U+2014 and U+2026;
   `textures` is `{width, height, format}` per atlas. Sections `ttf`, `atlas.<size>.<i>`.
 - **Camera path** `camera_path.tapn` (kind `camera_path`, `assets::camera::CameraPath`): the
   Hafren replay's camera and car pose entering each physics tick. Header `hz, ticks, car,

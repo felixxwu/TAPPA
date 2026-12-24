@@ -5,7 +5,7 @@ use ab_glyph::{point, Font, FontRef, Glyph, PxScale, ScaleFont};
 use serde_json::{json, Map, Value};
 
 const SIZES: [u32; 2] = [18, 36];
-const GLYPH_EXTRA: [u32; 1] = [0x2014];
+const GLYPH_EXTRA: [u32; 2] = [0x2014, 0x2026];
 
 struct Placed {
     row: [f64; 12],
@@ -114,6 +114,34 @@ mod tests {
             for b in &rects[i + 1..] {
                 assert!(a.0 + a.2 <= b.0 || b.0 + b.2 <= a.0 || a.1 + a.3 <= b.1 || b.1 + b.3 <= a.1);
             }
+        }
+    }
+
+    fn game_text(dir: &std::path::Path, out: &mut String) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                game_text(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs" || x == "json") {
+                out.push_str(&std::fs::read_to_string(&p).unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn every_special_character_in_the_games_text_is_in_the_font() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut text = String::new();
+        for dir in ["crates/game/src", "crates/ui/src", "crates/app/src", "config/catalogue"] {
+            game_text(&root.join(dir), &mut text);
+        }
+        let escaped = text.split("\\u{").skip(1).filter_map(|s| char::from_u32(u32::from_str_radix(s.split('}').next()?, 16).ok()?));
+        let used: std::collections::BTreeSet<char> = text.chars().chain(escaped).filter(|c| *c > '~' && !c.is_control()).collect();
+        let (sizes, _) = import(&std::fs::read(root.join("fonts/Jersey10.ttf")).unwrap()).unwrap();
+        for size in SIZES {
+            let glyphs = sizes["sizes"][size.to_string()]["glyphs"].as_array().unwrap();
+            let missing: Vec<char> = used.iter().copied().filter(|c| !glyphs.iter().any(|g| g[0].as_f64() == Some(*c as u32 as f64))).collect();
+            assert!(missing.is_empty(), "{size} px font would draw nothing for {missing:?}: add them to GLYPH_EXTRA");
         }
     }
 }
