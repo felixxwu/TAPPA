@@ -345,6 +345,25 @@ fn a_player_still_inside_the_target_when_the_wait_ends_is_told_the_time_ran_out(
 }
 
 #[test]
+fn a_stunt_under_way_when_the_wait_ends_is_paid_once_and_counted() {
+    use game::world_systems::stunts::Reading;
+    let Some((mut h, mut g)) = racing() else { return };
+    let money = g.profile.money;
+    finish(&mut h);
+    pump(&mut h, &mut g);
+    for wheels_down in [4, 0] {
+        g.systems.stunts.step(1.0, &Reading { wheels_down, ..Default::default() }, &g.config);
+    }
+    h.tick_no += (WAIT_S * 60.0) as i64;
+    h.tick(&TickInput::default());
+    pump(&mut h, &mut g);
+    let run = g.systems.run.as_ref().unwrap();
+    assert_eq!(run.phase, Phase::Cleared);
+    assert!(run.pay.stunts > 0, "the jump counts although the stage ended under it");
+    assert_eq!((run.earned, g.profile.money - money), (run.pay.total(), run.pay.total()));
+}
+
+#[test]
 fn only_the_host_decides_a_retry() {
     let Some((mut h, mut g)) = racing() else { return };
     wreck(&mut g);
