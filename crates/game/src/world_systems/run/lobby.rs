@@ -432,13 +432,6 @@ impl Lobby {
         (n > 0).then(|| format!("Player {n} wrecked"))
     }
 
-    pub fn quit_rally(&mut self, _stage: usize) -> Vec<Out> {
-        if !self.is_host() {
-            return vec![];
-        }
-        self.over()
-    }
-
     pub fn retry(&mut self) -> Vec<Out> {
         if !self.is_host() {
             return vec![];
@@ -907,10 +900,10 @@ mod tests {
         let mut room = Room::new(3);
         room.race();
         let queued = room.queue.len();
-        room.act("g2", |l| l.quit_rally(0));
+        room.act("g2", |l| l.over());
         assert_eq!(room.queue.len(), queued, "a guest's quit does nothing");
         assert!(room.lobby("h").still_driving().contains(&"g2".to_string()), "the guest is still racing");
-        room.act("h", |l| l.quit_rally(0));
+        room.act("h", |l| l.over());
         room.pump(2.0);
         assert!(room.all_got(&Event::Over), "the host ends the rally for everyone");
     }

@@ -1165,7 +1165,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `lobby_page`: The invite, waiting-for-cars and leaderboard pages; `None` while spectating, so the stage HUD shows.
 - `lobby_dress`: In a lobby, guests can't pick a retry: the Failed page waits for the host instead.
 - `lobby_key`: Handles a press that means something different in a lobby; false when it should go the single-player way.
-- `lobby_quit`: The pause menu's Quit run in a lobby: this player leaves the rally (the host leaving ends it for all) but stays in the lobby.
 - `lobby_report`: In a lobby, a stage that just ended is reported and waits for the others; true when it did (so nothing is paid yet).
 - `lobby_report`: The run is out of `systems` while it ticks, so a result settled right now is applied to it here.
 - `lobby_tick`: Each game tick: runs the lobby's clock (the 30 s wait) and acts on what it decides.
@@ -1261,7 +1260,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `members`: In join order; the host is first.
 - `racers`: Who the stage waits for: the members at `Start`, minus anyone who left.
 - `done`: Each player done with the stage, and whether they beat the target.
-- `quit_rally`: This player quits the rally but stays in the lobby. The host quitting ends the rally for everyone.
 - `takes_car_update`: Whether a pose or dents for `id` sent by `from` count: only the player or the host may move a member's car, and never this side's own.
 - `player_number`: 1-based, in the order players joined; the host is 1.
 - `Standing`: One row of the stage leaderboard: a player and their finishing time (`None` when they gave up, wrecked or timed out).

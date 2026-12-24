@@ -563,6 +563,59 @@ fn quitting_a_rally_stops_the_seat_and_makes_it_pick_a_car_again() {
 }
 
 #[test]
+fn a_host_that_is_done_with_the_stage_can_still_end_the_rally_for_everyone() {
+    for done in [wreck, finish] {
+        let Some((mut h, mut g)) = racing() else { return };
+        done(&mut h);
+        pump(&mut h, &mut g);
+        assert_eq!(h.systems.run_screen, Screen::Waiting, "the host watches the guest");
+        assert!(g.run_driving());
+        h.run_quit();
+        pump(&mut h, &mut g);
+        for x in [&h, &g] {
+            assert_eq!(x.systems.run_screen, Screen::Over);
+        }
+        assert!(!g.run_driving(), "the guest is not left racing in a rally without a host");
+    }
+}
+
+#[test]
+fn a_host_quitting_while_the_last_stage_is_still_driven_keeps_its_victory() {
+    let Some((mut h, mut g)) = racing() else { return };
+    for x in [&mut h, &mut g] {
+        x.systems.run.as_mut().unwrap().params.stages = 1;
+    }
+    finish(&mut h);
+    pump(&mut h, &mut g);
+    assert_eq!(h.systems.run_screen, Screen::Waiting);
+    h.run_quit();
+    pump(&mut h, &mut g);
+    assert_eq!(h.systems.run_screen, Screen::Victory);
+    assert_eq!(g.systems.run_screen, Screen::Over);
+}
+
+#[test]
+fn a_guest_ready_when_the_host_quits_can_press_start_in_the_next_rally() {
+    let (Some(mut h), Some(mut g)) = (level_game(), level_game()) else { return };
+    link(&mut h, &mut g);
+    pick_rally(&mut h, &mut g);
+    press(&mut g, "go");
+    press(&mut g, "go");
+    pump(&mut h, &mut g);
+    press(&mut h, "quit");
+    pump(&mut h, &mut g);
+    for x in [&mut h, &mut g] {
+        assert_eq!(x.systems.run_screen, Screen::Over);
+        press(x, "menu");
+    }
+    pick_rally(&mut h, &mut g);
+    press(&mut g, "go");
+    assert_eq!(g.systems.run_screen, Screen::Ready);
+    let page = g.run_page().unwrap();
+    assert!(page.entries.iter().any(|e| e.key == "go" && !e.greyed), "Start can be pressed again");
+}
+
+#[test]
 fn a_lobby_stage_shows_the_leaderboard_before_the_draft_for_everyone() {
     let Some((mut h, mut g)) = racing() else { return };
     h.systems.run.as_mut().unwrap().elapsed_s = 5.0;

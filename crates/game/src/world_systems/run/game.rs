@@ -1155,8 +1155,11 @@ impl Game {
         if !self.can_quit_run() {
             return;
         }
-        self.lobby_quit();
-        self.run_abandon();
+        if self.systems.lobby.is_some() {
+            self.lobby_do(|l| l.over());
+        } else {
+            self.run_abandon();
+        }
     }
 
     pub(crate) fn run_abandon(&mut self) {

@@ -125,11 +125,6 @@ impl Game {
         true
     }
 
-    pub(crate) fn lobby_quit(&mut self) {
-        let Some(k) = self.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving)).map(|r| r.k) else { return };
-        self.lobby_do(|l| l.quit_rally(k));
-    }
-
     pub(crate) fn lobby_report(&mut self, run: &mut Run) -> bool {
         let now = self.lobby_now();
         let Some(lobby) = self.systems.lobby.as_mut() else { return false };
@@ -239,6 +234,7 @@ impl Game {
             }
             Event::Start { opponent, seed } if !in_run => {
                 self.systems.lobby_offer = None;
+                self.systems.lobby_ready = None;
                 let car = self.systems.parts_car.clone();
                 let fixed = self.systems.run_seed.replace(seed);
                 self.run_start(&car, &opponent);
