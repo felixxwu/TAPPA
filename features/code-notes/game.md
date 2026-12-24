@@ -693,7 +693,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `Settings`: Which sub-page is showing; Back steps out of a sub-page to the list, then out of the menu.
 - `go_back`: `true` when it stepped back within the menu, `false` when the menu itself should close.
-- `open`: A category button's key, to the page it opens.
+- `open`: Goes to the page a row's key opens; `false` when the key opens none.
+- `key`: The row that opens the page showing, so Back can land on it.
 - `can_fullscreen`: Phones are always full-screen, so only desktop and web offer the toggle.
 - `touch`: Touch controls are on, so the keyboard-only Key bindings page is hidden.
 - `dev_status`: What the last Dev action did, shown under the page heading.

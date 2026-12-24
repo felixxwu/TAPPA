@@ -10,7 +10,7 @@
 `crates/app/src/shell.rs`.
 
 On-screen touch controls for phones, with **six selectable schemes** picked on the
-Settings → Mobile controls page ([settings.md](settings.md)) and saved per player.
+Settings → Mobile controls page (inside Controls when not on touch) ([settings.md](settings.md)) and saved per player.
 Photo mode has its own small touch buttons (`chrome::paint_photo_buttons`, exit and shoot),
 covered in [camera.md](camera.md).
 

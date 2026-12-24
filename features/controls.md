@@ -101,7 +101,7 @@ The model is `Remap` (`remap.rs`):
   shell's pause toggle follows the binding. M / Back, H and P are swallowed the same way when bound to driving. Pause on a trigger or stick fires once per pull
   (`axis_starts`).
 
-The camera can also be **picked directly** on the Settings → Camera page (see
+The camera can also be **picked directly** on the Settings → Display → Camera page (see
 [menus.md](menus.md)).
 
 ## Touch / mobile

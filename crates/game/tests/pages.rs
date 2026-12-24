@@ -77,14 +77,18 @@ fn settings_back_steps_out_of_a_sub_page_then_the_menu() {
     let mut s = Settings::new();
     s.open("audio");
     assert_eq!(s.page, SettingsPage::Audio);
-    assert!(s.go_back());
-    assert!(!s.go_back());
-    s.open("frame_rate");
-    assert_eq!(s.page, SettingsPage::FrameRate);
-    assert!(s.go_back());
-    assert_eq!(s.page, SettingsPage::Display);
-    assert!(s.go_back());
-    assert_eq!(s.page, SettingsPage::List);
+    assert!(s.go_back(false));
+    assert!(!s.go_back(false));
+    for (key, touch, parent) in [("frame_rate", false, SettingsPage::Display), ("camera", false, SettingsPage::Display), ("schemes", false, SettingsPage::Controls), ("reset", false, SettingsPage::Account)] {
+        s.open(key);
+        assert!(s.go_back(touch));
+        assert_eq!(s.page, parent, "{key}");
+        assert!(s.go_back(touch));
+        assert_eq!(s.page, SettingsPage::List);
+    }
+    s.open("schemes");
+    assert!(s.go_back(true));
+    assert_eq!(s.page, SettingsPage::List, "a phone opens the touch layouts straight from the list");
 }
 
 #[test]
@@ -228,7 +232,7 @@ fn fullscreen_button_shows_only_where_it_works_and_is_reachable_by_nav() {
 #[test]
 fn the_display_toggles_are_reachable_by_nav() {
     let Some(font) = font() else { return };
-    for key in ["frame_rate", "racing_line", "mirror", "steer_assist"] {
+    for key in ["frame_rate", "camera", "racing_line", "mirror", "steer_assist"] {
         let mut tree = Tree::new();
         let page = game::pages::settings::build(&mut tree, SettingsPage::Display, &Default::default());
         tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
@@ -967,9 +971,11 @@ mod menus {
         focus(&mut m, "Settings");
         m.press(Nav::Accept);
         laid_out(&mut m, &font);
-        focus(&mut m, "reset");
-        m.press(Nav::Accept);
-        laid_out(&mut m, &font);
+        for key in ["account", "reset"] {
+            focus(&mut m, key);
+            m.press(Nav::Accept);
+            laid_out(&mut m, &font);
+        }
         focus(&mut m, "wipe");
         assert!(m.press(Nav::Accept).is_empty(), "the button only opens the confirmation");
         assert!(m.account.cmds.is_empty());
@@ -1366,6 +1372,44 @@ mod menus {
         assert!(!m.is_open());
         assert_eq!(m.pointer_move([p[0], p[1] - 200.0]), vec![]);
         assert_eq!(m.pointer_up(p), vec![]);
+    }
+
+    #[test]
+    fn the_settings_list_fits_a_window_without_scrolling_and_back_lands_on_the_row_that_was_opened() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.model.dev = true;
+        open_settings(&mut m, &font);
+        let page = m.page.as_ref().unwrap();
+        let bar = m.tree.n(page.node("back").unwrap()).rect.y;
+        assert!(page.rows.iter().all(|&r| m.tree.n(r).rect.bottom() <= bar));
+        for (group, sub) in [("display", "camera"), ("controls", "schemes"), ("account", "reset")] {
+            assert!(m.page.as_ref().unwrap().node(sub).is_none(), "{sub} is inside {group}");
+            for key in [group, sub] {
+                focus(&mut m, key);
+                m.press(Nav::Accept);
+                laid_out(&mut m, &font);
+            }
+            for key in [sub, group] {
+                m.press(Nav::Back);
+                laid_out(&mut m, &font);
+                assert_eq!(m.tree.focus, m.page.as_ref().unwrap().node(key), "back lands on {key}");
+                assert!(m.tree.focus.is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn progress_can_be_reset_signed_in_or_out_but_not_while_deleting_the_account() {
+        let shown = |a: AccountModel| {
+            let mut tree = Tree::new();
+            let m = game::pages::settings::SettingsModel { account: a, ..Default::default() };
+            game::pages::settings::build(&mut tree, SettingsPage::Account, &m).node("reset").is_some()
+        };
+        assert!(shown(AccountModel::default()));
+        assert!(shown(AccountModel { signed_in: true, ..Default::default() }));
+        assert!(shown(AccountModel { busy: true, ..Default::default() }), "a slow server never blocks a reset");
+        assert!(!shown(AccountModel { signed_in: true, deleting: true, ..Default::default() }));
     }
 
     #[test]

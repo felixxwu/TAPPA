@@ -1,7 +1,7 @@
 # Settings — adding one, and where it lives
 
 **Sources:** `crates/game/src/pages/settings.rs` (the page builder: `SettingsPage`,
-`CATEGORIES`, the option tables, `SettingsModel`), `crates/game/src/pages/menus.rs` →
+`PAGES` (row key to page), the option tables, `SettingsModel`), `crates/game/src/pages/menus.rs` →
 `Menus::settings_key` / `Menus::set` (turns a press into an `Effect`), `crates/app/src/shell/effects.rs`
 → `Shell::apply` (applies and saves it) and `show_saved_settings` (reads it back), and `game::profile::Profile`
 `get_setting` / `set_setting` / `erase_setting` (`crates/game/src/profile.rs`).
@@ -13,9 +13,12 @@
 `the_display_toggles_are_reachable_by_nav`, `the_camera_settings_offer_every_camera_mode`),
 `crates/ui/tests/ui.rs` → `every_registered_page_is_navigable`.
 
-The settings page opens from the pause menu and the main screen ([menus.md](menus.md)). Its categories
-(`CATEGORIES`): Audio, Display, Camera, Controls (hidden on touch), Mobile controls,
-Account, Reset progress, plus Dev.
+The settings page opens from the pause menu and the main screen ([menus.md](menus.md)). The top list is
+kept short enough not to scroll: Audio, Display (Camera and Frame rate are inside it), Controls (Mobile
+controls is inside it; on touch the Mobile controls row takes its place), Account and progress (Reset
+progress is inside it), plus Dev. Back steps up one level and lands on the row that was opened
+(`Settings::key`). Put a new setting inside one of these before adding a row.
+Test: `the_settings_list_fits_a_window_without_scrolling_and_back_lands_on_the_row_that_was_opened`.
 
 **Two things every new setting needs, both easy to miss:**
 
@@ -65,9 +68,9 @@ from the pause menu or the main screen. Test: `a_rebind_from_the_main_menus_sett
   each frame's budget, `game::shell::fps::wait_ms`; the desktop default is `target_fps = -1` (Auto): with vsync (`present_mode = fifo`) an uncapped game queues frames in bursts, a quick few then a long wait, which measured as a 95th-percentile frame of 34 ms against 19 ms with a 58-60 cap), plus the Display toggles: Fullscreen (only where
   `SettingsModel::can_fullscreen`, i.e. not iOS/Android; toggles the window), Racing line,
   Rear-view mirror (off by default, `Effect::Mirror`), Steering assist.
-- **Camera:** Chase / Bonnet / Cockpit (`CAMERA_OPTIONS`) → `CameraManager::set_mode`, saved as `camera_mode` and
+- **Camera** (inside Display): Chase / Bonnet / Cockpit (`CAMERA_OPTIONS`) → `CameraManager::set_mode`, saved as `camera_mode` and
   restored at start.
-- **Controls:** a menu (`SettingsPage::Controls`) with the Gearbox automatic/manual toggle and three submenus, each its own `SettingsPage`: Key bindings (`Bindings`), Racing wheel (`Wheel`: set-up button and the wheel sliders) and Connected devices (`Devices`, then `Device(n)`). Back steps out one level. What follows describes the contents of those pages, top to bottom: key bindings, racing wheel, connected devices. Bindings: one row per action (`BINDINGS`), a keyboard and a controller column;
+- **Controls:** a menu (`SettingsPage::Controls`) with the Gearbox automatic/manual toggle and submenus, each its own `SettingsPage`: Mobile controls (below), Key bindings (`Bindings`), Racing wheel (`Wheel`: set-up button and the wheel sliders) and Connected devices (`Devices`, then `Device(n)`). Back steps out one level. What follows describes the contents of those pages, top to bottom: key bindings, racing wheel, connected devices. Bindings: one row per action (`BINDINGS`), a keyboard and a controller column;
   press a cell, then a key or button. See [controls.md](controls.md). Racing wheel: Set up racing wheel, Force feedback, Wheel damping, Road feel (`ffb_rumble`, `Effect::FfbRumble`), Invert force feedback (`ffb_invert`, `Effect::FfbInvert`, profile `ffb_invert`, `persist::saved_ffb_invert`, default from `config/game.toml`), Pedal deadzone (`pedal_deadzone`, `Effect::PedalDeadzone`, profile `pedal_deadzone`, `PEDAL_DEADZONE_RANGE`, default `input::wheel::DEFAULT_PEDAL_DEADZONE` = 1%; `play.rs` `drive_input` runs the final throttle and brake, from keys, gamepad triggers and wheel pedals alike, through `input::wheel::apply_pedal_deadzone`), Steering range / Centre deadzone / Steering response (`wheel_lock`, `wheel_deadzone`, `wheel_linearity`; profile keys of the same names, ranges `WHEEL_*_RANGE`; `play.rs` copies a saved value over `WheelConfig::lock_share` / `deadzone` / `linearity` each frame, so an unset one keeps what `wheel.json` says). Test: `the_controls_page_holds_bindings_and_every_wheel_setting_…`. Connected devices: lists Keyboard, Mouse, Touch screen (touch only) and every
   controller; picking one opens `SettingsPage::Device(i)`, a report with one focusable row per line (so up/down
   scrolls it). The controller part comes from `platform::dinput::reports` on Windows (DirectInput `EnumObjects`: every axis, button and hat by name; Windows' gamepad layer, and so `gilrs`, shows the Moza R3 as 2 axes and no buttons), else `platform::pads::reports` (fresh `gilrs` instance: name, ids, mapping,
@@ -76,10 +79,10 @@ from the pause menu or the main screen. Test: `a_rebind_from_the_main_menus_sett
   page opens and on its Refresh button. Test: `crates/game/tests/pages.rs` `input_devices_list_every_device_…`.
 - **Force feedback slider:** a row on the Racing wheel submenu (key `ffb`, `Effect::FfbScale`). Saved in the profile as `ffb_scale` (slider position 0-1, `persist::saved_ffb_slider`, default `ffb_slider_default` in `config/game.toml`); the strength is the position squared (`persist::ffb_scale_of`, so the bottom third of the slider covers 0-10%, and the label shows the strength), and `play.rs` multiplies `ffb_gain` by it. Test: `force_feedback_slider_is_reachable_by_keyboard_…`.
   Under it a **Wheel damping** slider (key `ffb_damper`, `Effect::FfbDamper`, profile `ffb_damper`, `persist::saved_ffb_damper`, default `ffb_damper` in `config/game.toml`) sets the damper effect's strength. Test: `wheel_damping_slider_is_reachable_by_keyboard_…`.
-- **Mobile controls:** the six touch layouts (`SCHEME_OPTIONS`), see
+- **Mobile controls** (inside Controls; in the top list on touch): the six touch layouts (`SCHEME_OPTIONS`), see
   [mobile-controls.md](mobile-controls.md).
-- **Account:** cloud sign-in, sync, delete account ([cloud-save.md](cloud-save.md)).
-- **Reset progress:** a confirm popup (`confirm::wipe_progress`), then `Persist::new_game`
+- **Account and progress:** cloud sign-in, sync, delete account ([cloud-save.md](cloud-save.md)).
+- **Reset progress** (inside Account and progress, hidden while deleting the account): a confirm popup (`confirm::wipe_progress`), then `Persist::new_game`
   erases the world's keys (money, cars, car, pose, rally, run stats, garage), resets the
   profile, gives the starter car, respawns and, when signed in, clears the cloud save. Once
   done, `Shell::reboot` reloads the game behind the loading cover ([loading.md](loading.md)).

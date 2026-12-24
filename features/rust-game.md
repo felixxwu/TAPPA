@@ -323,7 +323,7 @@ through `ui::DrawList`. The whole map shows from the start.
   (`photo_buttons_sit_inside_the_safe_area_and_apart`).
 - New players: everyone owns the default car (`level_car_id`, `persist::give_starter_car`)
   and `Game::respawn_at_spawn` puts it at the spawn.
-- Wipe progress (Settings > Reset progress): the confirm popup (default and Back = Cancel);
+- Wipe progress (Settings > Account and progress > Reset progress): the confirm popup (default and Back = Cancel);
   "Wipe everything" queues `account::Cmd::Wipe`, run as `Persist::new_game`: erases the
   progress settings and `RETIRED` keys, `Profile::reset_new_game`, resets the live `Game`
   (default car from `authored`, `fitting::start`, `respawn_at_spawn`) and uploads the empty

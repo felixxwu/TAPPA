@@ -300,7 +300,8 @@ impl Menus {
                 vec![]
             }
             View::Settings => {
-                if !self.settings.go_back() {
+                let left = self.settings.key();
+                if !self.settings.go_back(self.model.touch) {
                     self.pause.leave_settings();
                     self.view = if self.from_run { View::Run } else { View::Pause };
                     self.from_run = false;
@@ -308,7 +309,7 @@ impl Menus {
                         self.pause.in_settings = false;
                     }
                 }
-                self.show(None);
+                self.show(Some(&left));
                 vec![]
             }
             View::Tune if self.from_run => {
@@ -924,24 +925,6 @@ impl Menus {
                 self.refresh(key);
                 vec![Effect::DevTeleportAnywhere(self.model.dev_teleport_anywhere)]
             }
-            "controls" if self.settings.page == SettingsPage::List => {
-                self.settings.open(key);
-                self.show(None);
-                vec![]
-            }
-            "frame_rate" if self.settings.page == SettingsPage::Display => {
-                self.settings.open(key);
-                self.show(None);
-                vec![]
-            }
-            "bindings" | "wheel" | "devices" if self.settings.page == SettingsPage::Controls => {
-                if key == "devices" {
-                    self.refresh_devices();
-                }
-                self.settings.open(key);
-                self.show(None);
-                vec![]
-            }
             "refresh_devices" if self.settings.page == SettingsPage::Devices => {
                 self.refresh_devices();
                 self.refresh(key);
@@ -957,8 +940,10 @@ impl Menus {
                 self.show(None);
                 vec![]
             }
-            k if settings::CATEGORIES.iter().any(|(c, _)| *c == k) || k == "dev" => {
-                self.settings.open(k);
+            k if self.settings.open(k) => {
+                if k == "devices" {
+                    self.refresh_devices();
+                }
                 self.show(None);
                 vec![]
             }

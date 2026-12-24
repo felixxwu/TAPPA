@@ -32,33 +32,30 @@ impl Settings {
         Settings { page: SettingsPage::List }
     }
 
-    pub fn go_back(&mut self) -> bool {
+    pub fn go_back(&mut self, touch: bool) -> bool {
         let stepped = self.page != SettingsPage::List;
         self.page = match self.page {
             SettingsPage::Device(_) => SettingsPage::Devices,
             SettingsPage::Bindings | SettingsPage::Wheel | SettingsPage::Devices => SettingsPage::Controls,
-            SettingsPage::FrameRate => SettingsPage::Display,
+            SettingsPage::Schemes if !touch => SettingsPage::Controls,
+            SettingsPage::FrameRate | SettingsPage::Camera => SettingsPage::Display,
+            SettingsPage::Reset => SettingsPage::Account,
             _ => SettingsPage::List,
         };
         stepped
     }
 
-    pub fn open(&mut self, key: &str) {
-        self.page = match key {
-            "audio" => SettingsPage::Audio,
-            "display" => SettingsPage::Display,
-            "frame_rate" => SettingsPage::FrameRate,
-            "camera" => SettingsPage::Camera,
-            "controls" => SettingsPage::Controls,
-            "bindings" => SettingsPage::Bindings,
-            "wheel" => SettingsPage::Wheel,
-            "devices" => SettingsPage::Devices,
-            "schemes" => SettingsPage::Schemes,
-            "account" => SettingsPage::Account,
-            "reset" => SettingsPage::Reset,
-            "dev" => SettingsPage::Dev,
-            _ => SettingsPage::List,
-        };
+    pub fn open(&mut self, key: &str) -> bool {
+        let to = PAGES.iter().find(|p| p.0 == key);
+        self.page = to.map_or(self.page, |p| p.1);
+        to.is_some()
+    }
+
+    pub fn key(&self) -> String {
+        match self.page {
+            SettingsPage::Device(i) => format!("device:{i}"),
+            page => PAGES.iter().find(|p| p.1 == page).map_or("", |p| p.0).into(),
+        }
     }
 }
 
@@ -68,15 +65,22 @@ impl Default for Settings {
     }
 }
 
-pub const CATEGORIES: [(&str, &str); 7] = [
-    ("audio", "Audio"),
-    ("display", "Display"),
-    ("camera", "Camera"),
-    ("controls", "Controls"),
-    ("schemes", "Mobile controls"),
-    ("account", "Account"),
-    ("reset", "Reset progress"),
+const PAGES: [(&str, SettingsPage); 12] = [
+    ("audio", SettingsPage::Audio),
+    ("display", SettingsPage::Display),
+    ("frame_rate", SettingsPage::FrameRate),
+    ("camera", SettingsPage::Camera),
+    ("controls", SettingsPage::Controls),
+    ("bindings", SettingsPage::Bindings),
+    ("wheel", SettingsPage::Wheel),
+    ("devices", SettingsPage::Devices),
+    ("schemes", SettingsPage::Schemes),
+    ("account", SettingsPage::Account),
+    ("reset", SettingsPage::Reset),
+    ("dev", SettingsPage::Dev),
 ];
+
+const SCHEMES_ROW: (&str, &str) = ("schemes", "Mobile controls");
 
 pub const FPS_OPTIONS: [(i64, &str, &str); 4] = [
     (crate::shell::fps::AUTO, "Auto", "Matches your monitor's refresh rate."),
@@ -218,7 +222,8 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
     let mut first = None;
     match which {
         SettingsPage::List => {
-            for (key, name) in CATEGORIES.into_iter().filter(|(k, _)| !(m.touch && *k == "controls")).chain(m.dev.then_some(("dev", "Dev"))) {
+            let controls = if m.touch { SCHEMES_ROW } else { ("controls", "Controls") };
+            for (key, name) in [("audio", "Audio"), ("display", "Display"), controls, ("account", "Account and progress")].into_iter().chain(m.dev.then_some(("dev", "Dev"))) {
                 r.row(Entry::new(key, name).opens());
             }
         }
@@ -230,6 +235,8 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
         SettingsPage::Display => {
             let fps = FPS_OPTIONS.iter().find(|o| o.0 == m.fps).map_or("", |o| o.1);
             r.row(Entry::new("frame_rate", "Frame rate").value(fps, Role::Ink).opens());
+            let camera = CAMERA_OPTIONS.iter().find(|o| o.0 == m.camera).map_or("", |o| o.1);
+            r.row(Entry::new("camera", "Camera").value(camera, Role::Ink).opens());
             if m.can_fullscreen {
                 r.row(toggle("fullscreen", "Fullscreen", m.fullscreen));
             }
@@ -246,7 +253,7 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
         }
         SettingsPage::Controls => {
             r.row(Entry::new("manual_gearbox", "Gearbox").value(if m.manual_gearbox { "Manual" } else { "Automatic" }, Role::Gold));
-            for (key, name) in [("bindings", "Key bindings"), ("wheel", "Racing wheel"), ("devices", "Connected devices")] {
+            for (key, name) in [("bindings", "Key bindings"), ("wheel", "Racing wheel"), ("devices", "Connected devices"), SCHEMES_ROW] {
                 r.row(Entry::new(key, name).opens());
             }
         }
@@ -278,7 +285,12 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             r.row(toggle("dev_mode", "Dev mode", m.dev_mode));
             r.row(toggle("dev_teleport", "Teleport anywhere", m.dev_teleport_anywhere));
         }
-        SettingsPage::Account => account_page(&mut r, &m.account),
+        SettingsPage::Account => {
+            account_page(&mut r, &m.account);
+            if !m.account.deleting {
+                r.row(Entry::new("reset", "Reset progress").opens());
+            }
+        }
     }
     r.finish(first)
 }
