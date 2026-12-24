@@ -595,6 +595,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `top`: The page that takes presses: the popup if one is up, else the main page.
 - `show`: Rebuilds the tree for the current view; the cursor lands on `focus` (a page key) when it still exists.
 - `refresh`: Rebuilds the page that is already up after a value on it changed, keeping its scroll; `show` starts a page at the top.
+- `rebuild_in_place`: Rebuilds what is up when something the player didn't press changed it (cloud status, window width), keeping the cursor (also a popup's), typing and scroll.
 - `toggle`: Esc or Start: opens the menu from the drive screen, else steps back like Back does.
 - `press`: One direction, accept or back press.
 - `step_press`: Left and right on a list's step row change its value, and Accept does nothing there (a code row also takes up, down and Accept); `None` for any other press.

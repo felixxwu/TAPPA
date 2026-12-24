@@ -229,6 +229,18 @@ impl Menus {
         self.restore_scroll(y);
     }
 
+    fn rebuild_in_place(&mut self) {
+        let focus = self.top().and_then(|p| self.focused_key_on(p));
+        let (y, typing) = (self.scroll_y(), self.is_typing());
+        self.show(None);
+        let again = focus.and_then(|k| self.top()?.node(&k)).filter(|&n| nav::is_focusable(&self.tree, n));
+        if let Some(n) = again {
+            nav::focus_grab(&mut self.tree, n);
+            self.tree.editing = typing;
+        }
+        self.restore_scroll(y);
+    }
+
     pub fn toggle(&mut self) -> Vec<Effect> {
         if self.is_open() {
             self.press(Action::Back)
@@ -465,14 +477,17 @@ impl Menus {
         }
         self.model.account = a;
         if self.is_open() && self.view == View::Settings && self.settings.page == SettingsPage::Account {
-            let focus = self.focused_key();
-            self.show(focus.as_deref());
+            self.rebuild_in_place();
         }
     }
 
     fn focused_key(&self) -> Option<String> {
+        self.focused_key_on(self.page.as_ref()?)
+    }
+
+    fn focused_key_on(&self, page: &Page) -> Option<String> {
         let f = self.tree.focus?;
-        self.page.as_ref()?.keys.iter().find(|(n, _)| *n == f).map(|(_, k)| k.clone())
+        page.keys.iter().find(|(n, _)| *n == f).map(|(_, k)| k.clone())
     }
 
     pub fn is_typing(&self) -> bool {
@@ -692,8 +707,7 @@ impl Menus {
     pub fn set_width(&mut self, w: f32) {
         let narrow = w < pause::NARROW_BELOW;
         if std::mem::replace(&mut self.pause_model.narrow, narrow) != narrow && self.is_open() && self.view == View::Pause {
-            let focus = self.focused_key();
-            self.show(focus.as_deref());
+            self.rebuild_in_place();
         }
     }
 

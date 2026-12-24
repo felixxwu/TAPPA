@@ -1175,6 +1175,52 @@ mod menus {
     }
 
     #[test]
+    fn a_cloud_status_change_leaves_the_account_page_as_the_player_had_it() {
+        let Some(font) = font() else { return };
+        let status = |signed_in: bool, text: &str| AccountModel { signed_in, status: text.into(), ..Default::default() };
+        let mut m = Menus::default();
+        open_settings(&mut m, &font);
+        focus(&mut m, "account");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+
+        focus(&mut m, "email");
+        m.press(Nav::Accept);
+        m.type_text("a@");
+        m.set_account(status(false, "Offline"));
+        assert!(m.type_if_editing("b"), "still typing");
+        assert_eq!(m.model.account.email, "a@b");
+
+        m.set_account(status(true, "Checking"));
+        let small = |m: &mut Menus| {
+            m.update();
+            for r in m.roots() {
+                m.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 240.0), &font);
+            }
+        };
+        let scrolled = |m: &Menus| m.tree.descendants(m.roots()[0]).into_iter().find_map(|i| match m.tree.n(i).kind {
+            ui::layout::Kind::Scroll { scroll_y, .. } => Some(scroll_y),
+            _ => None,
+        }).unwrap();
+        small(&mut m);
+        m.wheel(1.0);
+        small(&mut m);
+        let before = scrolled(&m);
+        assert!(before > 0.0, "the page is longer than the window");
+        m.set_account(status(true, "Saving"));
+        small(&mut m);
+        assert_eq!(scrolled(&m), before);
+
+        m.show_conflict(&diverged_saves());
+        laid_out(&mut m, &font);
+        m.press(Nav::Right);
+        m.set_account(status(true, "Up to date"));
+        laid_out(&mut m, &font);
+        m.press(Nav::Accept);
+        assert!(matches!(m.account.cmds.as_slice(), [game::pages::account::Cmd::UseCloud]), "the popup's cursor stays on the button it was moved to");
+    }
+
+    #[test]
     fn a_cloud_conflict_opens_the_menu_when_nothing_is_up() {
         let mut m = Menus::default();
         m.show_conflict(&diverged_saves());

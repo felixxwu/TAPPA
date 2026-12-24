@@ -102,5 +102,6 @@ Covered by `crates/ui/tests/ui.rs` → `back_on_a_text_field_stops_typing_first_
 Settings → Account is the optional cloud-save UI (`settings::account_page` builds it,
 `pages/account.rs` → `drive` runs its commands against the cloud and shows the answers). Its
 fields and buttons are one column; while a cloud call is in flight it shows "Working..." and
-offers no buttons. See [cloud-save.md](cloud-save.md). The cloud-save conflict prompt
+offers no buttons. A status change rebuilds the page but keeps the cursor (also a popup's over it), the scroll and any
+typing (`Menus::rebuild_in_place`). See [cloud-save.md](cloud-save.md). The cloud-save conflict prompt
 (`pages/conflict.rs`) is a popup over whatever page is up.
