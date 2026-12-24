@@ -493,7 +493,6 @@ dust_puff_color_jitter = 0.1
 dust_puff_max = 768
 dust_puff_size_m = 0.3
 dust_puff_growth = 4.0
-dust_puff_dither_start = 0.4
 dust_puff_lifetime_s = 6.0
 dust_puff_spacing_m = 0.167
 dust_puff_min_speed_mps = 10.0

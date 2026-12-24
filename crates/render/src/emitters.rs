@@ -51,7 +51,6 @@ pub struct Params {
     pub dust_color: [f32; 4],
     pub dust_tarmac_color: [f32; 4],
     pub dust_snow_color: [f32; 4],
-    pub dust_dither_start: f32,
     pub dust_hide_m: f32,
     pub dust_show_m: f32,
 
@@ -134,7 +133,6 @@ impl Params {
             dust_color: color(c, "dust_puff_color"),
             dust_tarmac_color: color(c, "dust_puff_tarmac_color"),
             dust_snow_color: color(c, "dust_puff_snow_color"),
-            dust_dither_start: f("dust_puff_dither_start"),
             dust_hide_m: f("dust_puff_camera_hide_m"),
             dust_show_m: f("dust_puff_camera_show_m"),
             marks_enabled: c.bool("tire_marks_enabled"),

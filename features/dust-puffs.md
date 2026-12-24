@@ -9,8 +9,8 @@ throws grass and clods off-road.
 **Tests:** `crates/render/src/effects.rs`
 (`driving_on_gravel_lays_marks_and_dust_but_standing_still_does_not`,
 `wet_roads_raise_no_dust`, `dust_out_of_view_is_left_out_and_dust_at_the_edge_of_the_view_is_not`, `a_trail_longer_than_the_pool_dissolves_at_its_end_instead_of_popping`, `icy_ground_raises_no_dust_but_snowy_gravel_does`, `ghost_cars_keep_their_own_dust_smoke_and_flames`),
-`crates/app/src/viewer/effects.rs` (`road_edge_dust_turns_white_when_snow_falls_and_brown_again_when_it_goes`). **Look check:** `viewer --game-shot=<tick>` on a gravel
-stretch of the replay (CLAUDE.md, "Looking at the game").
+`crates/app/src/viewer/effects.rs` (`road_edge_dust_turns_white_when_snow_falls_and_brown_again_when_it_goes`). **Look check:** `viewer --game-shot=<tick>,...` on a gravel
+stretch of the replay, with ticks at most 8 apart: a longer jump starts the effects afresh, with no dust.
 
 ## Why opaque meshes
 
