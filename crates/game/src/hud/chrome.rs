@@ -102,7 +102,7 @@ pub fn paint_money(screen: [f32; 2], money: i64, lobby: Option<(&str, usize)>, f
     let corner = menu_corner(screen);
     let mut left = money_box(corner.x - 8.0, corner, &money_text(money), theme::MONEY, font, out);
     if let Some((code, n)) = lobby {
-        left = money_box(left, corner, &format!("Lobby {code} · {n}"), theme::INK, font, out);
+        left = money_box(left, corner, &theme::caps(&format!("Lobby {code} · {n}")), theme::INK, font, out);
     }
     left
 }

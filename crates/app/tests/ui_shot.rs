@@ -33,12 +33,16 @@ fn the_resume_and_lobby_shots_show_the_games_own_pages() {
     use app::ui_shot::game_page;
     let keys = |name: &str| {
         let page = game_page(name).unwrap_or_else(|| panic!("{name} has no page"));
-        page.entries.iter().chain(&page.footer).map(|e| e.key.clone()).collect::<Vec<_>>()
+        page.entries.iter().chain(&page.footer).filter(|e| !e.key.is_empty()).map(|e| e.key.clone()).collect::<Vec<_>>()
     };
     assert_eq!(keys("resume"), ["continue", "new"], "a saved run asks before starting another");
     assert_eq!(keys("lobby_wait_host"), ["back"]);
     assert_eq!(keys("lobby_offer"), ["accept", "decline"]);
     assert_eq!(keys("lobby_wait_cars"), ["back"]);
+    for name in ["lobby_wait_host", "lobby_wait_cars", "lobby_failed"] {
+        let rows = game_page(name).unwrap().entries;
+        assert!(rows.len() == 1 && rows[0].row == game::pages::common::Row::Info && rows[0].title.starts_with("Waiting for"), "{name} says what it waits for in a row that can't be pressed");
+    }
     assert_eq!(game_page("lobby_ready").unwrap().entries[0].title, "Waiting for others");
     assert_eq!(keys("failed"), ["retry", "give_up"]);
     assert_eq!(keys("lobby_failed"), Vec::<String>::new(), "only the host chooses");

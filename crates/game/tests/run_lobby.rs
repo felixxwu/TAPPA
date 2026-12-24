@@ -140,6 +140,8 @@ fn racing() -> Option<(Game, Game)> {
     pump(&mut h, &mut g);
     assert_eq!(h.systems.run_screen, Screen::Ready, "Go waits for everyone");
     assert_eq!(start_title(&h), "Waiting for others");
+    let start_off = |x: &Game| x.run_page().unwrap().entries.iter().any(|e| e.key == "go" && e.greyed);
+    assert!(start_off(&h) && !start_off(&g), "only the player already waiting has nothing to press");
     assert_ne!(start_title(&g), "Waiting for others");
     press(&mut g, "go");
     pump(&mut h, &mut g);

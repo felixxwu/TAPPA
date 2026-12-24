@@ -9,6 +9,10 @@ use crate::world_systems::NetCmd;
 use crate::Game;
 use ui::theme::Role;
 
+fn waiting(what: &str) -> Entry {
+    Entry::new("", what).kind(Row::Info)
+}
+
 impl Game {
     pub(crate) fn lobby_page(&self, screen: Screen) -> Option<RunPage> {
         let mut page = RunPage { id: format!("{screen:?}"), list: true, ..Default::default() };
@@ -23,14 +27,14 @@ impl Game {
                 }
                 None => {
                     page.title = "Race".into();
-                    page.header = vec!["Waiting for the host to pick a rally".into()];
+                    page.entries = vec![waiting("Waiting for the host to pick a rally")];
                     page.footer = vec![Entry::new("back", "Back")];
                     page.back_key = Some("back".into());
                 }
             },
             Screen::WaitStart => {
                 page.title = "Race".into();
-                page.header = vec!["Waiting for everyone to pick a car".into()];
+                page.entries = vec![waiting("Waiting for everyone to pick a car")];
                 page.footer = vec![Entry::new("back", "Cancel")];
                 page.back_key = Some("back".into());
             }
@@ -68,11 +72,11 @@ impl Game {
         if on_ready && self.systems.lobby.is_some() {
             if let Some(start) = page.entries.iter_mut().find(|e| e.key == "go") {
                 start.title = "Waiting for others".into();
+                start.greyed = true;
             }
         }
         if self.systems.run_screen == Screen::Failed && self.systems.lobby.as_ref().is_some_and(|l| !l.is_host()) {
-            page.entries.clear();
-            page.header.push("Waiting for the host".into());
+            page.entries = vec![waiting("Waiting for the host to retry or give up")];
         }
     }
 
