@@ -822,9 +822,9 @@ impl Shell {
         let Some(f) = self.menus.tree.focus.filter(|_| self.menus.is_typing() && caret_visible(seconds as f64)) else { return };
         let n = self.menus.tree.n(f);
         let ui::Kind::TextField { text, .. } = &n.kind else { return };
-        let x = n.rect.x + ui::theme::btn_box(ui::theme::BLACK, false).margin[0] + self.font.width(text, 1);
+        let x = ui::draw::field_text_x(&self.menus.tree, f, &self.font) + self.font.width(text, 1);
         let y = n.rect.y + ((n.rect.h - self.font.height(1)) / 2.0).floor();
-        self.list.solid(Rect::new(x.round(), y, 2.0, self.font.height(1)), n.color);
+        self.list.solid(Rect::new(x.round(), y, ui::draw::CARET_W, self.font.height(1)), n.color);
     }
 
     pub fn sync_signs(&mut self, game: &Game, world: &mut crate::viewer::World) {

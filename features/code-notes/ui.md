@@ -18,6 +18,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `disc`: A filled circle as one-pixel rows (no anti-aliasing).
 - `triangle`: A filled triangle as one-pixel rows (no anti-aliasing).
 - `text`: Glyphs are placed on whole logical pixels, which are whole device pixels when the frame is drawn at an integer scale.
+- `field_text_x`: Where a text field's text starts; left of the field when typing has outgrown it. The caret is placed from it too.
 - `style_box`: The underline is what marks a box as selected, so the tint and the moving light are drawn from it.
 
 ## `crates/ui/src/layout.rs`

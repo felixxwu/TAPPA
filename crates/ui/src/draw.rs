@@ -44,6 +44,7 @@ impl Default for DrawList {
     }
 }
 
+pub const CARET_W: f32 = 2.0;
 const CHECKER: f32 = -5.0;
 const DOTTED: f32 = -6.0;
 const BLOCK_GAP: f32 = 4.0;
@@ -383,6 +384,20 @@ pub fn tag_size(font: &FontMetrics, s: &str) -> [f32; 2] {
     [(font.ink_span(s, theme::BODY).1 + 2.0 * TAG_PAD[0]).round(), (font.cap_box(theme::BODY)[1] + 2.0 * TAG_PAD[1]).round()]
 }
 
+fn field_inside(r: Rect) -> Rect {
+    let m = theme::btn_box(theme::BLACK, false).margin;
+    Rect::new(r.x + m[0], r.y, r.w - m[0] - m[2], r.h)
+}
+
+pub fn field_text_x(tree: &Tree, id: NodeId, font: &FontMetrics) -> f32 {
+    let n = tree.n(id);
+    let inside = field_inside(n.rect);
+    match &n.kind {
+        Kind::TextField { text, .. } if tree.focus == Some(id) && tree.is_text_editing() => inside.x + (inside.w - CARET_W - font.width(text, theme::BODY)).min(0.0),
+        _ => inside.x,
+    }
+}
+
 fn v_mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
@@ -442,9 +457,9 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
         }
         Kind::TextField { text, hint } => {
             out.style_box(r, &n.style.unwrap_or(theme::default_button_box(tree.focus == Some(root), false)));
-            let m = theme::btn_box(theme::BLACK, false).margin;
             let (shown, color) = if text.is_empty() { (theme::caps(hint), theme::MUTED) } else { (text.clone(), n.color) };
-            out.shadowed_text(font, &shown, r.x + m[0], font.centred_y(r, 1), 1, color);
+            let x = field_text_x(tree, root, font);
+            out.clipped(field_inside(r), |d| d.shadowed_text(font, &shown, x, font.centred_y(r, 1), 1, color));
         }
         Kind::Icon { name } => out.icon(font, name, r, n.color),
         Kind::CarPreview { id } => out.car_preview(font, id, r, n.color),

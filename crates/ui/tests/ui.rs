@@ -1075,3 +1075,31 @@ fn an_empty_text_field_shows_its_hint_until_something_is_typed() {
     assert!(hinted.iter().any(|(_, c)| *c == ui::theme::MUTED), "the hint is dimmer than typed text");
     assert_eq!(glyphs("A", "Email"), glyphs("A", ""), "typing replaces the hint");
 }
+
+#[test]
+fn a_text_longer_than_its_field_stays_inside_and_shows_its_end_while_typing() {
+    let font = ui::text::test_font(8.0);
+    let (width, margin) = (200.0, theme::btn_box(theme::BLACK, false).margin);
+    let shown = |text: &str, editing: bool| {
+        let mut t = Tree::new();
+        let root = page(&mut t);
+        let f = t.add(Some(root), Kind::TextField { text: text.into(), hint: "" });
+        t.m(f).min = [width, 40.0];
+        t.layout(root, Rect::new(0.0, 0.0, 400.0, 300.0), &font);
+        (t.focus, t.editing) = (Some(f), editing);
+        let mut out = DrawList::default();
+        paint(&t, root, &font, &mut out);
+        let r = t.n(f).rect;
+        assert_eq!(r.w, width);
+        for q in out.quads.iter().filter(|q| q.uv[0] >= 0.0) {
+            assert!(q.rect[0] >= r.x + margin[0] && q.rect[0] + q.rect[2] <= r.right() - margin[2], "{:?} spills out of {r:?}", q.rect);
+        }
+        (ui::draw::field_text_x(&t, f, &font) - r.x, r.w)
+    };
+    let link = "https://example.com/sign-in?code=".repeat(4);
+    assert_eq!(shown("short", true).0, margin[0]);
+    assert_eq!(shown(&link, false).0, margin[0], "at rest it reads from its start");
+    let (x, w) = shown(&link, true);
+    let caret = x + font.width(&link, theme::BODY);
+    assert!(caret <= w - margin[2] && caret > w - margin[2] - 8.0, "the caret at {caret} is just inside the right margin");
+}

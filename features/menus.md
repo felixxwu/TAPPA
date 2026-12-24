@@ -94,8 +94,11 @@ with a menu driven by letter keys like this:
   leaves the page. **Enter stops typing** too; on a phone the on-screen keyboard can cover
   the button, so the form must still be submittable from there.
 - `Shell::paint_caret` draws the blinking caret (`menus::caret_visible`).
+- Text longer than its field (a long email, a pasted sign-in link) is cut off at the field's margins. While
+  typing it slides left so its end and the caret show; otherwise it shows from its start (`ui::draw::field_text_x`).
 
-Covered by `crates/ui/tests/ui.rs` → `back_on_a_text_field_stops_typing_first_then_leaves`.
+Covered by `crates/ui/tests/ui.rs` → `back_on_a_text_field_stops_typing_first_then_leaves` and
+`a_text_longer_than_its_field_stays_inside_and_shows_its_end_while_typing`.
 
 ## Account page
 
