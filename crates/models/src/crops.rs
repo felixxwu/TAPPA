@@ -333,8 +333,13 @@ pub fn build(crop: &str, seed: u32, pts: &[(f64, f64)], rows_deg: f64, detail: u
 pub fn build_with_lods(crop: &str, seed: u32, pts: &[(f64, f64)], rows_deg: f64, ground: &dyn Fn(f64, f64) -> f64) -> Option<(Mesh, Vec<(usize, usize, f64)>)> {
     let mut mesh = build(crop, seed, pts, rows_deg, 0, ground)?;
     let mut lods = vec![];
+    let mut finer = 0;
     for (d, e) in LOD_ERRORS_M.iter().enumerate() {
         let m = build(crop, seed, pts, rows_deg, d as u8 + 1, ground)?;
+        if m.pos == mesh.pos[finer..] {
+            continue;
+        }
+        finer = mesh.pos.len();
         lods.push((mesh.pos.len() / 3, m.pos.len() / 3, *e));
         mesh.pos.extend(m.pos);
         mesh.nrm.extend(m.nrm);
@@ -416,6 +421,21 @@ mod tests {
         for c in &CROPS[..6] {
             let tris = |detail| build(c, 1, &SQUARE, 10.0, detail, &FLAT).unwrap().tris();
             assert!(tris(2) <= tris(1) && tris(1) < tris(0), "{c}");
+        }
+    }
+
+    #[test]
+    fn every_stored_level_of_detail_saves_triangles() {
+        for c in CROPS {
+            let (mesh, lods) = build_with_lods(c, 1, &SQUARE, 10.0, &FLAT).unwrap();
+            let full = build(c, 1, &SQUARE, 10.0, 0, &FLAT).unwrap().pos.len() / 3;
+            let mut finer = full;
+            for &(_, count, _) in &lods {
+                assert!(count < finer, "{c}: {count} vertices after {finer}");
+                finer = count;
+            }
+            assert_eq!(mesh.pos.len() / 3, full + lods.iter().map(|l| l.1).sum::<usize>(), "{c}");
+            assert_eq!(lods.is_empty(), matches!(c, "Empty" | "Seeded"), "{c}");
         }
     }
 

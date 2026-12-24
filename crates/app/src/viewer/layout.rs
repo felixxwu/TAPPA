@@ -121,7 +121,7 @@ fn building_mesh_on(b: &Building, ground: &dyn Fn(f32, f32) -> f32) -> MeshSourc
     let pos: Vec<[f32; 3]> = vertices.iter().map(|v| v.pos).collect();
     if let Some(levels) = b.head["lods"].as_array() {
         let at = |l: &Value, i: usize| l[i].as_f64().unwrap_or(0.0);
-        let finest = at(&levels[0], 0) as u32;
+        let finest = levels.first().map_or(n, |l| at(l, 0) as u32);
         let coarse = levels.iter().map(|l| (at(l, 2) as f32, (at(l, 0) as u32..(at(l, 0) + at(l, 1)) as u32).collect())).collect();
         return MeshSource { vertices, lods: vec![(0..finest).collect()], pipe: Pipe::Prop, coarse };
     }
@@ -292,6 +292,7 @@ mod tests {
         let placed = placed_buildings(&[], &json!([plot("Empty"), plot("Maize")]), &bake).unwrap();
         let [(bare, at), (grown, _)] = &placed[..] else { panic!("two plots, two meshes") };
         assert!(bare.vertices.len() * 2 < grown.vertices.len(), "bare soil holds no room for plants: {} {}", bare.vertices.len(), grown.vertices.len());
+        assert!(bare.coarse.is_empty() && bare.lods[0].len() == bare.vertices.len(), "bare soil has one level, all of it drawn");
         assert!(!grown.coarse.is_empty() && grown.coarse.iter().all(|(_, ids)| !ids.is_empty()));
         assert_eq!([at[0][3], at[2][3]], [20.0, 15.0]);
         assert!(placed_buildings(&[], &json!([plot("Turnips")]), &bake).is_err());

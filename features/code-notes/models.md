@@ -124,7 +124,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `build`: Row shades, plant places with their heights, and plant shapes each have their own random sequence, so a field doesn't change colour or shuffle its plants when its level of detail switches.
 - `build`: Close up, wheat and rape are tufts of stalks over a lower solid strip.
 - `each_row_keeps_its_shade_and_each_plant_its_place_at_every_level_of_detail`: A cabbage's tip is the only high point shared by all six sides of its cone; outer leaf tips, and the points `Builder::poly` adds where it cuts a triangle at a texture repeat, are used fewer times.
-- `build_with_lods`: The mesh the game draws: full detail with the coarser levels appended, and each of those as (first vertex, vertex count, error in metres).
+- `build_with_lods`: The mesh the game draws: full detail with the coarser levels appended, and each of those as (first vertex, vertex count, error in metres). A level identical to the one before it is left out, so "Empty" and "Seeded" plots have none, and wheat and rape have one.
 - `seed_drills_sample_only_below_the_cut_outs`: The detail strip lies above the soil strip in the atlas, so a larger v than soil's whole strip.
 
 ## `crates/models/src/farms.rs`
