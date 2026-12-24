@@ -658,8 +658,12 @@ pub fn change_line(cat: &Catalogue, authored: &Config, base: &Config, before: &V
     let unlimited = on(y, "nitrous_unlimited");
     let nos = (burst(y) - burst(x)).round() as i64;
     if nos != 0 {
-        let for_s = if unlimited { String::new() } else { format!(" for {:.0} s", y.f64("nitrous_tank_seconds")) };
-        out.push(format!("{} hp{for_s}", ui::number::signed(nos)));
+        let when = match (on(x, "nitrous_unlimited"), unlimited) {
+            (true, true) => " on nitrous".to_string(),
+            (false, true) => String::new(),
+            _ => format!(" for {:.0} s", y.f64("nitrous_tank_seconds")),
+        };
+        out.push(format!("{} hp{when}", ui::number::signed(nos)));
     }
     if unlimited && !on(x, "nitrous_unlimited") {
         out.push("unlimited, auto".into());

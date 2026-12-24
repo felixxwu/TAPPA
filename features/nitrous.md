@@ -11,7 +11,7 @@ reshaping the car.
 `unlimited_nitrous_never_drains`), `crates/physics/src/car.rs` (`nitrous_heat_tests`),
 `crates/game/tests/run.rs` (`free_roam_mends_the_car_steadily_and_its_nitrous_never_runs_out`,
 `firing_nitrous_heats_the_engine`, `unlimited_nitrous_fires_on_its_own_while_the_throttle_is_on`, `unlimited_nitrous_does_not_fire_while_reversing_on_the_brake`),
-`crates/game/tests/fitting.rs` (`nitrous_turns_heatless_at_the_second_pick_and_unlimited_at_the_max`, `a_nitrous_change_keeps_every_piece_on_the_narrowest_roomy_card`), `crates/game/tests/touch.rs`
+`crates/game/tests/fitting.rs` (`nitrous_turns_heatless_at_the_second_pick_and_unlimited_at_the_max`, `a_nitrous_change_keeps_every_piece_on_the_narrowest_roomy_card`, `an_engine_pick_says_which_of_its_power_figures_is_the_unlimited_nitrous`), `crates/game/tests/touch.rs`
 (`nitrous_counts_as_gas_when_there_is_a_gas_button`, `nitrous_sits_beside_the_gas_button_on_its_row_at_its_height`),
 `crates/game/tests/hud.rs` (`dial_scale_and_gauges`), `crates/game/tests/audio.rs` (the trigger cue),
 `crates/synth/src/lib.rs` (`silent_nitrous_stays_silent_until_delivering`).
@@ -41,7 +41,8 @@ The first pick's card reads "+N hp for N s"; later picks only lengthen the tank,
 "Unlimited, auto, no heat" (`fitting::change_line`), "auto" saying nitrous fires on its own. The
 max wording is kept short so it fits the narrowest roomy card (about 182 px of text, `ready::layout`;
 "Unlimited, auto, no engine heat" is 204 px and does not fit): `fit_change` drops whole pieces from
-the end. The comparison figure reads "+N hp" with the same suffixes, ", unlimited, auto" at the
+the end. An engine pick or swap raises the burst too: its card reads "+34 hp, +21 hp for 60 s", or
+"+34 hp, +21 hp on nitrous" once the nitrous is unlimited. The comparison figure reads "+N hp" with the same suffixes, ", unlimited, auto" at the
 max (`compare.rs`, `nitrous_figure`). It is green or red by the power times the share of a stage the
 tank lasts (`nitrous_share`), since the power alone is the same at every level.
 

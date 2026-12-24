@@ -527,6 +527,25 @@ fn nitrous_turns_heatless_at_the_second_pick_and_unlimited_at_the_max() {
     assert_eq!(g.part_change("nitrous", &at(3), &at(4)), "Unlimited, auto, no heat");
 }
 
+#[test]
+fn an_engine_pick_says_which_of_its_power_figures_is_the_unlimited_nitrous() {
+    let Some(mut g) = game() else { return };
+    g.catalogue.parts = config::Value::from_json(&json!({"boosts": [
+        {"id": "nitrous", "label": "Nitrous", "system": "nitrous", "max": 4},
+        {"id": "engine", "label": "Engine", "system": "power", "step": "run_engine_level_step"}
+    ]}));
+    for (key, v) in [("run_nitrous_gain", 0.5), ("run_nitrous_level_tank_s", 7.0), ("run_engine_level_step", 0.5)] {
+        g.config.set_num(key, v).unwrap();
+    }
+    let id = fitting::car_id(&g);
+    let at = |nitrous: i64, engine: i64| fitting::record(&id, &[("nitrous".into(), nitrous), ("engine".into(), engine)]);
+    for (nitrous, ending) in [(2, " hp for 7 s"), (4, " hp on nitrous")] {
+        let line = g.part_change("engine", &at(nitrous, 1), &at(nitrous, 2));
+        let (engine, burst) = line.split_once(", ").unwrap();
+        assert!(engine.ends_with(" hp") && burst.ends_with(ending), "{line}");
+    }
+}
+
 fn font() -> Option<ui::FontMetrics> {
     let bytes = assets::testing::repo_file("build/neutral/fonts/Jersey10.ttf.tapn")?;
     Some(ui::FontMetrics::from_font(&assets::font::Font::load(&bytes).unwrap()).unwrap())
