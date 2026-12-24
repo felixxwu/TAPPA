@@ -175,6 +175,34 @@ fn mouse_and_touch_look_round_the_watched_car_whatever_camera_is_saved() {
 }
 
 #[test]
+fn the_camera_button_leaves_the_saved_camera_alone_while_watching_another_player() {
+    use game::camera::{
+        manager::{ORDER, SETTING_KEY},
+        CameraManager, ChaseCamera, ChaseParams,
+    };
+    let Some(mut g) = game() else { return };
+    g.chase = Some(ChaseCamera::new(ChaseParams::from_config(&g.config, 9.8)));
+    g.cameras = Some(CameraManager::new(&g.config, None));
+    g.systems.lobby = Some(lobby());
+    g.systems.remote.entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
+    g.systems.net_now = 10.0;
+    let picked = |g: &Game| (g.cameras.as_ref().unwrap().mode(), g.profile.get_setting(SETTING_KEY).and_then(|v| v.as_i64()));
+
+    g.systems.spectate = Some("b".into());
+    g.cycle_camera(1.0);
+    assert_eq!(picked(&g), (ORDER[0], None), "watching");
+
+    g.systems.spectate = None;
+    g.menu_up = true;
+    g.cycle_camera(2.0);
+    assert_eq!(picked(&g), (ORDER[0], None), "in a menu");
+
+    g.menu_up = false;
+    g.cycle_camera(3.0);
+    assert_eq!(picked(&g), (ORDER[1], Some(ORDER[1] as i64)), "driving");
+}
+
+#[test]
 fn the_camera_is_behind_the_next_watched_car_at_once() {
     use game::camera::{CameraManager, ChaseCamera, ChaseParams};
     let Some(mut g) = game() else { return };

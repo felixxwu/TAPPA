@@ -239,7 +239,7 @@ impl Seat {
         play.take_input(input);
         play.game.look_stick = self.controls.strength(LOOK_RIGHT) - self.controls.strength(LOOK_LEFT);
         if self.controls.take_frame_edges().just_pressed(CYCLE_CAMERA) {
-            play.cycle_camera(platform::now_ms() / 1000.0);
+            play.game.cycle_camera(platform::now_ms() / 1000.0);
         }
         let (world, shell) = (&mut self.world, &mut self.shell);
         game_loop::run_frame(&mut self.clock, dt_s, play, &mut |s| prepare_scene(gpu, shell, world, s, dt_s as f32, seconds));

@@ -66,13 +66,6 @@ impl Play {
             self.input.0[10] = (unread_taps | input.0[10] as u32) as f32;
         }
     }
-
-    pub(crate) fn cycle_camera(&mut self, now_s: f64) {
-        if let (false, Some(c)) = (self.game.menu_up, self.game.cameras.as_mut()) {
-            let mode = c.cycle() as i64;
-            self.game.profile.set_setting(game::camera::manager::SETTING_KEY, mode.into(), now_s);
-        }
-    }
 }
 
 const LOG_TICKS: usize = 36_000;
@@ -1607,7 +1600,7 @@ impl App for Player {
         };
         play.take_input(input);
         if edges.just_pressed(CYCLE_CAMERA) {
-            play.cycle_camera(now / 1000.0);
+            play.game.cycle_camera(now / 1000.0);
         }
         if let Some(eye) = gfx.shell.photo_eye(&play.game, gfx.world.clip) {
             gfx.world.eye = eye;

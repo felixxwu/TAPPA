@@ -11,7 +11,8 @@
 `the_chase_camera_is_at_its_usual_height_at_once_when_the_car_is_put_lower_down`,
 `the_chase_camera_is_behind_the_car_at_once_after_a_slide_ends_in_a_reset`); `crates/game/tests/spectate.rs`
 (`the_camera_is_behind_the_next_watched_car_at_once`,
-`the_camera_keeps_its_distance_from_the_tail_of_a_longer_or_shorter_watched_car`); `crates/game/tests/shell.rs` (`photo_*`,
+`the_camera_keeps_its_distance_from_the_tail_of_a_longer_or_shorter_watched_car`,
+`the_camera_button_leaves_the_saved_camera_alone_while_watching_another_player`); `crates/game/tests/shell.rs` (`photo_*`,
 `orbit_holds_its_radius_turns_with_time_and_recognises_its_centre`,
 `the_idle_orbit_waits_then_fades_in_from_the_driving_camera_and_reset_starts_over`,
 `the_idle_orbit_pulls_back_from_the_bonnet_without_turning_the_view_round`,
@@ -33,8 +34,10 @@
 The driving camera has three modes, `ORDER = [Chase, Bonnet, Cockpit]` (chase is the default),
 cycled with the `cycle_camera` action (C, or gamepad Y / North; `crates/game/src/input/table.rs`) or
 picked on the settings page's Camera list (`pages/settings.rs` `CAMERA_OPTIONS`). The choice is saved
-in the profile setting `camera_mode` (`manager::SETTING_KEY`; `play.rs` writes it on a cycle), and
+in the profile setting `camera_mode` (`manager::SETTING_KEY`), and
 `CameraManager::activate_current` restores it, falling back to chase for an unknown value.
+`Game::cycle_camera` does nothing while a menu is up or something else has the view (`Game::borrowed_view`:
+the replay, a spectated player or the flyover), as the player would not see what they had picked.
 
 `Game::view` decides what the screen shows: the stage replay's director camera, a spectated
 player, the menu flyover ([rally-runs.md](rally-runs.md)) if any is active, else the chosen mode.

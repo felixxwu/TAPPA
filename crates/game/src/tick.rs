@@ -218,8 +218,22 @@ impl Game {
         self.paused = up && (on_stage || self.systems.roam.is_some()) && self.systems.lobby.is_none();
     }
 
+    pub fn cycle_camera(&mut self, now_s: f64) {
+        if self.menu_up || self.borrowed_view().is_some() {
+            return;
+        }
+        if let Some(cameras) = self.cameras.as_mut() {
+            let mode = cameras.cycle() as i64;
+            self.profile.set_setting(crate::camera::manager::SETTING_KEY, mode.into(), now_s);
+        }
+    }
+
+    fn borrowed_view(&self) -> Option<View> {
+        self.replay_view().or_else(|| self.spectate_view()).or_else(|| self.flyover_view())
+    }
+
     pub fn view(&self) -> Option<View> {
-        if let Some(v) = self.replay_view().or_else(|| self.spectate_view()).or_else(|| self.flyover_view()) {
+        if let Some(v) = self.borrowed_view() {
             return Some(v);
         }
         let (chase, cameras) = (self.chase.as_ref()?, self.cameras.as_ref()?);
@@ -234,7 +248,7 @@ impl Game {
     }
 
     pub fn in_cockpit(&self) -> bool {
-        !self.replaying() && self.spectate_view().is_none() && self.flyover_view().is_none() && self.cameras.as_ref().is_some_and(|c| c.mode() == Mode::Cockpit)
+        self.borrowed_view().is_none() && self.cameras.as_ref().is_some_and(|c| c.mode() == Mode::Cockpit)
     }
 
     fn step_weather(&mut self) {
