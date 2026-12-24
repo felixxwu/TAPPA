@@ -99,7 +99,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `startup_pending`: `None` when nothing is being unpacked, `Ok(false)` while it runs, `Ok(true)` the moment it finishes, `Err` if it failed.
 - `start_car`: The car a session opens in: `--car`, else the saved one or the new-player starter (never the recording's); none when replaying inputs.
 - `sync_car`: Follows the game's chosen car (`level_car_id`): after a wipe, a first purchase or a cloud save with another car, loads that car's model and geometry and swaps both the drawn and the physics car.
-- `sync_car`: A model key (`fitting::model_key`): the kit can come and go on the same car.
+- `sync_car`: A model key (`fitting::model_key`): the kit can come and go on the same car. If a new look for the same car fails to load, the car keeps its old look and its upgrades until its look next changes. If a different car fails to load, the player goes back to the car they had.
 - `sync_car`: Only another car needs new physics geometry; swapping it would also reset the car on the road.
 - `sync_ghost`: Loads the model of the car the stage's pace ghost shows, when it changes.
 - `sync_previews`: Loads, one at a time, the cars the page on screen shows in 3D on its cards, and hands each to the shell.

@@ -262,7 +262,9 @@ pub fn sync_car(game: &mut Game, world: &mut World, car_id: &mut String, car_rx:
             Ok(_) => {}
             Err(e) => {
                 eprintln!("car {id}: {e}");
-                if id == want {
+                if car_of(&id) == car_of(car_id) {
+                    *car_id = id;
+                } else if id == want {
                     game::fitting::switch_to(game, &car_of(car_id));
                 }
             }
@@ -518,6 +520,33 @@ mod tests {
         assert!(!seat.shell.menu_open(), "Start no longer pauses");
         seat.input(&DeviceEvent::PadAxis { pad: 0, axis: platform::input::PadAxis::RightTrigger, value: 1.0 });
         assert!(seat.shell.menu_open(), "the trigger the guest chose pauses");
+    }
+
+    #[test]
+    fn an_upgraded_look_that_fails_to_download_costs_no_upgrades() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
+        let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
+        let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+        let Some(mut game) = assets::testing::or_skip(pollster::block_on(game_loop::load_game(&files))) else { return };
+        let car = game::fitting::car_id(&game);
+        let Some(inputs) = assets::testing::or_skip(pollster::block_on(viewer::load_car_as(&paths, Some(&car)))) else { return };
+        let mut world = World::new(&gpu, inputs, 64, 64).unwrap();
+        game::fitting::switch_to(&mut game, &car);
+        game.profile.owned = game::fitting::with_part(&game.profile.owned, "drivetrain:1", 1);
+        game::fitting::apply(&mut game);
+        let owned = game.profile.owned.clone();
+        let offline = Paths { assets: "no/such/folder".into(), ..paths };
+        let (mut car_id, mut car_rx) = (car, None);
+        sync_car(&mut game, &mut world, &mut car_id, &mut car_rx, &offline);
+        assert!(car_rx.is_some(), "the converted car has its own model");
+        while car_rx.is_some() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            sync_car(&mut game, &mut world, &mut car_id, &mut car_rx, &offline);
+        }
+        assert_eq!(game.profile.owned, owned);
+        sync_car(&mut game, &mut world, &mut car_id, &mut car_rx, &offline);
+        assert!(car_rx.is_none(), "a failed download is not asked for again every frame");
     }
 
     #[test]
