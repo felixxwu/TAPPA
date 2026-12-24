@@ -514,14 +514,14 @@ fn anonymous_sign_in_stores_a_uid_and_token() {
 #[test]
 fn multiplayer_auth_signs_in_a_guest_then_returns_its_token() {
     let (server, mut d) = setup();
-    assert!(d.cloud.multiplayer_auth().is_none());
+    assert!(d.cloud.multiplayer_auth().unwrap().is_none());
     for _ in 0..100 {
-        if d.cloud.multiplayer_auth().is_some() {
+        if d.cloud.multiplayer_auth().unwrap().is_some() {
             break;
         }
         d.run(0.1);
     }
-    let (_, token, uid) = d.cloud.multiplayer_auth().expect("signed in as a guest");
+    let (_, token, uid) = d.cloud.multiplayer_auth().unwrap().expect("signed in as a guest");
     assert_eq!((token.as_str(), uid.as_str()), ("anon-id", "anon-0"));
     assert_eq!(server.borrow().log.iter().filter(|(_, url, _)| url.contains("accounts:signUp")).count(), 1);
     assert!(!d.cloud.is_signed_in(), "a multiplayer guest must not become the cloud-save account");
@@ -531,16 +531,45 @@ fn multiplayer_auth_signs_in_a_guest_then_returns_its_token() {
 fn multiplayer_auth_keeps_a_signed_in_account() {
     let (server, mut d) = setup();
     d.sign_in("a@b.co");
-    assert_eq!(d.cloud.multiplayer_auth().map(|(_, _, uid)| uid), Some("uid-a@b.co".into()));
+    assert_eq!(d.cloud.multiplayer_auth().unwrap().map(|(_, _, uid)| uid), Some("uid-a@b.co".into()));
     assert!(!server.borrow().log.iter().any(|(_, url, _)| url.contains("accounts:signUp")));
+}
+
+#[test]
+fn multiplayer_auth_reports_a_failed_sign_in_once_and_then_tries_again() {
+    let (server, mut d) = setup();
+    server.borrow_mut().offline = true;
+    assert!(d.cloud.multiplayer_auth().unwrap().is_none());
+    d.run(0.1);
+    assert!(d.cloud.multiplayer_auth().err().unwrap().contains("No connection"));
+    server.borrow_mut().offline = false;
+    d.now += 10.0;
+    d.run(0.1);
+    assert!(d.cloud.multiplayer_auth().unwrap().is_none());
+    d.run(0.1);
+    assert!(d.cloud.multiplayer_auth().unwrap().is_some());
+}
+
+#[test]
+fn an_expired_guest_is_replaced_without_bothering_the_player() {
+    let (server, mut d) = setup();
+    d.cloud.multiplayer_auth().unwrap();
+    d.run(1.0);
+    server.borrow_mut().refuse_refresh = true;
+    d.now += 3600.0;
+    d.run(0.1);
+    assert!(d.cloud.multiplayer_auth().unwrap().is_none());
+    d.run(1.0);
+    let (_, _, uid) = d.cloud.multiplayer_auth().unwrap().expect("a new guest");
+    assert_eq!(uid, "anon-1");
 }
 
 #[test]
 fn a_lobby_keeps_a_fresh_token_for_the_account_it_started_with() {
     let (server, mut d) = setup();
-    d.cloud.multiplayer_auth();
+    d.cloud.multiplayer_auth().unwrap();
     d.run(1.0);
-    let (_, token, uid) = d.cloud.multiplayer_auth().expect("signed in as a guest");
+    let (_, token, uid) = d.cloud.multiplayer_auth().unwrap().expect("signed in as a guest");
     assert_eq!(d.cloud.multiplayer_token(&uid), Some(token));
     d.sign_in("a@b.co");
     d.now += 3600.0;

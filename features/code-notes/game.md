@@ -121,8 +121,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Out`: The outcome of any cloud call: `error` is player-facing text, `state` names how a sync ended.
 - `Event`: What the cloud reports; the app drains them with `take_events`.
 - `guest`: The multiplayer guest session, kept apart from the cloud-save account.
-- `multiplayer_auth`: The Firebase config, id token and uid a lobby signs its room messages with. Not signed in: starts a guest (anonymous) sign-in and returns `None` until it lands; call again each frame.
-- `multiplayer_auth`: A failed attempt waits a few seconds rather than asking the server again every frame.
+- `multiplayer_auth`: The Firebase config, id token and uid a lobby signs its room messages with. Not signed in: starts a guest (anonymous) sign-in and returns `Ok(None)` until it lands; call again each frame. A failed sign-in is returned once as `Err` with player-facing text.
+- `multiplayer_auth`: Calling again after a failure waits a few seconds rather than asking the server again every frame.
+- `fresh_token`: A guest whose session the server refuses gets a new guest account; an expired cloud-save account is reported instead.
 - `boot`: Restores the stored session and starts the first pull, or finishes a sign-in whose code came in on the page URL.
 - `open_link`: A sign-in link, or a page query holding its `oobCode`, reached the app (an app link, or the web page's own URL); anything else is ignored.
 - `resume`: The app came back to the foreground.

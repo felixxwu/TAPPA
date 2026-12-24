@@ -47,14 +47,18 @@ impl Mp {
         match game.systems.net_cmd.take() {
             Some(NetCmd::Leave) => self.leave(game),
             Some(cmd) if self.net.is_none() => match persist.cloud.multiplayer_auth() {
-                Some((cfg, token, uid)) => {
+                Ok(Some((cfg, token, uid))) => {
                     let auth = FireAuth { cfg, token: Token::new(&token), uid };
                     self.net = Some(match &cmd {
                         NetCmd::Join(code) => Net::join(code, auth),
                         _ => Net::host(auth),
                     });
                 }
-                None => game.systems.net_cmd = Some(cmd),
+                Ok(None) => game.systems.net_cmd = Some(cmd),
+                Err(why) => {
+                    game.systems.lobby_error = Some(why);
+                    game.systems.run_rev += 1;
+                }
             },
             _ => {}
         }
@@ -265,6 +269,28 @@ mod tests {
         gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
         let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
         Game::new(gw, car)
+    }
+
+    struct Offline;
+
+    impl game::cloud::net::Transport for Offline {
+        fn start(&self, _: game::cloud::net::Req) -> game::cloud::net::Poller {
+            Box::new(|| Some(Err("down".into())))
+        }
+    }
+
+    #[test]
+    fn creating_a_lobby_offline_says_so_instead_of_waiting_for_ever() {
+        let (mut g, mut mp) = (game(), Mp::default());
+        let mut persist = Persist::new(std::rc::Rc::new(game::save::MemStore::default()), std::rc::Rc::new(Offline), game::cloud::codec::Config::new(false, "linux", false));
+        g.systems.net_cmd = Some(NetCmd::Create);
+        for frame in 0..600 {
+            let now = 1000.0 + frame as f64 / 60.0;
+            persist.frame(&mut g, now);
+            mp.step(&mut g, &mut persist, now, &mut []);
+        }
+        assert!(g.systems.lobby_error.as_ref().is_some_and(|e| e.contains("No connection")), "{:?}", g.systems.lobby_error);
+        assert!(g.systems.net_cmd.is_none(), "the player decides whether to try again");
     }
 
     fn crumple(g: &mut Game) {

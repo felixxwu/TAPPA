@@ -78,38 +78,47 @@ pub struct Cloud {
 }
 
 impl Cloud {
-    pub fn multiplayer_auth(&mut self) -> Option<(codec::Config, String, String)> {
+    pub fn multiplayer_auth(&mut self) -> Result<Option<(codec::Config, String, String)>, String> {
         let auth = if self.core.auth.is_signed_in() { self.core.auth.clone() } else { self.guest.clone() };
-        self.fresh_token(&auth).map(|token| (auth.config().clone(), token, auth.uid()))
+        Ok(self.fresh_token(&auth)?.map(|token| (auth.config().clone(), token, auth.uid())))
     }
 
     pub fn multiplayer_token(&mut self, uid: &str) -> Option<String> {
         let auth = [&self.core.auth, &self.guest].into_iter().find(|a| a.is_signed_in() && a.uid() == uid)?.clone();
-        self.fresh_token(&auth)
+        self.fresh_token(&auth).ok().flatten()
     }
 
-    fn fresh_token(&mut self, auth: &Rc<Auth>) -> Option<String> {
+    fn fresh_token(&mut self, auth: &Rc<Auth>) -> Result<Option<String>, String> {
         if auth.is_signed_in() && auth.token_fresh() {
-            return Some(auth.id_token());
+            return Ok(Some(auth.id_token()));
         }
         if let Some(op) = &self.mp_sign_in {
-            if op.take().is_none() {
-                return None;
-            }
+            let Some(out) = op.take() else { return Ok(None) };
             self.mp_sign_in = None;
+            if !out.ok {
+                return Err(out.error);
+            }
         }
         if self.clock.get() < self.mp_retry_at {
-            return None;
+            return Ok(None);
         }
         self.mp_retry_at = self.clock.get() + 5.0;
         if !auth.is_signed_in() {
             auth.restore();
         }
+        let is_guest = Rc::ptr_eq(auth, &self.guest);
         let auth = auth.clone();
         self.mp_sign_in = Some(self.tasks.spawn(async move {
-            if auth.is_signed_in() { auth.ensure_fresh_token().await } else { auth.sign_in_anonymously().await }
+            if auth.is_signed_in() {
+                let out = auth.ensure_fresh_token().await;
+                let guest_expired = is_guest && !auth.is_signed_in();
+                if !guest_expired {
+                    return out;
+                }
+            }
+            auth.sign_in_anonymously().await
         }));
-        None
+        Ok(None)
     }
 
     pub fn new(transport: Rc<dyn Transport>, store: Rc<dyn Store>, cfg: Config) -> Cloud {
