@@ -6,6 +6,8 @@ use game::Game;
 use glam::{Mat3, Vec3, Vec4};
 use render::params;
 
+const GHOST_WHEEL_REACH_M: f64 = 0.25;
+
 fn weather_particles(game: &Game, id: &str) -> Option<render::effects::Weather> {
     let rows = config::Catalogue::authored().weather;
     let row = config::Catalogue::by_id(&rows, id)?;
@@ -32,8 +34,9 @@ pub(super) fn ghost_wheel_inputs(game: &Game, basis: Mat3, origin: Vec3, mounts:
             let pos = origin + basis * Vec3::from(m.hub);
             let radius = m.radius.max(0.05) as f64;
             let surf = game.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(pos.x as f64, pos.z as f64));
+            let gap = pos.y as f64 - radius - game.ground_height(pos.x as f64, pos.z as f64);
             render::emitters::WheelIn {
-                contact: true,
+                contact: gap <= GHOST_WHEEL_REACH_M,
                 radius,
                 pos,
                 vel,
@@ -171,6 +174,22 @@ mod tests {
             assert_eq!(w.radius, 0.25);
             assert!((w.pos.y as f64 - w.radius - 2.0).abs() < 1e-6, "{w:?}");
         }
+    }
+
+    #[test]
+    fn another_players_wheels_raise_dust_only_near_the_ground() {
+        use physics::testing::{baseline_car, synthetic_setup, template};
+        let mut gw = physics::world::GameWorld::new();
+        let car = physics::car::Car::spawn(&mut gw, &synthetic_setup(&baseline_car(), &template()), [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
+        let game = Game::new(gw, car);
+        let wheel = |z: f32| render::car::WheelMount { hub: [0.0, 0.3, z], radius: 0.3, width: 0.2, front: z < 0.0 };
+        let touching = |height: f32, nose_up: f32| -> Vec<bool> {
+            let wheels = ghost_wheel_inputs(&game, Mat3::from_rotation_x(nose_up), Vec3::new(0.0, height, 0.0), &[wheel(-1.3), wheel(1.3)], 20.0);
+            wheels.iter().map(|w| w.contact).collect()
+        };
+        assert_eq!(touching(0.0, 0.0), [true, true]);
+        assert_eq!(touching(1.0, 0.0), [false, false], "a car in a jump");
+        assert_eq!(touching(0.5, 0.4), [false, true], "a car landing on its back wheels");
     }
 
     #[test]

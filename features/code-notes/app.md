@@ -348,6 +348,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/app/src/viewer/effects.rs`
 
+- `GHOST_WHEEL_REACH_M`: How far above the ground a ghost's wheel still counts as touching. A ghost's wheels stay at their rest spot, so this covers the suspension hanging out: in the Hafren recording 99.9% of touching wheels are under 0.2 m.
 - `weather_particles`: The particle field the weather table asks for under condition `id`, if any.
 - `game_effect_inputs`: What the effects read off the physics car each tick: per-wheel contact state and the car's pose and engine counters.
 - `game_effect_inputs`: The effects take the ground to be a radius under the hub, but the drawn hub sits several cm lower than that.

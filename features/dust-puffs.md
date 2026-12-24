@@ -10,7 +10,7 @@ throws grass and clods off-road.
 (`driving_on_gravel_lays_marks_and_dust_but_standing_still_does_not`,
 `wet_roads_raise_no_dust`, `dust_out_of_view_is_left_out_and_dust_at_the_edge_of_the_view_is_not`, `dust_stays_out_of_the_body_it_is_under_and_keeps_its_size_clear_of_it`, `a_trail_longer_than_the_pool_dissolves_at_its_end_instead_of_popping`, `icy_ground_raises_no_dust_but_snowy_gravel_does`, `ghost_cars_keep_their_own_dust_smoke_and_flames`),
 `crates/render/src/car.rs` (`dust_is_kept_out_of_the_body_from_the_wheel_tops_up`),
-`crates/app/src/viewer/effects.rs` (`road_edge_dust_turns_white_when_snow_falls_and_brown_again_when_it_goes`). **Look check:** `viewer --game-shot=<tick>,...` on a gravel
+`crates/app/src/viewer/effects.rs` (`road_edge_dust_turns_white_when_snow_falls_and_brown_again_when_it_goes`, `another_players_wheels_raise_dust_only_near_the_ground`). **Look check:** `viewer --game-shot=<tick>,...` on a gravel
 stretch of the replay, with ticks at most 8 apart: a longer jump starts the effects afresh, with no dust.
 
 ## Why opaque meshes
@@ -45,9 +45,10 @@ Variety and growth live in each puff's `shape` matrix:
 `push_dust` writes every live puff's triangles into the shared opaque vertex list; all
 effects' opaque geometry goes out in one draw (`EffectsPass::draw`, the "fx solid" row in
 the P overlay). Each ghost has its own `Dust` pool (a quarter of `dust_puff_max`,
-`GHOST_DUST_SHARE`) in `Effects::ghosts`, emitted from the ghost's wheel mounts with wheel
-contact assumed and no tyre-slip input, so ghosts raise gravel/snow dust by surface and
-speed and only smoke tarmac if a slip signal exists; their puffs merge into the same
+`GHOST_DUST_SHARE`) in `Effects::ghosts`, emitted from the ghost's wheel mounts with no tyre-slip
+input. A ghost has no physics wheels, so a wheel counts as touching while its lowest point is within
+`GHOST_WHEEL_REACH_M` of the ground, and a car in a jump leaves no dust in the air. Ghosts raise gravel/snow dust by surface and
+speed, and only smoke tarmac if a slip signal exists; their puffs merge into the same
 opaque list and "ghost effects" P row (no extra draw call).
 
 The opaque vertex buffer has a fixed size, `OPAQUE_CAP` in `effects.rs`, sized from `DUST_CAP`
