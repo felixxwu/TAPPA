@@ -11,8 +11,8 @@ falling animation, `Felled`, and the snowy species `SNOW_TREES`), `crates/assets
 
 **Tests:** `crates/physics/src/tree_fall.rs` unit tests, `crates/physics/tests/trees.rs`,
 `crates/game/src/trees.rs` unit tests, `crates/app/src/viewer/` unit tests
-(`star_card_is_six_quads_across_the_sheet` in `layout.rs`, the sheet padding in `tree_sheets.rs`, the draw list in `instances.rs`), `crates/terrain/src/placement.rs`
-unit tests (bushes on slopes).
+(`star_card_is_six_quads_across_the_sheet` in `layout.rs`, the sheet padding in `tree_sheets.rs`, the draw list in `instances.rs`), `crates/render/tests/renderer.rs`
+(sway, standing and felled), `crates/terrain/src/placement.rs` unit tests (bushes on slopes).
 
 How the level bakes its trees (`crates/bake`, `LevelBake::tree_xf`, the per-row visibility lists)
 is in [level-editor.md](level-editor.md). This file covers felling, wind sway, sheet swapping, the
@@ -80,7 +80,8 @@ species' 512 px renders are in `tools/levels/trees/512/` (`tools/export_tree_lod
 Standing trees bend in the wind in `tree.wgsl`'s vertex stage, so it costs no CPU per frame: a
 per-tree phase hashed from the tree's horizontal origin (so neighbours don't sway in lockstep),
 two summed sines at different rates so it doesn't read as a metronome, and a height² bend so the
-base stays planted and only the crown moves. Direction is `foliage_wind_dir_deg`, rate
+base stays planted and only the crown moves. The bend scales with how high the crown stands above
+the base, so it dies away as a felled tree tips over and a tree on the ground lies still. Direction is `foliage_wind_dir_deg`, rate
 `foliage_wind_speed`.
 
 Strength comes from the weather's look (`Game::look_of` → `weather::Look::sway`, blended across a

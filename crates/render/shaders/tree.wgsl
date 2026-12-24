@@ -97,7 +97,8 @@ fn vs(vin: VertexIn, iin: InstanceIn) -> Out {
         let phase = origin.x * 0.37 + origin.z * 0.71;
         let t = P[3].w * P[4].w;
         let sway = sin(t + phase) + 0.3 * sin(t * 2.3 + phase * 1.7);
-        world = world + P[5].xyz * (sway * v.pos.y * v.pos.y * P[4].z * tree_height);
+        let upright_height = max(inst.r1.y, 0.0);
+        world = world + P[5].xyz * (sway * v.pos.y * v.pos.y * P[4].z * upright_height);
     }
     let d = distance(origin, camera.pos_radius.xyz);
     var out: Out;

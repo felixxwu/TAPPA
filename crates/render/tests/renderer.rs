@@ -548,3 +548,42 @@ fn grass_under_a_car_stays_below_its_body_whichever_car_it_is() {
         assert_eq!(shot(at), clear, "car {car} flattens grass beside it");
     }
 }
+
+#[test]
+fn a_standing_tree_sways_in_the_wind_and_a_felled_one_lies_still() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], u: x + 0.5, v: 1.0 - y, normal: [0.0, 0.0, 1.0], ..Default::default() };
+    let card = || MeshSource {
+        vertices: vec![corner(-0.5, 0.0), corner(0.5, 0.0), corner(0.5, 1.0), corner(-0.5, 1.0)],
+        lods: vec![vec![0, 1, 2, 0, 2, 3, 2, 1, 0, 3, 2, 0]],
+        pipe: render::Pipe::Tree,
+        ..Default::default()
+    };
+    let sheet = || std::array::from_fn(|n| assets::texture::Texture::rgba8("white", 32 >> n, 32 >> n, vec![255; (32 >> n) * (32 >> n) * 4]));
+    let mut params = vec![[1.0; 4]; 10];
+    params[2] = [0.0; 4];
+    params[4] = [0.0, 1.0, 0.1, 1.0];
+    params[5] = [1.0, 0.0, 1.0, 0.0];
+    params[7] = [0.0, 0.0, 0.0, 1000.0];
+    let standing = [[1.0, 0.0, 0.0, 0.0], [0.0, 4.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+    let felled = [[0.0, 4.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [1.0, 0.0, 0.0, 0.0]];
+    for gl in [false, true] {
+        let material = render::Material { params: params.clone(), layers: vec![sheet()], ..Default::default() };
+        let assets = Assets { meshes: vec![card()], material, ..Default::default() };
+        let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets, Config { width: 64, height: 64, max_instances: 64, gl, ..Default::default() }).unwrap();
+        let cam = camera(Vec3::new(0.0, 8.0, 8.0), Vec3::ZERO, r.batch_count());
+        let mut shot = |rows, seconds: f32| {
+            render::params::set_time(&mut params, seconds);
+            r.set_params(&params);
+            let tree = Instance { rows, mesh_id: r.batches.mesh_id(0), draw_distance: 100.0, lod_range: 0.0, custom: 0.0 };
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            r.frame(&cam, &[InstanceChange::Set(0, tree)], &mut enc);
+            gpu.queue.submit([enc.finish()]);
+            pollster::block_on(r.read_color())
+        };
+        assert!(shot(standing, 0.0) != shot(standing, 1.5), "gl {gl}: a standing tree sways");
+        let lying = shot(felled, 0.0);
+        assert!(lying.chunks(4).any(|p| p[0] > 200), "gl {gl}: the felled tree is in view");
+        assert!(lying == shot(felled, 1.5), "gl {gl}: a felled tree lies still");
+    }
+}
