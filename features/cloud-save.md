@@ -156,7 +156,8 @@ The conflict popup (`pages/conflict.rs`, opened by `Menus::show_conflict` as soo
 
 `.conflict.bak` is separate from the rolling `.bak`, which the next ordinary write consumes.
 A replaced profile raises `Event::ProfileReplaced` and bumps `Profile::replacements`, which
-`Persist::frame` sees and re-applies to the running game.
+`Persist::frame` sees and re-applies to the running game. The car on screen changes only in the menus: in
+free roam the cloud's car becomes the one to go back to on leaving, and a run keeps its own car and parts.
 
 ## Sync triggers
 

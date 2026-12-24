@@ -52,6 +52,18 @@ fn car_value(g: &Game) -> Value {
     json!({"model_id": id})
 }
 
+fn drive_saved(game: &mut Game, id: String, car: Value) {
+    if id != crate::fitting::car_id(game) {
+        game.respawn_mend();
+    }
+    let health = game.car.damage.health_fraction();
+    let _ = game.config.set("level_car_id", config::Value::Str(id));
+    game.profile.owned = car;
+    crate::fitting::start(game);
+    let d = &mut game.car.damage;
+    d.carry_hp(d.max_hp * health);
+}
+
 fn progress(g: &Game) -> Progress {
     (g.profile.money, g.profile.cars.clone(), car_value(g))
 }
@@ -242,15 +254,11 @@ impl Persist {
         let saved = p.get_setting(CAR).filter(|c| c["model_id"].as_str().is_some_and(|m| game.catalogue.cars.iter().any(|s| s.get("id").and_then(config::Value::as_str) == Some(m)))).cloned();
         if let Some(car) = saved {
             let id = car["model_id"].as_str().unwrap_or("").to_string();
-            if id != crate::fitting::car_id(game) {
-                game.respawn_mend();
+            if game.roaming() {
+                game.systems.roam = Some(id);
+            } else if game.systems.run.is_none() {
+                drive_saved(game, id, car);
             }
-            let health = game.car.damage.health_fraction();
-            let _ = game.config.set("level_car_id", config::Value::Str(id));
-            game.profile.owned = car;
-            crate::fitting::start(game);
-            let d = &mut game.car.damage;
-            d.carry_hp(d.max_hp * health);
         }
         let known = game.level.as_ref().map(|l| crate::world::rally_names(&l.json)).unwrap_or_default();
         if let Some(r) = game.profile.get_setting(RALLY).and_then(Value::as_str).map(String::from).filter(|r| *r != game.rally && known.contains(r)) {

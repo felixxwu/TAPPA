@@ -443,7 +443,6 @@ fn cloud_save_arrives(p: &mut Persist, g: &mut Game, car: &str, now: f64) {
     incoming["settings"]["level_car"] = json!({"model_id": car, "tuning": {}, "parts": []});
     assert!(g.profile.adopt_profile(&incoming));
     p.frame(g, now + 1.0);
-    assert_eq!(game::fitting::car_id(g), car);
 }
 
 #[test]
@@ -462,13 +461,53 @@ fn a_cloud_save_keeps_the_damage_of_the_car_being_driven_and_gives_none_to_anoth
     assert!(g.car.damage.dents.any());
 
     cloud_save_arrives(&mut p, &mut g, &ids[0], 10.0);
+    assert_eq!(game::fitting::car_id(&g), ids[0]);
     assert_eq!(state(&g), hurt, "the same car is neither mended nor hurt");
 
     cloud_save_arrives(&mut p, &mut g, &ids[1], 20.0);
+    assert_eq!(game::fitting::car_id(&g), ids[1]);
     assert_eq!(state(&g), (1.0, false, vec![]), "another car arrives whole");
     let setup = g.catalogue.apply_car(&mut g.authored.clone(), &g.authored, 1);
     g.swap_car(&setup);
     assert_eq!(state(&g), (1.0, false, vec![]), "and stays whole once its model loads");
+}
+
+#[test]
+fn a_cloud_save_in_free_roam_changes_the_car_to_go_back_to_and_not_the_one_being_driven() {
+    use game::world_systems::run::game::roam::{LEAVE, UPGRADES};
+    let mut g = game().unwrap();
+    let mut p = persist(&Rc::new(MemStore::default()));
+    p.start(&mut g, "");
+    g.run_menu_boot();
+    let roamed = game::fitting::car_id(&g);
+    let chosen = g.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str)).find(|id| *id != roamed).unwrap().to_string();
+    for k in ["roam", UPGRADES, "part:turbo:+", "back"] {
+        g.run_key(k);
+    }
+    let fitted = g.profile.owned.clone();
+    assert_eq!(game::fitting::level_on(&fitted, "turbo"), Some(1));
+
+    cloud_save_arrives(&mut p, &mut g, &chosen, 10.0);
+    assert_eq!((game::fitting::car_id(&g), &g.profile.owned), (roamed, &fitted));
+
+    g.run_key(LEAVE);
+    assert_eq!(game::fitting::car_id(&g), chosen);
+}
+
+#[test]
+fn a_cloud_save_during_a_run_leaves_the_runs_car_and_its_parts_alone() {
+    use game::world_systems::run::{Params, Run};
+    let mut g = game().unwrap();
+    let mut p = persist(&Rc::new(MemStore::default()));
+    p.start(&mut g, "");
+    let ids: Vec<String> = g.catalogue.cars.iter().take(2).filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).collect();
+    game::fitting::switch_to(&mut g, &ids[0]);
+    let fitted = game::fitting::with_part(&g.profile.owned, "turbo", 1);
+    game::fitting::drive(&mut g, fitted.clone());
+    g.systems.run = Some(Run::new(&ids[0], &ids[1], 1.0, 1, Params::from_config(&g.config)));
+
+    cloud_save_arrives(&mut p, &mut g, &ids[1], 10.0);
+    assert_eq!((game::fitting::car_id(&g), &g.profile.owned), (ids[0].clone(), &fitted));
 }
 
 #[test]
