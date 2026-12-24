@@ -11,7 +11,7 @@ methods, `Glide`, `carousel_x`), `crates/game/src/pages/menus.rs` (pointer and d
 `the_selected_card_sits_mid_screen_in_any_window_width`,
 `a_card_with_a_car_shows_a_preview_of_it_and_the_others_keep_their_icon`,
 `the_button_under_the_cards_acts_on_the_card_last_looked_at`, `accept_on_the_first_card_resumes_and_closes`,
-`run_screens_send_their_cards_to_the_host_and_only_subscreens_have_a_back`, `every_card_icon_file_is_packed`).
+`run_screens_send_their_cards_to_the_host_and_only_subscreens_have_a_back`, `the_packed_icons_are_the_ones_the_importer_ships`, `every_icon_a_page_names_is_packed`, `every_part_icon_is_packed`).
 
 A horizontal row of big cards, one choice each, with the selected card in the middle of the screen
 at full opacity and what the others hold dimmed, on panels that stay solid black. It is how the run screens offer choices: the main screen, the

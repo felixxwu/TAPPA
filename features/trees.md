@@ -1,7 +1,7 @@
 # Trees
 
 **Source:** `crates/physics/src/static_world.rs` (`Trees`: the baked trees as per-tile hitbox
-bodies near the car, `fell`, `standing_near`), `crates/physics/src/tree_fall.rs` (the felling
+bodies near the car and the camera's focus, `fell`, `standing_near`), `crates/physics/src/tree_fall.rs` (the felling
 maths), `crates/physics/src/car.rs` (`Car::react_to_trees`), `crates/game/src/trees.rs` (the
 falling animation, `Felled`, and the snowy species `SNOW_TREES`), `crates/assets/src/bake.rs` (`LevelBake::row_for_sample`) and
 `crates/app/src/viewer/` (`layout.rs` `star_card`; `tree_sheets.rs` `padded_sheets`, `keep_coverage`; `instances.rs` `drawn_trees`),

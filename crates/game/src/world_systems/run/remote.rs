@@ -270,8 +270,8 @@ mod tests {
         let mut t = Track::with_fixed_delay(DELAY);
         assert_eq!(t.velocity(), [0.0; 3]);
         t.push(timed(pose(0.0, ID), 0.0), 0.0);
-        t.push(timed(pose(100.0, ID), 0.5), 0.5);
-        t.push(timed(pose(102.0, ID), 1.0), 1.0);
+        t.push(timed(pose(50.0, ID), 0.5), 0.5);
+        t.push(timed(pose(52.0, ID), 1.0), 1.0);
         assert!((t.velocity()[0] - 4.0).abs() < 1e-4);
     }
 
