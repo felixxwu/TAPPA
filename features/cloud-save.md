@@ -93,7 +93,7 @@ One document per user: `users/{uid}`.
 | `profile` | string | The profile JSON (settings cut to the progress keys) |
 | `schema_version` | integer | `save::SCHEMA_VERSION` at write time |
 | `revision` | integer | +1 per successful push |
-| `updated_utc` | string | For display only |
+| `updated_utc` | string | For display, and for a device to recognise its own upload; never used for ordering |
 | `device` | string | `web` or the OS name (`Config::device_tag`), for the conflict prompt |
 
 The profile is **one opaque blob**, so a download goes through the same `migrate` + `sanitise` as a
@@ -105,12 +105,17 @@ without which Firestore replaces the whole document.
 
 ## Conflict model: revisions, not clocks
 
-Device clocks disagree, so ordering uses two profile fields (declared in `save::default_profile`):
+Device clocks disagree, so ordering uses the first two of these profile fields (declared in `save::default_profile`):
 
 - **`cloud_revision`**: the document revision this profile last agreed with. Only trusted when
   `cloud_uid` is the signed-in account (`Sync::agreed_revision`), else 0.
 - **`unsynced`**: does this device hold changes the cloud has not accepted? **Persisted**, so
   offline progress still reads as unsynced after a relaunch.
+- **`cloud_upload_utc`**: the `updated_utc` of the last upload this device sent, written to disk before
+  sending. An upload can land while its reply is lost (the game closes, or the connection drops), which
+  leaves `cloud_revision` one behind. When the cloud copy carries this stamp and this device's tag,
+  `Sync::pull` takes its revision as agreed first, so the player isn't asked to choose between two
+  copies of their own save.
 
 `Profile::save(true)` sets `unsynced`; `mark_synced` clears it and writes at once. `save(false)`
 (every `set_setting`) writes without touching it.

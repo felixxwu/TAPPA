@@ -17,6 +17,7 @@ struct Server {
     offline: bool,
     refuse_refresh: bool,
     hold_replies: bool,
+    lose_upload_replies: bool,
     log: Vec<(String, String, Option<Value>)>,
 }
 
@@ -81,7 +82,7 @@ impl Server {
             },
             "PATCH" => {
                 self.docs.insert(uid, body.unwrap());
-                reply(200, json!({}))
+                if self.lose_upload_replies { Err("connection lost".to_string()) } else { reply(200, json!({})) }
             }
             _ => {
                 self.docs.remove(&uid);
@@ -109,6 +110,10 @@ impl Device {
 
     fn relaunch(&mut self, server: &Rc<RefCell<Server>>) {
         self.profile.save_now(&*self.store);
+        self.launch_after_being_killed(server);
+    }
+
+    fn launch_after_being_killed(&mut self, server: &Rc<RefCell<Server>>) {
         self.profile = Profile::default();
         self.profile.load_or_new(&*self.store);
         self.cloud = Cloud::new(Rc::new(Fake(server.clone())), self.store.clone(), Config::new(false, "linux", false));
@@ -334,6 +339,58 @@ fn going_offline_retries_with_backoff_until_it_lands() {
     d.run(90.0);
     assert_eq!(d.cloud.sync_status(), Status::Synced);
     assert_eq!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn an_upload_whose_reply_was_lost_is_not_a_conflict_with_itself() {
+    let (server, mut d) = setup();
+    d.sign_in("a@b.co");
+    server.borrow_mut().lose_upload_replies = true;
+    d.earn(2);
+    d.run(9.0);
+    assert_eq!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().len(), 2, "the upload itself landed");
+    d.earn(1);
+    server.borrow_mut().lose_upload_replies = false;
+    d.run(90.0);
+    assert!(!d.cloud.has_conflict());
+    assert_eq!(d.cloud.sync_status(), Status::Synced);
+    assert_eq!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn closing_the_game_before_an_upload_is_answered_is_not_a_conflict_at_the_next_launch() {
+    let (server, mut d) = setup();
+    d.sign_in("a@b.co");
+    d.earn(2);
+    d.profile.flush_and_sync(&*d.store);
+    server.borrow_mut().lose_upload_replies = true;
+    d.run(0.5);
+    server.borrow_mut().lose_upload_replies = false;
+    assert_eq!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().len(), 2, "the upload itself landed");
+    d.launch_after_being_killed(&server);
+    d.run(5.0);
+    assert!(!d.cloud.has_conflict());
+    assert_eq!(d.cloud.sync_status(), Status::Synced);
+    assert_eq!(cars(&d), 2);
+}
+
+#[test]
+fn another_device_playing_on_after_a_lost_reply_is_still_a_conflict() {
+    let (server, mut a) = setup();
+    a.sign_in("a@b.co");
+    server.borrow_mut().lose_upload_replies = true;
+    a.earn(2);
+    a.run(9.0);
+    server.borrow_mut().lose_upload_replies = false;
+    let mut b = Device::new(&server, Config::new(false, "linux", false));
+    b.sign_in("a@b.co");
+    b.earn(1);
+    b.now += 60.0;
+    b.run(12.0);
+    a.earn(2);
+    a.run(90.0);
+    assert!(a.cloud.has_conflict());
+    assert_eq!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().len(), 3);
 }
 
 #[test]

@@ -265,6 +265,9 @@ impl Sync {
             let replaced = self.push(true).await;
             return Out { state: "obsolete".into(), ..replaced };
         }
+        if self.is_own_unanswered_upload(&remote) {
+            self.adopt_bookkeeping(remote.revision);
+        }
         let agreed = self.agreed_revision();
         let local_moved = self.profile.borrow().has_unsynced();
         let pending = self.st.borrow().pending;
@@ -314,6 +317,18 @@ impl Sync {
         let mut p = self.profile.borrow_mut();
         p.doc.insert("cloud_revision".into(), json!(revision));
         p.doc.insert("cloud_uid".into(), json!(uid));
+    }
+
+    fn remember_upload(&self, stamp: &str) {
+        let mut p = self.profile.borrow_mut();
+        p.doc.insert("cloud_upload_utc".into(), json!(stamp));
+        p.save_now(&*self.store);
+    }
+
+    fn is_own_unanswered_upload(&self, remote: &Remote) -> bool {
+        let p = self.profile.borrow();
+        let uploaded = p.doc.get("cloud_upload_utc").and_then(Value::as_str).unwrap_or("");
+        !uploaded.is_empty() && uploaded == remote.updated_utc && remote.device == self.cfg.device_tag()
     }
 
     fn raise_conflict(&self, remote: Remote) -> Out {
@@ -366,9 +381,11 @@ impl Sync {
         blob.insert("unsynced".into(), json!(false));
         blob.insert("cloud_revision".into(), json!(revision));
         blob.insert("cloud_uid".into(), json!(uid));
+        blob.insert("cloud_upload_utc".into(), json!(""));
         blob.insert("settings".into(), Value::Object(progress));
         let payload = to_document(&Value::Object(blob).to_string(), SCHEMA_VERSION, revision, &stamp, &self.cfg.device_tag());
         let url = format!("{}{}", self.cfg.user_doc(&uid), update_mask(&DOC_FIELDS));
+        self.remember_upload(&stamp);
         let r = self.rest.request_json("PATCH", &url, json_headers(&self.auth.id_token()), Some(payload.to_string())).await;
         if !r.ok {
             return self.fail_from_response(r.status, r.network, &r.error);
