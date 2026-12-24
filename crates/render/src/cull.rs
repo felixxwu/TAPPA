@@ -1,6 +1,7 @@
 //! Instance records, the camera, and `cull_cpu`, the exact CPU twin of `shaders/cull.wgsl`.
 
 use bytemuck::{Pod, Zeroable};
+use glam::Vec3;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
@@ -28,6 +29,14 @@ pub struct Camera {
 }
 
 impl Camera {
+    pub fn eye(&self) -> Vec3 {
+        Vec3::from_slice(&self.pos_radius[..3])
+    }
+
+    pub fn sees(&self, centre: Vec3, radius: f32) -> bool {
+        self.planes.iter().all(|p| p[0] * centre.x + p[1] * centre.y + p[2] * centre.z + p[3] >= -radius)
+    }
+
     pub fn px_per_m(&self) -> f32 {
         let m = &self.view_proj;
         0.5 * self.info[2] as f32 * (m[0][1] * m[0][1] + m[1][1] * m[1][1] + m[2][1] * m[2][1]).sqrt()

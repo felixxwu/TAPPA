@@ -1,12 +1,14 @@
 //! Driving effects drawn from the pure emitters in `emitters.rs`: dust and smoke blobs, debris, tyre marks, exhaust flames and weather, rebuilt as two vertex lists each frame (one opaque draw, one blended draw).
 
 use crate::car::Light;
+use crate::cull::Camera;
 use crate::emitters::{flame_frame, puff_size, CarIn, Dust, EngineSmoke, Flames, Marks, Params, WheelDebris, WheelIn};
 use crate::frame::{COLOR, DEPTH};
 use bytemuck::{cast_slice, Pod, Zeroable};
 use glam::{Mat3, Vec3, Vec4};
 
 const BLOB_VERTS: usize = 60;
+const BLOB_REACH: f32 = 1.1;
 const MAX_GHOSTS: usize = 8;
 const GHOST_DUST_SHARE: usize = 4;
 const GHOST_SMOKE_SHARE: usize = 2;
@@ -174,7 +176,7 @@ fn blob() -> Vec<Facet> {
         [0.0, -1.0, -t], [0.0, 1.0, -t], [t, 0.0, -1.0], [t, 0.0, 1.0], [-t, 0.0, -1.0], [-t, 0.0, 1.0],
     ]
     .iter()
-    .map(|c| Vec3::from(*c).normalize() * rng.range(0.8, 1.1))
+    .map(|c| Vec3::from(*c).normalize() * rng.range(0.8, BLOB_REACH))
     .collect();
     const FACES: [[usize; 3]; 20] = [
         [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
@@ -292,7 +294,8 @@ impl Effects {
         self.ghosts.retain(|g| ids.iter().any(|id| *id == g.id));
     }
 
-    pub fn build(&mut self, eye: Vec3, light: &Light) {
+    pub fn build(&mut self, camera: &Camera, light: &Light) {
+        let eye = camera.eye();
         self.opaque.clear();
         self.blend.clear();
         self.ghost_opaque = 0;
@@ -306,7 +309,7 @@ impl Effects {
         if need_frames && self.frames.is_empty() {
             self.frames = (0..self.params.flame_frames).map(|i| flame_frame(&self.params, i)).collect();
         }
-        push_dust(&mut self.opaque, &self.params, &self.dust, &self.blob, eye, light);
+        push_dust(&mut self.opaque, &self.params, &self.dust, &self.blob, camera, light);
         self.build_debris(eye, light);
         if let Some(smoke) = &self.smoke {
             push_smoke(&mut self.blend, &self.params, smoke, &self.blob, light);
@@ -316,7 +319,7 @@ impl Effects {
         }
         for g in &self.ghosts {
             let o = self.opaque.len();
-            push_dust(&mut self.opaque, &self.params, &g.dust, &self.blob, eye, light);
+            push_dust(&mut self.opaque, &self.params, &g.dust, &self.blob, camera, light);
             let b = self.blend.len();
             push_smoke(&mut self.blend, &self.params, &g.smoke, &self.blob, light);
             push_flames(&mut self.blend, &self.params, &self.frames, &g.flames, g.car_pose);
@@ -381,14 +384,16 @@ impl Effects {
 
 }
 
-fn push_dust(opaque: &mut Vec<Vert>, p: &Params, dust: &Dust, blob: &[Facet], eye: Vec3, l: &Light) {
+fn push_dust(opaque: &mut Vec<Vert>, p: &Params, dust: &Dust, blob: &[Facet], camera: &Camera, l: &Light) {
+    let eye = camera.eye();
     let (sun, sky, ground) = (Vec3::from(l.sun), Vec3::from(l.sky), Vec3::from(l.ground));
     let to_sun = Vec3::from(l.dir).normalize_or_zero();
     let world = Vec3::from(l.world);
     for (slot, puff) in dust.pool.items.iter().enumerate().filter(|(_, q)| q.life > 0.0) {
         let dissolve = dust.dissolve(slot);
         let scale = smoothstep(p.dust_hide_m, p.dust_show_m, puff.pos.distance(eye)) * puff_size(p, puff.age());
-        if scale <= 0.0 {
+        let reach = BLOB_REACH * scale * puff.shape.x_axis.length().max(puff.shape.y_axis.length()).max(puff.shape.z_axis.length());
+        if scale <= 0.0 || !camera.sees(puff.pos, reach) {
             continue;
         }
         let normal_m = puff.shape.inverse().transpose();
@@ -536,12 +541,12 @@ impl EffectsPass {
         }
     }
 
-    pub fn upload(&mut self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4], eye: [f32; 3], light: &Light, headlights: &[[f32; 4]; 5]) {
-        self.fx.build(Vec3::from(eye), light);
+    pub fn upload(&mut self, queue: &wgpu::Queue, camera: &Camera, light: &Light, headlights: &[[f32; 4]; 5]) {
+        self.fx.build(camera, light);
         let cap = |buf: &wgpu::Buffer| (buf.size() / std::mem::size_of::<Vert>() as u64) as usize;
         let opaque = &self.fx.opaque[..self.fx.opaque.len().min(cap(&self.opaque_buf))];
         let blend = &self.fx.blend[..self.fx.blend.len().min(cap(&self.blend_buf))];
-        queue.write_buffer(&self.uniform, 0, cast_slice(view_proj));
+        queue.write_buffer(&self.uniform, 0, cast_slice(&camera.view_proj));
         queue.write_buffer(&self.uniform, 64, cast_slice(headlights));
         queue.write_buffer(&self.opaque_buf, 0, cast_slice(opaque));
         queue.write_buffer(&self.blend_buf, 0, cast_slice(blend));
@@ -585,6 +590,10 @@ impl EffectsPass {
 mod tests {
     use super::*;
 
+    fn seeing_all(eye: Vec3) -> Camera {
+        Camera { planes: [[0.0; 4]; 6], pos_radius: eye.extend(0.0).to_array(), view_proj: Default::default(), info: [0; 4] }
+    }
+
     fn wheel(x: f32, speed: f32) -> Wheel {
         Wheel { centre: [x, 0.35, 0.0], radius: 0.35, width: 0.2, velocity: [0.0, 0.0, speed], in_contact: true, road: 1.0, tarmac: 0.0, grip_usage: 0.0, gravel_force: 1.0 }
     }
@@ -627,7 +636,7 @@ mod tests {
                 w.centre[2] = t as f32 * 0.5;
                 fx.update(1.0 / 60.0, &[w], false);
             }
-            fx.build(Vec3::new(0.0, 500.0, 0.0), &Light::default());
+            fx.build(&seeing_all(Vec3::new(0.0, 500.0, 0.0)), &Light::default());
             let mut trail: Vec<(f32, f32)> = fx.opaque.chunks(BLOB_VERTS).map(|puff| (puff[0].pos[2], puff[0].color[3])).collect();
             trail.sort_by(|a, b| a.0.total_cmp(&b.0));
             trail
@@ -638,6 +647,29 @@ mod tests {
         assert_eq!(full.len(), 64);
         assert!(full[0].1 > 0.9, "the puff about to be reused has dissolved: {:?}", full[0]);
         assert!(full[32..].iter().all(|(_, gone)| *gone < 0.1), "the newer half stays solid: {full:?}");
+    }
+
+    #[test]
+    fn dust_out_of_view_is_left_out_and_dust_at_the_edge_of_the_view_is_not() {
+        let mut p = Params::defaults();
+        (p.dust_max, p.dust_spacing, p.dust_lifetime, p.dust_min_speed) = (256, 0.2, 1000.0, 1.0);
+        let mut fx = Effects::with(p, 0);
+        for t in 0..100 {
+            let mut w = wheel(0.0, 30.0);
+            w.centre[2] = t as f32 * 0.5;
+            fx.update(1.0 / 60.0, &[w], false);
+        }
+        let eye = Vec3::new(0.0, 5.0, 25.0);
+        let puffs = |fx: &Effects| fx.opaque.chunks(BLOB_VERTS).map(|c| c.iter().map(|v| v.pos).collect::<Vec<_>>()).collect::<Vec<_>>();
+        fx.build(&seeing_all(eye), &Light::default());
+        let all = puffs(&fx);
+        let mut ahead = seeing_all(eye);
+        ahead.planes[0] = [0.0, 0.0, 1.0, -eye.z];
+        fx.build(&ahead, &Light::default());
+        let drawn = puffs(&fx);
+        let in_view = |puff: &&Vec<[f32; 3]>| puff.iter().any(|v| v[2] > eye.z);
+        assert!(all.iter().filter(in_view).all(|puff| drawn.contains(puff)), "every puff with a corner in view is drawn");
+        assert!(drawn.len() < all.len() * 3 / 4, "{} of {} puffs drawn with half the trail behind the camera", drawn.len(), all.len());
     }
 
     #[test]
@@ -686,7 +718,7 @@ mod tests {
         let g = &fx.ghosts[0];
         assert!(g.smoke.live() > 0, "a misfire puffs engine smoke");
         assert!(g.flames.lit, "a limiter cut lights the exhaust flame");
-        fx.build(Vec3::new(0.0, 2.0, 4.0), &Light::default());
+        fx.build(&seeing_all(Vec3::new(0.0, 2.0, 4.0)), &Light::default());
         assert!(fx.ghost_opaque > 0 && fx.ghost_blend > 0, "ghost particles join the shared vertex lists");
     }
 
@@ -718,7 +750,7 @@ mod tests {
         fx.smoke = Some(smoke);
         fx.debris.pool.emit(crate::emitters::Debris { pos: Vec3::ZERO, vel: Vec3::ZERO, life: 1.0, roll: 0.0, half: [0.1; 2], color: [0.2, 0.6, 0.1, 1.0] });
         let mut colors = |world: f32| {
-            fx.build(Vec3::new(0.0, 2.0, 10.0), &Light { world: [world; 3], ..Light::default() });
+            fx.build(&seeing_all(Vec3::new(0.0, 2.0, 10.0)), &Light { world: [world; 3], ..Light::default() });
             [fx.blend[0].color, fx.opaque[0].color]
         };
         let (day, night) = (colors(1.0), colors(0.25));
@@ -733,7 +765,7 @@ mod tests {
     fn weather_wraps_into_a_box_around_the_camera() {
         let mut fx = Effects::new();
         fx.set_weather(Weather::spawn("snow", 50, Some(90.0), 2.4));
-        fx.build(Vec3::new(100.0, 5.0, -40.0), &Light::default());
+        fx.build(&seeing_all(Vec3::new(100.0, 5.0, -40.0)), &Light::default());
         let eye = Vec3::new(100.0, 5.0, -40.0);
         assert!(!fx.blend.is_empty());
         assert!(fx.blend.iter().all(|v| (Vec3::from(v.pos) - eye).abs().max_element() < 21.0));
@@ -744,7 +776,7 @@ mod tests {
         let lean = |wind_deg: Option<f32>| {
             let mut fx = Effects::new();
             fx.set_weather(Weather::spawn("rain", 200, wind_deg, 0.0));
-            fx.build(Vec3::ZERO, &Light::default());
+            fx.build(&seeing_all(Vec3::ZERO), &Light::default());
             let streaks = fx.blend.chunks(6).map(|q| (Vec3::from(q[2].pos) - Vec3::from(q[1].pos)).normalize());
             streaks.sum::<Vec3>() / 200.0
         };

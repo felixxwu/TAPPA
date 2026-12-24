@@ -704,7 +704,7 @@ impl Renderer {
         }
         if let Some(fx) = &mut self.effects {
             let light = self.car.as_ref().map(|c| c.light).unwrap_or_default();
-            fx.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]], &light, &headlights);
+            fx.upload(&self.queue, &cam, &light, &headlights);
         }
         if let Some(labels) = &mut self.labels {
             labels.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]]);
@@ -912,7 +912,7 @@ impl Renderer {
                 }
                 let c = glam::Vec3::from(r.center());
                 let d = c.distance(eye);
-                if d > r.draw_distance || cam.planes.iter().any(|p| p[0] * c.x + p[1] * c.y + p[2] * c.z + p[3] < -cam.pos_radius[3]) {
+                if d > r.draw_distance || !cam.sees(c, cam.pos_radius[3]) {
                     continue;
                 }
                 if batch.pipe == Pipe::Cover {

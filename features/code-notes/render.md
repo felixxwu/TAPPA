@@ -200,6 +200,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Camera`: `planes` point inward (keep when `dot(n, c) + w >= -radius`).
 - `info`: x: instance capacity, y: batch count, z: height in pixels of the target being drawn (the frame or the mirror inset). `Renderer` fills all three. Each batch's run in the visible list starts at `bases[b]` (`Batches::visible_bases`).
 - `px_per_m`: Pixels a one-metre object covers at one metre, in a target `info.z` pixels tall.
+- `sees`: Whether any of a sphere may be in view.
 - `batch_of`: The batch `r` draws into, or `None` when it is unused or culled: the single source of the test in `shaders/cull.wgsl`.
 - `cull_cpu`: Visible instance count per batch (a batch is a `mesh_id`); instances whose batch is past `info.y` are dropped, as `gl::Culled::run` does.
 
@@ -219,7 +220,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `blob`: A lumpy icosahedron, one triangle per face, built from a fixed seed so every run has the same shape.
 - `update`: Advances every effect for a car that only reports wheel motion.
 - `tick`: Advances every effect by `dt` seconds: one engine tick, emitters in a fixed order (dust, marks, debris, smoke, flames) so their random draws repeat.
-- `build`: Rebuilds the two vertex lists for a camera at `eye`.
+- `BLOB_REACH`: The farthest a corner of `blob` lies from its centre, before a puff's own shape and size.
+- `build`: Rebuilds the two vertex lists for one camera. Dust out of its view is left out, so the main view and the mirror each need their own build.
 - `build_weather`: Lit like a dust puff seen side-on, so drops outside the headlights darken with the scene.
 - `wheel_layout`: Where the car's wheels rest in car space: one centre, radius and width per wheel mount.
 - `EffectsPass`: The GPU half: two pipelines over one vertex buffer each.

@@ -456,7 +456,7 @@ impl Props {
             *show = match d.bounds {
                 Some((center, radius, range_end)) => {
                     let c = Vec3::from(center);
-                    c.distance(eye) - radius < range_end && camera.planes.iter().all(|p| p[0] * c.x + p[1] * c.y + p[2] * c.z + p[3] > -radius)
+                    c.distance(eye) - radius < range_end && camera.sees(c, radius)
                 }
                 None => d.crowd && d.instance_count > 0,
             };
