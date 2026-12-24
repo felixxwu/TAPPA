@@ -280,6 +280,57 @@ mod force_feedback_tests {
 }
 
 #[cfg(test)]
+mod first_player_wheel_tests {
+    use super::*;
+    use game::input::wheel::{script_config, ButtonBind, WheelButton, SCRIPT_STEER, SCRIPT_THROTTLE};
+
+    const WHEEL_PAD: usize = 4;
+
+    fn player_with_a_turned_wheel() -> Player {
+        let opts = PlayOptions { paths: Paths { assets: String::new(), levels: String::new() }, files: Default::default(), frames: 0, screenshot: None, autodrive: false, inputs: None, cam: None, spikes: false, windowed: true, fullscreen: false, wheel_script: false };
+        let mut config = script_config();
+        config.buttons.push(ButtonBind { button: WheelButton::Handbrake, code: "lever".into() });
+        let persist = Persist::new(Rc::new(game::save::MemStore::default()), Rc::new(HttpTransport), game::cloud::codec::Config::new(false, "test", false));
+        let mut player = Player::new(opts, config, Default::default(), persist);
+        for (code, value) in [(SCRIPT_STEER, -0.5), (SCRIPT_THROTTLE, 1.0)] {
+            player.input(DeviceEvent::PadRawAxis { pad: WHEEL_PAD, code: code.into(), value });
+        }
+        player.input(DeviceEvent::PadRawButton { pad: WHEEL_PAD, code: "lever".into(), pressed: true });
+        player
+    }
+
+    fn steer_throttle_handbrake(player: &mut Player) -> (f32, f32, f32) {
+        let s = player.drive_input().0;
+        (s[3] - s[2], s[0], s[4])
+    }
+
+    #[test]
+    fn a_first_player_who_joined_with_the_keyboard_or_a_gamepad_is_not_steered_by_the_wheel() {
+        for first in [seats::Device::Keyboard, seats::Device::Pad(0)] {
+            let mut player = player_with_a_turned_wheel();
+            player.primary_dev = Some(first);
+            assert_eq!(steer_throttle_handbrake(&mut player), (0.0, 0.0, 0.0), "{first:?}: the wheel's last readings are nobody's");
+            match first {
+                seats::Device::Keyboard => player.input(DeviceEvent::Key { code: "KeyD".into(), pressed: true }),
+                seats::Device::Pad(pad) => player.input(DeviceEvent::PadAxis { pad, axis: platform::input::PadAxis::LeftX, value: 1.0 }),
+            }
+            assert_eq!(steer_throttle_handbrake(&mut player).0, 1.0, "{first:?} steers");
+        }
+    }
+
+    #[test]
+    fn the_wheel_drives_the_first_player_alone_or_joined_with_it_until_it_is_unplugged() {
+        for first in [None, Some(seats::Device::Pad(WHEEL_PAD))] {
+            let mut player = player_with_a_turned_wheel();
+            player.primary_dev = first;
+            assert_eq!(steer_throttle_handbrake(&mut player), (-0.5, 1.0, 1.0));
+            player.input(DeviceEvent::PadConnected { pad: WHEEL_PAD, connected: false });
+            assert_eq!(steer_throttle_handbrake(&mut player), (0.0, 0.0, 0.0));
+        }
+    }
+}
+
+#[cfg(test)]
 mod local_slot_tests {
     use super::*;
 
@@ -588,6 +639,60 @@ fn update_local_slots(game: &mut Game, slots: Vec<String>) -> bool {
 }
 
 impl Player {
+    fn new(opts: PlayOptions, wheel: game::input::wheel::WheelConfig, log: crate::debug_log::DebugLog, persist: Persist) -> Player {
+        Player {
+            opts,
+            window: None,
+            gfx_rx: None,
+            game_rx: None,
+            car_id: String::new(),
+            car_rx: None, settling: None,
+            preview_rx: None,
+            ghost_id: String::new(),
+            ghost_rx: None,
+            mp: Default::default(),
+            seats: Vec::new(),
+            was_split: false,
+            primary_dev: None,
+            seat_rx: None,
+            preview_failed: vec![],
+            gfx: None,
+            play: None,
+            sound: None,
+            clock: Clock::default(),
+            controls: Input::new(&Remap::default()),
+            wheel: game::input::wheel::Wheel::new(wheel),
+            ffb: None,
+            ffb_next_try_ms: 0.0,
+            ffb_warned: false,
+            pacer: Default::default(),
+            monitor_mhz: None,
+            monitor_checked_ms: f64::NEG_INFINITY,
+            ffb_error: None,
+            prev_body_ms: 0.0,
+            feel: Default::default(),
+            log,
+            scripted: false,
+            script_from_tick: None,
+            mouse_dx_sum: 0.0,
+            mouse_moves: 0,
+            bound: None,
+            mouse_pos: [0.0; 2],
+            last_mouse_x: None,
+            mouse_down: false,
+            mouse_pedal_held: [false; 2],
+            look_touch: None,
+            jobs: Vec::new(),
+            frame_no: 0,
+            last_ms: 0.0,
+            start_ms: 0.0,
+            snapshot: false,
+            photo_rx: None,
+            keyboard_up: false,
+            persist,
+        }
+    }
+
     fn start_car(&self) -> Option<String> {
         if self.opts.files.car.is_some() || self.opts.inputs.is_some() {
             return self.opts.files.car.clone();
@@ -789,6 +894,10 @@ impl Player {
         }
     }
 
+    fn wheel_drives(&self) -> bool {
+        self.wheel.active() && seats::first_player_holds_wheel(self.primary_dev, &self.wheel)
+    }
+
     fn drive_input(&mut self) -> TickInput {
         let c = &self.controls;
         let t = match self.gfx.as_mut().map(|g| &mut g.shell.touch) {
@@ -820,7 +929,8 @@ impl Player {
             self.wheel.feed(game::input::wheel::SCRIPT_THROTTLE, throttle * 2.0 - 1.0);
             self.wheel.feed(game::input::wheel::SCRIPT_BRAKE, brake * 2.0 - 1.0);
         }
-        let wheel = self.wheel.active();
+        let wheel = self.wheel_drives();
+        let wheel_handbrake = self.wheel.handbrake() && seats::first_player_holds_wheel(self.primary_dev, &self.wheel);
         let (throttle, brake) = if wheel { (throttle.max(self.wheel.throttle()), brake.max(self.wheel.brake())) } else { (throttle, brake) };
         let pedal_dz = self.play.as_ref().and_then(|p| game::persist::saved_wheel_feel(&p.game, game::persist::PEDAL_DEADZONE_KEY)).unwrap_or(game::input::wheel::DEFAULT_PEDAL_DEADZONE);
         let (throttle, brake) = (game::input::wheel::apply_pedal_deadzone(throttle, pedal_dz), game::input::wheel::apply_pedal_deadzone(brake, pedal_dz));
@@ -833,7 +943,7 @@ impl Player {
         if let Some(p) = &mut self.play {
             p.game.wheel_driving = wheel;
         }
-        let s = [throttle, brake, left, right, c.strength(HANDBRAKE).max(on(self.wheel.handbrake())), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS).max(on(t.nitrous)), 0.0, if wheel { self.wheel.clutch() } else { 0.0 }];
+        let s = [throttle, brake, left, right, c.strength(HANDBRAKE).max(on(wheel_handbrake)), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS).max(on(t.nitrous)), 0.0, if wheel { self.wheel.clutch() } else { 0.0 }];
         let edges = self.controls.take_tick_edges();
         let pressed: Vec<usize> = [(RESET_TO_ROAD, game::tick::TICK_RESET), (SHIFT_UP, game::tick::TICK_SHIFT_UP), (SHIFT_DOWN, game::tick::TICK_SHIFT_DOWN)].into_iter().filter(|(a, _)| edges.just_pressed(*a)).map(|(_, bit)| bit).collect();
         let fitted = self.play.as_ref().is_some_and(|p| p.game.car.drivetrain.engine.config.has_nitrous());
@@ -1191,9 +1301,10 @@ impl Player {
     }
 
     fn open_force_feedback(&mut self) {
+        let wheel_drives = self.wheel_drives();
         let (Some(gfx), Some(play)) = (&mut self.gfx, &self.play) else { return };
         let now_ms = platform::now_ms();
-        if self.ffb.is_none() && self.wheel.active() && !self.opts.wheel_script && now_ms >= self.ffb_next_try_ms && self.window.as_deref().is_some_and(|w| w.has_focus()) {
+        if self.ffb.is_none() && wheel_drives && !self.opts.wheel_script && now_ms >= self.ffb_next_try_ms && self.window.as_deref().is_some_and(|w| w.has_focus()) {
             match self.window.as_deref().map_or(Err("no window".to_string()), platform::ffb::Ffb::open) {
                 Ok(f) => {
                     self.log.line(format_args!("ffb opened on {}", f.name));
@@ -1217,6 +1328,7 @@ impl Player {
     }
 
     fn send_force_feedback(&mut self, dt: f64) -> SentForce {
+        let wheel_drives = self.wheel_drives();
         let mut sent = SentForce { force: f32::NAN, spring: f32::NAN, send_ms: 0.0 };
         let (Some(gfx), Some(play)) = (&mut self.gfx, &self.play) else { return sent };
         if self.ffb.is_none() && !self.opts.wheel_script {
@@ -1224,7 +1336,7 @@ impl Player {
         }
         let game = &play.game;
         let live = game::input::wheel::ffb_live(game::input::wheel::FfbGates {
-            wheel_active: self.wheel.active(),
+            wheel_active: wheel_drives,
             menu_up: game.menu_up,
             paused: game.paused,
             replaying: game.systems.playback.is_some(),
@@ -1255,7 +1367,7 @@ impl Player {
             t.period_ms,
             speed_kmh,
             play.game.menu_up,
-            self.wheel.active(),
+            self.wheel_drives(),
             self.wheel.steer(),
             self.wheel.throttle(),
             self.wheel.brake(),
@@ -1595,61 +1707,12 @@ fn saved_wheel() -> game::input::wheel::WheelConfig {
 
 pub fn run(opts: PlayOptions) -> Result<(), String> {
     let fullscreen = opts.fullscreen || (!opts.windowed && opts.frames == 0);
-    let player = Player {
-        opts,
-        window: None,
-        gfx_rx: None,
-        game_rx: None,
-        car_id: String::new(),
-        car_rx: None, settling: None,
-        preview_rx: None,
-        ghost_id: String::new(),
-        ghost_rx: None,
-        mp: Default::default(),
-        seats: Vec::new(),
-        was_split: false,
-        primary_dev: None,
-        seat_rx: None,
-        preview_failed: vec![],
-        gfx: None,
-        play: None,
-        sound: None,
-        clock: Clock::default(),
-        controls: Input::new(&Remap::default()),
-        wheel: game::input::wheel::Wheel::new(saved_wheel()),
-        ffb: None,
-        ffb_next_try_ms: 0.0,
-        ffb_warned: false,
-        pacer: Default::default(),
-        monitor_mhz: None,
-        monitor_checked_ms: f64::NEG_INFINITY,
-        ffb_error: None,
-        prev_body_ms: 0.0,
-        feel: Default::default(),
-        log: crate::debug_log::DebugLog::open(),
-        scripted: false,
-        script_from_tick: None,
-        mouse_dx_sum: 0.0,
-        mouse_moves: 0,
-        bound: None,
-        mouse_pos: [0.0; 2],
-        last_mouse_x: None,
-        mouse_down: false,
-        mouse_pedal_held: [false; 2],
-        look_touch: None,
-        jobs: Vec::new(),
-        frame_no: 0,
-        last_ms: 0.0,
-        start_ms: 0.0,
-        snapshot: false,
-        photo_rx: None,
-        keyboard_up: false,
-        persist: Persist::new(
-            Rc::new(PlatformStore(Storage::new(platform::storage::save_dir()))),
-            Rc::new(HttpTransport),
-            game::cloud::codec::Config::new(cfg!(target_arch = "wasm32"), std::env::consts::OS, cfg!(any(target_os = "ios", target_os = "android"))).with_emulators_from_env(),
-        ),
-    };
+    let persist = Persist::new(
+        Rc::new(PlatformStore(Storage::new(platform::storage::save_dir()))),
+        Rc::new(HttpTransport),
+        game::cloud::codec::Config::new(cfg!(target_arch = "wasm32"), std::env::consts::OS, cfg!(any(target_os = "ios", target_os = "android"))).with_emulators_from_env(),
+    );
+    let player = Player::new(opts, saved_wheel(), crate::debug_log::DebugLog::open(), persist);
     window::run(player, WindowConfig { title: "Tappa".into(), width: 960, height: 720, fullscreen })
 }
 

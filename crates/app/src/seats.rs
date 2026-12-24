@@ -69,6 +69,14 @@ pub fn first_player_hears(ev: &DeviceEvent, first: Option<Device>, guest: impl F
     }
 }
 
+pub fn first_player_holds_wheel(first: Option<Device>, wheel: &Wheel) -> bool {
+    match first {
+        None => true,
+        Some(Device::Pad(pad)) => wheel.is_on(pad),
+        Some(Device::Keyboard) => false,
+    }
+}
+
 pub type CarLoad = Option<(String, Receiver<Result<(CarSource, Option<config::CarSetup>), String>>)>;
 pub type SourceLoad = Option<(String, Receiver<Result<CarSource, String>>)>;
 

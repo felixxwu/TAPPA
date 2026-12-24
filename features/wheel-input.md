@@ -31,6 +31,8 @@ When a device is unplugged (`DeviceEvent::PadConnected { connected: false }`, wh
 
 In split screen the first player's game listens only to the device they joined with. If that is the wheel, it also takes the calibrated pedals, handbrake and buttons that sit on another USB device (`seats::first_player_hears` in `crates/app/src/seats.rs`, `Wheel::has_separate_part`). It never takes a device another player joined with, or a second wheel of the same model. The codes must carry device ids: with a `wheel.json` saved before December 24 2026, separate pedals stay ignored in split screen until the set-up is run again. Tests: `a_wheel_and_its_separate_pedals_are_one_players_controls`, `another_players_controller_never_reaches_…` (`seats.rs`). Not tried on hardware.
 
+If the first player joined with the keyboard or a gamepad instead, a wheel that reported earlier no longer drives: `Player::wheel_drives` (`seats::first_player_holds_wheel`) turns off its steering, pedals and handbrake, and the force from the road, and their own device steers. Tests: `first_player_wheel_tests` in `play.rs`. With nobody joined (single player), a wheel that is plugged in and has reported keeps the steering, even when the player drives with a gamepad or keys; unplug it to steer with those.
+
 The post-stage replay (`crates/game/src/stage_replay.rs`) records `Car::direct_steering` per frame (`Frame::direct_steering`) and replays with it, so a wheel run's replay steers as the drive did.
 
 Not done: a calibration menu page with keyboard/pad navigation (the wizard is console-only), wheel buttons/paddles/clutch, a setting to turn direct steering on without a wheel, web (the Gamepad API route).

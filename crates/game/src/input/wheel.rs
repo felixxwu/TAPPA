@@ -196,9 +196,17 @@ impl Wheel {
         !self.disabled && self.config.steer.as_ref().is_some_and(|s| self.raw.contains_key(&s.code))
     }
 
+    fn steer_read_from(&self, pad: usize) -> Option<&SteerCal> {
+        self.config.steer.as_ref().filter(|s| self.raw.contains_key(&s.code) && self.sources.get(&s.code) == Some(&pad))
+    }
+
+    pub fn is_on(&self, pad: usize) -> bool {
+        self.steer_read_from(pad).is_some()
+    }
+
     pub fn has_separate_part(&self, wheel_pad: usize, code: &str) -> bool {
         let c = &self.config;
-        let Some(steer) = c.steer.as_ref().filter(|s| self.raw.contains_key(&s.code) && self.sources.get(&s.code) == Some(&wheel_pad)) else { return false };
+        let Some(steer) = self.steer_read_from(wheel_pad) else { return false };
         let device = |code: &str| code.split_once('@').map(|(_, device)| device.to_string());
         let mut parts = [&c.throttle, &c.brake, &c.clutch, &c.handbrake].into_iter().flatten().map(|p| &p.code).chain(c.buttons.iter().map(|b| &b.code));
         device(code).is_some_and(|d| Some(d) != device(&steer.code)) && parts.any(|part| part == code)
