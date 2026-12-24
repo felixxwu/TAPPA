@@ -396,12 +396,14 @@ impl World {
         }
         let shapes = (game.debug_overlay != game::DebugOverlay::Off).then(|| {
             let mut lines = game::debug_draw::arrows(&game.car);
-            let mut triangles = Vec::new();
+            let mut triangles = game::debug_draw::hull(&game.car);
+            for on_car in [&mut lines, &mut triangles] {
+                crate::smooth::carry(on_car, &car_raw, &pose);
+            }
             if let (game::DebugOverlay::ReadoutsAndTiles, Some(streamer)) = (game.debug_overlay, &game.streamer) {
-                triangles = game::debug_draw::tile_fills(&game.car, streamer);
+                triangles.splice(0..0, game::debug_draw::tile_fills(&game.car, streamer));
                 lines.extend(game::debug_draw::tile_borders(&game.car, streamer));
             }
-            triangles.extend(game::debug_draw::hull(&game.car));
             (triangles, lines)
         });
         self.renderer.set_debug(shapes.as_ref().map(|(t, l)| (&t[..], &l[..])));

@@ -33,7 +33,9 @@ an arrow under 1 cm is skipped.
 
 `debug_draw::hull` fills the chassis collision hull (see [car-physics.md](car-physics.md),
 "Hitbox shape"). `tile_borders` / `tile_fills` outline the streamed ground tiles and lay a
-see-through fill over them: white near 24 m tiles, orange mid and magenta far chunks.
+see-through fill over them: white near 24 m tiles, orange mid and magenta far chunks. The
+hull and arrows move with the drawn car between physics steps (`smooth::carry`); the tiles
+stay on the ground.
 
 ### Dev readouts
 

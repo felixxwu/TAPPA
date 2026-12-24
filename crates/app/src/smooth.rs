@@ -1,7 +1,7 @@
 //! Draws the car, camera, wheels and steering part-way between the last two drawn physics steps so motion stays smooth when frames and 60 Hz steps drift apart.
 
 use crate::game_loop::MAX_TICKS_PER_FRAME;
-use glam::{Mat3, Quat, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3};
 use std::f32::consts::{PI, TAU};
 
 pub const SNAP_JUMP_M: f32 = 4.0;
@@ -34,6 +34,15 @@ pub fn blend_pose(a: &[f32; 12], b: &[f32; 12], t: f32) -> [f32; 12] {
     out[..9].copy_from_slice(&rot.to_cols_array());
     out[9..].copy_from_slice(&at.to_array());
     out
+}
+
+pub fn carry(vertices: &mut [render::debug::DebugVertex], from: &[f32; 12], to: &[f32; 12]) {
+    let pose = |p: &[f32; 12]| Mat4::from_mat3_translation(Mat3::from_cols_slice(&p[..9]), Vec3::from_slice(&p[9..]));
+    let moved = pose(to) * pose(from).inverse();
+    for v in vertices {
+        let at = moved.transform_point3(Vec3::from_slice(&v[..3]));
+        v[..3].copy_from_slice(&at.to_array());
+    }
 }
 
 fn blend_wheels(a: &[[f32; 6]], b: &[[f32; 6]], t: f32) -> Vec<[f32; 6]> {
@@ -129,6 +138,19 @@ mod tests {
         let m = blend_pose(&turned(0.0), &turned(0.4), 0.5);
         let want = turned(0.2);
         assert!(m.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-5));
+    }
+
+    #[test]
+    fn a_shape_on_the_car_is_carried_from_the_step_pose_to_the_drawn_pose() {
+        let (mut step, mut drawn) = (turned(0.4), turned(0.2));
+        (step[9], drawn[9]) = (1200.5, 1200.0);
+        let on_car = Vec3::new(0.8, 0.5, -2.0);
+        let placed = |p: &[f32; 12]| Mat3::from_cols_slice(&p[..9]) * on_car + Vec3::from_slice(&p[9..]);
+        let at = placed(&step);
+        let mut shape = [[at.x, at.y, at.z, 0.1, 0.2, 0.3, 0.4]];
+        carry(&mut shape, &step, &drawn);
+        assert!(Vec3::from_slice(&shape[0][..3]).distance(placed(&drawn)) < 1e-3);
+        assert_eq!(shape[0][3..], [0.1, 0.2, 0.3, 0.4]);
     }
 
     #[test]
