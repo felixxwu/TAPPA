@@ -730,6 +730,29 @@ fn free_roam_change_car_page_has_a_back_row() {
 }
 
 #[test]
+fn free_roam_picking_the_car_already_driven_keeps_its_upgrades_and_spot() {
+    use game::world_systems::run::game::roam::{CHANGE_CAR, UPGRADES};
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    game::fitting::switch_to(&mut g, &car);
+    g.run_menu_boot();
+    g.run_key("roam");
+    g.run_key(UPGRADES);
+    g.run_key("part:turbo:+");
+    g.run_key("part:engine:-");
+    g.run_key("back");
+    let (fitted, at) = (g.profile.owned.clone(), g.car.vehicle.transform.origin);
+    g.run_key(CHANGE_CAR);
+    let page = g.run_page().unwrap();
+    let under_cursor = page.entries[page.selected].key.clone();
+    assert_eq!(under_cursor, format!("car:{car}"), "the page opens on the car being driven");
+    g.run_key(&under_cursor);
+    assert_eq!(g.systems.run_screen, Screen::Roam);
+    assert_eq!(g.profile.owned, fitted);
+    assert_eq!(g.car.vehicle.transform.origin, at);
+}
+
+#[test]
 fn free_roam_upgrades_step_systems_through_levels_and_parts_on_and_off() {
     use game::world_systems::run::game::roam::UPGRADES;
     let Some(mut g) = game() else { return };

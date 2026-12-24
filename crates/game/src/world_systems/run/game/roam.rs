@@ -135,6 +135,7 @@ impl Game {
             (_, LEAVE) => self.roam_leave(),
             (Screen::RoamParts, "back") if self.close_part_group() => {}
             (Screen::RoamCars | Screen::RoamParts, "back") => self.run_goto(Screen::Roam),
+            (Screen::RoamCars, k) if k.strip_prefix("car:") == Some(fitting::car_id(self).as_str()) => self.run_goto(Screen::Roam),
             (Screen::RoamCars, k) => {
                 if let Some(id) = k.strip_prefix("car:").filter(|id| self.catalogue_ids().iter().any(|c| c == id)) {
                     let (id, p) = (id.to_string(), self.car_pos());
