@@ -496,7 +496,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `row_x`: The row's current slide offset, for a drag to start from.
 - `set_row_x`: Puts the row `x` pixels along and fades each card by how close it is to the middle.
 - `glide_from`: A slide from where the row is now to the card holding the cursor, if it is not already there.
-- `end_drag`: Drag release: a drag past `CAROUSEL.drag_step` of a card from the selected one steps that many cards (`end_drag_and_snap`).
+- `end_drag`: Drag release: walks from the selected card towards the row, taking each next card once the row is past `CAROUSEL.drag_step` of the way to its centre.
 - `selected_card`: Index of the card holding the cursor.
 - `sync_carousel`: Jumps the card row so the focused card sits in the middle.
 - `CAROUSEL`: The card row's size and motion from the `card_carousel_*` keys.

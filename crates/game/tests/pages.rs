@@ -1709,6 +1709,30 @@ mod car_cards {
         assert_eq!(page.selected_card(&tree), Some(1), "a release that did not move keeps the nearest card");
     }
 
+    #[test]
+    fn a_card_dragged_just_past_the_middle_is_the_one_selected() {
+        use ui::layout::Rect;
+        let font = ui::text::test_font(8.0);
+        for first in ["W", &"W".repeat(60)] {
+            let mut tree = Tree::default();
+            let entries = vec![Entry::new("a", "A").extra(first, false), Entry::new("b", "B"), Entry::new("c", "C"), Entry::new("d", "D")];
+            let page = card_page(&mut tree, &CardSpec { title: "T".into(), entries, ..Default::default() });
+            tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+            let centred: Vec<f32> = (0..4)
+                .map(|i| {
+                    page.select_card(&mut tree, i);
+                    page.sync_carousel(&mut tree);
+                    page.row_x(&tree)
+                })
+                .collect();
+            for (from, to) in [(0, 1), (0, 2), (3, 2), (3, 1), (1, 0)] {
+                let overshoot = 2.0 * (centred[to] - centred[from]).signum();
+                page.select_card(&mut tree, from);
+                page.end_drag(&mut tree, Some(from), centred[to] + overshoot);
+                assert_eq!(page.selected_card(&tree), Some(to), "dragged from card {from} to card {to}");
+            }
+        }
+    }
 }
 
 #[test]

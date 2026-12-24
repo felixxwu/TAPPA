@@ -7,6 +7,7 @@ methods, `Glide`, `carousel_x`), `crates/game/src/pages/menus.rs` (pointer and d
 (`CarPreview`, the car cards' 3D previews).
 
 **Tests:** `crates/game/tests/pages.rs` (`the_selected_card_sits_in_the_middle_after_a_wider_card`,
+`a_card_dragged_just_past_the_middle_is_the_one_selected`,
 `the_selected_card_sits_mid_screen_in_any_window_width`,
 `a_card_with_a_car_shows_a_preview_of_it_and_the_others_keep_their_icon`,
 `the_button_under_the_cards_acts_on_the_card_last_looked_at`, `accept_on_the_first_card_resumes_and_closes`,
@@ -53,8 +54,9 @@ holds, not its panel, between `card_carousel_unselected_alpha` and full opacity 
 `Page::sync_carousel` every frame, because card widths are only known after layout.
 
 **Pointer and touch** (`Menus::pointer_*`): a press anywhere on the page except another control
-starts a drag; past 4 px the row follows the finger. On release, `Page::end_drag` moves to the card the
-row was dragged towards once it has gone `card_carousel_drag_step_fraction` of a card step, then glides there.
+starts a drag; past 4 px the row follows the finger. On release, `Page::end_drag` moves on by one card for
+each next card the row has gone `card_carousel_drag_step_fraction` of the way to, measured between the cards' real centres,
+then glides there. A card pulled slightly past the middle is still the one picked.
 With focus on a button under the cards there is no selected card, so the drag is measured from the card nearest the row
 (`Page::nearest_card`).
 A tap without a drag selects the tapped card, or presses it if it was already selected.

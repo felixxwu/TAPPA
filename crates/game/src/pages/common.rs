@@ -87,10 +87,15 @@ impl Page {
     pub fn end_drag(&self, tree: &mut Tree, selected: Option<usize>, row_x: f32) {
         let Some(row) = self.carousel else { return };
         let n = tree.n(row).children.len();
-        let base = selected.unwrap_or_else(|| self.nearest_card(tree, row_x));
-        let from = (carousel_x(tree, row, base) - row_x) / CAROUSEL.step;
-        let moved = if from > CAROUSEL.drag_step { from.ceil() } else if from < -CAROUSEL.drag_step { from.floor() } else { 0.0 };
-        let to = (base as f32 + moved).clamp(0.0, n.saturating_sub(1) as f32) as usize;
+        let mut to = selected.unwrap_or_else(|| self.nearest_card(tree, row_x));
+        let forward = row_x < carousel_x(tree, row, to);
+        while let Some(next) = if forward { Some(to + 1).filter(|&i| i < n) } else { to.checked_sub(1) } {
+            let here = carousel_x(tree, row, to);
+            if (row_x - here) / (carousel_x(tree, row, next) - here) <= CAROUSEL.drag_step {
+                break;
+            }
+            to = next;
+        }
         self.select_card(tree, to);
     }
 
