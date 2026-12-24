@@ -260,7 +260,8 @@ through `ui::DrawList`. The whole map shows from the start.
 - `map.rs`: shared minimap/map types and colours, and `MapView` (world/screen conversion, fit
   zoom). `map_page.rs`: the full-screen map's state and input (`MapPage`, `MapInput`).
   `minimap.rs`: `home_rect`, `Minimap::refresh`, `route_due`, `MinimapCfg`.
-  `minimap_paint.rs`: `MapData::new`, `paint_picture` (the north-up picture), `snap_road`,
+  `minimap_paint.rs`: `MapData::new` (its buildings, farmsteads and shops come from
+  `world::building_footprints`, the baked list), `paint_picture` (the north-up picture), `snap_road`,
   `warp` (the heading-up disc).
 - `route_arrow.rs`: `nearest_point`, `next_junction`, `ahead`, `ARROW_MESH`, `rows` /
   `corners`. The arrow is a real 3D mesh, one prop draw (`PropsSource::arrow`, `viewer.rs`

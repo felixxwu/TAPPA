@@ -50,6 +50,7 @@ fn the_scenery_has_one_solid_per_building_farm_part_and_shop_plus_the_log_piles_
     let solids = game::world::scenery(&bake, &level, &f.buildings).unwrap().len();
     let farm_parts: usize = list.iter().filter(|b| b.head["kind"] == "farm").map(|b| assets::buildings::footprints(&b.head).len()).sum();
     assert_eq!(solids, kind_count(&list, "") + farm_parts + kind_count(&list, "shop") + piles + 1);
+    assert_eq!(game::world::building_footprints(&list).len(), solids - piles - 1, "the map draws every solid building");
     let labels = game::world::shop_labels(&|x, z| bake.height(x, z), &f.buildings).unwrap();
     assert!(len(&level, "shops") == 0 || !labels.is_empty(), "shops carry sign text");
 }

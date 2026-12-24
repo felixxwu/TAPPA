@@ -271,27 +271,7 @@ fn stock_vertices(model: &[props::PropVertex], at: &game::yard::YardCar) -> Vec<
 fn ground_ao(bake: &LevelBake, buildings: &[Building], save: Option<&Value>) -> Texture {
     let mut ao = level::Ao::new(bake.size, bake.frame_n as usize);
     ao.stamp_trees(&bake.tree_xf, TUNED.ao_tree_radius_scale);
-    let num = |h: &Value, k: &str| h[k].as_f64().unwrap_or(0.0) as f32;
-    for b in buildings {
-        let h = &b.head;
-        let foot = match h["kind"].as_str().unwrap_or("") {
-            "shop" => {
-                let bx: Vec<f32> = h["box"].as_array().map_or_else(Vec::new, |a| a.iter().map(|v| v.as_f64().unwrap_or(0.0) as f32).collect());
-                if bx.len() != 5 {
-                    continue;
-                }
-                level::Footprint::shop(num(h, "x"), num(h, "z"), num(h, "yaw"), [bx[0], bx[1], bx[2], bx[3], bx[4]])
-            }
-            "plot" | "spectator" => continue,
-            "farm" => {
-                for p in assets::buildings::footprints(h) {
-                    let foot = level::Footprint::building(p.x as f32, p.z as f32, p.rot as f32, p.l as f32, p.w as f32);
-                    ao.stamp_box(&foot, TUNED.ao_building_reach_m, TUNED.ao_building_ground);
-                }
-                continue;
-            }
-            _ => level::Footprint::building(num(h, "x"), num(h, "z"), num(h, "rot"), num(h, "L"), num(h, "W")),
-        };
+    for foot in game::world::building_footprints(buildings) {
         ao.stamp_box(&foot, TUNED.ao_building_reach_m, TUNED.ao_building_ground);
     }
     if let Some(save) = save {

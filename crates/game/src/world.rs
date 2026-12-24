@@ -1,4 +1,5 @@
 //! The level's static solid scenery as physics bodies: buildings, shops, log piles and the wall round the map's edge.
+use assets::buildings::Building;
 use level::Bake;
 use models::start_lines;
 use physics::statics::{self, StaticBody};
@@ -9,6 +10,20 @@ pub fn shop_body(h: &Value, height: &dyn Fn(f64, f64) -> f64) -> Result<StaticBo
     let raw = h["box"].as_array().filter(|a| a.len() == 5).ok_or("shop has no 5-value box")?;
     let bx: [f32; 5] = std::array::from_fn(|k| raw[k].as_f64().unwrap_or(0.0) as f32);
     Ok(statics::shop(f("x")?, f("z")?, f("yaw")?, bx, height))
+}
+
+pub fn building_footprints(buildings: &[Building]) -> Vec<level::Footprint> {
+    let mut out = Vec::new();
+    for Building { head, .. } in buildings {
+        let shop_box = head["box"].as_array().filter(|a| a.len() == 5 && head["kind"] == "shop");
+        if let Some(b) = shop_box {
+            let f = |v: &Value| v.as_f64().unwrap_or(0.0) as f32;
+            out.push(level::Footprint::shop(f(&head["x"]), f(&head["z"]), f(&head["yaw"]), std::array::from_fn(|k| f(&b[k]))));
+        }
+        let feet = assets::buildings::footprints(head);
+        out.extend(feet.iter().map(|p| level::Footprint::building(p.x as f32, p.z as f32, p.rot as f32, p.l as f32, p.w as f32)));
+    }
+    out
 }
 
 pub fn scenery(bake: &Bake, level: &Value, buildings_bin: &[u8]) -> Result<Vec<StaticBody>, String> {

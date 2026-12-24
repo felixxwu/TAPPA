@@ -363,7 +363,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `MapData`: The level's drawable features, gathered once from the bake and the level JSON.
 - `snow`: The snow weather is on: the whole map is drawn snowy.
-- `new`: `cover` is `terrain::cover::decode_cover(json)`.
+- `new`: `cover` is `terrain::cover::decode_cover(json)`, `buildings` is `world::building_footprints`.
 - `Picture`: The north-up picture, `px` square, centred on world `at` and `pic_m` metres across.
 - `paint_picture`: Paints the picture for the frame (`frame.xf` = scale, origin) and returns it as `px` x `px` RGB floats; `route` is the sat-nav line (empty for none).
 - `snap_road`: The nearest road sample to a world spot, or the spot itself with no roads.
@@ -939,6 +939,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world.rs`
 
+- `building_footprints`: The outline of every baked building, farm part and shop, for the minimap and the ground's ambient occlusion. A shop with a bad box is left out here; `scenery` refuses to load it.
 - `scenery`: Everything solid that isn't trees, fences or bushes, in a fixed order (buildings and shops, then piles, then the edge wall). `buildings_bin` is the level's `.buildings.bin`.
 - `scenery`: crops have no collider
 - `rally_lines`: Where each end of rally `name` (the level JSON's `rallies`) stands and which baked variant it draws: `(seed, x, z, yaw)`, start then finish. Empty for an unknown name or no variants.

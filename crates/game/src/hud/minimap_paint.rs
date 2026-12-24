@@ -69,7 +69,7 @@ fn width_of(half: f32) -> f32 {
 }
 
 impl MapData {
-    pub fn new(bake: &LevelBake, json: &Value, cover: &[u8]) -> MapData {
+    pub fn new(bake: &LevelBake, json: &Value, cover: &[u8], buildings: &[level::Footprint]) -> MapData {
         let size_m = bake.size as f32;
         let t = tints(&json["coverKinds"]);
         let palette = (0..256)
@@ -101,18 +101,6 @@ impl MapData {
         if n > 0 {
             chains.push((line, paved(n - 1), width_of(bake.sw[n - 1])));
         }
-        let buildings = json["buildings"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .map(|b| {
-                        let f = |k: &str, d: f64| b[k].as_f64().unwrap_or(d) as f32;
-                        let b = level::Footprint::building(f("x", 0.0), f("z", 0.0), f("rot", 0.0), f("L", 8.0), f("W", 6.0));
-                        footprint_corners(&b)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
         let fences = json["fences"].as_array().map(|a| a.iter().map(|f| (pts_of(&f["pts"]), f["kind"].as_str() == Some("hedge"))).collect()).unwrap_or_default();
         MapData {
             size_m,
@@ -124,7 +112,7 @@ impl MapData {
             patches: bake.patches.iter().map(|p| p.to_vec()).collect(),
             fences,
             chains,
-            buildings,
+            buildings: buildings.iter().map(footprint_corners).collect(),
             log_piles: spots(json, "logPiles"),
             road_pts: (0..bake.sx.len()).map(|i| [bake.sx[i], bake.sz[i]]).collect(),
         }

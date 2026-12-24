@@ -190,7 +190,7 @@ struct Picture {
 impl LiveHud {
     pub fn new(game: &Game) -> Option<LiveHud> {
         let (level, streamer) = (game.level.as_ref()?, game.streamer.as_ref()?);
-        let data = MapData::new(&streamer.terrain.bake.raw, &level.json, &level.cover);
+        let data = MapData::new(&streamer.terrain.bake.raw, &level.json, &level.cover, &level.building_footprints);
         Some(LiveHud::with_data(data))
     }
 

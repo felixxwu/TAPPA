@@ -37,6 +37,7 @@ pub struct SharedLevel {
     pub scenery: Vec<physics::statics::StaticBody>,
     pub shop_labels: Vec<crate::world_systems::rallies::Label>,
     pub footprints: Vec<crate::crowd::V2>,
+    pub building_footprints: Vec<level::Footprint>,
     pub spectator_models: crate::spectators::Models,
     pub chunks: Arc<terrain::cache::ChunkCache>,
     pub stale_bake: bool,
@@ -53,8 +54,9 @@ impl SharedLevel {
         let scenery = crate::world::scenery(&bake, &json, files.buildings)?;
         let shop_labels = crate::world::shop_labels(&|x, z| bake.height(x, z), files.buildings)?;
         let footprints = crate::spectators::footprint_points(files.buildings)?;
+        let building_footprints = crate::world::building_footprints(&assets::buildings::parse_bin(files.buildings)?);
         let spectator_models = crate::spectators::Models::from_bin(files.buildings)?;
-        Ok(SharedLevel { bake, json, scenery, shop_labels, footprints, spectator_models, chunks: Default::default(), stale_bake, bake_key })
+        Ok(SharedLevel { bake, json, scenery, shop_labels, footprints, building_footprints, spectator_models, chunks: Default::default(), stale_bake, bake_key })
     }
 }
 
@@ -67,6 +69,7 @@ pub struct LevelState {
     pub json: Value,
     pub cover: Vec<u8>,
     pub statics: StaticBodies,
+    pub building_footprints: Vec<level::Footprint>,
     pub ground: BTreeMap<Coord, (u32, f64)>,
     pub active: Vec<crate::world::LinePose>,
     pub shop_labels: Vec<crate::world_systems::rallies::Label>,
@@ -111,7 +114,7 @@ impl Game {
         });
         let json_spectators = json.clone();
         let mut game = Game::new(gw, car);
-        game.level = Some(LevelState { cover: decode_cover(&json), json, statics, ground: BTreeMap::new(), active: Vec::new(), shop_labels: shared.shop_labels.clone(), stale_bake: shared.stale_bake, bake_key: shared.bake_key.clone() });
+        game.level = Some(LevelState { cover: decode_cover(&json), json, statics, building_footprints: shared.building_footprints.clone(), ground: BTreeMap::new(), active: Vec::new(), shop_labels: shared.shop_labels.clone(), stale_bake: shared.stale_bake, bake_key: shared.bake_key.clone() });
         game.surface = Some(Box::new(TerrainSurface(terrain.clone())));
         game.trees = Some(trees);
         game.fences = Some(fences);
