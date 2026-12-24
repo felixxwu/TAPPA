@@ -1089,6 +1089,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `road_grip`: The tyre grip multiplier of the road at `p` (tarmac or gravel), as the player's car gets it.
 - `ghost_effort`: How much harder or softer than the stage table this opponent drives, so every rally is as close as the first.
 - `stock_car`: Catalogue car `id`, stock, as the speed profile sees it with `weather`'s grip: what an opponent's ghost drives.
+- `nitrous_share`: How much of a stage the nitrous lasts, 0 to 1; the pace model and the before-and-after table both weigh its power by it.
 - `sim_fielded`: A fielded car (`fitting::field`'s config) as the speed profile sees it, dry.
 - `sim_fielded`: The pace model has no button to hold, so the tank counts as a little extra torque spread over the whole stage.
 - `sim_fielded`: A lighter car presses each tyre less, which the tyres reward with more grip per newton.

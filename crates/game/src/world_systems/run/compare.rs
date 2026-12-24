@@ -1,6 +1,6 @@
 //! The figures the draft's confirmation shows: the car as it is and with the picked card, run through the same speed model as the ghost.
 
-use super::game::sim_fielded;
+use super::game::{nitrous_share, sim_fielded};
 use crate::fitting;
 use crate::Game;
 use physics::damage::Damage;
@@ -57,7 +57,7 @@ fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
         if f.invulnerable { ("Health", f64::INFINITY, "Indestructible".into(), true) } else { ("Health", f.max_hp, n(f.max_hp), true) },
         ("15 mph crash damage", crash, format!("{crash:.0}%"), false),
         ("Gear change", shift, format!("{shift:.0} ms"), false),
-        (NITROUS, nos, if nos > 0.0 { nitrous_figure(&f.cfg, n(nos)) } else { NOT_FITTED.into() }, true),
+        (NITROUS, nos * nitrous_share(&g.config, &f.cfg), if nos > 0.0 { nitrous_figure(&f.cfg, n(nos)) } else { NOT_FITTED.into() }, true),
     ]
 }
 
@@ -65,7 +65,7 @@ pub fn sheet(g: &Game, before: &Value, after: &Value) -> Vec<Stat> {
     figures(g, before)
         .into_iter()
         .zip(figures(g, after))
-        .map(|((name, a, before, more_is_good), (_, b, after, _))| Stat { name: name.into(), better: (before != after).then_some((b > a) == more_is_good), before, after })
+        .map(|((name, a, before, more_is_good), (_, b, after, _))| Stat { name: name.into(), better: (before != after && a != b).then_some((b > a) == more_is_good), before, after })
         .filter(|s| s.name != NITROUS || s.before != NOT_FITTED || s.after != NOT_FITTED)
         .collect()
 }

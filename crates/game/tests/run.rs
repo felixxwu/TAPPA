@@ -926,6 +926,7 @@ fn the_comparison_shows_nitrous_when_either_side_has_it_and_only_then() {
     g.catalogue.parts = config::Value::from_json(&json!({"boosts": [{"id": "nitrous", "label": "Nitrous", "blurb": "B", "system": "nitrous", "max": 4}]}));
     g.config.set_num("run_nitrous_gain", 0.5).unwrap();
     g.config.set_num("run_nitrous_level_tank_s", 7.0).unwrap();
+    g.config.set_num("run_sim_nitrous_full_s", 30.0).unwrap();
     let at = |level: i64| game::fitting::record(&car, &[("nitrous".into(), level)]);
     let row = |before: i64, after: i64| game::world_systems::run::compare::sheet(&g, &at(before), &at(after)).into_iter().find(|s| s.name == "Nitrous");
     let first = row(1, 2).expect("the first pick shows the power it adds");
@@ -934,6 +935,10 @@ fn the_comparison_shows_nitrous_when_either_side_has_it_and_only_then() {
     let removed = row(2, 1).expect("losing it shows too");
     assert_eq!((removed.after.as_str(), removed.better), ("-", Some(false)));
     assert!(row(1, 1).is_none(), "a car with no nitrous before or after has no row for it");
+    for (before, after) in [(2, 3), (3, 4)] {
+        let (up, down) = (row(before, after).unwrap(), row(after, before).unwrap());
+        assert_eq!((up.better, down.better), (Some(true), Some(false)), "{} -> {}", up.before, up.after);
+    }
 }
 
 #[test]

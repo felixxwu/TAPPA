@@ -42,7 +42,8 @@ The first pick's card reads "+N hp for N s"; later picks only lengthen the tank,
 max wording is kept short so it fits the narrowest roomy card (about 182 px of text, `ready::layout`;
 "Unlimited, auto, no engine heat" is 204 px and does not fit): `fit_change` drops whole pieces from
 the end. The comparison figure reads "+N hp" with the same suffixes, ", unlimited, auto" at the
-max (`compare.rs`, `nitrous_figure`).
+max (`compare.rs`, `nitrous_figure`). It is green or red by the power times the share of a stage the
+tank lasts (`nitrous_share`), since the power alone is the same at every level.
 
 Unlike forced induction it is not part of the car's torque curve. It does show in a car's comparison
 lines (`crates/game/src/world_systems/run/compare.rs`, "+N hp"), and the stage target-time sim counts
