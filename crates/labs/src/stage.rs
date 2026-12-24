@@ -17,8 +17,6 @@ mod stage;
 #[allow(dead_code)]
 mod target;
 use roads::graph;
-const CLEAR_M: f32 = 14.0;
-const TAIL_M: f32 = 80.0;
 const TRIES: usize = 400;
 
 #[wasm_bindgen]
@@ -27,6 +25,7 @@ pub struct StageLab {
     adj: Vec<Vec<usize>>,
     pos: Vec<[f32; 2]>,
     height: Vec<f32>,
+    config: config::Config,
     route: Option<stage::Stage>,
 }
 
@@ -40,7 +39,7 @@ impl StageLab {
         let adj = graph(&ground.roads);
         let pos: Vec<[f32; 2]> = ground.roads.sx.iter().zip(&ground.roads.sz).map(|(x, z)| [*x, *z]).collect();
         let height = pos.iter().map(|p| ground.ground(p[0] as f64, p[1] as f64) as f32).collect();
-        StageLab { ground, adj, pos, height, route: None }
+        StageLab { ground, adj, pos, height, config: config::Config::defaults(), route: None }
     }
 
     pub fn roads(&self) -> Vec<f32> {
@@ -58,9 +57,10 @@ impl StageLab {
     pub fn build(&mut self, seed: u32, length_m: f32) -> bool {
         let mut rng = Rng::new(seed as u64 + 1);
         let g = stage::Graph { pos: &self.pos, adj: &self.adj, height: &self.height };
+        let (clear_m, tail_m) = (self.config.f64("run_route_clear_m") as f32, self.config.f64("run_route_tail_m") as f32);
         self.route = (0..TRIES).find_map(|_| {
             let s = rng.below(self.pos.len());
-            stage::build(&g, s, None, length_m + models::start_lines::LEN as f32, CLEAR_M, TAIL_M, &Default::default(), &mut rng).and_then(|st| stage::start_on_straight(&g, st))
+            stage::build(&g, s, None, length_m + models::start_lines::LEN as f32, clear_m, tail_m, &Default::default(), &mut rng).and_then(|st| stage::start_on_straight(&g, st))
         });
         self.route.is_some()
     }
@@ -78,6 +78,10 @@ impl StageLab {
         let Some(s) = &self.route else { return Vec::new() };
         let roads = &self.ground.roads;
         target::racing_line(&s.line, &s.ids.iter().map(|&i| roads.sw[i]).collect::<Vec<_>>(), target::Line { margin_m, iters: iters as usize, shortness })
+    }
+
+    pub fn line_settings(&self) -> Vec<f64> {
+        ["run_line_margin_m", "run_line_iters", "run_line_shortness"].map(|name| self.config.f64(name)).to_vec()
     }
 
     pub fn corridor_m() -> f32 {
@@ -134,5 +138,21 @@ mod tests {
         assert_eq!(lab.centre().len() / 3, lab.line(1.0, 200, 0.0).len() / 2);
         assert_eq!(lab.times(1.0, 200, 0.0).len(), 3);
         assert_eq!(lab.line_checks(1.0, 200, 0.0).len(), 2);
+    }
+
+    #[test]
+    fn the_lab_follows_the_games_line_settings_and_route_clearances() {
+        let road: Vec<[f32; 2]> = (0..400).map(|i| [i as f32 * 2.0, 0.0]).collect();
+        let mut lab = StageLab::new("{}");
+        lab.adj = (0..road.len()).map(|i| [i.checked_sub(1), (i + 1 < road.len()).then_some(i + 1)].into_iter().flatten().collect()).collect();
+        (lab.height, lab.pos) = (vec![0.0; road.len()], road);
+        for (name, x) in [("run_line_margin_m", 0.7), ("run_line_iters", 30.0), ("run_line_shortness", 0.4), ("run_route_clear_m", 5.0), ("run_route_tail_m", 20.0)] {
+            lab.config.set_num(name, x).unwrap();
+        }
+        assert_eq!(lab.line_settings(), [0.7, 30.0, 0.4]);
+        assert!(lab.build(1, 200.0), "a straight road gives a stage");
+        lab.config.set_num("run_route_clear_m", 50.0).unwrap();
+        lab.config.set_num("run_route_tail_m", 0.0).unwrap();
+        assert!(!lab.build(1, 200.0), "every step is too close to the road just driven");
     }
 }

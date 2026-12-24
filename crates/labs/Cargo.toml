@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 bake = { path = "../bake" }
 assets = { path = "../assets" }
+config = { path = "../config" }
 level = { path = "../level" }
 models = { path = "../models" }
 props = { path = "../props" }

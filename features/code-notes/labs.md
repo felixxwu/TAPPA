@@ -51,12 +51,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/labs/src/stage.rs`
 
 - `roads`: The game's own road graph, stage builder and racing line, compiled in from its sources: the `game` crate itself can't build for the browser (its physics is C++).
-- `CLEAR_M`: Route clearances the game's defaults use (`run_route_clear_m`, `run_route_tail_m`).
 - `new`: `json` is a level save; its heights decide, as in the game, where a start or finish line can go.
 - `roads`: Every road sample, 3 numbers each: x, z, half-width; a NaN triple between separate roads.
 - `build`: Builds a stage of about `length_m` from a random straight start drawn by `seed`; false when none is found.
 - `centre`: The stage's road centre, 3 numbers a sample: x, z, half-width.
 - `line`: The racing line for these settings, 2 numbers a point.
+- `line_settings`: The game's own margin, sweeps and shortness for the ghost's line, in the page's slider order.
 - `corridor_m`: How far along the route either side a line point's corridor reaches.
 - `line_checks`: The racing line's sharpest turn between neighbouring points in degrees, and its least room to the stage road's edge in metres.
 - `times`: Seconds a generic car takes along the road centre and along the racing line, both on flat ground.

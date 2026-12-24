@@ -2124,6 +2124,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "bake",
+ "config",
  "level",
  "models",
  "props",

@@ -23,11 +23,11 @@
   <label>Stage length <span id="lenV"></span> m</label>
   <input id="len" type="range" min="500" max="6000" step="100" value="2000">
   <label>run_line_margin_m <span id="marginV"></span></label>
-  <input id="margin" type="range" min="0" max="3" step="0.1" value="0.5">
+  <input id="margin" type="range" min="0" max="3" step="0.1">
   <label>run_line_iters <span id="itersV"></span></label>
-  <input id="iters" type="range" min="0" max="1000" step="10" value="200">
+  <input id="iters" type="range" min="0" max="1000" step="10">
   <label>run_line_shortness <span id="shortV"></span></label>
-  <input id="short" type="range" min="0" max="1" step="0.05" value="0">
+  <input id="short" type="range" min="0" max="1" step="0.05">
   <label><input id="dots" type="checkbox" checked> Road samples</label>
   <button id="fit">Fit stage</button>
   <div id="stats">loading level…</div>
@@ -174,6 +174,7 @@ const levelUrl = new URLSearchParams(location.search).get("level") ?? "levels/ha
 fetch(levelUrl).then(r => r.text()).then(t => {
   lab = new LABS.StageLab(t);
   roads = Array.from(lab.roads());
+  [$("margin").value, $("iters").value, $("short").value] = lab.line_settings();
   build();
 }).catch(e => $("stats").textContent = "couldn't load " + levelUrl + ": " + e.message);
 </script>
