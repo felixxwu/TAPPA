@@ -8,7 +8,8 @@ page shape).
 
 **Tests:** `crates/game/tests/pages.rs`
 (`a_popup_is_modal_refuses_a_second_and_back_picks_its_back_action`,
-`a_disabled_default_falls_to_the_first_enabled_button`), `crates/ui/tests/ui.rs`
+`a_disabled_default_falls_to_the_first_enabled_button`,
+`answering_a_popup_puts_the_cursor_and_scroll_back_where_they_were`), `crates/ui/tests/ui.rs`
 (`a_page_behind_a_modal_is_deaf_and_the_modal_is_not`,
 `back_on_a_text_field_stops_typing_first_then_leaves`).
 
@@ -53,7 +54,8 @@ The menus hold at most one popup in `Menus::popup`; `Menus::open_popup` replaces
 `Menus::show` rebuilds it over whichever page is up. A popup the game brings up by itself (the
 cloud conflict, force feedback failed) goes through `Menus::raise_popup`, which opens the pause
 menu only if no page is up, so answering it returns to the page underneath. A key pressed on the popup goes to
-`Menus::popup_key`, which closes it first and then acts.
+`Menus::popup_key`, which closes it first and then acts. Answering a popup puts the page's cursor and scroll back
+where they were when it opened (`Menus::answer_popup`).
 
 **Commit after you have the screen.** Because `open` can refuse, an irreversible change
 must never run before the popup that reports it: open the popup first, and mutate only

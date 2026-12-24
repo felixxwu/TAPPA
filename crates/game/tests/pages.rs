@@ -1134,6 +1134,47 @@ mod menus {
     }
 
     #[test]
+    fn answering_a_popup_puts_the_cursor_and_scroll_back_where_they_were() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        open_settings(&mut m, &font);
+        m.model.account.signed_in = true;
+        focus(&mut m, "account");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "delete");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        m.press(Nav::Back);
+        laid_out(&mut m, &font);
+        assert_eq!(at(&m).as_deref(), Some("delete"), "a prompt the page opened");
+        m.close();
+
+        m.open_run(list(rows(30)));
+        laid_out(&mut m, &font);
+        for _ in 0..25 {
+            m.press(Nav::Down);
+            laid_out(&mut m, &font);
+        }
+        m.show_save_failing();
+        laid_out(&mut m, &font);
+        m.show_conflict(&diverged_saves());
+        laid_out(&mut m, &font);
+        m.press(Nav::Back);
+        laid_out(&mut m, &font);
+        assert_eq!(at(&m).as_deref(), Some("r25"), "prompts the game raised, one replacing the other");
+        assert!(in_view(&m, "r25"));
+
+        m.wheel(-100.0);
+        laid_out(&mut m, &font);
+        m.show_conflict(&diverged_saves());
+        laid_out(&mut m, &font);
+        m.press(Nav::Back);
+        laid_out(&mut m, &font);
+        assert!(in_view(&m, "r0") && !in_view(&m, "r25"), "the list stays where the player scrolled it");
+    }
+
+    #[test]
     fn a_cloud_conflict_opens_the_menu_when_nothing_is_up() {
         let mut m = Menus::default();
         m.show_conflict(&diverged_saves());

@@ -88,6 +88,11 @@ struct Drag {
     moved: bool,
 }
 
+struct Place {
+    focus: Option<String>,
+    scroll: Option<f32>,
+}
+
 pub struct Menus {
     pub tree: Tree,
     pub page: Option<Page>,
@@ -110,6 +115,7 @@ pub struct Menus {
     busy: Option<Busy>,
     busy_until: f64,
     popup: Option<(Page, ConfirmSpec)>,
+    under_popup: Option<Place>,
     view: View,
     drag: Option<Drag>,
     scroll: Option<ScrollDrag>,
@@ -123,7 +129,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0 };
+        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), popup: None, under_popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0 };
         m.refresh_binds();
         m
     }
@@ -383,8 +389,7 @@ impl Menus {
     pub fn wheel_key(&mut self, key: &str) -> Vec<Effect> {
         if key == "wheel_cancel" {
             self.wheel = None;
-            self.popup = None;
-            self.show(None);
+            self.answer_popup();
             return vec![];
         }
         let Some((w, _)) = &mut self.wheel else { return vec![] };
@@ -412,8 +417,7 @@ impl Menus {
         if key.starts_with("wheel_") {
             return self.wheel_key(key);
         }
-        self.popup = None;
-        self.show(None);
+        self.answer_popup();
         let cmd = match key {
             "wipe" => {
                 self.account.cmds.push(Cmd::Wipe);
@@ -535,8 +539,18 @@ impl Menus {
     }
 
     fn open_popup(&mut self, spec: ConfirmSpec) {
+        if self.popup.is_none() {
+            self.under_popup = Some(Place { focus: self.focused_key(), scroll: self.scroll_y() });
+        }
         self.popup = Some((Page::new(0), spec));
         self.show(None);
+    }
+
+    fn answer_popup(&mut self) {
+        self.popup = None;
+        let place = self.under_popup.take();
+        self.show(place.as_ref().and_then(|p| p.focus.as_deref()));
+        self.restore_scroll(place.and_then(|p| p.scroll));
     }
 
     fn page_key(&mut self, key: &str) -> Vec<Effect> {
@@ -593,6 +607,7 @@ impl Menus {
         self.pause.open = true;
         self.pause.in_settings = false;
         self.popup = None;
+        self.under_popup = None;
         self.from_run = false;
         self.stop_listening();
         if let Some(spec) = page.confirm.clone() {
