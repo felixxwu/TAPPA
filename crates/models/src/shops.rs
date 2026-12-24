@@ -403,7 +403,7 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             front(s, g, pal, aw, &[Slot::Roller(aw - 1.2, 2.4 * sz)], az, sd * (bw / 2.0 + aw / 2.0));
             if sd < 0.0 { ext_l += aw } else { ext_r += aw }
             let sw = (bw * 0.5).min(5.5);
-            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0 - 0.1, fy: wh + 0.55 + sw / 8.0, py: 0.0, pz: None, sw, wall_c: wall_c.into(), signs: &["fascia", "fascia", "pole"], desc: "flat roof with parapet, glass front, side service bay".into(), no_posts: true, body_x: None, bunting_at: None }
+            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0 - 0.1, fy: wh + 0.44 + sw / 8.0, py: 0.0, pz: None, sw, wall_c: wall_c.into(), signs: &["fascia", "fascia", "pole"], desc: "flat roof with parapet, glass front, side service bay".into(), no_posts: true, body_x: None, bunting_at: None }
         }
         "cabin" => {
             let cw = (5.4 + r.next() * 1.6) * sz;
@@ -438,7 +438,7 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             }
             bx(s, g, w + 0.6, 0.4, 0.15, 0.0, top - 0.1, bd / 2.0 + cd + 0.1, pal.accent);
             let sw = (w * 0.6).min(5.2);
-            A { bw: w, bd, wh: ch, ext_l: w / 2.0, ext_r: w / 2.0, fz: bd / 2.0 + cd, fy: top + 0.2 + sw / 8.0, py: 0.0, pz: None, sw, wall_c: String::new(), signs: &["fascia", "fascia", "pole"], desc: "cabin office, open steel canopy over the bays".into(), no_posts: true, body_x: Some([cx - cw / 2.0, cx + cw / 2.0]), bunting_at: None }
+            A { bw: w, bd, wh: ch, ext_l: w / 2.0, ext_r: w / 2.0, fz: bd / 2.0 + cd, fy: top + 0.1 + sw / 8.0, py: 0.0, pz: None, sw, wall_c: String::new(), signs: &["fascia", "fascia", "pole"], desc: "cabin office, open steel canopy over the bays".into(), no_posts: true, body_x: Some([cx - cw / 2.0, cx + cw / 2.0]), bunting_at: None }
         }
         _ => {
             let bw = (8.5 + r.next() * 3.0) * sz;
@@ -692,10 +692,11 @@ pub fn build(seed: u32, o: &Options) -> Shop {
 
     let sstyle = *pick(&mut r, a.signs);
     if sstyle == "fascia" {
-        board(&mut s, &g, a.sw, 0.0, a.fy, a.fz + 0.35, pal, &sign);
+        board(&mut s, &g, a.sw, 0.0, a.fy, a.fz + if a.no_posts { 0.1 } else { 0.35 }, pal, &sign);
         if !a.no_posts {
             for sx in [-1.0, 1.0] {
                 cy(&mut s, &g, 0.06, 1.2, sx * a.sw * 0.4, a.fy - 0.7, a.fz + 0.3, "#333", 6);
+                bx(&mut s, &g, 0.08, 0.08, 0.3, sx * a.sw * 0.4, a.fy - 1.2, a.fz + 0.15, "#333");
             }
         }
     } else if sstyle == "painted" {
@@ -849,6 +850,58 @@ mod tests {
         let area: f32 = w.iter().sum();
         let inside = w.iter().all(|v| *v >= 0.0) || w.iter().all(|v| *v <= 0.0);
         (inside && area.abs() > 1e-6).then(|| (w[0] * t[2] + w[1] * t[5] + w[2] * t[8]) / area)
+    }
+
+    type Aabb = ([f32; 3], [f32; 3]);
+
+    fn pieces(pos: &[f32]) -> Vec<Aabb> {
+        let mut out: Vec<(std::collections::HashSet<[i32; 3]>, Aabb)> = Vec::new();
+        for t in pos.chunks(9) {
+            let mut keys: std::collections::HashSet<_> = t.chunks(3).map(|p| [0, 1, 2].map(|k| (p[k] * 1000.0).round() as i32)).collect();
+            let mut lo = [0, 1, 2].map(|k| t[k].min(t[k + 3]).min(t[k + 6]));
+            let mut hi = [0, 1, 2].map(|k| t[k].max(t[k + 3]).max(t[k + 6]));
+            let mut i = 0;
+            while i < out.len() {
+                if out[i].0.is_disjoint(&keys) {
+                    i += 1;
+                    continue;
+                }
+                let (k, (l, h)) = out.swap_remove(i);
+                keys.extend(k);
+                lo = [0, 1, 2].map(|k| lo[k].min(l[k]));
+                hi = [0, 1, 2].map(|k| hi[k].max(h[k]));
+            }
+            out.push((keys, (lo, hi)));
+        }
+        out.into_iter().map(|p| p.1).collect()
+    }
+
+    fn rests_on(a: &Aabb, b: &Aabb) -> bool {
+        let shared = [0, 1, 2].map(|k| a.1[k].min(b.1[k]) - a.0[k].max(b.0[k]));
+        shared.iter().all(|v| *v > -0.035) && shared.iter().filter(|v| **v > 0.01).count() >= 2
+    }
+
+    #[test]
+    fn nothing_in_a_shop_hangs_in_thin_air() {
+        let mut floating = std::collections::BTreeMap::new();
+        for (id, _) in STYLES {
+            for seed in 0..40 {
+                let shop = build(seed, &Options { style: id.into(), bunting: false, ..Options::default() });
+                let (mut held, mut loose): (Vec<Aabb>, Vec<Aabb>) = pieces(&shop.mesh.pos).into_iter().partition(|p| p.0[1] < 0.07);
+                let mut next = 0;
+                while next < held.len() {
+                    let (more, rest) = loose.into_iter().partition(|p| rests_on(p, &held[next]));
+                    held.extend::<Vec<Aabb>>(more);
+                    loose = rest;
+                    next += 1;
+                }
+                if !loose.is_empty() {
+                    floating.entry(format!("{id}, {} sign, {}", shop.info.sign_style, shop.info.desc)).or_insert((seed, loose));
+                }
+            }
+        }
+        let list: Vec<String> = floating.iter().map(|(shop, at)| format!("{shop}: {at:.2?}")).collect();
+        assert!(list.is_empty(), "{}", list.join("\n"));
     }
 
     #[test]
