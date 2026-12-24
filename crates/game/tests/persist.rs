@@ -108,6 +108,21 @@ fn the_selected_car_and_parked_pose_come_back_after_a_restart() {
 }
 
 #[test]
+fn a_car_named_at_launch_is_driven_instead_of_the_saved_one() {
+    let cars = config::Catalogue::authored().cars;
+    let id = |i: usize| cars[i].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    let (saved, named) = (id(0), id(1));
+    let store = Rc::new(MemStore::default());
+    store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": {"level_car": {"model_id": saved}}}).to_string()).unwrap();
+    for (asked, driven) in [(None, &saved), (Some(named.as_str()), &named)] {
+        let mut g = game().unwrap();
+        persist(&store).start_in(&mut g, "", asked);
+        assert_eq!(&game::fitting::car_id(&g), driven);
+        assert_eq!(g.profile.owned["model_id"], **driven);
+    }
+}
+
+#[test]
 fn a_missing_or_invalid_pose_leaves_the_car_at_the_normal_spawn() {
     let Some(base) = game() else { return };
     let spawn = stand(&base);

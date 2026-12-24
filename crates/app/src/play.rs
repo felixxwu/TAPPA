@@ -843,7 +843,7 @@ impl Player {
         game.systems.can_quit = !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android"));
         game.systems.can_multiplayer = true;
         let query = Some(platform::storage::take_page_query()).filter(|q| !q.is_empty()).or_else(platform::storage::take_launch_link).unwrap_or_default();
-        self.persist.start(&mut game, &query);
+        self.persist.start_in(&mut game, &query, self.opts.files.car.as_deref());
         if self.opts.inputs.is_none() {
             self.persist.place_saved(&mut game);
         }

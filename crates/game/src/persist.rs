@@ -151,6 +151,13 @@ impl Persist {
         }
     }
 
+    pub fn start_in(&mut self, game: &mut Game, page_query: &str, named_car: Option<&str>) {
+        self.start(game, page_query);
+        if let Some(id) = named_car.filter(|id| *id != crate::fitting::car_id(game)) {
+            crate::fitting::switch_to(game, id);
+        }
+    }
+
     pub fn saved_car(&self) -> Option<String> {
         let mut p = crate::profile::Profile::default();
         p.load_or_new(&*self.store);
