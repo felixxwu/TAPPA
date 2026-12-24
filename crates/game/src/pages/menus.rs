@@ -164,8 +164,15 @@ impl Menus {
         self.from_run = false;
         self.popup = None;
         self.page = None;
+        self.stop_listening();
         self.release_pointer();
         self.tree = Tree::new();
+    }
+
+    fn stop_listening(&mut self) {
+        self.capture = None;
+        self.model.capturing = None;
+        self.wheel = None;
     }
 
     fn release_pointer(&mut self) {
@@ -508,6 +515,7 @@ impl Menus {
         if !self.is_open() {
             self.open();
         }
+        self.stop_listening();
         self.open_popup(spec);
     }
 
@@ -549,7 +557,16 @@ impl Menus {
         vec![Effect::RunKey(key)]
     }
 
+    fn covers_run_screen(&self, id: &str) -> bool {
+        let prompt = self.view == View::Run && self.popup.is_some();
+        self.is_open() && self.run_page.as_ref().is_some_and(|p| p.id == id && (self.from_run || (prompt && p.confirm.is_none())))
+    }
+
     pub fn open_run(&mut self, page: super::run::RunPage) {
+        if page.confirm.is_none() && self.covers_run_screen(&page.id) {
+            self.run_page = Some(page);
+            return;
+        }
         let same = self.view == View::Run && self.is_open() && self.run_page.as_ref().is_some_and(|p| p.id == page.id);
         let keep = if same { self.page.as_ref().and_then(|p| p.selected_card(&self.tree)) } else { None };
         let keep_key = if same { self.focused_key() } else { None };
@@ -562,6 +579,7 @@ impl Menus {
         self.pause.in_settings = false;
         self.popup = None;
         self.from_run = false;
+        self.stop_listening();
         if let Some(spec) = page.confirm.clone() {
             self.popup = Some((Page::new(0), spec));
         }

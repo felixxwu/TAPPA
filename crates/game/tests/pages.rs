@@ -1438,6 +1438,78 @@ mod menus {
         assert!(matches!(fx.as_slice(), [Effect::Bindings(_)]));
     }
 
+    fn main_screen(id: &str) -> game::pages::run::RunPage {
+        use game::pages::common::Entry;
+        game::pages::run::RunPage { id: id.into(), title: "Rally".into(), entries: vec![Entry::new("start", "Race"), Entry::new("settings", "Settings")], ..Default::default() }
+    }
+
+    fn capturing_over_a_run_screen(font: &FontMetrics) -> Menus {
+        let mut m = Menus::default();
+        m.open_run(main_screen("Main"));
+        laid_out(&mut m, font);
+        for key in ["settings", "controls", "bindings", "keyboard:accelerate"] {
+            focus(&mut m, key);
+            m.press(Nav::Accept);
+            laid_out(&mut m, font);
+        }
+        assert!(m.is_capturing());
+        m
+    }
+
+    #[test]
+    fn a_lobby_message_that_refreshes_the_run_screen_leaves_settings_and_tuning_opened_from_it_alone() {
+        use game::input::actions::Ev;
+        let Some(font) = font() else { return };
+        let mut m = capturing_over_a_run_screen(&font);
+        let mut fresh = main_screen("Main");
+        fresh.entries.push(game::pages::common::Entry::new("late", "Late"));
+        m.open_run(fresh);
+        assert!(m.is_capturing() && m.page.as_ref().unwrap().node("keyboard:accelerate").is_some());
+        assert_eq!(m.capture(Ev::Key(75)).len(), 1);
+        for _ in 0..3 {
+            laid_out(&mut m, &font);
+            m.press(Nav::Back);
+        }
+        assert!(m.run_up() && m.page.as_ref().unwrap().node("late").is_some(), "Back lands on the refreshed screen");
+
+        let ready = || super::ready_page(&super::sample_ready(1));
+        m.open_run(ready());
+        laid_out(&mut m, &font);
+        focus(&mut m, "tune");
+        m.press(Nav::Accept);
+        m.open_run(ready());
+        assert!(m.page.as_ref().unwrap().node("grip_balance").is_some(), "another player getting ready does not close the tune page");
+        m.press(Nav::Back);
+        assert!(m.ready().is_some());
+    }
+
+    #[test]
+    fn a_refreshed_run_screen_keeps_the_cloud_prompt_over_it() {
+        let mut m = Menus::default();
+        m.open_run(main_screen("Main"));
+        m.show_conflict(&diverged_saves());
+        m.open_run(main_screen("Main"));
+        assert_eq!(m.roots().len(), 2);
+        m.press(Nav::Back);
+        assert!(m.run_up());
+    }
+
+    #[test]
+    fn a_rebind_or_wheel_setup_ends_when_the_run_moves_on_or_a_prompt_covers_it() {
+        let Some(font) = font() else { return };
+        let ends: [fn(&mut Menus); 3] = [|m| m.open_run(main_screen("Other")), |m| m.close_run(), |m| m.show_conflict(&diverged_saves())];
+        for end in ends {
+            let mut m = capturing_over_a_run_screen(&font);
+            end(&mut m);
+            assert!(!m.is_capturing() && m.model.capturing.is_none(), "the next key pressed is not taken as a binding");
+            let mut m = capturing_over_a_run_screen(&font);
+            m.cancel_capture();
+            m.start_wheel_setup();
+            end(&mut m);
+            assert!(!m.wheel_setup_active(), "the wheel's buttons work again");
+        }
+    }
+
     #[test]
     fn the_wrecked_page_respawns_on_accept_and_back_without_pausing_the_game() {
         let Some(font) = font() else { return };

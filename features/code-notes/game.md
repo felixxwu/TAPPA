@@ -601,6 +601,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `open_popup`: The page is rebuilt under the popup and again when it closes; both keep the cursor on the card it was on.
 - `open_run`: Shows a rally-run screen over the game; the cursor stays on the card it was on when the same screen is refreshed.
 - `open_run`: A list keeps its cursor by key and its scroll.
+- `covers_run_screen`: Settings, the tune page or a prompt the game raised is up over that run screen, so a refresh must not take it away.
 - `scroll_node`: The top page's scroll list and how far down it is.
 - `results`: The stage-cleared picture to paint, when that screen is up.
 - `replay_up`: Whether the stage replay is up: the game keeps running behind it.
