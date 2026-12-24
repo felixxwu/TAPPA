@@ -359,3 +359,31 @@ fn the_gap_caption_is_a_tag_in_the_colour_of_the_gap() {
         assert_eq!(tag[1] + tag[3], bottom, "whatever is stacked below starts under it");
     }
 }
+
+#[test]
+fn with_the_mirror_on_the_gap_sits_beside_it_and_takes_no_height_below() {
+    use game::hud::chrome::fullscreen_button;
+    use game::hud::live::{paint_top_labels, top_label_start, TopItem};
+    let Some(font) = game_font() else { return };
+    let paint = |screen: [f32; 2], mirror: ui::Rect, delta: f64| {
+        let mut out = DrawList::default();
+        let next = paint_top_labels(screen, Some(mirror), &[TopItem::Gap(delta)], &font, &mut out);
+        (next, out.quads)
+    };
+    let (screen, mirror) = ([1280.0, 720.0], ui::Rect::new(410.0, 18.0, 460.0, 134.0));
+    for (delta, color) in [(-2.38, theme::GREEN), (11.47, theme::RED), (123.45, theme::RED)] {
+        let (next, quads) = paint(screen, mirror, delta);
+        assert_eq!(next, top_label_start(Some(mirror.bottom())), "the next label goes right under the mirror");
+        assert!(quads.iter().any(|q| q.color == color));
+        for q in &quads {
+            let [x, y, w, h] = q.rect;
+            assert!(x >= mirror.right() && x + w < fullscreen_button(screen).x, "{delta}: {:?}", q.rect);
+            assert!(y >= mirror.y && y + h <= mirror.bottom(), "{delta}: {:?}", q.rect);
+        }
+    }
+    for (screen, mirror) in [([400.0, 720.0], ui::Rect::new(128.0, 18.0, 144.0, 42.0)), (screen, ui::Rect::new(410.0, 18.0, 460.0, 30.0))] {
+        let (next, quads) = paint(screen, mirror, -2.38);
+        assert!(next > top_label_start(Some(mirror.bottom())), "without room beside the mirror it goes below");
+        assert!(quads.iter().all(|q| q.rect[1] >= mirror.bottom()));
+    }
+}

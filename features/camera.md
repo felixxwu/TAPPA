@@ -173,12 +173,12 @@ stretch makes it that much wider on screen), `mirror_top_frac` down from the top
   cockpit), in the main play pane and in each split-screen pane (sized to its own pane). Hidden behind menus, the stage replay, spectating, photo mode,
   the main-menu flyover, a wreck and any free/idle-orbit camera eye (`hud::live::mirror_shown`, plus the
   `World::eye` / `Shell::eye_set` override checks).
-- **HUD top labels go under it**: `LiveHud::paint` starts its stack at `top_label_start(mirror_bottom)`,
-  set from `hud::live::mirror_rect` on the HUD's screen. That is the same `ui::stretch::mirror_inset`
+- **HUD top labels go under it**: `LiveHud::paint` starts its stack at `top_label_start`,
+  from `LiveHud::mirror`, set from `hud::live::mirror_rect` on the HUD's screen. That is the same `ui::stretch::mirror_inset`
   the renderer draws with, its aspect multiplied by `Shell::frame_stretch` (`ui::stretch::frame_stretch`:
   the renderer frame's x scale over its y scale in the screen): the horizontal stretch (1.15) in the window,
   where the frame is presented stretched, and 1 in the unstretched screenshots (`viewer --game-shot=<tick> --ui=hud` PNGs).
-  Off-road, spectating, lobby wait and delta/penalty labels sit below the mirror.
+  Off-road, spectating, lobby wait and penalty labels sit below the mirror; the gap to the ghost sits beside it when there is room ([hud.md](hud.md)).
 - **Pass sharing**: the renderer shares its uploaded level/car/effect buffers between the two cameras by
   rendering the mirror in its own command buffer submitted before the main frame's uploads and pass, then
   compositing the mirror texture over the graded frame in `color_view` (`mirror.wgsl`). The mirror pass

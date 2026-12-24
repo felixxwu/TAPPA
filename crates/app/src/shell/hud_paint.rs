@@ -46,9 +46,9 @@ impl Shell {
         }
         self.wrong_way = wrong;
         self.banner.tick(dt);
-        let mirror_bottom = (game::hud::live::mirror_shown(game) && !self.eye_set && self.photo.is_none() && self.loading.is_none()).then(|| {
+        let mirror = (game::hud::live::mirror_shown(game) && !self.eye_set && self.photo.is_none() && self.loading.is_none()).then(|| {
             let r = game::hud::live::mirror_rect(self.screen, &game.config, self.frame_stretch);
-            r[1] + r[3] - self.inset[0][1]
+            ui::Rect::new(r[0] - self.inset[0][0], r[1] - self.inset[0][1], r[2], r[3])
         });
         if self.live.is_none() {
             self.live = LiveHud::new(game);
@@ -56,7 +56,7 @@ impl Shell {
         let mut top_bottom = 0.0;
         if let Some(live) = &mut self.live {
             live.lift = lift;
-            live.mirror_bottom = mirror_bottom;
+            live.mirror = mirror;
             live.update(game, dt);
             if !self.menus.is_open() {
                 top_bottom = live.paint_top(game, screen, &self.font, &mut self.list);

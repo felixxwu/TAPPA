@@ -74,7 +74,10 @@ hides too (`Game::off_road_hud`). The gap
 (`hud/gap.rs` `paint`; look check `--ui-shot=hud_ahead` / `hud_behind`) is the seconds in a black box with a
 bar out of each side, ticked every second: green checks to the right when ahead, red to the left when behind, full at `gap::FULL_S`,
 over an "Ahead of the ghost" / "Behind the ghost" tag in the same colour. In a window too narrow for half-length bars beside
-the number, the whole bar goes under it. A number or label wide enough to reach the corner buttons starts below them
+the number, the whole bar goes under it. With the rear-view mirror on, the gap is instead a box on the mirror's right edge,
+as tall as the mirror, with the number over an "Ahead" / "Behind" tag and no bar (`gap::paint_beside`, chosen in
+`live::paint_top_labels`; look check `--ui-shot=hud_mirror`), so it takes no height below the mirror. Where that box would reach the corner
+buttons or the mirror is too short for it, the usual gap goes under the mirror. A number or label wide enough to reach the corner buttons starts below them
 (`chrome::below_corner_buttons`). The pause and fullscreen
 buttons sit top-right (`chrome::paint_pause_button`, `fullscreen_button`).
 

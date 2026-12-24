@@ -291,6 +291,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `FULL_S`: The gap in seconds that fills a side of the bar.
 - `paint`: The gap display from `y` down; returns the y just below its caption. Every digit sits in a slot as wide as a 0, so the number doesn't shift as the hundredths tick.
+- `paint_beside`: The gap as a box on the mirror's right edge; draws nothing and returns false when it doesn't fit.
 - `SHORT_ARM`: With less room than this on each side of the number, the bar goes under it.
 
 ## `crates/game/src/hud/hud.rs`

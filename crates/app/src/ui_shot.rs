@@ -84,7 +84,8 @@ struct HudState {
     gap: Option<f64>,
     #[serde(default)]
     top: Vec<TopText>,
-    mirror_bottom: Option<f32>,
+    #[serde(default)]
+    mirror: bool,
     banner: Option<[String; 2]>,
     #[serde(default)]
     route: bool,
@@ -134,7 +135,15 @@ fn paint_hud(frame: [f32; 2], redline: f32, st: &HudState, font: &ui::FontMetric
         TopText::Warning(t) => TopItem::Warning(t),
     });
     let items: Vec<TopItem> = st.gap.map(TopItem::Gap).into_iter().chain(labels).collect();
-    let top = live::paint_top_stack(frame, live::top_label_start(st.mirror_bottom), &items, font, list);
+    let mirror = st.mirror.then(|| {
+        let c = config::Config::defaults();
+        let [x, y, w, h] = live::mirror_rect(frame, &c, c.f64("horizontal_stretch") as f32);
+        ui::Rect::new(x, y, w, h)
+    });
+    if let Some(m) = mirror {
+        list.solid(m, ui::theme::MUTED);
+    }
+    let top = live::paint_top_labels(frame, mirror, &items, font, list);
     banner.paint(frame, top, font, list);
     hud.paint_dial(dial::home_rect(frame, HUD_GAP), font, 0.0, list);
 }

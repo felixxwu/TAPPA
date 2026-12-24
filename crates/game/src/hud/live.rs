@@ -88,6 +88,13 @@ pub fn paint_top_stack(screen: V, start: f32, items: &[TopItem], font: &FontMetr
     })
 }
 
+pub fn paint_top_labels(screen: V, mirror: Option<Rect>, items: &[TopItem], font: &FontMetrics, out: &mut DrawList) -> f32 {
+    items.iter().fold(top_label_start(mirror.map(|m| m.bottom())), |y, item| match (item, mirror) {
+        (TopItem::Gap(delta), Some(m)) if gap::paint_beside(screen, m, *delta, font, out) => y,
+        _ => paint_top_stack(screen, y, std::slice::from_ref(item), font, out),
+    })
+}
+
 const MAP_MARGIN: f32 = 128.0;
 const MAP_LEAD: f32 = 64.0;
 const MAP_STRETCH: f32 = 1.25;
@@ -171,7 +178,7 @@ pub struct LiveHud {
     pub page: MapPage,
     pub nav: Nav,
     pub lift: f32,
-    pub mirror_bottom: Option<f32>,
+    pub mirror: Option<Rect>,
 }
 
 fn car_arrow_dir(fwd: V) -> V {
@@ -206,7 +213,7 @@ impl LiveHud {
     }
 
     pub fn with_data(data: MapData) -> LiveHud {
-        LiveHud { data: Arc::new(data), mini: Minimap::default(), cfg: MinimapCfg::default(), lens: None, picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, shot: None, painting: None, map_job: None, last_view: None, page: MapPage::default(), nav: Nav::default(), lift: 0.0, mirror_bottom: None }
+        LiveHud { data: Arc::new(data), mini: Minimap::default(), cfg: MinimapCfg::default(), lens: None, picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, shot: None, painting: None, map_job: None, last_view: None, page: MapPage::default(), nav: Nav::default(), lift: 0.0, mirror: None }
     }
 
     pub fn update(&mut self, game: &Game, dt: f32) {
@@ -370,7 +377,7 @@ impl LiveHud {
     }
 
     pub fn paint_top(&self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) -> f32 {
-        if self.page.open { 0.0 } else { paint_top_stack(screen, top_label_start(self.mirror_bottom), &top_items(game), font, out) }
+        if self.page.open { 0.0 } else { paint_top_labels(screen, self.mirror, &top_items(game), font, out) }
     }
 
     pub fn paint(&mut self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
