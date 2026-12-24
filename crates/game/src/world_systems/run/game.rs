@@ -461,7 +461,7 @@ impl Game {
         let mut rng = super::rng::Rng::new(self.run_seed());
         let p = pts[rng.below(pts.len())];
         self.respawn_mend();
-        self.place_car_on([p[0] as f64, p[1] as f64]);
+        self.place_car_on_road(p);
         self.systems.run_scenic = Some(p);
     }
 

@@ -1114,7 +1114,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_menu_boot`: A run quit with the game closed leaves its parts and levels on the saved car.
 - `run_go_main`: Back to the main screen: the run is cleared, the car is mended and put at a random scenic start line.
 - `run_restore_car`: The car's own parts and look again, as the garage has them, mended.
-- `run_scenic`: A random rally start as the menu's backdrop: the car is parked there.
+- `run_scenic`: Parks the car along the road at a random rally start or finish. The menu camera sometimes flies past it, and free roam begins there when it has no saved spot.
 - `run_start`: Starts a run in owned car `id` against `opponent`: its fitted parts at level 1, the first stage on the line.
 - `run_strip_parts`: The driven car back to stock.
 - `run_build_stage`: Builds the stage `run.k`, puts the car on its line and starts the countdown.

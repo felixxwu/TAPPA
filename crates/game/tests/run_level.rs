@@ -302,6 +302,28 @@ fn the_main_menu_camera_flies_along_the_road_at_a_steady_pace_and_stays_above_gr
 }
 
 #[test]
+fn the_car_behind_the_main_menu_stands_along_the_road_whichever_way_it_faced_before() {
+    let Some(mut game) = load() else { return };
+    let terrain = game.streamer.as_ref().unwrap().terrain.clone();
+    let roads = &terrain.bake.roads;
+    let mut spots = std::collections::HashSet::new();
+    for seed in 0..24 {
+        game.place_car_at(0.0, 0.0, seed as f32 * 0.7);
+        game.systems.run_seed = Some(seed);
+        (game.systems.run_booted, game.systems.run_scenic) = (false, None);
+        game.run_menu_boot();
+        let car = game.car.vehicle.transform;
+        let (at, forward) = (car.origin, car.basis.column(2));
+        let i = roads.nearest_sample(at.x as f64, at.z as f64);
+        let road = [roads.sx[i + 1] - roads.sx[i], roads.sz[i + 1] - roads.sz[i]];
+        let along = (forward.x * road[0] + forward.z * road[1]).abs() / road[0].hypot(road[1]);
+        assert!(along > 0.99, "at {:.0}, {:.0} the car is turned {:.0} degrees from the road", at.x, at.z, along.acos().to_degrees());
+        spots.insert([at.x as i32, at.z as i32]);
+    }
+    assert!(spots.len() > 1, "more than one start or finish was tried");
+}
+
+#[test]
 fn only_a_menu_over_a_stage_freezes_the_world() {
     let Some(mut game) = load() else { return };
     let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
