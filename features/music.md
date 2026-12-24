@@ -100,7 +100,7 @@ The volumes are saved (`master_volume`, `music_volume`) and restored at start; a
 
 ## Song title
 
-The pause menu shows "WUFO - <title>" bottom centre (`Shell` paint, from
+The pause menu shows "WUFO - <title>" in the bottom bar between the buttons, or just above the bar when they leave no room (`Menus::song_spot`, from
 `MusicDirector::song_title`). After a song swap it keeps the old title through the incoming
 lead-in and changes on the new song's first beat.
 

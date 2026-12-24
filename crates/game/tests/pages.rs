@@ -30,9 +30,11 @@ fn pause_opens_on_resume_and_back_resumes() {
     let nav = N::of(&tree, page.root).unwrap();
     N::update(&mut tree, nav);
     assert_eq!(tree.focus, page.node("Resume"));
-    let o = N::handle(&mut tree, nav, Nav::Down);
-    assert!(matches!(o, Outcome::Moved(n) if Some(n) == page.node("Reset to road")));
-    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("Reset to road".into()));
+    for (key, to) in [(Nav::Up, "Photo Mode"), (Nav::Down, "Resume"), (Nav::Left, "Settings"), (Nav::Left, "Quit run"), (Nav::Up, "Photo Mode")] {
+        let o = N::handle(&mut tree, nav, key);
+        assert!(matches!(o, Outcome::Moved(n) if Some(n) == page.node(to)), "{key:?} goes to {to}");
+    }
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("Photo Mode".into()));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("Resume".into()));
 }
 
@@ -42,10 +44,10 @@ fn the_pause_list_keeps_its_rows_and_the_game_shows_behind_it() {
     let mut tree = Tree::new();
     let page = pause::build(&mut tree, &PauseModel::run(), "Resume");
     tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-    for l in ["Resume", "Map", "Reset to road", "Photo Mode", "Car", "Quit run", "Settings"] {
-        assert!(page.node(l).is_some(), "{l} row");
+    for l in ["Resume", "Map", "Reset to road", "Photo Mode", "Tune car", "Quit run", "Settings"] {
+        assert!(page.node(l).is_some(), "{l}");
     }
-    assert!(page.node("Tune car").is_none(), "car actions live in the Car submenu");
+    assert!(page.node("Car").is_none(), "a submenu of one row is that row");
     let mut d = ui::DrawList::default();
     ui::paint(&tree, page.root, &font, &mut d);
     let screen = d.quads.iter().filter(|q| q.rect[2] >= 1280.0 && q.rect[3] >= 720.0).count();
@@ -446,9 +448,6 @@ mod menus {
         let mut m = Menus::default();
         m.open();
         laid_out(&mut m, &font);
-        focus(&mut m, "Car");
-        assert!(m.press(Nav::Accept).is_empty());
-        laid_out(&mut m, &font);
         focus(&mut m, "Tune car");
         assert!(m.press(Nav::Accept).is_empty());
         laid_out(&mut m, &font);
@@ -470,10 +469,8 @@ mod menus {
         assert_eq!(m.tune, [0.0; 4]);
         m.press(Nav::Back);
         laid_out(&mut m, &font);
-        assert!(m.page.as_ref().unwrap().node("Tune car").is_some(), "back returns to the Car submenu");
-        m.press(Nav::Back);
-        laid_out(&mut m, &font);
-        assert!(m.page.as_ref().unwrap().node("Car").is_some(), "back again returns to the pause menu");
+        assert!(m.page.as_ref().unwrap().node("Tune car").is_some_and(|n| m.tree.focus == Some(n)), "back returns to the row that opened it");
+        assert!(m.page.as_ref().unwrap().node("Resume").is_some(), "on the pause menu");
         assert!(m.is_open());
     }
 
@@ -657,9 +654,6 @@ mod menus {
     }
 
     fn open_tune(m: &mut Menus, font: &FontMetrics) {
-        focus(m, "Car");
-        m.press(Nav::Accept);
-        laid_out(m, font);
         focus(m, "Tune car");
         m.press(Nav::Accept);
         laid_out(m, font);
@@ -877,7 +871,7 @@ mod menus {
     }
 
     #[test]
-    fn the_pause_menu_says_which_stage_it_is_and_has_a_back_button_that_resumes() {
+    fn the_pause_menu_says_which_stage_it_is_and_down_reaches_resume() {
         use ui::layout::Kind;
         let Some(font) = font() else { return };
         let mut m = Menus::default();
@@ -891,12 +885,12 @@ mod menus {
             k => format!("{k:?}"),
         };
         for _ in 0..12 {
-            if label(&m) == "< BACK" {
+            if label(&m) == "RESUME" {
                 break;
             }
             m.press(Nav::Down);
         }
-        assert_eq!(label(&m), "< BACK", "Down reaches the bottom bar");
+        assert_eq!(label(&m), "RESUME", "Down reaches the bottom bar");
         m.press(Nav::Accept);
         assert!(!m.is_open());
     }
@@ -2214,10 +2208,50 @@ fn a_long_change_keeps_only_the_whole_pieces_that_fit() {
 }
 
 #[test]
-fn pause_rows_go_from_the_stage_to_the_car_to_settings_with_leaving_last() {
-    let keys = |extras: &[&str], no_map: bool| pause::entries(&PauseModel { extras: extras.iter().map(|e| e.to_string()).collect(), no_map, ..Default::default() }).into_iter().map(|e| e.key).collect::<Vec<_>>();
-    assert_eq!(keys(&["Restart stage", "Quit run"], true), ["Resume", "Restart stage", "Reset to road", "Car", "Photo Mode", "Settings", "Quit run"]);
-    assert_eq!(keys(&["Change car", "Upgrades", "Leave free roam"], false), ["Resume", "Reset to road", "Map", "Car", "Photo Mode", "Settings", "Leave free roam"]);
+fn the_pause_menu_keeps_leaving_settings_and_resume_in_the_bottom_bar() {
+    let model = |extras: &[&str], no_map: bool, narrow: bool| PauseModel { extras: extras.iter().map(|e| e.to_string()).collect(), no_map, narrow, ..Default::default() };
+    let keys = |e: Vec<game::pages::common::Entry>| e.into_iter().map(|e| e.key).collect::<Vec<_>>();
+    let stage = model(&["Restart stage", "Quit run"], true, false);
+    assert_eq!(keys(pause::entries(&stage)), ["Restart stage", "Reset to road", "Tune car", "Photo Mode"]);
+    assert_eq!((pause::leave_entry(&stage).unwrap().key.as_str(), keys(pause::footer(&stage))), ("Quit run", vec!["Settings".into(), "Resume".into()]));
+    let roam = model(&["Change car", "Upgrades", "Leave free roam"], false, false);
+    assert_eq!(keys(pause::entries(&roam)), ["Reset to road", "Map", "Car", "Photo Mode"]);
+    assert_eq!(pause::leave_entry(&roam).unwrap().key, "Leave free roam");
+    let phone = model(&["Restart stage", "Quit run"], true, true);
+    assert_eq!(keys(pause::entries(&phone)).last().unwrap(), "Settings");
+    assert_eq!(keys(pause::footer(&phone)), ["Resume"]);
+    assert!(pause::leave_entry(&model(&[], true, false)).is_none(), "a lobby guest cannot leave from here");
+}
+
+#[test]
+fn the_pause_menu_and_song_title_fit_every_window_without_scrolling() {
+    let Some(font) = font() else { return };
+    for extras in [vec!["Restart stage", "Quit run"], vec!["Change car", "Upgrades", "Leave free roam"]] {
+        for (w, h) in FRAMES {
+            let mut m = game::pages::menus::Menus::default();
+            m.pause_model = PauseModel { extras: extras.iter().map(|e| e.to_string()).collect(), ..Default::default() };
+            m.open();
+            m.set_width(w);
+            m.update();
+            let page = m.page.as_ref().unwrap();
+            let root = page.root;
+            assert_eq!(m.tree.focus, page.node("Resume"), "{w}x{h}");
+            m.tree.layout(root, Rect::new(0.0, 0.0, w, h), &font);
+            let song = [font.width("WUFO - Long song title", 1), font.height(1)];
+            let at = m.song_spot(song, w).unwrap();
+            let song = Rect::new(at[0], at[1], song[0], song[1]);
+            let rects: Vec<(String, Rect)> = m.page.as_ref().unwrap().keys.iter().map(|(n, k)| (k.clone(), m.tree.n(*n).rect)).collect();
+            for (i, (k, r)) in rects.iter().enumerate() {
+                assert!(r.x >= 0.0 && r.right() <= w && r.y >= 0.0 && r.bottom() <= h, "{w}x{h}: {k} {r:?}");
+                for (other, o) in rects[i + 1..].iter().map(|(k, r)| (k.as_str(), r)).chain([("the song title", &song)]) {
+                    let c = r.intersect(o);
+                    assert!(c.w <= 0.0 || c.h <= 0.0, "{w}x{h}: {k} touches {other}");
+                }
+            }
+            let bar = m.tree.n(m.page.as_ref().unwrap().node("Resume").unwrap()).rect.y;
+            assert!(m.page.as_ref().unwrap().rows.iter().all(|&r| m.tree.n(r).rect.bottom() <= bar), "{w}x{h}: the rows need scrolling");
+        }
+    }
 }
 
 #[test]

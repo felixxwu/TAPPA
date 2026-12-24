@@ -718,6 +718,7 @@ impl Shell {
                 self.paint_hud(g, safe, dt, seconds);
                 shift_quads(&mut self.list.quads[from..], start);
             }
+            self.menus.set_width(area.w);
             self.menus.update();
             for (layer, root) in self.menus.roots().into_iter().enumerate() {
                 self.menus.tree.layout(root, area, &self.font);
@@ -739,9 +740,9 @@ impl Shell {
         if let Some(g) = game.filter(|_| self.menus.pause_up()) {
             if let Some(title) = g.audio.music.song_title().map(|t| format!("WUFO - {t}")) {
                 let title = title.as_str();
-                let w = self.font.width(title, 1);
-                let y = start[1] + safe[1] - self.font.height(1) - 8.0;
-                self.list.shadowed_text(&self.font, title, (start[0] + (safe[0] - w) / 2.0).round(), y.round(), 1, ui::theme::INK);
+                if let Some([x, y]) = self.menus.song_spot([self.font.width(title, 1), self.font.height(1)], screen[0]) {
+                    self.list.shadowed_text(&self.font, title, x, y, 1, ui::theme::INK);
+                }
             }
         }
         if let Some(p) = &self.photo {

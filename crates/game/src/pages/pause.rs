@@ -1,4 +1,4 @@
-//! The in-run pause menu: its list of rows, and the open/close/settings state machine behind Esc, Start and Back.
+//! The in-run pause menu: its list of rows and bottom bar, and the open/close/settings state machine behind Esc, Start and Back.
 
 use super::common::{list_page, Entry, ListSpec, Page};
 use crate::world_systems::run::game::RESTART_STAGE;
@@ -10,6 +10,7 @@ pub struct PauseModel {
     pub note: String,
     pub extras: Vec<String>,
     pub no_map: bool,
+    pub narrow: bool,
 }
 
 impl PauseModel {
@@ -19,36 +20,52 @@ impl PauseModel {
 }
 
 pub const CAR_MENU: &str = "Car";
-const CAR_ITEMS: [&str; 3] = ["Tune car", "Change car", "Upgrades"];
+pub const TUNE_CAR: &str = "Tune car";
+pub const NARROW_BELOW: f32 = 680.0;
+const CAR_ITEMS: [&str; 3] = [TUNE_CAR, "Change car", "Upgrades"];
+
+fn row(key: &str) -> Entry {
+    Entry::new(key, key)
+}
+
+pub fn has_car_menu(m: &PauseModel) -> bool {
+    car_entries(m).len() > 1
+}
 
 pub fn entries(m: &PauseModel) -> Vec<Entry> {
-    let row = |l: &str| Entry::new(l, l);
-    let extras = m.extras.iter().map(String::as_str).filter(|l| !CAR_ITEMS.contains(l));
-    let (restart, leaving): (Vec<&str>, Vec<&str>) = extras.partition(|l| *l == RESTART_STAGE);
-    let mut e = vec![row("Resume")];
-    e.extend(restart.into_iter().map(row));
+    let mut e: Vec<Entry> = m.extras.iter().filter(|l| *l == RESTART_STAGE).map(|l| row(l)).collect();
     e.push(row("Reset to road"));
     if !m.no_map {
         e.push(row("Map"));
     }
-    e.push(Entry::new(CAR_MENU, "Car").opens());
+    e.push(row(if has_car_menu(m) { CAR_MENU } else { TUNE_CAR }).opens());
     e.push(row("Photo Mode"));
-    e.push(row("Settings").opens());
-    e.extend(leaving.into_iter().map(row));
+    if m.narrow {
+        e.push(row("Settings").opens());
+    }
     e
 }
 
+pub fn leave_entry(m: &PauseModel) -> Option<Entry> {
+    m.extras.iter().find(|l| *l != RESTART_STAGE && !CAR_ITEMS.contains(&l.as_str())).map(|l| row(l))
+}
+
+pub fn footer(m: &PauseModel) -> Vec<Entry> {
+    let resume = Entry { main: true, ..row("Resume") };
+    if m.narrow { vec![resume] } else { vec![row("Settings"), resume] }
+}
+
 pub fn car_entries(m: &PauseModel) -> Vec<Entry> {
-    let mut e = vec![Entry::new("Tune car", "Tune car")];
-    e.extend(m.extras.iter().filter(|l| CAR_ITEMS.contains(&l.as_str()) && l.as_str() != "Tune car").map(|l| Entry::new(l, l)));
+    let mut e = vec![row(TUNE_CAR)];
+    e.extend(m.extras.iter().filter(|l| CAR_ITEMS.contains(&l.as_str()) && *l != TUNE_CAR).map(|l| row(l)));
     e
 }
 
 pub fn build(tree: &mut Tree, m: &PauseModel, selected: &str) -> Page {
-    let entries = entries(m);
-    let selected = entries.iter().position(|e| e.key == selected).unwrap_or(0);
     let header = Some(m.note.clone()).filter(|n| !n.is_empty()).map(|n| (n, Role::Muted)).into_iter().collect();
-    list_page(tree, &ListSpec { title: "Paused".into(), header, rows: entries, selected, footer: vec![Entry::new("Resume", "< Back")], back_key: Some("Resume".into()), ..Default::default() })
+    let known = entries(m).iter().chain(&footer(m)).chain(&leave_entry(m)).any(|e| e.key == selected);
+    let focus = Some(if known { selected } else { "Resume" }.to_string());
+    list_page(tree, &ListSpec { title: "Paused".into(), header, rows: entries(m), footer: footer(m), leave: leave_entry(m), focus, back_key: Some("Resume".into()), ..Default::default() })
 }
 
 pub fn build_car(tree: &mut Tree, m: &PauseModel, selected: &str) -> Page {
@@ -58,7 +75,7 @@ pub fn build_car(tree: &mut Tree, m: &PauseModel, selected: &str) -> Page {
 }
 
 pub fn default_build(tree: &mut Tree) -> NodeId {
-    build(tree, &PauseModel::run(), "Resume").root
+    build(tree, &PauseModel { narrow: true, ..PauseModel::run() }, "Resume").root
 }
 
 #[derive(Clone, Debug, PartialEq)]

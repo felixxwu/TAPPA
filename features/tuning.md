@@ -5,7 +5,7 @@ helper `tune_axis`); the brake-bias split in `engine_sim::drivetrain::Drivetrain
 (`crates/engine_sim/src/drivetrain.rs`, the foot-brake split in its step); the per-car
 `tuning` object on each owned car in the profile ([save-persistence.md](save-persistence.md)).
 
-**UI:** `crates/game/src/pages/tune.rs` (the page), opened by the pause menu's Car submenu "Tune car" row (`View::Tune` in `crates/game/src/pages/menus.rs`); the slider effect `Effect::Tune` is applied in `crates/app/src/shell/effects.rs` through `fitting::set_tuning`.
+**UI:** `crates/game/src/pages/tune.rs` (the page), opened by the "Tune car" row of the pause menu (in free roam, of its Car submenu) (`View::Tune` in `crates/game/src/pages/menus.rs`); the slider effect `Effect::Tune` is applied in `crates/app/src/shell/effects.rs` through `fitting::set_tuning`.
 
 **Tests:** `crates/game/tests/pages.rs` (tune page keyboard nav), `crates/game/tests/fitting.rs` (`set_tuning`, `tuning_mid_stage_neither_mends_the_car_nor_refills_its_nitrous`, `a_saved_tuning_past_the_end_of_its_slider_drives_like_the_end_of_the_slider`), `crates/game/tests/run.rs` (`a_cars_tuning_is_kept_through_runs_free_roam_and_other_cars`), `crates/game/tests/run_level.rs` (`a_run_starts_with_the_tuning_its_car_was_given_before`).
 
@@ -13,7 +13,7 @@ Tuning is a free, reversible per-car handling nudge, stored as a `tuning` object
 owned car record and applied when the car is fitted. It is never written back to the
 authored config.
 
-**The pause menu sets it.** Car → "Tune car" opens a page with sliders for handling, brake
+**The pause menu sets it.** "Tune car" (under Car in free roam) opens a page with sliders for handling, brake
 balance and aero grip (and torque split on an all-wheel drive car with the Gearbox upgrade) and a "Reset to car default" row. Each move calls `fitting::set_tuning`,
 which writes the value onto the driven car's record (`profile.owned`) and into the `car_tuning`
 setting, one entry per car, and re-fits the live car through `fitting::apply`. The page is open mid-stage too, so

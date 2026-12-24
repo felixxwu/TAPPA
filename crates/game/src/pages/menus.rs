@@ -141,6 +141,8 @@ fn notice(body: &str) -> ConfirmSpec {
     ConfirmSpec { title: "Not available yet".into(), body: body.into(), stats: Vec::new(), actions: vec![PopupAction::new("OK", "ok")], default_index: 0, back_index: 0 }
 }
 
+const SONG_ABOVE_BAR: f32 = 30.0;
+
 impl Menus {
     pub fn is_open(&self) -> bool {
         self.pause.open
@@ -319,8 +321,8 @@ impl Menus {
                 vec![]
             }
             View::Tune => {
-                self.view = View::PauseCar;
-                self.pause.return_card = "Tune car".into();
+                self.view = if pause::has_car_menu(&self.pause_model) { View::PauseCar } else { View::Pause };
+                self.pause.return_card = pause::TUNE_CAR.into();
                 self.show(None);
                 vec![]
             }
@@ -657,11 +659,7 @@ impl Menus {
             return self.back();
         }
         match key {
-            "Tune car" => {
-                self.view = View::Tune;
-                self.show(None);
-                vec![]
-            }
+            pause::TUNE_CAR => self.open_tune(),
             k if self.pause_model.extras.iter().any(|e| e == k) => {
                 self.close();
                 vec![Effect::RunKey(k.into())]
@@ -670,9 +668,34 @@ impl Menus {
         }
     }
 
+    fn open_tune(&mut self) -> Vec<Effect> {
+        self.view = View::Tune;
+        self.show(None);
+        vec![]
+    }
+
+    pub fn set_width(&mut self, w: f32) {
+        let narrow = w < pause::NARROW_BELOW;
+        if std::mem::replace(&mut self.pause_model.narrow, narrow) != narrow && self.is_open() && self.view == View::Pause {
+            let focus = self.focused_key();
+            self.show(focus.as_deref());
+        }
+    }
+
+    pub fn song_spot(&self, text: [f32; 2], frame_w: f32) -> Option<[f32; 2]> {
+        const CLEAR: f32 = 16.0;
+        let gap = self.tree.n(self.page.as_ref()?.bar_gap?).rect;
+        if gap.w < text[0] + 2.0 * CLEAR {
+            return Some([((frame_w - text[0]) * 0.5).round(), (gap.y - SONG_ABOVE_BAR - text[1]).round()]);
+        }
+        let x = ((frame_w - text[0]) * 0.5).clamp(gap.x + CLEAR, gap.right() - CLEAR - text[0]);
+        Some([x.round(), (gap.y + (gap.h - text[1]) * 0.5).round()])
+    }
+
     fn pause_key(&mut self, key: &str) -> Vec<Effect> {
         match key {
             "Resume" => self.close_effects(),
+            pause::TUNE_CAR => self.open_tune(),
             "Map" => {
                 self.close();
                 vec![Effect::OpenMap]

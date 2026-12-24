@@ -633,6 +633,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `PauseModel`: Host rows beside the built-in ones.
 - `run`: The pause menu during a rally run: Quit run beside the usual rows.
+- `narrow`: The bottom bar has no room for three buttons, so Settings goes in the list; set from the window's width.
+- `leave_entry`: The extra that ends the run or free roam. It is kept away from Resume, and Down from the list never lands on it.
 - `PauseEffect`: What the host must do after a press.
 - `return_card`: The card to put the cursor on when the menu is shown again.
 - `set_armed`: Armed only once the world has loaded; disarming never closes an open menu.

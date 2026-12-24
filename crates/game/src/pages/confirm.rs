@@ -116,7 +116,7 @@ pub fn build(tree: &mut Tree, spec: &ConfirmSpec) -> Page {
     let back = if spec.back_index >= 0 { spec.back_index as usize } else { 0 };
     page.back_key = spec.actions.get(back).map(|a| a.key.clone());
     tree.modals.push(root);
-    Nav::attach(tree, root, Opts { first, has_back: true, order: vec![buttons], no_grab: false });
+    Nav::attach(tree, root, Opts { first, has_back: true, order: vec![buttons], ..Default::default() });
     page
 }
 

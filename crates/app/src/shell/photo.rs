@@ -281,7 +281,7 @@ mod tests {
         let Some((_gpu, mut shell)) = shell() else { return };
         let mut game = game();
         shell.loading = None;
-        shell.menus.open_at("Resume");
+        shell.menus.open_at("Reset to road");
         left_stick_y(&mut shell, &mut game, -1.0);
         assert_eq!(shell.stick, [0, 1]);
         shell.photo = Some(photo());

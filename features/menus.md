@@ -53,18 +53,20 @@ before-and-after table as dotted rows, and the button row. A destructive action 
    tests find buttons by key or text.
 
 **Vertical columns are a separate convention:** they put the exit at the bottom (last): the
-pause list, the account forms and the `< Back` at the foot of every scrolled page.
+account forms and the `< Back` at the foot of every scrolled page.
 
 ## Pause menu (`pages/pause.rs`)
 
 A top-right Pause button (two bars, `hud::chrome::paint_pause_button`), Esc or gamepad Start
 opens it over a darkened backdrop as a list titled **Paused**, with "Stage n of N" beside the title during a run
-(`PauseModel::note`) and a `< Back` button that resumes: **Resume**, **Map**, **Reset to road**,
-**Photo Mode**, **Car  >**, the remaining host extras (`PauseModel::extras`), **Settings**.
+(`PauseModel::note`). The list holds **Restart stage** (while retries are left), **Reset to road**, **Map**,
+**Car  >** and **Photo Mode**. The bottom bar holds the way out of the run on the left (`pause::leave_entry`) and
+**Settings** and the green **Resume** on the right. Below `pause::NARROW_BELOW` wide, Settings is the last row of the
+list instead (`Menus::set_width`). Down from the list lands on Resume, not on leaving (`nav::Opts::landing`).
 The extras come from `Game::pause_model`: **Quit run** during a run, and Change car / Upgrades
 / Leave free roam in free roam ([rally-runs.md](rally-runs.md)). The **Car** submenu
-(`View::PauseCar`, `pause::build_car`) holds **Tune car**, plus **Change car** and **Upgrades**
-in free roam; Back returns to the pause list. An extra row closes the menu and is sent on as
+(`View::PauseCar`, `pause::build_car`) holds **Tune car**, **Change car** and **Upgrades**
+in free roam; Back returns to the pause list. During a run only Tune car would be in it, so that row takes its place. An extra row closes the menu and is sent on as
 `Effect::RunKey`. **Map** closes the menu and sends `Effect::OpenMap`, raising the full-screen map
 ([rust-game.md](rust-game.md)).
 

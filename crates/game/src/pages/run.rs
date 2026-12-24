@@ -83,7 +83,7 @@ pub fn build(tree: &mut Tree, p: &RunPage) -> Page {
     let selected = p.selected.min(p.entries.len().saturating_sub(1));
     if p.list {
         let header = p.header.iter().enumerate().map(|(i, h)| (h.clone(), p.header_roles.get(i).copied().unwrap_or(Role::Ink))).collect();
-        return list_page(tree, &ListSpec { title: p.title.clone(), header, rows: p.entries.clone(), cells: p.cells.clone(), keypad: p.keypad.clone(), slots: p.slots.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), strip: p.strip });
+        return list_page(tree, &ListSpec { title: p.title.clone(), header, rows: p.entries.clone(), cells: p.cells.clone(), keypad: p.keypad.clone(), slots: p.slots.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), strip: p.strip, ..Default::default() });
     }
     card_page(tree, &CardSpec { title: p.title.clone(), header: p.header.clone(), header_roles: p.header_roles.clone(), entries: p.entries.clone(), selected, back: p.back_key.as_ref().map(|_| "< Back".into()), back_key: p.back_key.clone(), actions: p.actions.clone(), strip: p.strip })
 }
@@ -115,7 +115,7 @@ fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
         let first = order.iter().rev().copied().find(|&b| !tree.n(b).disabled());
         (order, first)
     };
-    Nav::attach(tree, f.root, Opts { first, has_back: false, no_grab: false, order: vec![order] });
+    Nav::attach(tree, f.root, Opts { first, has_back: false, no_grab: false, order: vec![order], ..Default::default() });
     page
 }
 

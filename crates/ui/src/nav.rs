@@ -30,6 +30,7 @@ pub struct Opts {
     pub has_back: bool,
     pub no_grab: bool,
     pub order: Vec<Vec<NodeId>>,
+    pub landing: Option<NodeId>,
 }
 
 pub struct Nav {
@@ -37,6 +38,7 @@ pub struct Nav {
     pub first: Option<NodeId>,
     pub has_back: bool,
     pub order: Vec<Vec<NodeId>>,
+    landing: Option<NodeId>,
     pending_grab: bool,
     was_visible: bool,
 }
@@ -65,6 +67,7 @@ impl Nav {
             first,
             has_back: opts.has_back,
             order: opts.order,
+            landing: opts.landing,
             pending_grab: !opts.no_grab,
             was_visible: tree.control_visible(root),
         };
@@ -133,7 +136,8 @@ impl Nav {
             Action::Left | Action::Right if matches!(tree.n(f).kind, Kind::Slider { .. }) => adjust(tree, f, action == Action::Right),
             _ => {
                 let rows = Nav::rows(tree, nav);
-                match step(&rows, f, action).or_else(|| stacked_step(tree, &rows, f, action)) {
+                let down = tree.navs[nav].landing.filter(|_| action == Action::Down);
+                match step(&rows, f, action).map(|to| land(&rows, f, to, down)).or_else(|| stacked_step(tree, &rows, f, action)) {
                     Some(to) => {
                         tree.focus = Some(to);
                         tree.editing = false;
@@ -180,6 +184,11 @@ fn step(rows: &[Vec<NodeId>], from: NodeId, action: Action) -> Option<NodeId> {
         Action::Right if c + 1 < rows[r].len() => Some(rows[r][c + 1]),
         _ => None,
     }
+}
+
+fn land(rows: &[Vec<NodeId>], from: NodeId, to: NodeId, landing: Option<NodeId>) -> NodeId {
+    let row = |id: NodeId| rows.iter().find(|r| r.contains(&id));
+    landing.filter(|l| row(from).is_some_and(|r| r.len() == 1) && row(to).is_some_and(|r| r.contains(l))).unwrap_or(to)
 }
 
 fn stacked_step(tree: &Tree, rows: &[Vec<NodeId>], from: NodeId, action: Action) -> Option<NodeId> {

@@ -13,6 +13,7 @@ pub struct Page {
     pub rows: Vec<NodeId>,
     pub steps: Vec<NodeId>,
     pub area: Option<NodeId>,
+    pub bar_gap: Option<NodeId>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -25,7 +26,7 @@ pub enum Intent {
 
 impl Page {
     pub fn new(root: NodeId) -> Page {
-        Page { root, keys: vec![], back_key: None, carousel: None, rows: vec![], steps: vec![], area: None }
+        Page { root, keys: vec![], back_key: None, carousel: None, rows: vec![], steps: vec![], area: None, bar_gap: None }
     }
 
     pub fn key(&mut self, id: NodeId, key: &str) {
@@ -280,6 +281,7 @@ impl Frame {
         let mut out: Vec<NodeId> = left.iter().map(|e| bar_button(tree, page, row, e)).collect();
         let spacer = tree.add(Some(row), Kind::Control);
         tree.m(spacer).h_expand = true;
+        page.bar_gap = Some(spacer);
         out.extend(right.iter().map(|e| bar_button(tree, page, row, e)));
         out
     }
@@ -513,7 +515,7 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     }
     page.back_key = spec.back_key.clone();
     let has_back = spec.back.is_some() || spec.back_key.is_some();
-    Nav::attach(tree, f.root, Opts { first, has_back, no_grab: false, order });
+    Nav::attach(tree, f.root, Opts { first, has_back, order, ..Default::default() });
     let x = carousel_x(tree, row, spec.selected.min(buttons.len().saturating_sub(1)));
     tree.m(row).offsets = [x, CARD_VIEW_PAD, x, CARD_VIEW_PAD];
     page
@@ -618,6 +620,8 @@ pub struct ListSpec {
     pub slots: Vec<Entry>,
     pub selected: usize,
     pub footer: Vec<Entry>,
+    pub leave: Option<Entry>,
+    pub focus: Option<String>,
     pub back_key: Option<String>,
     pub strip: Option<Strip>,
 }
@@ -728,7 +732,8 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
         }
         order.push(keys);
     }
-    let (left, mut right): (Vec<Entry>, Vec<Entry>) = spec.footer.iter().cloned().partition(|e| is_way_back(&e.key, spec.back_key.as_deref()));
+    let (mut left, mut right): (Vec<Entry>, Vec<Entry>) = spec.footer.iter().cloned().partition(|e| !e.main && is_way_back(&e.key, spec.back_key.as_deref()));
+    left.extend(spec.leave.clone());
     if order.is_empty() {
         if let Some(e) = right.last_mut() {
             e.main = true;
@@ -739,9 +744,10 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
     if !footer.is_empty() {
         order.push(footer);
     }
-    let first = buttons.iter().find(|b| b.0 >= spec.selected).or(buttons.last()).map(|b| b.1).or(live.last().copied().filter(|_| spec.keypad.is_empty())).or(order.iter().flatten().copied().next());
+    let landing = right.iter().find(|e| e.main).and_then(|e| page.node(&e.key));
+    let first = spec.focus.as_deref().and_then(|k| page.node(k)).or(buttons.iter().find(|b| b.0 >= spec.selected).map(|b| b.1)).or(buttons.last().map(|b| b.1)).or(live.last().copied().filter(|_| spec.keypad.is_empty())).or(order.iter().flatten().copied().next());
     page.back_key = spec.back_key.clone();
-    Nav::attach(tree, f.root, Opts { first, has_back: spec.back_key.is_some(), no_grab: false, order });
+    Nav::attach(tree, f.root, Opts { first, has_back: spec.back_key.is_some(), order, landing, ..Default::default() });
     page
 }
 
@@ -810,7 +816,7 @@ impl<'a> Rows<'a> {
         let back = self.frame.actions(self.tree, &mut self.page, &[Entry::new("back", "< Back")], &[], true);
         self.order.push(back);
         self.page.back_key = Some("back".into());
-        Nav::attach(self.tree, self.page.root, Opts { first, has_back: true, no_grab: false, order: self.order });
+        Nav::attach(self.tree, self.page.root, Opts { first, has_back: true, order: self.order, ..Default::default() });
         self.page
     }
 }
