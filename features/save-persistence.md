@@ -112,7 +112,7 @@ that have no entry yet, because saves from before that key kept tuning only ther
 - **A failed write** (site data blocked in the browser, storage full, a folder that can't be written) is
   never fatal: the game plays on from memory and tries again every `SAVE_RETRY_SEC` (2 s) and on leaving the
   game. The first failure in a row is printed (`Save: could not write the profile`) and sets `Profile::save_failing`.
-  While that is set, `account::drive` shows the "Progress is not being saved" popup once, when a menu is
-  open, so it never interrupts driving. A `.bak` that doesn't fit is printed and doesn't stop the save itself.
+  While that is set, `account::drive` shows the "Progress is not being saved" popup when a menu is
+  open, so it never interrupts driving, until the player has dismissed it once. A `.bak` that doesn't fit is printed and doesn't stop the save itself.
 - **Blocked or cleared storage can't wipe the cloud copy:** it takes the sign-in (`auth.json`) with it, and a
   blank profile that signs in again takes the cloud's progress ([cloud-save.md](cloud-save.md)).

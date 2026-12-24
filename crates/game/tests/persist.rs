@@ -282,6 +282,28 @@ fn a_save_that_failed_is_tried_again_even_when_nothing_more_changes() {
     assert!(!g.profile.save_failing);
 }
 
+#[test]
+fn the_save_warning_comes_back_when_the_next_run_screen_replaced_it_unread() {
+    use game::pages::{account, menus::Menus, run::RunPage};
+    let mut g = game().unwrap();
+    let store = Rc::new(FullStore::default());
+    let mut p = Persist::new(store.clone(), Rc::new(Offline), Config::new(false, "linux", false));
+    p.start(&mut g, "");
+    store.full.set(true);
+    let screen = |id: &str| RunPage { id: id.into(), ..Default::default() };
+    let mut m = Menus::default();
+    m.open_run(screen("cars"));
+    g.profile.save_now(&*store);
+    account::drive(&mut m, &mut g, &mut p);
+    m.open_run(screen("roadmap"));
+    assert_eq!(m.roots().len(), 1, "the screen changed in the frame the save failed");
+    account::drive(&mut m, &mut g, &mut p);
+    assert_eq!(m.roots().len(), 2);
+    m.press(ui::nav::Action::Back);
+    account::drive(&mut m, &mut g, &mut p);
+    assert_eq!(m.roots().len(), 1, "read once is enough");
+}
+
 struct OtherDeviceAhead;
 
 impl Transport for OtherDeviceAhead {

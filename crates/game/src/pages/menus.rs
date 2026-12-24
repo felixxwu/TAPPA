@@ -412,6 +412,10 @@ impl Menus {
                 self.account.cmds.push(Cmd::Reboot);
                 return self.close_effects();
             }
+            "save_failing" => {
+                self.account.save_warning_read = true;
+                return vec![];
+            }
             "ffb_retry" => {
                 self.close();
                 return vec![Effect::FfbRetry];
@@ -815,12 +819,10 @@ impl Menus {
         true
     }
 
-    pub fn show_save_failing(&mut self) -> bool {
-        if self.popup.is_some() || !self.is_open() {
-            return false;
+    pub fn show_save_failing(&mut self) {
+        if self.popup.is_none() && self.is_open() {
+            self.raise_popup(super::account::save_failing());
         }
-        self.raise_popup(super::account::save_failing());
-        true
     }
 
     pub fn show_wipe_failed(&mut self) -> bool {

@@ -612,7 +612,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pause_up`: Every page but the Wrecked one pauses the game; a wreck keeps rolling behind its page.
 - `set_weathers`: Takes the weather ids the Dev page's weather button steps through, and the one forced now ("" for Auto).
 - `tick_busy`: Once per frame with the clock in seconds: the cloud cover goes up with the account request and stays at least `MIN_COVER_VISIBLE_SEC`.
-- `show_save_failing`: Shows the warning that progress is not being saved; false (nothing shown) while no menu is open or another popup is up, so the caller tries again later.
+- `show_save_failing`: Shows the warning that progress is not being saved, unless no menu is open or another popup is up. `account::drive` asks every frame until the player has read it (`save_warning_read`), because starting a run both saves and changes the screen, which closes a popup raised in that frame.
 - `show_wipe_failed`: Shows the failure notice; false (nothing shown) when another popup is already up: popups don't stack.
 - `busy_text`: Headline and detail for the cover: the wipe has its own words, other cloud calls a generic one.
 - `hit`: The widget under `p` (logical pixels) that can take the cursor, topmost first.
