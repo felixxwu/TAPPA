@@ -1170,6 +1170,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `lobby_report`: The run is out of `systems` while it ticks, so a result settled right now is applied to it here.
 - `lobby_tick`: Each game tick: runs the lobby's clock (the 30 s wait) and acts on what it decides.
 - `lobby_out`: Queues messages for the app to send and acts on events at once.
+- `lobby_event`: A new rally ends whatever run a guest is still in, since the host only proposes one after its own run is over.
 - `lobby_event`: Back on the roadmap, so everyone starts the retry together.
 - `lobby_result`: The lobby settled the stage: anyone still driving stops; a cleared stage is paid and goes on to Finish/Replay/Cleared, a failed one opens the leaderboard before the Failed or Over screen.
 

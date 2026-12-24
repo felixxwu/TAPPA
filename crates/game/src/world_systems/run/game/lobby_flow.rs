@@ -210,10 +210,13 @@ impl Game {
         let in_run = self.systems.run.as_ref().is_some_and(|r| !matches!(r.phase, Phase::Over(_) | Phase::Victory));
         let stage_failed = matches!(self.systems.run_screen, Screen::Leaderboard | Screen::Failed) && !in_run;
         match e {
-            Event::Proposed { opponent, seed } if !in_run => {
+            Event::Proposed { opponent, seed } => {
                 self.roam_leave();
-                if self.systems.run.take().is_some() {
-                    self.run_restore_car();
+                if in_run {
+                    self.run_abandon();
+                }
+                if self.systems.run.is_some() {
+                    self.run_leave();
                 }
                 self.systems.lobby_offer = Some((opponent.clone(), seed));
                 self.systems.run_opponent = opponent;

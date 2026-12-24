@@ -560,6 +560,37 @@ fn losing_the_host_after_clearing_the_last_stage_still_wins_the_car() {
 }
 
 #[test]
+fn a_rally_proposed_while_a_guest_still_reads_its_last_result_can_be_joined() {
+    let Some((mut h, mut g)) = racing() else { return };
+    let opponent = g.opponents()[0].clone();
+    for x in [&mut h, &mut g] {
+        let run = x.systems.run.as_mut().unwrap();
+        run.opponent = opponent.clone();
+        run.params.stages = 1;
+    }
+    let money = g.profile.money;
+    finish(&mut g);
+    finish(&mut h);
+    pump(&mut h, &mut g);
+    let run = g.systems.run.as_ref().unwrap();
+    let due = run.pay.stage + run.pay.fast + run.pay.coins + (run.params.victory_bonus * run.pay_mult).round() as i64;
+    for _ in 0..8 {
+        if h.systems.run_screen != Screen::Victory {
+            press(&mut h, "continue");
+        }
+    }
+    assert_eq!(h.systems.run_screen, Screen::Victory);
+    press(&mut h, "menu");
+    pump(&mut h, &mut g);
+    assert_eq!(g.systems.run_screen, Screen::Finish);
+    pick_rally(&mut h, &mut g);
+    assert!(g.owns(&opponent), "the won car is not lost");
+    assert_eq!(g.profile.money - money, due, "the stage and the win are paid once");
+    assert_eq!(g.systems.run_gift, None, "the next win does not show this car again");
+    assert!(g.systems.lobby_offer.is_none(), "everyone has picked a car, so the rally starts");
+}
+
+#[test]
 fn losing_the_host_while_waiting_for_the_others_still_pays_the_cleared_stage() {
     let Some((_h, mut g)) = racing() else { return };
     let money = g.profile.money;
