@@ -5,7 +5,7 @@ device. Signing in is never required; every failure here degrades to "you keep p
 
 **Tests:** `crates/game/tests/cloud.rs` (a fake Firebase server behind the `Transport` seam: sign-in,
 upload, adopt, conflict, backoff, refresh, deletion, app links, guest sign-in),
-`crates/game/tests/persist.rs` (the wipe and reboot), `crates/game/tests/save.rs`.
+`crates/game/tests/persist.rs` (the wipe and reboot, a wipe reaching another device, empty and partial cloud saves), `crates/game/tests/save.rs`.
 
 The local `profile.json` stays the **source of truth for the running session**
 ([save-persistence.md](save-persistence.md)). The cloud holds a copy.
@@ -188,7 +188,9 @@ in (`menus::wipe_body`). `Persist::new_game` erases the progress settings, reset
 (`Profile::reset_new_game`, which keeps `cloud_revision` / `cloud_uid` so the push lands above the old
 cloud copy) and calls `Cloud::publish_local_wipe` → `Sync::push_wipe`: wait out any upload or check, drop any
 conflict, read the cloud's revision (another device may have moved it on) and force-push the blank profile
-above it, so every other device takes the wipe. A check already under way when the wipe happens is dropped
+above it, so every other device takes the wipe. The blank profile names the starting money, cars and driven car
+(`Persist::record`): `Persist::apply` keeps the running game's money and cars when a cloud save lacks those keys, so an
+empty or partial save can't take them, and a wipe has to say what it resets them to. A check already under way when the wipe happens is dropped
 (`Profile::replacements` moved), so it can't bring the old progress back. Signed out it does nothing.
 
 The menu stays up under the busy cover ("Wiping your progress…" / "Clearing your cloud save…",

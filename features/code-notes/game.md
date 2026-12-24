@@ -727,7 +727,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `starting_car`: The car a play session starts in: the saved one if the catalogue still has it, else the new-player default (`level_car_id`), never the replay's.
 - `frame`: Call every frame with the wall clock in seconds.
 - `flush`: The window is closing, hidden or paused: write everything now and let the cloud try a last upload.
-- `new_game`: Starts a new game: forgets the progress kept in the device settings, wipes the career, puts the game back to a first-time player's (the default car at the spawn), then uploads the empty save over the cloud copy.
+- `new_game`: Starts a new game: forgets the progress kept in the device settings, wipes the career, puts the game back to a first-time player's (the default car at the spawn), then uploads the starting money and car over the cloud copy. They are written out because `apply` keeps the running game's money and cars when a save lacks them, so an empty save would not reach a device that is playing. Free roam ends first, as its car is never saved as the driven one.
 - `open_link`: An emailed sign-in link opened the app.
 
 ## `crates/game/src/profile.rs`

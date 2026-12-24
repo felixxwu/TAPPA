@@ -213,6 +213,7 @@ impl Persist {
         game.profile.cars.clear();
         game.profile.owned = Value::Null;
         game.set_rally("");
+        game.systems.roam = None;
         let car = game.authored.get("level_car_id").cloned();
         if let Some(c) = car {
             let _ = game.config.set("level_car_id", c);
@@ -220,7 +221,7 @@ impl Persist {
         give_starter_car(game);
         crate::fitting::start(game);
         game.respawn_at_spawn();
-        self.written = progress(game);
+        self.record(game, 0.0);
         self.wiped = true;
         self.cloud.publish_local_wipe()
     }

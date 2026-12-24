@@ -351,6 +351,93 @@ fn a_cloud_conflict_put_off_for_later_can_be_opened_again_from_the_account_page(
     assert_eq!(m.model.account.message, "", "the cloud was reached, so nothing says it was not");
 }
 
+#[derive(Default, Clone)]
+struct SharedCloud(Rc<std::cell::RefCell<Option<Value>>>);
+
+impl Transport for SharedCloud {
+    fn start(&self, req: Req) -> Poller {
+        let mut saved = self.0.borrow_mut();
+        let (status, body) = if req.url.contains("securetoken") {
+            (200, json!({"id_token": "id", "expires_in": "3600"}))
+        } else if req.method == "PATCH" {
+            *saved = Some(serde_json::from_slice(&req.body.unwrap()).unwrap());
+            (200, json!({}))
+        } else {
+            saved.clone().map_or((404, json!({})), |d| (200, d))
+        };
+        let mut reply = Some(Ok(Raw { status, body: body.to_string().into_bytes() }));
+        Box::new(move || reply.take())
+    }
+}
+
+fn signed_in_device(cloud: &SharedCloud) -> (Game, Persist) {
+    let mut g = game().unwrap();
+    let _ = g.config.set("level_start_money", config::Value::Int(1234));
+    let store = Rc::new(MemStore::default());
+    store.set("auth.json", &json!({"uid": "u", "refresh_token": "r", "email": "a@b.co"}).to_string()).unwrap();
+    let mut p = Persist::new(store, Rc::new(cloud.clone()), Config::new(false, "linux", false));
+    p.start(&mut g, "");
+    (g, p)
+}
+
+fn sync(g: &mut Game, p: &mut Persist, now: f64) {
+    p.cloud.resume();
+    for i in 0..200 {
+        p.frame(g, now + i as f64 * 0.1);
+    }
+}
+
+fn two_devices_with_progress(cloud: &SharedCloud) -> [(Game, Persist); 2] {
+    let (mut a, mut pa) = signed_in_device(cloud);
+    let ids: Vec<String> = a.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).collect();
+    let driven = ids.iter().find(|id| **id != game::fitting::car_id(&a)).unwrap();
+    a.profile.money = 9000;
+    a.profile.cars = ids.iter().map(|id| json!(id)).collect();
+    game::fitting::switch_to(&mut a, driven);
+    sync(&mut a, &mut pa, 100.0);
+    let (mut b, mut pb) = signed_in_device(cloud);
+    sync(&mut b, &mut pb, 200.0);
+    assert_eq!((b.profile.money, b.profile.cars.len(), &game::fitting::car_id(&b)), (9000, ids.len(), driven));
+    [(a, pa), (b, pb)]
+}
+
+#[test]
+fn a_wipe_takes_the_money_and_cars_of_a_running_game_on_another_device() {
+    for roaming in [false, true] {
+        let cloud = SharedCloud::default();
+        let [(mut a, mut pa), (mut b, mut pb)] = two_devices_with_progress(&cloud);
+        if roaming {
+            a.systems.roam = Some(game::fitting::car_id(&a));
+        }
+        let wiped = pa.new_game(&mut a);
+        for i in 0..50 {
+            pa.frame(&mut a, 300.0 + i as f64 * 0.1);
+        }
+        assert!(wiped.take().unwrap().ok);
+        sync(&mut b, &mut pb, 400.0);
+        assert_eq!((b.profile.money, &b.profile.cars, game::fitting::car_id(&b)), (1234, &a.profile.cars, game::fitting::car_id(&a)), "roaming: {roaming}");
+
+        pb.flush(&mut b, 500.0);
+        sync(&mut b, &mut pb, 500.0);
+        sync(&mut a, &mut pa, 600.0);
+        assert_eq!((a.profile.money, a.profile.cars.len()), (1234, 1), "the old progress does not come back, roaming: {roaming}");
+    }
+}
+
+#[test]
+fn a_cloud_save_that_is_empty_partial_or_unreadable_leaves_the_running_games_money_and_cars() {
+    let blank = json!({"schema_version": game::save::SCHEMA_VERSION}).to_string();
+    let no_progress = json!({"schema_version": game::save::SCHEMA_VERSION, "cars": [], "settings": {}}).to_string();
+    for blob in ["", "{}", "{\"schema_version\":", &blank, &no_progress] {
+        let cloud = SharedCloud::default();
+        let [_, (mut b, mut pb)] = two_devices_with_progress(&cloud);
+        let owned = b.profile.cars.clone();
+        *cloud.0.borrow_mut() = Some(game::cloud::sync::to_document(blob, game::save::SCHEMA_VERSION, 99, "", "web"));
+        sync(&mut b, &mut pb, 400.0);
+        assert_eq!((b.profile.money, &b.profile.cars), (9000, &owned), "cloud blob: {blob:?}");
+    }
+}
+
 #[test]
 fn the_shown_rally_comes_back_after_a_restart_and_a_wipe_clears_it() {
     let (Some(mut a), Some(mut b)) = (level_game(), level_game()) else { return };
