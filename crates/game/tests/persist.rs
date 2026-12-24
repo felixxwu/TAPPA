@@ -441,6 +441,7 @@ fn cloud_save_arrives(p: &mut Persist, g: &mut Game, car: &str, now: f64) {
     p.frame(g, now);
     let mut incoming = g.profile.doc.clone();
     incoming["settings"]["level_car"] = json!({"model_id": car, "tuning": {}, "parts": []});
+    incoming["settings"]["level_cars"] = json!([car]);
     assert!(g.profile.adopt_profile(&incoming));
     p.frame(g, now + 1.0);
 }
@@ -507,6 +508,32 @@ fn a_cloud_save_during_a_run_leaves_the_runs_car_and_its_parts_alone() {
     g.systems.run = Some(Run::new(&ids[0], &ids[1], 1.0, 1, Params::from_config(&g.config)));
 
     cloud_save_arrives(&mut p, &mut g, &ids[1], 10.0);
+    assert_eq!((game::fitting::car_id(&g), &g.profile.owned), (ids[0].clone(), &fitted));
+}
+
+#[test]
+fn a_run_can_be_saved_and_continued_after_a_cloud_save_without_its_car_arrives() {
+    use game::world_systems::run::game::Screen;
+    use game::world_systems::run::{Params, Phase, Run};
+    let mut g = game().unwrap();
+    let mut p = persist(&Rc::new(MemStore::default()));
+    p.start(&mut g, "");
+    let ids: Vec<String> = g.catalogue.cars.iter().take(2).filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).collect();
+    game::fitting::switch_to(&mut g, &ids[0]);
+    let fitted = game::fitting::with_part(&g.profile.owned, "turbo", 1);
+    game::fitting::drive(&mut g, fitted.clone());
+    let mut run = Run::new(&ids[0], &ids[1], 1.0, 1, Params::from_config(&g.config));
+    run.phase = Phase::Draft;
+    run.offer = vec!["turbo".into()];
+    g.systems.run = Some(run);
+    g.systems.run_screen = Screen::Draft;
+
+    cloud_save_arrives(&mut p, &mut g, &ids[1], 10.0);
+    assert!(!g.owns(&ids[0]));
+    for key in ["save_quit", "start", "continue"] {
+        g.run_key(key);
+    }
+    assert_eq!(g.systems.run.as_ref().map(|r| r.car.clone()), Some(ids[0].clone()));
     assert_eq!((game::fitting::car_id(&g), &g.profile.owned), (ids[0].clone(), &fitted));
 }
 
