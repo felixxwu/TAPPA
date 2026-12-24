@@ -223,7 +223,7 @@ pub(super) fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
     a.meshes.push(star_card());
     let card = a.meshes.len() - 1;
     let mut placed = Vec::new();
-    for (mesh, rows) in placed_buildings(&inp.buildings, &inp.plots, &inp.bake)? {
+    for (mesh, rows) in placed_buildings(&inp.buildings, &inp.plots, &inp.bake.raw)? {
         placed.push((a.meshes.len(), rows));
         a.meshes.push(mesh);
     }
@@ -232,7 +232,7 @@ pub(super) fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
         a.meshes.len() - 1
     });
 
-    let frame = Texture::rgba8("road frame", inp.bake.frame_n, inp.bake.frame_n, inp.bake.frame.clone());
+    let frame = Texture::rgba8("road frame", inp.bake.raw.frame_n, inp.bake.raw.frame_n, inp.bake.raw.frame.clone());
     let mut textures = std::mem::take(&mut inp.textures);
     let atlas = textures.pop().ok_or("no atlas")?;
     textures.push(frame);
@@ -241,8 +241,8 @@ pub(super) fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
     let (sheets, scales) = padded_sheets(&inp.sheets, &inp.season_layers[0]);
     a.material = Material {
         params: params::table(&Look {
-            frame_size_m: inp.bake.size as f32,
-            frame_n: inp.bake.frame_n as f32,
+            frame_size_m: inp.bake.raw.size as f32,
+            frame_n: inp.bake.raw.frame_n as f32,
             tree_draw_m: TUNED.tree_draw_m,
             tree_fade_m: TUNED.tree_fade_m,
             fog_end_m: TUNED.fog_end_m,

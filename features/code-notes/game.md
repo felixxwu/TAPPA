@@ -460,6 +460,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `JOBS_PER_TICK`: Ground jobs built on the tick thread per tick, until the app hands them to workers.
 - `LevelFiles`: The bytes of one level's files: the bake, the level JSON and the `.buildings.bin`.
 - `SharedLevel`: What every seat's `Game` on one level shares, decoded once. `cover` alone is 25 MB on Hafren (one byte per square metre). `json` leaves out the packed height, cover and tree data (`assets::level_json::drop_packed`): nothing reads it once decoded, and it is nearly all of the file.
+- `on_bake`: `build` on a bake the caller already decoded, so the renderer and the game hold one copy.
 - `Spawn`: Where the car starts: position and orientation quaternion.
 - `LevelState`: The level-side state `Game` streams: the level JSON, the bush cover grid, the static scenery and the ground collision bodies in the physics world.
 - `ground`: Each tile's body and the sample stride it was built at, so a finer rebuild replaces a coarse one.

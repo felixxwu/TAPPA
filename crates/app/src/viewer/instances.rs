@@ -63,7 +63,7 @@ fn drawn_trees(bake: &LevelBake, from_road: &[i32], eye: [f32; 2]) -> Vec<i32> {
 
 pub(super) fn wanted_but_cover(inp: &Inputs, layout: &Layout, from_road: &[i32], ground: Option<&Keys>, game: &Game, eye: [f32; 2]) -> (Keys, usize) {
     let mut keys = ground.cloned().unwrap_or_default();
-    let trees = drawn_trees(&inp.bake, from_road, eye);
+    let trees = drawn_trees(&inp.bake.raw, from_road, eye);
     keys.extend(trees.iter().map(|&id| match game.felled.is_fallen(id as u32) {
         true => TREE | (game.felled.rev() as u64 & 0xFFFF) << 24 | id as u64,
         false => TREE | id as u64,
@@ -133,7 +133,7 @@ fn tuft_keys(layout: &Layout, t: [i64; 2], layers: &[game::cover::Layer], eye: [
 }
 
 pub(super) fn want(inp: &Inputs, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), terrain::Chunk>>, felled: &game::trees::Felled, cover: &game::cover::Cover, ground: Option<&terrain::Terrain>, cuts: &Cuts, key: u64) -> Want {
-    let bake = &inp.bake;
+    let bake = &inp.bake.raw;
     let at = key & !KIND_MASK;
     let mesh = |m: usize| layout.mesh_ids[m];
     let rows12 = |f: &[f32]| [[f[0], f[1], f[2], f[3]], [f[4], f[5], f[6], f[7]], [f[8], f[9], f[10], f[11]]];

@@ -342,7 +342,7 @@ impl World {
 
     pub(super) fn set_car_pose(&mut self, pose: [f32; 12], chunks: Option<&Chunks>) {
         let near = chunks.map(|c| chunks_near(c, [pose[9] as f64, pose[11] as f64], CAR_REACH_M));
-        let shadow = Shadow::drape(&pose, self.footprint, TUNED.shadow_soft_m, TUNED.shadow_alpha, TUNED.shadow_fade_m, |x, z| drawn_height(near.as_deref(), &self.inp.bake, x, z));
+        let shadow = Shadow::drape(&pose, self.footprint, TUNED.shadow_soft_m, TUNED.shadow_alpha, TUNED.shadow_fade_m, |x, z| drawn_height(near.as_deref(), &self.inp.bake.raw, x, z));
         if let Some(car) = self.renderer.car_mut() {
             car.pose = pose;
             car.shadow = shadow;

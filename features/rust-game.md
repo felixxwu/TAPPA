@@ -414,7 +414,7 @@ through `ui::DrawList`. The whole map shows from the start.
   `preload.json` (`tools/web_manifest.py`) and `web/game/loader.js` `preload` downloads the
   files with one progress bar (after 30 s with no bytes from any file it stops with an error and a
   Retry that keeps the finished files); `serveFromCache` hands the held bytes to the game's own
-  fetches and frees them after one read, or two for the level files, which the renderer and the game each load, so
+  fetches and frees them after one read, or two for the level's JSON and buildings, which the renderer and the game each load (they share one decoded bake), so
   the level downloads once (`node tools/web_check.mjs play` fails if it doesn't). `platform::signal_ready()` (after the first presented
   frame) calls `window.__gameReady`, which hides it. Test: `node web/game/loader.test.mjs`. Offline play and the install chip: [pwa-offline.md](pwa-offline.md).
 - Web play: `platform::window` makes `<canvas id="view">` the window; `setup` and

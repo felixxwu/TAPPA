@@ -4,9 +4,10 @@ use crate::perf::Perf;
 use crate::present;
 use crate::viewer::{Options, World};
 use config::{Catalogue, Config, Value};
-use game::{Game, LevelFiles, Spawn};
+use game::{Game, LevelFiles, SharedLevel, Spawn};
 use physics::vehicle::{arr, quat_from_basis};
 use render::Gpu;
+use std::sync::Arc;
 
 pub const TICK_S: f64 = 1.0 / 60.0;
 pub const MAX_TICKS_PER_FRAME: u32 = 8;
@@ -206,19 +207,31 @@ pub fn load_setup(id: &str) -> Result<config::CarSetup, String> {
 }
 
 pub async fn load_game(files: &GameFiles) -> Result<Game, String> {
-    load_game_with(files, None).await
+    load_game_on(files, Level::Files).await
 }
 
-pub async fn load_game_with(files: &GameFiles, shared: Option<std::sync::Arc<game::SharedLevel>>) -> Result<Game, String> {
-    let level_paths = [format!("{}/{LEVEL}.bake.bin", files.levels), format!("{}/{LEVEL}.json", files.levels), format!("{}/{LEVEL}.buildings.bin", files.levels)];
-    let paths: Vec<String> = std::iter::once(files.rec.clone()).chain(level_paths.into_iter().filter(|_| shared.is_none())).collect();
+pub enum Level {
+    Files,
+    Baked(Arc<level::Bake>),
+    Shared(Arc<SharedLevel>),
+}
+
+pub async fn load_game_on(files: &GameFiles, level: Level) -> Result<Game, String> {
+    let missing: &[&str] = match level {
+        Level::Files => &["json", "buildings.bin", "bake.bin"],
+        Level::Baked(_) => &["json", "buildings.bin"],
+        Level::Shared(_) => &[],
+    };
+    let paths: Vec<String> = std::iter::once(files.rec.clone()).chain(missing.iter().map(|kind| format!("{}/{LEVEL}.{kind}", files.levels))).collect();
     let (mut got, rec_car) = (platform::load_many(&paths).await.into_iter(), files.car.clone());
     let rec_bytes = got.next().unwrap()?;
-    let shared = match shared {
-        Some(s) => s,
-        None => {
-            let (bake, level, buildings) = (got.next().unwrap()?, got.next().unwrap()?, got.next().unwrap()?);
-            std::sync::Arc::new(game::SharedLevel::build(&LevelFiles { bake: &bake, level: &level, buildings: &buildings })?)
+    let mut next = || got.next().expect("one result per path");
+    let shared = match level {
+        Level::Shared(shared) => shared,
+        Level::Baked(bake) => Arc::new(SharedLevel::on_bake(bake, &next()?, &next()?)?),
+        Level::Files => {
+            let (level, buildings, bake) = (next()?, next()?, next()?);
+            Arc::new(SharedLevel::build(&LevelFiles { bake: &bake, level: &level, buildings: &buildings })?)
         }
     };
     let rec = game::replay::Recording::parse(&rec_bytes)?;
@@ -238,13 +251,24 @@ pub async fn load_game_with(files: &GameFiles, shared: Option<std::sync::Arc<gam
 }
 
 pub async fn replay_game(gpu: &Gpu, world: &mut World, files: &GameFiles, target: Option<(&render::present::Present, &wgpu::Surface<'_>)>, opts: &Options) -> Result<Perf, String> {
-    let mut game = load_game(files).await?;
+    let mut game = load_game_on(files, Level::Baked(world.bake())).await?;
     Ok(replay(gpu, world, &mut game, target, opts).await)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_game_plays_on_the_bake_the_renderer_already_decoded() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: format!("{root}/tools/levels"), car: None };
+        let Some(bytes) = assets::testing::repo_file("tools/levels/hafren_5km.bake.bin") else { return };
+        let drawn = Arc::new(level::Bake::new(assets::bake::LevelBake::load(&bytes).unwrap()));
+        let Some(game) = assets::testing::or_skip(pollster::block_on(load_game_on(&files, Level::Baked(drawn.clone())))) else { return };
+        assert!(Arc::ptr_eq(&game.shared.as_ref().unwrap().bake, &drawn));
+        assert!(!game.level.as_ref().unwrap().stale_bake);
+    }
 
     #[derive(Default)]
     struct Fake {

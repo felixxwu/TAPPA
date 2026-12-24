@@ -13,6 +13,7 @@ use render::car::{CarSource, WheelSpec};
 use render::{props, PropsSource};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 const LEVEL: &str = "hafren_5km";
 const GROUND_TEXTURES: [&str; 4] = ["textures/grass.jpg", "textures/gravel-forest.png", "textures/tarmac.png", "textures/snow-ground.jpg"];
@@ -35,7 +36,7 @@ impl Default for Paths {
 }
 
 pub struct Inputs {
-    pub(super) bake: LevelBake,
+    pub(super) bake: Arc<level::Bake>,
     pub(super) path: CameraPath,
     pub(super) buildings: Vec<Building>,
     pub(super) textures: Vec<Texture>,
@@ -63,9 +64,12 @@ pub async fn load_car_source(paths: &Paths, id: &str) -> Result<CarSource, Strin
 }
 
 pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, String> {
+    load_car_on(paths, car, None).await
+}
+
+pub async fn load_car_on(paths: &Paths, car: Option<&str>, bake: Option<Arc<level::Bake>>) -> Result<Inputs, String> {
     let (a, l) = (paths.assets.as_str(), paths.levels.as_str());
     let paths = [
-        format!("{l}/{LEVEL}.bake.bin"),
         format!("{a}/{}", camera::FILE),
         format!("{l}/{LEVEL}.buildings.bin"),
         format!("{l}/{LEVEL}.json"),
@@ -75,13 +79,17 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     ]
     .into_iter()
     .chain(GROUND_TEXTURES.iter().map(|t| format!("{a}/{t}.tapn")))
+    .chain(bake.is_none().then(|| format!("{l}/{LEVEL}.bake.bin")))
     .collect::<Vec<_>>();
     let mut got = platform::load_many(&paths).await.into_iter();
     let mut next = || got.next().expect("one result per path");
-    let (bake_raw, path_raw, buildings_raw, json, car_scene, sky_raw, atlas_raw) = (next(), next(), next(), next(), next(), next(), next());
+    let (path_raw, buildings_raw, json, car_scene, sky_raw, atlas_raw) = (next(), next(), next(), next(), next(), next());
     let ground_raw: Vec<_> = GROUND_TEXTURES.iter().map(|_| next()).collect();
+    let level = match bake {
+        Some(bake) => bake,
+        None => Arc::new(level::Bake::new(LevelBake::load(&next()?).map_err(|e| format!("bake: {e}"))?)),
+    };
     let path = CameraPath::load(&path_raw?).map_err(|e| format!("camera path: {e}"))?;
-    let level = level::Bake::new(LevelBake::load(&bake_raw?).map_err(|e| format!("bake: {e}"))?);
     let buildings = buildings::parse_bin(&buildings_raw?)?;
     let mut textures = Vec::new();
     for (source, raw) in GROUND_TEXTURES.iter().zip(ground_raw) {
@@ -121,7 +129,7 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     props.atlases = yard.2;
     let ground_ao = ground_ao(&level, &buildings, level_json.as_ref());
     let (cover_kinds, plots) = level_json.map(|mut j| (j["coverKinds"].take(), j["plots"].take())).unwrap_or_default();
-    Ok(Inputs { bake: level.raw, path, buildings, textures, sheets, tree_layers, tree_layer_of, sky, night_sky, car, props, ground_ao, yard: yard.0, cover_kinds, plots, season_layers })
+    Ok(Inputs { bake: level, path, buildings, textures, sheets, tree_layers, tree_layer_of, sky, night_sky, car, props, ground_ao, yard: yard.0, cover_kinds, plots, season_layers })
 }
 
 fn decode_texture(source: &str, raw: Result<Vec<u8>, String>) -> Result<Texture, String> {

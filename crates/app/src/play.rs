@@ -1239,7 +1239,8 @@ impl Player {
         if self.frame_no >= 2 && self.game_rx.is_none() {
             let mut files = self.opts.files.clone();
             files.car = self.start_car();
-            self.game_rx = Some(later(async move { game_loop::load_game(&files).await }));
+            let level = self.gfx.as_ref().map_or(game_loop::Level::Files, |g| game_loop::Level::Baked(g.world.bake()));
+            self.game_rx = Some(later(async move { game_loop::load_game_on(&files, level).await }));
         }
         match self.game_rx.as_ref().map(|rx| rx.try_recv()) {
             Some(Ok(game)) => self.start_play(game?),

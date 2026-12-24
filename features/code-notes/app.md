@@ -22,6 +22,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `car`: A catalogue car id to drive instead of the recording's.
 - `load_setup`: The catalogue car `id` with its geometry, for swapping it into a running game.
 - `load_game`: The recorded car on the real level, spawned from the catalogue with the recording's poses fed in.
+- `Level`: Where the game's level comes from: its files, the bake the renderer already decoded, or another seat's whole level. Hafren's bake is about 100 MB decoded, so a running game holds one, shared by drawing and driving.
 - `replay_game`: `replay` of the recorded drive through the real `Game`.
 
 ## `crates/app/src/link.rs`
@@ -382,6 +383,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `cover_kinds`: The level's `coverKinds`: ground-cover recipes by cover id, each a list of layers.
 - `load_car_source`: Just the drawn car `id`, for swapping into a running `World`.
 - `load_car_as`: `load` drawing the car `car` (a catalogue id) instead of the one the camera path was recorded with.
+- `load_car_on`: `load_car_as` drawing a bake that is already decoded, as a split-screen seat does.
 - `load_car_as`: Every tree kind in both versions, so the snow weather swaps species by layer, with no load.
 - `STOCK_DRAW_M`: Far-cull distance of a for-sale car.
 - `park_yard`: The for-sale cars at every shop (each shop's `stock` in the level JSON): loads each stocked model once, stands them on their yards and merges each car into one world-space mesh, so a car is a single draw.

@@ -48,17 +48,20 @@ pub struct SharedLevel {
 impl SharedLevel {
     pub fn build(files: &LevelFiles) -> Result<SharedLevel, String> {
         let raw = LevelBake::load(files.bake).map_err(|e| format!("bake: {e}"))?;
-        let stale_bake = raw.neutral_key != level::key::level_key(files.level)?;
-        let bake_key = raw.neutral_key.clone();
-        let mut json: Value = serde_json::from_slice(files.level).map_err(|e| format!("level: {e}"))?;
+        SharedLevel::on_bake(Arc::new(Bake::new(raw)), files.level, files.buildings)
+    }
+
+    pub fn on_bake(bake: Arc<Bake>, level: &[u8], buildings: &[u8]) -> Result<SharedLevel, String> {
+        let stale_bake = bake.raw.neutral_key != level::key::level_key(level)?;
+        let bake_key = bake.raw.neutral_key.clone();
+        let mut json: Value = serde_json::from_slice(level).map_err(|e| format!("level: {e}"))?;
         let cover = Arc::new(decode_cover(&json).map_err(|e| format!("level ground cover: {e}"))?);
         assets::level_json::drop_packed(&mut json);
-        let bake = Arc::new(Bake::new(raw));
-        let scenery = crate::world::scenery(&bake, &json, files.buildings)?;
-        let shop_labels = crate::world::shop_labels(&|x, z| bake.height(x, z), files.buildings)?;
-        let building_footprints = crate::world::building_footprints(&assets::buildings::parse_bin(files.buildings)?);
+        let scenery = crate::world::scenery(&bake, &json, buildings)?;
+        let shop_labels = crate::world::shop_labels(&|x, z| bake.height(x, z), buildings)?;
+        let building_footprints = crate::world::building_footprints(&assets::buildings::parse_bin(buildings)?);
         let footprints = crate::spectators::footprint_points(&building_footprints);
-        let spectator_models = crate::spectators::Models::from_bin(files.buildings)?;
+        let spectator_models = crate::spectators::Models::from_bin(buildings)?;
         Ok(SharedLevel { bake, json: Arc::new(json), cover, scenery, shop_labels, footprints, building_footprints, spectator_models, chunks: Default::default(), stale_bake, bake_key })
     }
 }

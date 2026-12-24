@@ -1,6 +1,6 @@
 //! Look-only game state: what one frame shows, saved as JSON (F9) and drawn again natively (`--state=`) or on web (`?state=`).
 
-use crate::game_loop::{self, GameFiles};
+use crate::game_loop::{self, GameFiles, Level};
 use crate::viewer::{self, Paths, World};
 use gdcompat::{Basis, Transform3D, Vec3};
 use game::Game;
@@ -82,7 +82,7 @@ pub async fn load(gpu: &Gpu, paths: &Paths, files: &GameFiles, path: &str, size:
     let mut files = files.clone();
     files.car = car.clone();
     let mut world = World::new(gpu, viewer::load_car_as(paths, state["model"].as_str().or(car.as_deref())).await?, size.0, size.1)?;
-    let mut game = game_loop::load_game(&files).await?;
+    let mut game = game_loop::load_game_on(&files, Level::Baked(world.bake())).await?;
     game.set_yard(world.yard().to_vec());
     apply(&mut world, &mut game, &state)?;
     Ok((world, game))

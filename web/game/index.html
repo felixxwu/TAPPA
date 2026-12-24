@@ -174,8 +174,8 @@ try {
       try { await preload(files, cache, bootProgress); break; }
       catch (e) { await new Promise((retry) => bootFail(String(e.message || e), retry)); }
     }
-    // The renderer and the game each read the level.
-    serveFromCache(cache, new Set(files.filter((f) => f.level).map((f) => f.url)));
+    // The renderer and the game each read the level's files, but share the renderer's decoded bake.
+    serveFromCache(cache, new Set(files.filter((f) => f.level && !f.url.endsWith('.bake.bin')).map((f) => f.url)));
   }
   console.log('stage: init');
   await init();

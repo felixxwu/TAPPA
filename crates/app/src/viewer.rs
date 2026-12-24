@@ -7,7 +7,7 @@ mod layout;
 mod load;
 mod tree_sheets;
 
-pub use load::{load, load_car_as, load_car_source, Inputs, Paths};
+pub use load::{load, load_car_as, load_car_on, load_car_source, Inputs, Paths};
 
 use crate::stream::{Keys, Live};
 use assets::bake::LevelBake;
@@ -213,6 +213,10 @@ impl World {
         Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, eye_seated: false, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, tree_cell: [i64::MIN; 2], cover_shown: CoverShown::new(), game_terrain: Keys::default(), clip, row: -2, road_trees: RoadTrees::default(), trees: 0 })
     }
 
+    pub fn bake(&self) -> std::sync::Arc<level::Bake> {
+        self.inp.bake.clone()
+    }
+
     pub fn yard(&self) -> &[game::yard::YardCar] {
         &self.inp.yard
     }
@@ -246,7 +250,7 @@ impl World {
     }
 
     fn tree_row(&self, at: [f32; 3], indexed: Option<&level::Bake>) -> i64 {
-        let b = &self.inp.bake;
+        let b = &self.inp.bake.raw;
         if b.vis_row_count() == 0 {
             return -1;
         }
@@ -259,7 +263,7 @@ impl World {
     }
 
     fn row_of(&self, n: usize) -> i64 {
-        let b = &self.inp.bake;
+        let b = &self.inp.bake.raw;
         let every = b.vis_every.max(1) as usize;
         let start = n / every * every;
         let row = (n / every) as i64;
@@ -340,14 +344,14 @@ impl World {
             self.show_season(snow);
             changes = self.live.restock();
         }
-        let lines_changed = self.layout.sync_lines(&mut self.renderer, &self.inp.bake, game.level.as_ref().map_or(&[], |l| &l.active[..]));
+        let lines_changed = self.layout.sync_lines(&mut self.renderer, &self.inp.bake.raw, game.level.as_ref().map_or(&[], |l| &l.active[..]));
         if lines_changed {
             self.renderer.set_places(self.layout.places());
         }
         let mut parts = cover_changes(&self.layout, &game.cover, [eye[0], eye[2]], &mut self.cover_shown);
         if cell != self.tree_cell || lines_changed || row != self.row || ground.as_ref().is_some_and(|g| *g != self.game_terrain) || game.felled.rev() != self.felled_rev {
             let mut keys;
-            let from_road = self.road_trees.seen_from(&self.inp.bake, row);
+            let from_road = self.road_trees.seen_from(&self.inp.bake.raw, row);
             (keys, self.trees) = wanted_but_cover(&self.inp, &self.layout, from_road, ground.as_ref(), game, [eye[0], eye[2]]);
             keys.extend((0..self.layout.active.len() as u64).map(|i| LINE | self.layout.line_rev << 16 | i));
             parts.insert(ALL_BUT_COVER, keys);

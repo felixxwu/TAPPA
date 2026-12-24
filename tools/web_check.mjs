@@ -81,6 +81,11 @@ async function runWholeGame(page) {
     }
     throw new Error(`timed out waiting for ${what}`);
   };
+  await page.addInitScript(() => {
+    const Memory = WebAssembly.Memory;
+    WebAssembly.Memory = function (limits) { return window.__heap = new Memory(limits); };
+    WebAssembly.Memory.prototype = Memory.prototype;
+  });
   const started = Date.now();
   if (check === 'replay') {
     await page.goto(`http://localhost:${port}/?replay=1&until=900&label=web-check`);
@@ -94,6 +99,8 @@ async function runWholeGame(page) {
   await until(() => document.getElementById('boot').hidden, 'the first frame');
   const loadS = ((Date.now() - started) / 1000).toFixed(1);
   await page.waitForTimeout(3000);
+  const heapMib = () => page.evaluate(() => Math.round(window.__heap.buffer.byteLength / 1048576));
+  const loadHeap = await heapMib();
   await shoot('play-1-start');
   for (let i = 2; i <= 7; i++) {
     await page.keyboard.press('Enter');
@@ -112,9 +119,10 @@ async function runWholeGame(page) {
   if (why) throw new Error(why);
   const saved = () => page.evaluate(() => localStorage.getItem('profile.json'));
   const whileDriving = await saved();
+  const endHeap = await heapMib();
   await page.goto(`http://localhost:${port}/manifest.webmanifest`);
   if (await saved() === whileDriving) throw new Error('leaving the page did not save the game');
-  return `first frame after ${loadS} s`;
+  return `first frame after ${loadS} s, wasm heap ${loadHeap} MiB loaded, ${endHeap} MiB after driving`;
 }
 
 setTimeout(() => { console.log(JSON.stringify({ ok: false, detail: 'hard timeout' })); process.exit(1); }, 240000).unref();

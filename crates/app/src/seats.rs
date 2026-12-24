@@ -1,6 +1,6 @@
 //! Split screen: every extra local player is a full game of their own (world, HUD, menus) joined to the host's lobby in-process, and the window shows them side by side.
 
-use crate::game_loop::{self, Clock, GameFiles};
+use crate::game_loop::{self, Clock, GameFiles, Level};
 use crate::multiplayer::Mp;
 use crate::play::{axis_starts, later, shell_event, Play};
 use crate::shell::Shell;
@@ -116,7 +116,9 @@ pub struct SeatParts {
 pub fn load_parts(paths: Paths, files: GameFiles, car: String, shared: Option<std::sync::Arc<game::SharedLevel>>) -> Receiver<Result<SeatParts, String>> {
     later(async move {
         let files = GameFiles { car: Some(car.clone()), ..files };
-        let (inputs, font) = platform::join2(platform::join2(viewer::load_car_as(&paths, Some(&car)), game_loop::load_game_with(&files, shared)), crate::shell::load_font(&paths.assets)).await;
+        let bake = shared.as_ref().map(|s| s.bake.clone());
+        let level = shared.map_or(Level::Files, Level::Shared);
+        let (inputs, font) = platform::join2(platform::join2(viewer::load_car_on(&paths, Some(&car), bake), game_loop::load_game_on(&files, level)), crate::shell::load_font(&paths.assets)).await;
         let (inputs, game) = inputs;
         Ok(SeatParts { inputs: inputs?, game: game?, font: font? })
     })
@@ -486,6 +488,8 @@ mod tests {
         let Ok(parts) = load_parts(paths.clone(), files.clone(), car.clone(), host.shared.clone()).recv() else { panic!("the loader stopped without an answer") };
         let Some(parts) = assets::testing::or_skip(parts) else { return };
         let mut seat = Seat::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, parts, "local2".into(), Device::Pad(0), &car, [640, 0, 640, 720]).unwrap();
+        let shared = &host.shared.as_ref().unwrap().bake;
+        assert!(std::sync::Arc::ptr_eq(shared, &seat.world.bake()), "the seat draws the host's level bake, not a copy");
         host.systems.lobby = Some(Lobby::host("K7Q2", "host"));
         seat.play.game.systems.lobby = Some(Lobby::guest("K7Q2", "local2", "host"));
         seat.play.game.lobby_joined("host");

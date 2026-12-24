@@ -104,7 +104,7 @@ mod native {
             let ticks: Vec<usize> = viewer::number_list("--game-shot", &ticks)?;
             let d = GameFiles::default();
             let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec),levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
-            let mut game = game_loop::load_game(&files).await?;
+            let mut game = game_loop::load_game_on(&files, game_loop::Level::Baked(world.bake())).await?;
             let seat = match world.cam.as_deref() {
                 Some("cockpit") => Some(game::camera::manager::Mode::Cockpit),
                 Some("bonnet") => Some(game::camera::manager::Mode::Bonnet),
