@@ -15,9 +15,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/physics/src/bushes.rs`
 
-- `BushField`: The bushes and saplings of one cover tile, with the bushes the car was inside last tick (a bush fires once per entry). Each bush is `[x, height, z, radius]`, the height above the ground it stands on.
+- `BushField`: The bushes and saplings of one cover tile, with the bushes the car was inside last tick (a bush fires once per entry). Each bush is `[x, top, z, radius]`, `top` being the world height it is drawn up to.
 - `CarSpine`: The line down the middle of the car from bumper to bumper. A bush is hit within its radius of the nearest point on it, so the nose and tail count as much as the middle.
-- `flies_over`: Whether the car's lowest point is higher above the ground than the bush is tall, with the ground taken under the part of the car the bush touches. A bush flown over isn't entered, so coming down into it still counts.
+- `lowest_point`: World height of the car's lowest hull or tyre point. A bush whose top is below it is flown over and isn't entered, so coming down into it still counts.
 - `drag_torque`: Signed yaw torque for a bush at `to_bush` from a car facing `forward`, turning the nose toward the bush.
 - `step`: Runs after the car's own physics process, before the world step.
 - `soft_drag`: A central impulse shedding `strength` of the car's horizontal velocity as of the last body sync.
@@ -180,7 +180,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `margin`: The convex radius for a shape, as Godot's Jolt build picks it: the default margin, shrunk for thin shapes.
 - `ids`: Tree index of each box currently in the compound, in compound order.
 - `Trees`: Tree hitboxes near the car, one static compound body per 100 m tile, built near the car and the camera's focus and dropped far from both (`update`).
-- `saplings`: Spots and heights (`[x, height, z]`) of the trees too short for a hitbox inside the square at `min`: the car drags through them like bushes.
+- `saplings`: Spots and tops (`[x, top, z]`, `top` in world height) of the trees too short for a hitbox inside the square at `min`: the car drags through them like bushes.
 - `update`: Builds the tiles within `collision_m` of any of `spots` and drops those past twice that from all of them. The game passes the camera's focus and the car, which are far apart while spectating or in the menu flyover.
 - `hit`: The tree a contact with static body `body`'s box number `sub` touched, and its size factor (1 at `full_height` and above).
 - `standing_near`: Every standing tree with a hitbox within `reach` of a spot, and how far its trunk is.

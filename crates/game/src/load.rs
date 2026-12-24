@@ -253,10 +253,10 @@ impl Game {
         if let Some(bushes) = self.bushes.as_mut() {
             let size = streamer.terrain.bake.raw.size as i64;
             bushes.stream([car.x as f64, car.z as f64], COVER_TILE, |t| {
-                let mut spots = bush_spots(&level.cover, size, &level.json["coverKinds"], t);
+                let mut spots = bush_spots(&level.cover, size, &level.json["coverKinds"], t, &|x, z| streamer.terrain.bake.height(x, z) as f64);
                 if let Some(trees) = &self.trees {
                     let min = [(t[0] as f64 * COVER_TILE) as f32, (t[1] as f64 * COVER_TILE) as f32];
-                    spots.extend(trees.saplings(min, COVER_TILE as f32).into_iter().map(|[x, height, z]| [x, height, z, SAPLING_RADIUS_M]));
+                    spots.extend(trees.saplings(min, COVER_TILE as f32).into_iter().map(|[x, top, z]| [x, top, z, SAPLING_RADIUS_M]));
                 }
                 spots
             });

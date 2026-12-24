@@ -140,7 +140,7 @@ speed, and the resulting deceleration feeds the rule above for a light chip.
   swings the nose toward the bush (zero head-on, strongest side-on). The hit radius is
   `bush_hit_radius_frac` of the radius that bush is drawn at (`terrain::cover::bush_spots`), so clipping the edge is forgiven, and is measured
   from the line down the middle of the car (`CarSpine`), so the nose and tail count too. A car
-  jumping clear over a bush (`flies_over`: its lowest point is above the bush's top) isn't touched.
+  jumping clear over a bush (its `lowest_point` is above the top of the bush as drawn, sunk into a slope) isn't touched.
 - **Spectators**: each one knocked over applies `spectator_drag_strength`
   (`Game::step_spectators`, `crates/game/src/tick.rs`). No torque.
 

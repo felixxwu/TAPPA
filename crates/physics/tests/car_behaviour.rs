@@ -469,14 +469,14 @@ fn a_gentle_drive_costs_no_hp() {
     assert_eq!(sim.car.damage.snapshot().hp, max);
 }
 
-fn speed_lost_over_a_bush(lift: f32, height: f32) -> f32 {
+fn speed_lost_over_a_bush(lift: f32, top: f32) -> f32 {
     let mut sim = Sim::new(&baseline_car(), |_| {}).unwrap();
     let s = sim.gw.world.body_state(sim.car.id);
     sim.gw.world.set_body_state(sim.car.id, [s[0], s[1] + lift, s[2]], [s[3], s[4], s[5], s[6]], [0.0, 0.0, -20.0], [0.0; 3]);
     sim.car.vehicle.sync(&mut sim.gw);
     let params = BushParams { hit_radius_frac: 1.0, drag_strength: 0.2, drag_torque: 0.0, min_speed_mps: 1.0 };
     let mut bushes = Bushes::new(params);
-    bushes.tiles.insert([0, 0], BushField::new(vec![[0.0, height, sim.pos().z - 1.5, 1.0]]));
+    bushes.tiles.insert([0, 0], BushField::new(vec![[0.0, top, sim.pos().z - 1.5, 1.0]]));
     for _ in 0..12 {
         sim.car.tick(&mut sim.gw, &CarInput::default(), None, None, Some(&mut bushes));
     }
@@ -491,6 +491,10 @@ fn a_car_jumping_clear_over_a_bush_is_not_slowed_by_it() {
     assert!(brushed > 3.0, "a jump lower than its top still hits it: {brushed}");
     let cleared = speed_lost_over_a_bush(2.0, 0.6);
     assert!(cleared < 1.0, "a jump over its top misses it: {cleared}");
+    let below = speed_lost_over_a_bush(0.0, -0.5);
+    let open_ground = speed_lost_over_a_bush(0.0, -50.0);
+    assert_eq!(below, open_ground, "a bush down the bank, its top below the wheels, is missed");
+    assert!(driven > open_ground + 2.0, "{driven} through the bush, {open_ground} without");
 }
 
 fn speed_lost_sliding_beside_a_bush(from_centre: impl Fn(f32, f32) -> [f32; 2]) -> f32 {

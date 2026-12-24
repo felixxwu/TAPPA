@@ -35,6 +35,10 @@ pub fn sunk_height(height: &dyn Fn(f64, f64) -> f64, x: f64, z: f64, radius: f64
     lowest.max(centre - deepest)
 }
 
+pub fn bush_foot(recipe: &Value, height: &dyn Fn(f64, f64) -> f64, tuft: &cover::Tuft) -> f64 {
+    sunk_height(height, tuft.x, tuft.z, num(recipe, "bushRadius") * tuft.scale, num(recipe, "bushHeight") * BUSH_SINK_LIMIT * tuft.scale)
+}
+
 pub fn placements(
     cov: &[u8],
     grid: i64,
@@ -81,9 +85,9 @@ pub fn placements(
                     continue;
                 }
                 let key = format!("{id}:{li}");
-                let sink = is_bush(&layer[0]).then(|| (num(&layer[0], "bushRadius"), num(&layer[0], "bushHeight") * BUSH_SINK_LIMIT));
+                let bush = is_bush(&layer[0]);
                 let near = cell_d <= reach;
-                let far = far_reach > 0.0 && cell_d <= far_reach && is_bush(&layer[0]);
+                let far = far_reach > 0.0 && cell_d <= far_reach && bush;
                 if !near && !far {
                     continue;
                 }
@@ -91,9 +95,10 @@ pub fn placements(
                 if far {
                     slot(&mut far_lists, &key);
                 }
-                for cover::Tuft { x, z, yaw, scale: sc } in tufts {
+                for tuft in tufts {
+                    let y = if bush { bush_foot(&layer[0], height, &tuft) } else { height(tuft.x, tuft.z) };
+                    let cover::Tuft { x, z, yaw, scale: sc } = tuft;
                     let (cy, sy) = (yaw.cos() * sc, yaw.sin() * sc);
-                    let y = sink.map_or_else(|| height(x, z), |(r, deepest)| sunk_height(height, x, z, r * sc, deepest * sc));
                     let t = [cy, 0.0, sy, x, 0.0, sc, 0.0, y, -sy, 0.0, cy, z].map(|v| v as f32);
                     if near {
                         slot(&mut lists, &key).extend(t);

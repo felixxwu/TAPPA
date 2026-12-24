@@ -72,13 +72,13 @@ impl BushField {
         let lv = car.vehicle.linear_velocity;
         let speed = lv.length() as f64;
         let mut now = HashSet::new();
-        for (idx, &[x, height, z, radius]) in self.bushes.iter().enumerate() {
+        for (idx, &[x, top, z, radius]) in self.bushes.iter().enumerate() {
             let touch = spine.nearest(x, z);
             if (x - touch.x).hypot(z - touch.z) as f64 >= radius as f64 * p.hit_radius_frac {
                 continue;
             }
             let entered = !self.inside.contains(&idx);
-            if entered && flies_over(car, touch, gw, height) {
+            if entered && lowest_point(car) > top {
                 continue;
             }
             now.insert(idx);
@@ -93,12 +93,11 @@ impl BushField {
     }
 }
 
-fn flies_over(car: &Car, touch: Vec3, gw: &GameWorld, height: f32) -> bool {
+fn lowest_point(car: &Car) -> f32 {
     let v = &car.vehicle;
     let hull = car.hull_points.iter().map(|p| v.transform.xform(Vec3::new(p[0], p[1], p[2])).y);
     let tyres = v.params.iter().zip(&v.wheels).map(|(p, w)| v.transform.xform(w.position).y - p.radius);
-    let lowest = hull.chain(tyres).fold(v.transform.origin.y, f32::min);
-    gw.world.cast_ray([touch.x, touch.y, touch.z], [touch.x, lowest - height, touch.z], 1, Some(car.id)).is_none()
+    hull.chain(tyres).fold(v.transform.origin.y, f32::min)
 }
 
 pub fn soft_drag(car: &Car, gw: &mut GameWorld, strength: f64) {
