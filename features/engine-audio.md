@@ -39,7 +39,8 @@ throttle, shift, fuel cut, boost and nitrous state.
   `AudioHandle::rate`).
 
 **Tests:** `#[cfg(test)]` in `crates/synth/src/lib.rs` (firing phases, determinism, output
-within the rails, the noise table, fuel-cut duck, blow-off, silent nitrous,
+within the rails, the same bass, pops and noise on a faster device, the noise table,
+fuel-cut duck, blow-off, silent nitrous,
 `attenuation_db`) and `crates/synth/src/mix.rs`
 (`engine_is_silent_until_a_synth_and_a_live_frame_arrive`, `two_voices_render_as_the_sum_of_each_engine`,
 `a_cue_fires_on_only_its_own_voice`, `the_last_voice_slot_renders`, and the seqlock, ring and music cases); `crates/game/tests/audio.rs`
@@ -145,6 +146,11 @@ Every noise layer (floor, crackle, whistle, blow-off, anti-lag, nitrous) reads o
 `NOISE_TABLE_SIZE` white-noise table built at `Synth::new` from a fixed seed, through its
 own rolling index with a distinct start and stride, so the layers stay decorrelated. Layers
 whose envelope is zero are skipped.
+
+The indices step at the device's rate up to `MAX_NOISE_RATE_HZ` (48 kHz); a faster device
+holds each value for several samples. Stepping on every sample there would spread the noise
+over frequencies nobody hears, leaving it 3 dB quieter at 96 kHz and 6 dB at 192 kHz
+(`every_noise_layer_is_as_loud_on_a_faster_device`).
 
 ## Forced induction
 

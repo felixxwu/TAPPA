@@ -9,6 +9,7 @@ const RPM_TO_REV_PER_SEC: f64 = 1.0 / 60.0;
 const CUT_SMOOTH_RATE: f64 = 1500.0;
 const CRACKLE_DECAY_AT_48K: f64 = 0.99;
 const DC_BLOCK_R_AT_48K: f64 = 0.995;
+const MAX_NOISE_RATE_HZ: f64 = 48_000.0;
 const VOICE_TABLE_SIZE: usize = 2048;
 const VOICE_LOAD_TABLES: usize = 8;
 const WHISTLE_TABLE_SIZE: usize = 1024;
@@ -195,6 +196,8 @@ pub struct Synth {
     dc_x_prev: f64,
     dc_y_prev: f64,
     noise_table: Vec<f32>,
+    noise_clock: f64,
+    noise_steps_per_sample: f64,
     ni_noise: usize,
     ni_crackle: usize,
     ni_whistle: usize,
@@ -244,6 +247,7 @@ pub struct Synth {
 
 impl Synth {
     pub fn new(cfg: &SynthConfig, mix_rate: f64) -> Self {
+        let noise_steps_per_sample = minf(MAX_NOISE_RATE_HZ / mix_rate, 1.0);
         let mut s = Synth {
             mix_rate,
             idle_gain: cfg.engine_idle_gain,
@@ -268,6 +272,8 @@ impl Synth {
             dc_x_prev: 0.0,
             dc_y_prev: 0.0,
             noise_table: Vec::new(),
+            noise_clock: 1.0 - noise_steps_per_sample,
+            noise_steps_per_sample,
             ni_noise: 0,
             ni_crackle: 1013,
             ni_whistle: 2039,
@@ -387,6 +393,9 @@ impl Synth {
             svf_a3 = g * svf_a2;
         }
         for out in buffer.iter_mut().take(n_frames) {
+            self.noise_clock += self.noise_steps_per_sample;
+            let noise_step = self.noise_clock as usize;
+            self.noise_clock -= noise_step as f64;
             self.sm_rpm = lerpf(self.sm_rpm, inp.rpm, smooth);
             self.sm_throttle = lerpf(self.sm_throttle, target_throttle, smooth);
             self.cut_gain = lerpf(self.cut_gain, cut_target, cut_smooth);
@@ -402,17 +411,17 @@ impl Synth {
             let mut voice = sample * self.master_gain * self.cut_gain;
             let mut noise = 0.0;
             if self.noise_level != 0.0 {
-                self.ni_noise = (self.ni_noise + 1) & NOISE_TABLE_MASK;
+                self.ni_noise = (self.ni_noise + noise_step) & NOISE_TABLE_MASK;
                 noise = self.noise_table[self.ni_noise] as f64
                     * self.noise_level
                     * (0.2 + 0.8 * self.sm_throttle);
             }
             if self.crackle_env > 0.0 {
-                self.ni_crackle = (self.ni_crackle + 3) & NOISE_TABLE_MASK;
+                self.ni_crackle = (self.ni_crackle + 3 * noise_step) & NOISE_TABLE_MASK;
                 noise += self.noise_table[self.ni_crackle] as f64 * self.crackle_env;
             }
             if whistle_active {
-                self.ni_whistle = (self.ni_whistle + 5) & NOISE_TABLE_MASK;
+                self.ni_whistle = (self.ni_whistle + 5 * noise_step) & NOISE_TABLE_MASK;
                 let wn = self.noise_table[self.ni_whistle] as f64;
                 let v3 = wn - self.svf_ic2;
                 let v1 = svf_a1 * self.svf_ic1 + svf_a2 * v3;
@@ -444,7 +453,7 @@ impl Synth {
                     - self.bov_flutter_amount * (0.5 + 0.5 * libm::sin(TAU * self.bov_flutter_phase));
             }
             if self.bov_env > 0.0 {
-                self.ni_bov = (self.ni_bov + 7) & NOISE_TABLE_MASK;
+                self.ni_bov = (self.ni_bov + 7 * noise_step) & NOISE_TABLE_MASK;
                 noise += self.noise_table[self.ni_bov] as f64 * self.bov_env * bov_lfo;
             }
             if inp.antilag {
@@ -456,7 +465,7 @@ impl Synth {
             }
             self.antilag_env *= self.antilag_decay;
             if self.antilag_env > 0.0 {
-                self.ni_antilag = (self.ni_antilag + 11) & NOISE_TABLE_MASK;
+                self.ni_antilag = (self.ni_antilag + 11 * noise_step) & NOISE_TABLE_MASK;
                 noise += self.noise_table[self.ni_antilag] as f64 * self.antilag_env;
             }
             if n2o_active {
@@ -467,7 +476,7 @@ impl Synth {
                 self.n2o_crack *= self.n2o_crack_decay;
                 let n2o_amp = self.n2o_hiss + self.n2o_tail;
                 if n2o_amp > 0.0001 || self.n2o_crack > 0.0001 {
-                    self.ni_nitrous = (self.ni_nitrous + 13) & NOISE_TABLE_MASK;
+                    self.ni_nitrous = (self.ni_nitrous + 13 * noise_step) & NOISE_TABLE_MASK;
                     let nn = self.noise_table[self.ni_nitrous] as f64;
                     let bright = minf(n2o_amp, 1.0);
                     self.n2o_lp += (self.n2o_lp_coeff_lo + n2o_lp_span * bright) * (nn - self.n2o_lp);
@@ -635,6 +644,30 @@ mod tests {
         };
         let ratio = seconds(192_000.0) / seconds(48_000.0);
         assert!((0.8..1.25).contains(&ratio), "{ratio}");
+    }
+
+    #[test]
+    fn every_noise_layer_is_as_loud_on_a_faster_device() {
+        let off = SynthConfig { engine_volume_db: -200.0, ..clean() };
+        let layers = [
+            ("floor", SynthConfig { engine_noise_level: 0.05, ..off.clone() }, revving()),
+            ("crackle", SynthConfig { engine_limiter_crackle: 0.05, ..off.clone() }, Inputs { limiting: true, ..revving() }),
+            ("whistle", SynthConfig { engine_turbo_whistle_gain: 0.1, ..off.clone() }, Inputs { boost: 1.0, turbo_spin: 0.5, ..revving() }),
+            ("blow-off", SynthConfig { engine_turbo_bov_gain: 0.05, ..off.clone() }, Inputs { bov: true, boost: 1.0, ..Default::default() }),
+            ("anti-lag", SynthConfig { engine_turbo_antilag_bang_gain: 0.05, ..off.clone() }, Inputs { antilag: true, ..revving() }),
+            ("nitrous", SynthConfig { engine_nitrous_hiss_gain: 0.1, ..off.clone() }, Inputs { nitrous_on: true, ..revving() }),
+        ];
+        for (name, cfg, inp) in layers {
+            let audible = |times: usize| {
+                let out = run(&mut Synth::new(&cfg, 48_000.0 * times as f64), 24_000 * times, &inp);
+                let at_48k: Vec<f32> = out.chunks(times).map(|c| c.iter().sum::<f32>() / times as f32).collect();
+                rms(&at_48k)
+            };
+            for times in [2, 4] {
+                let ratio = audible(times) / audible(1);
+                assert!((ratio - 1.0).abs() < 0.1, "{name} at {times}x: {ratio}");
+            }
+        }
     }
 
     #[test]
