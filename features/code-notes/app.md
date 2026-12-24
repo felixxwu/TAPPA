@@ -391,7 +391,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `body_node`: The body node for a car id: the `...Body` top-level node whose name holds the id (beast -> TheBeastBody).
 - `wheel_spec`: The wheel numbers of catalogue car `id`: where `Car._relocate_wheels` puts the wheels and how far each axle's hub rests below its mount.
 - `fit_aero`: Adds car `id`'s aero kit to its drawn model, as one more untextured part.
-- `load_car`: `model` is a catalogue id, with `+aero` after it to wear the aero kit (`fitting::model_key`).
+- `load_car`: `model` is a catalogue id, with `+aero` after it to wear the aero kit (`fitting::model_key`). A texture that fails to load fails the whole car, so the caller handles it like any other failed load instead of keeping an untextured car.
 
 ## `crates/app/src/viewer/tree_sheets.rs`
 

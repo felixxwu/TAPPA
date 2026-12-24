@@ -25,7 +25,8 @@ How the importer works is [asset-importer.md](asset-importer.md); how it looks i
 A car body's texture is the one its `.glb` material names. `import::scene` maps a glb's embedded
 image to a file beside the glb, `<folder>/<glb stem>_<image name>.png` (for example
 `blender/mx5/mx5_car_body_texture.png`), and the embedded bytes themselves are never read.
-That file must be listed in `assets.json`; if it is missing the body is drawn untextured.
+That file must be listed in `assets.json`; if a car's texture is missing or doesn't decode, the car
+fails to load with an error naming it (`load_car` in `crates/app/src/viewer/load.rs`).
 
 Wheels use the catalogue's `wheel_texture` instead ([wheel-customization.md](wheel-customization.md)).
 

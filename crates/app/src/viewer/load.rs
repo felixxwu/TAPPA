@@ -83,14 +83,13 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     let path = CameraPath::load(&path_raw?).map_err(|e| format!("camera path: {e}"))?;
     let level = level::Bake::new(LevelBake::load(&bake_raw?).map_err(|e| format!("bake: {e}"))?);
     let buildings = buildings::parse_bin(&buildings_raw?)?;
-    let tex = |source: &str, raw: Result<Vec<u8>, String>| Texture::load(&raw?).map_err(|e| format!("{source}: {e}"));
     let mut textures = Vec::new();
     for (source, raw) in GROUND_TEXTURES.iter().zip(ground_raw) {
-        textures.push(tex(source, raw)?);
+        textures.push(decode_texture(source, raw)?);
     }
-    textures.push(tex(ATLAS, atlas_raw)?);
-    let sky = tex(SKY, sky_raw)?;
-    let night_sky = tex(NIGHT_SKY, platform::load_many(&[format!("{a}/{NIGHT_SKY}.tapn")]).await.remove(0))?;
+    textures.push(decode_texture(ATLAS, atlas_raw)?);
+    let sky = decode_texture(SKY, sky_raw)?;
+    let night_sky = decode_texture(NIGHT_SKY, platform::load_many(&[format!("{a}/{NIGHT_SKY}.tapn")]).await.remove(0))?;
     let car_id = car.unwrap_or(&path.car);
     let mut tree_layers: Vec<String> = level.raw.tree_kinds.clone();
     for k in &level.raw.tree_kinds {
@@ -107,7 +106,7 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     });
     let mut sheets = Vec::new();
     for (kind, raw) in tree_layers.iter().zip(tree_raw) {
-        sheets.push(tex(&sheet_source(kind), raw)?);
+        sheets.push(decode_texture(&sheet_source(kind), raw)?);
     }
     let car = load_car(a, car_id, &scene_bytes).await?;
     let level_json: Option<Value> = json.ok().and_then(|j| serde_json::from_slice(&j).ok());
@@ -123,6 +122,10 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     let ground_ao = ground_ao(&level, &buildings, level_json.as_ref());
     let (cover_kinds, plots) = level_json.map(|mut j| (j["coverKinds"].take(), j["plots"].take())).unwrap_or_default();
     Ok(Inputs { bake: level.raw, path, buildings, textures, sheets, tree_layers, tree_layer_of, sky, night_sky, car, props, ground_ao, yard: yard.0, cover_kinds, plots, season_layers })
+}
+
+fn decode_texture(source: &str, raw: Result<Vec<u8>, String>) -> Result<Texture, String> {
+    Texture::load(&raw?).map_err(|e| format!("{source}: {e}"))
 }
 
 async fn park_yard(root: &str, scene_bytes: &[u8], level_json: &Value, buildings: &[Building], bake: &level::Bake) -> (Vec<game::yard::YardCar>, Vec<props::PropMesh>, Vec<assets::texture::Texture>) {
@@ -296,9 +299,8 @@ async fn load_car(root: &str, model: &str, scene_bytes: &[u8]) -> Result<CarSour
     let mut loaded = BTreeMap::new();
     let paths: Vec<String> = wanted.iter().map(|t| format!("{root}/{t}.tapn")).collect();
     for (t, raw) in wanted.into_iter().zip(platform::load_many(&paths).await) {
-        if let Some(tex) = raw.ok().and_then(|b| Texture::load(&b).ok()) {
-            loaded.insert(t, tex);
-        }
+        let texture = decode_texture(&t, raw)?;
+        loaded.insert(t, texture);
     }
     let mut car = render::car::from_scene(&scene, &body, &spec, wheel_texture, |t| loaded.get(t).cloned())?;
     car.rig = config::Catalogue::by_id(&catalogue.cars, id).and_then(|spec| crate::suspension::rig(&car, spec, extras.iter().find_map(|e| e.strip_prefix("drive")?.parse().ok())));
@@ -322,6 +324,21 @@ mod tests {
             let source = pollster::block_on(load_car(root, id, &scene)).unwrap();
             assert!(source.parts.iter().filter(|p| p.wheel).all(|p| p.texture.is_some()), "{id} has a bare wheel");
         }
+    }
+
+    #[test]
+    fn a_car_whose_texture_is_missing_fails_to_load_and_names_the_file() {
+        let Some(scene) = assets::testing::repo_file("build/neutral/car.tscn.tapn") else { return };
+        let cars = &config::Catalogue::authored().cars;
+        let id = cars.iter().find(|c| c.get("wheel_texture").is_some()).and_then(|c| c.get("id")).and_then(config::Value::as_str).unwrap();
+        let error = pollster::block_on(load_car("no-such-folder", id, &scene)).err().expect("the car loads without its textures");
+        assert!(error.contains("no-such-folder/") && error.contains(".tapn"), "{error}");
+    }
+
+    #[test]
+    fn a_texture_that_does_not_decode_is_an_error_naming_its_source() {
+        let error = decode_texture("car/body.png", Ok(b"<html>".to_vec())).err().expect("it is not a texture");
+        assert!(error.starts_with("car/body.png: "), "{error}");
     }
 
     #[test]
