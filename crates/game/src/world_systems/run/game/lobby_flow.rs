@@ -271,7 +271,7 @@ impl Game {
             Event::Ended(reason) => {
                 self.systems.lobby = None;
                 self.systems.lobby_ready = None;
-                if in_run {
+                if self.systems.run.is_some() {
                     self.run_quit();
                     self.run_leave();
                 }

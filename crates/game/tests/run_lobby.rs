@@ -501,6 +501,29 @@ fn losing_the_host_while_waiting_for_the_others_still_pays_the_cleared_stage() {
 }
 
 #[test]
+fn losing_the_host_after_losing_the_stage_still_ends_and_counts_the_run() {
+    for decided in [false, true] {
+        let Some((_h, mut g)) = racing() else { return };
+        {
+            let run = g.systems.run.as_mut().unwrap();
+            (run.k, run.earned) = (2, 700);
+        }
+        let before = g.run_stats();
+        wreck(&mut g);
+        assert_eq!(g.systems.run_screen, Screen::Waiting);
+        if decided {
+            g.systems.run_screen = Screen::Failed;
+        }
+        g.lobby_left("h");
+        let after = g.run_stats();
+        assert!(g.systems.run.is_none(), "the run is left, stage decided: {decided}");
+        assert_eq!((after.stages - before.stages, after.earned - before.earned), (2, 700), "stage decided: {decided}");
+        assert!(!g.systems.wrecked && g.car.damage.hp > 0.0, "the car is mended for the menu");
+        assert_eq!(g.systems.run_screen, Screen::Multiplayer);
+    }
+}
+
+#[test]
 fn quitting_a_rally_stops_the_seat_and_makes_it_pick_a_car_again() {
     let Some((mut h, mut g)) = racing() else { return };
     g.systems.local_seat = true;
