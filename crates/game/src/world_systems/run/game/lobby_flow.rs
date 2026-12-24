@@ -287,10 +287,7 @@ impl Game {
         if stage != run.k || run.phase == Phase::Over(Reason::Quit) {
             return;
         }
-        if run.phase == Phase::Driving {
-            run.add_stunts(self.settle_stunts());
-        }
-        run.stop();
+        run.stop(|| self.settle_stunts());
         if cleared && run.phase != Phase::Cleared {
             run.group_clear();
         }

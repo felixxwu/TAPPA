@@ -1015,7 +1015,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `after_car`: What `car.tick` leaves for the level: felled trees start falling, an engine giving up wrecks the car.
 - `tick_stunts`: The car was just placed somewhere, so nothing under way counts.
 - `tick_stunts`: Free roam pays nothing, stunts included, and neither does driving on after a stage has ended.
-- `settle_stunts`: Pays what is under way as the stage ends and returns the money, so it is in the stage's pay and not only in the purse.
+- `settle_stunts`: Pays what is under way as the stage ends (nothing after a wreck) and returns all the stunt money made on the stage, so it is in the stage's pay and not only in the purse.
 - `tick_stunts`: ponytail: the car counts as a circle, so a tree off a corner reads a little far; use the hull if that shows.
 - `driverless`: True once the wreck page would be up (the delay after the engine gave up): the car then gets no driver input, and a stage counts as lost.
 - `new_car_unwrecked`: A car put in the old one's place starts its give-up and impact counts at zero.
@@ -1283,7 +1283,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `WEATHER_FLOOR`: The least chance weight any weather keeps, so every one stays possible where allowed.
 - `draw_weather`: A run's weather per stage from the pool (easiest first): the first stage gets the easiest, later stages lean towards harder weather the further in they are, and the last `weather_hard_last` never get the easiest.
 - `Payout`: What a cleared stage paid.
-- `stunts`: Stunt money earned on the stage (already in the purse). Kept up to date while driving, so a player who wrecks or is too slow still has it counted when the lobby clears the stage.
+- `stunts`: Stunt money earned on the stage (already in the purse). Filled in when the driving ends, however it ends, so a player who wrecks or is too slow still has it counted when the lobby clears the stage.
 - `REPAIR`: The old Repair card key, still accepted by `Run::pick` for old saves; repair is chosen on the damage report now.
 - `PACE_SPAN`: Route samples either side of the car's progress the ghost's line is searched over.
 - `opponent`: The car raced against, which a win hands over.
@@ -1311,6 +1311,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `stage_rng`: The generator stage `k` is built from: the same for every player sharing the seed, whatever cards each drew.
 - `group_clear`: Someone else in the lobby beat the target: this stage counts as cleared, without the fast bonus.
 - `stop`: The lobby's wait ran out with this player still driving: the stage ends here, no retry spent.
+- `end_driving`: The one way out of `Phase::Driving` other than quitting or restarting. It takes `final_stunts` so an ending cannot forget to settle the stunt under way.
 - `begin_stage`: Stage `k` starts on `stage`, `pace` being the ghost's seconds to each of its samples (the last is the target): the clock is zero and the countdown is running.
 - `set_coins`: The stage's coins: they stand again if the stage is retried.
 - `restart`: The clock back to zero and the countdown running, on the stage already built.
@@ -1325,7 +1326,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `checkpoint`: The route sample of the last checkpoint passed (the start counts as one). While the car is off the route it is the last one before it left: `progress` keeps creeping along beside the car, so counting from there would let a reset skip the road cut with no penalty.
 - `back_to_checkpoint`: The car was put back at the last checkpoint: progress goes back with it.
 - `left_m`: Metres of route left.
-- `tick`: One tick of `dt` seconds with the car at `p`; `stunts` the stunt money earned on the stage so far. Returns true when the phase changed.
+- `tick`: One tick of `dt` seconds with the car at `p`; `final_stunts` settles the stage's stunt money and is called only if the driving ends on this tick. Returns true when the phase changed.
 - `tick`: The car waits behind the first sample, so the start itself never counts as leaving.
 - `coin_value`: What one coin pays in this run (paid with the stage's pay at the finish).
 - `cut_penalty`: The penalty for rejoining the route at `progress` after leaving it at sample `left`, `off_s` seconds ago: nothing when the time off cost the player at least `cut_mult` times the ghost's time for the road skipped, or when it is within the grace.

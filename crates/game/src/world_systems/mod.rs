@@ -422,13 +422,11 @@ impl Game {
     }
 
     pub(crate) fn settle_stunts(&mut self) -> i64 {
-        if self.systems.wrecked {
-            return 0;
+        if !self.systems.wrecked {
+            let paid = self.systems.stunts.settle(&self.config);
+            self.pay_stunts(paid);
         }
-        let before = self.systems.stunts.earned;
-        let paid = self.systems.stunts.settle(&self.config);
-        self.pay_stunts(paid);
-        self.systems.stunts.earned - before
+        self.systems.stunts.earned - self.systems.stunt_base
     }
 
     fn pay_stunts(&mut self, paid: Vec<stunts::Payout>) {

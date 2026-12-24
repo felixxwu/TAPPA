@@ -241,10 +241,17 @@ impl Run {
         self.phase = Phase::Cleared;
     }
 
-    pub fn stop(&mut self) {
-        if matches!(self.phase, Phase::Countdown | Phase::Driving) {
-            self.phase = Phase::Over(Reason::OutOfTime);
+    pub fn stop(&mut self, final_stunts: impl FnOnce() -> i64) {
+        match self.phase {
+            Phase::Countdown => self.phase = Phase::Over(Reason::OutOfTime),
+            Phase::Driving => self.end_driving(Phase::Over(Reason::OutOfTime), final_stunts),
+            _ => {}
         }
+    }
+
+    fn end_driving(&mut self, phase: Phase, final_stunts: impl FnOnce() -> i64) {
+        self.pay.stunts = final_stunts();
+        self.phase = phase;
     }
 
     pub fn begin_stage(&mut self, stage: Stage, pace: Vec<f64>) {
@@ -369,7 +376,7 @@ impl Run {
         (total - self.cum.get(self.progress).copied().unwrap_or(0.0)).max(0.0) as f64
     }
 
-    pub fn tick(&mut self, dt: f64, p: [f32; 2], wrecked: bool, stunts: i64) -> bool {
+    pub fn tick(&mut self, dt: f64, p: [f32; 2], wrecked: bool, final_stunts: impl FnOnce() -> i64) -> bool {
         match self.phase {
             Phase::Countdown => {
                 self.countdown_s -= dt;
@@ -383,13 +390,12 @@ impl Run {
             Phase::Driving => {
                 self.elapsed_s += dt;
                 self.at = p;
-                self.pay.stunts = stunts;
                 let reach = self.params.coin_reach_m;
                 let before = self.coins.len();
                 self.coins.retain(|c| (c[0] - p[0]).hypot(c[1] - p[1]) > reach);
                 self.coins_got += (before - self.coins.len()) as i64;
                 if wrecked {
-                    self.phase = Phase::Over(Reason::Wrecked);
+                    self.end_driving(Phase::Over(Reason::Wrecked), final_stunts);
                     return true;
                 }
                 if let Some(s) = &self.stage {
@@ -406,7 +412,7 @@ impl Run {
                         _ => {}
                     }
                     if done {
-                        return self.finish();
+                        return self.finish(final_stunts);
                     }
                 }
                 false
@@ -433,13 +439,14 @@ impl Run {
         if p > self.params.cut_grace_s { p } else { 0.0 }
     }
 
-    fn finish(&mut self) -> bool {
+    fn finish(&mut self, final_stunts: impl FnOnce() -> i64) -> bool {
         let mult = self.pay_mult;
         let spare = self.target_s - self.total_s();
         if spare < 0.0 {
-            self.phase = Phase::Over(Reason::TooSlow);
+            self.end_driving(Phase::Over(Reason::TooSlow), final_stunts);
             return true;
         }
+        self.end_driving(Phase::Cleared, final_stunts);
         let stage = self.params.stage_pay(mult, self.k);
         self.pay = Payout {
             stage,
@@ -448,15 +455,7 @@ impl Run {
             stunts: self.pay.stunts,
         };
         self.earned += self.pay.total();
-        self.phase = Phase::Cleared;
         true
-    }
-
-    pub fn add_stunts(&mut self, money: i64) {
-        self.pay.stunts += money;
-        if self.phase == Phase::Cleared {
-            self.earned += money;
-        }
     }
 
     pub fn roll_draft(&mut self, pool: &[String]) -> Vec<String> {
@@ -614,7 +613,7 @@ mod tests {
         let n = r.stage.as_ref().unwrap().line.len();
         for i in 0..n * 100 {
             if r.phase != Phase::Driving && r.phase != Phase::Countdown { break; }
-            r.tick(0.1, [i as f32 * speed * 0.1, 0.0], false, 0);
+            r.tick(0.1, [i as f32 * speed * 0.1, 0.0], false, || 0);
         }
     }
 
@@ -723,7 +722,7 @@ mod tests {
         drive_through(&mut r, &[[20.0, 0.0], [40.0, 0.0], [90.0, 30.0], [170.0, 30.0]]);
         assert!(r.off_route());
         assert_eq!(r.back_to_checkpoint(), 3);
-        r.tick(0.1, [30.0, 0.0], false, 0);
+        r.tick(0.1, [30.0, 0.0], false, || 0);
         assert_eq!((r.progress, r.off_route(), r.penalty_s), (3, false, 0.0));
     }
 
@@ -749,8 +748,8 @@ mod tests {
         miss.begin_stage(straight(11), steady(12));
         miss.coins = vec![[30.0, 0.0]];
         miss.countdown_s = 0.0;
-        miss.tick(0.1, [0.0, 50.0], false, 0);
-        miss.tick(0.1, [50.0, 50.0], false, 0);
+        miss.tick(0.1, [0.0, 50.0], false, || 0);
+        miss.tick(0.1, [50.0, 50.0], false, || 0);
         assert_eq!(miss.coins_got, 0, "a coin away from the car stays");
     }
 
@@ -785,9 +784,9 @@ mod tests {
 
     fn drive_through(r: &mut Run, path: &[[f32; 2]]) {
         r.countdown_s = 0.0;
-        r.tick(0.1, [0.0, 0.0], false, 0);
+        r.tick(0.1, [0.0, 0.0], false, || 0);
         for &p in path {
-            r.tick(0.1, p, false, 0);
+            r.tick(0.1, p, false, || 0);
         }
     }
 
@@ -821,7 +820,7 @@ mod tests {
         path.extend(std::iter::repeat_n([45.0, 30.0], 25));
         path.push([50.0, 0.0]);
         for &p in &path {
-            r.tick(0.1, p, false, 0);
+            r.tick(0.1, p, false, || 0);
         }
         assert_eq!(r.penalty_s, 0.0, "a gain under the grace is let off");
         assert_eq!(r.phase, Phase::Driving);
@@ -850,9 +849,9 @@ mod tests {
         let mut r = Run::new("x", "o", 1.0, 1, params());
         r.begin_stage(straight(11), steady(12));
         r.countdown_s = 0.0;
-        r.tick(0.1, [0.0, 0.0], false, 0);
+        r.tick(0.1, [0.0, 0.0], false, || 0);
         assert_eq!(r.phase, Phase::Driving);
-        r.tick(0.1, [0.0, 0.0], true, 0);
+        r.tick(0.1, [0.0, 0.0], true, || 0);
         assert_eq!(r.phase, Phase::Over(Reason::Wrecked));
         let mut q = Run::new("x", "o", 1.0, 1, params());
         q.quit();
@@ -875,8 +874,8 @@ mod tests {
             assert_eq!((r.phase, r.retries_left, r.progress, r.elapsed_s, r.coins.len(), r.coins_got), (Phase::Countdown, left, 0, 0.0, 2, 0), "the same stage from the start, its coins back");
         }
         r.countdown_s = 0.0;
-        r.tick(0.1, [0.0, 0.0], false, 0);
-        r.tick(0.1, [0.0, 0.0], true, 0);
+        r.tick(0.1, [0.0, 0.0], false, || 0);
+        r.tick(0.1, [0.0, 0.0], true, || 0);
         assert_eq!(r.phase, Phase::Over(Reason::Wrecked));
         assert!(!r.can_retry() && !r.retry(), "no retries left");
         assert_eq!(r.phase, Phase::Over(Reason::Wrecked));
@@ -949,7 +948,7 @@ mod tests {
         r.ghost_line = (0..12).map(|i| [i as f32 * 10.0 - 10.0, 0.0]).collect();
         r.at = [50.0, 0.0];
         r.countdown_s = 0.0;
-        r.tick(0.1, [-10.0, 0.0], false, 0);
+        r.tick(0.1, [-10.0, 0.0], false, || 0);
         assert_eq!((r.phase, r.delta_s()), (Phase::Driving, 0.0));
     }
 
@@ -992,7 +991,7 @@ mod tests {
             r.begin_stage(straight(11), steady(12));
             drive_through(&mut r, &[[10.0, 0.0]]);
             r.elapsed_s = r.target_s + 1.0;
-            r.tick(0.1, if wrecked { [20.0, 0.0] } else { [100.0, 0.0] }, wrecked, 300);
+            r.tick(0.1, if wrecked { [20.0, 0.0] } else { [100.0, 0.0] }, wrecked, || 300);
             assert!(matches!(r.phase, Phase::Over(_)), "wrecked: {wrecked}");
             r.group_clear();
             assert_eq!((r.pay.stunts, r.earned), (300, r.pay.stage + r.pay.coins + 300), "wrecked: {wrecked}");
@@ -1015,7 +1014,7 @@ mod tests {
         let mut r = Run::new("x", "o", 1.0, 1, params());
         r.begin_stage(straight(11), steady(12));
         let left = r.retries_left;
-        r.stop();
+        r.stop(|| 0);
         assert!(matches!(r.phase, Phase::Over(_)));
         assert_eq!(r.retries_left, left);
         assert_eq!(r.can_retry(), left > 0);

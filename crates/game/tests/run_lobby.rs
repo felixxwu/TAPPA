@@ -364,6 +364,27 @@ fn a_stunt_under_way_when_the_wait_ends_is_paid_once_and_counted() {
 }
 
 #[test]
+fn when_the_wait_ends_a_wreck_keeps_the_stunts_already_paid_but_not_the_one_under_way() {
+    use game::world_systems::stunts::Reading;
+    let Some((mut h, mut g)) = racing() else { return };
+    let money = g.profile.money;
+    finish(&mut h);
+    pump(&mut h, &mut g);
+    for wheels_down in [4, 0] {
+        g.systems.stunts.step(1.0, &Reading { wheels_down, ..Default::default() }, &g.config);
+    }
+    g.systems.stunts.earned += 40;
+    g.profile.money += 40;
+    g.systems.wrecked = true;
+    h.tick_no += (WAIT_S * 60.0) as i64;
+    h.tick(&TickInput::default());
+    pump(&mut h, &mut g);
+    let run = g.systems.run.as_ref().unwrap();
+    assert_eq!((run.phase, run.pay.stunts), (Phase::Cleared, 40));
+    assert_eq!((run.earned, g.profile.money - money), (run.pay.total(), run.pay.total()));
+}
+
+#[test]
 fn only_the_host_decides_a_retry() {
     let Some((mut h, mut g)) = racing() else { return };
     wreck(&mut g);

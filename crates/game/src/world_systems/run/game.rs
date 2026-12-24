@@ -643,10 +643,8 @@ impl Game {
         let Some(mut run) = self.systems.run.take() else { return };
         let wrecked = self.driverless();
         let t = self.car.vehicle.transform.origin;
-        let stunts = self.systems.stunts.earned - self.systems.stunt_base;
-        let was = run.phase;
         let had = run.coins_got;
-        let changed = run.tick(DT, [t.x, t.z], wrecked, stunts);
+        let changed = run.tick(DT, [t.x, t.z], wrecked, || self.settle_stunts());
         if run.coins_got > had {
             let n = run.coins_got - had;
             self.stat(|s| s.add("coins", n as f64));
@@ -654,10 +652,7 @@ impl Game {
             self.systems.stunts.say(text, self.config.f64("stunt_message_s"));
             self.audio.play_beep(self.config.f64("stunt_sfx_freq_hz"), self.config.f64("stunt_sfx_duration_s"), 0.0);
         }
-        if changed && run.phase != was {
-            if was == Phase::Driving {
-                run.add_stunts(self.settle_stunts());
-            }
+        if changed {
             if run.phase == Phase::Cleared {
                 self.end_wreck();
             }

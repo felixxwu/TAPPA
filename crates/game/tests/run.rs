@@ -1072,7 +1072,7 @@ fn the_start_clock_counts_down_and_says_go_at_zero() {
     assert_eq!(g.start_clock_text().as_deref(), Some("00:03"));
     let run = g.systems.run.as_mut().unwrap();
     let left = run.countdown_s;
-    run.tick(left, [0.0; 2], false, 0);
+    run.tick(left, [0.0; 2], false, || 0);
     assert_eq!(g.start_clock_text().as_deref(), Some("GO"));
 }
 
@@ -1767,7 +1767,7 @@ fn the_stage_pause_menu_drops_the_map_and_restart_stage_spends_a_retry() {
     run.begin_stage(straight(), (0..12).map(f64::from).collect());
     run.retries_left = 1;
     run.countdown_s = 0.0;
-    run.tick(1.0, [0.0; 2], false, 0);
+    run.tick(1.0, [0.0; 2], false, || 0);
     run.elapsed_s = 7.0;
     g.systems.run = Some(run);
     g.systems.run_screen = Screen::Stage;
@@ -1820,7 +1820,7 @@ fn driving_a_road_off_the_stage_route_is_wrong_way() {
     let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
     run.begin_stage(straight(), (0..12).map(f64::from).collect());
     run.phase = Phase::Driving;
-    run.tick(0.1, [30.0, 0.0], false, 0);
+    run.tick(0.1, [30.0, 0.0], false, || 0);
     g.systems.run = Some(run);
     g.systems.run_screen = Screen::Stage;
     g.place_car_on([30.0, 0.0]);
