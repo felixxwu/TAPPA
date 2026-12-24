@@ -638,8 +638,9 @@ impl Game {
                     history.push(end);
                 }
                 run.hp_history = history;
-                let margin = run.target_s - run.total_s();
-                self.stat(|s| s.best("best_margin_s", margin));
+                if let Some(time) = run.finish_s() {
+                    self.stat(|s| s.best("best_margin_s", run.target_s - time));
+                }
                 self.profile.money += run.pay.stage + run.pay.fast + run.pay.coins;
                 self.systems.run_screen = Screen::Finish;
                 self.run_bump();
@@ -831,8 +832,11 @@ impl Game {
             Screen::Finish => {
                 let run = self.systems.run.as_ref()?;
                 page.replay = true;
-                page.header = vec![finish_line(run.target_s - run.total_s())];
-                if run.penalty_s > 0.0 {
+                page.header = match run.stopped_by {
+                    None => vec![finish_line(run.target_s - run.total_s())],
+                    Some(why) => vec![why.text().into(), "Cleared by another player".into()],
+                };
+                if run.stopped_by.is_none() && run.penalty_s > 0.0 {
                     page.header.push(format!("Includes a {:.2} s cut penalty", run.penalty_s));
                 }
                 page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
@@ -855,7 +859,7 @@ impl Game {
                 page.results = Some(crate::pages::results::Results {
                     stage: run.k + 1,
                     stages: run.params.stages,
-                    time_s: run.total_s(),
+                    time_s: run.finish_s(),
                     penalty_s: run.penalty_s,
                     target_s: run.target_s,
                     lines: vec![("Stage pay", run.pay.stage), ("Speed bonus", run.pay.fast), ("Coins", run.pay.coins), ("Stunts", run.pay.stunts)],
@@ -932,10 +936,7 @@ impl Game {
                 let won = self.systems.run_screen == Screen::Victory;
                 let why = match run.phase {
                     Phase::Over(Reason::TooSlow) if run.lost_to_penalty() => "Too slow after the cut penalty".to_string(),
-                    Phase::Over(Reason::TooSlow) => "Too slow".to_string(),
-                    Phase::Over(Reason::OutOfTime) => "Out of time".to_string(),
-                    Phase::Over(Reason::Wrecked) => "Wrecked".to_string(),
-                    Phase::Over(Reason::Quit) => "You quit".to_string(),
+                    Phase::Over(reason) => reason.text().to_string(),
                     _ => format!("You beat the {}", self.car_name(&run.opponent)),
                 };
                 let totals = [format!("Stages cleared {} of {}", run.k + won as usize, run.params.stages), format!("Earned {}", money(run.earned)), format!("Money {}", money(self.profile.money))];

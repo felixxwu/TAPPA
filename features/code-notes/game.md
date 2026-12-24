@@ -643,7 +643,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/pages/results.rs`
 
 - `(module)`: The stage-cleared screen's picture, built like the roadmap: the same stage strip over a panel. The page itself only has Continue.
-- `time_s`: The time the stage is judged on, with `penalty_s` already in it.
+- `time_s`: The time the stage is judged on, with `penalty_s` already in it; none (shown as DNF) for a player who never reached the finish.
 - `lines`: Each source of pay and what it earned.
 - `purse`: The purse with this stage's pay already in it.
 - `SLIDE_PX`: Rows slide in by no more than the panel's padding, so they never cross into the other column.
@@ -1314,6 +1314,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `retry`: Spends a retry on the failed stage: the same route, ghost and coins, from the start. False when none can be used.
 - `delta_s`: How far ahead (negative) or behind (positive) the target pace the run is at this point of the route, in seconds.
 - `total_s`: The time the stage is judged on: the clock plus any cut penalty.
+- `stopped_by`: Why this player never reached the finish of a stage someone else in the lobby cleared.
+- `finish_s`: `total_s`, or none when the player never reached the finish: their clock stopped early, so it says nothing against the target.
 - `lost_to_penalty`: Too slow only because of the cut penalty: the clock alone beat the target.
 - `pace_here`: When the ghost passes where the car is. Read off the ghost's own line, whose samples sit up to a few metres along from the road centre's.
 - `checkpoint`: The route sample of the last checkpoint passed (the start counts as one). While the car is off the route it is the last one before it left: `progress` keeps creeping along beside the car, so counting from there would let a reset skip the road cut with no penalty.

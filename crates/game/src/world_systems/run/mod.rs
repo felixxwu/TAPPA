@@ -24,6 +24,17 @@ pub enum Reason {
     Quit,
 }
 
+impl Reason {
+    pub fn text(self) -> &'static str {
+        match self {
+            Reason::TooSlow => "Too slow",
+            Reason::OutOfTime => "Out of time",
+            Reason::Wrecked => "Wrecked",
+            Reason::Quit => "You quit",
+        }
+    }
+}
+
 const PAY_STEP: f64 = 500.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -178,6 +189,7 @@ pub struct Run {
     pub elapsed_s: f64,
     pub penalty_s: f64,
     left_route: Option<(usize, f64)>,
+    pub stopped_by: Option<Reason>,
     pub countdown_s: f64,
     pub target_s: f64,
     pub pace: Vec<f64>,
@@ -207,7 +219,7 @@ pub struct Run {
 impl Run {
     pub fn new(car: &str, opponent: &str, pay_mult: f64, seed: u64, mut params: Params) -> Run {
         params.weather = draw_weather(&params, &mut Rng::new(seed ^ WEATHER_SEED));
-        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, offer: Vec::new(), hp_history: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), stats_counted: false, rng: Rng::new(seed), seed, params }
+        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, stopped_by: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, offer: Vec::new(), hp_history: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), stats_counted: false, rng: Rng::new(seed), seed, params }
     }
 
     pub fn rng(&mut self) -> &mut Rng {
@@ -219,6 +231,10 @@ impl Run {
     }
 
     pub fn group_clear(&mut self) {
+        self.stopped_by = match self.phase {
+            Phase::Over(why) if why != Reason::TooSlow => Some(why),
+            _ => None,
+        };
         let stage = self.params.stage_pay(self.pay_mult, self.k);
         self.pay = Payout { stage, fast: 0, coins: self.coins_pay(), stunts: self.pay.stunts };
         self.earned += self.pay.total();
@@ -257,6 +273,7 @@ impl Run {
         self.elapsed_s = 0.0;
         self.penalty_s = 0.0;
         self.left_route = None;
+        self.stopped_by = None;
         self.countdown_s = self.params.countdown_s;
         self.pay = Payout::default();
         self.hp_history.clear();
@@ -295,6 +312,10 @@ impl Run {
 
     pub fn total_s(&self) -> f64 {
         self.elapsed_s + self.penalty_s
+    }
+
+    pub fn finish_s(&self) -> Option<f64> {
+        self.stopped_by.is_none().then(|| self.total_s())
     }
 
     pub fn lost_to_penalty(&self) -> bool {

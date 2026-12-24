@@ -9,7 +9,7 @@ use ui::{DrawList, FontMetrics, Rect};
 pub struct Results {
     pub stage: usize,
     pub stages: usize,
-    pub time_s: f64,
+    pub time_s: Option<f64>,
     pub penalty_s: f64,
     pub target_s: f64,
     pub lines: Vec<(&'static str, i64)>,
@@ -118,12 +118,11 @@ pub fn layout(r: &Results, area: Rect, font: &FontMetrics) -> Layout {
 }
 
 fn time_rows(r: &Results) -> Vec<Row> {
-    let spare = r.target_s - r.time_s;
+    let mut out = vec![Row { label: "Target", value: time_text(r.target_s), color: theme::INK, start: 0.2 }];
+    let Some(time_s) = r.time_s else { return out };
+    let spare = r.target_s - time_s;
     let (label, color) = if spare >= 0.0 { ("Ahead by", theme::GREEN) } else { ("Behind by", theme::RED) };
-    let mut out = vec![
-        Row { label: "Target", value: time_text(r.target_s), color: theme::INK, start: 0.2 },
-        Row { label, value: format!("{:.2} s", spare.abs()), color, start: 0.3 },
-    ];
+    out.push(Row { label, value: format!("{:.2} s", spare.abs()), color, start: 0.3 });
     if r.penalty_s > 0.0 {
         out.push(Row { label: "Incl. cut penalty", value: format!("+{:.2} s", r.penalty_s), color: theme::RED, start: 0.4 });
     }
@@ -166,7 +165,7 @@ pub fn paint(r: &Results, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     };
     out.solid(rule, fade(theme::MUTED, k * 0.6));
 
-    let time = Column { label: "Your time", value: time_text(r.time_s), color: theme::INK, shown: k, hop: 0.0, rows: time_rows(r) };
+    let time = Column { label: "Your time", value: r.time_s.map_or("DNF".into(), time_text), color: if r.time_s.is_some() { theme::INK } else { theme::RED }, shown: k, hop: 0.0, rows: time_rows(r) };
     paint_column(&time, t, k, lay.time, lay.stacked, font, out);
     let since = t - r.counted_at();
     let hop = if r.total() > 0 && (0.0..HOP_S).contains(&since) { (since / HOP_S * std::f32::consts::PI).sin() * HOP_PX } else { 0.0 };

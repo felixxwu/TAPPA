@@ -257,7 +257,7 @@ fn the_display_toggles_are_reachable_by_nav() {
 fn the_stage_pay_counts_in_and_the_coins_burst_then_go() {
     use game::pages::results::{paint, Results};
     let Some(font) = font() else { return };
-    let r = Results { stage: 1, stages: 3, time_s: 50.0, penalty_s: 0.0, target_s: 55.0, lines: vec![("a", 100), ("b", 50)], purse: 400 };
+    let r = Results { stage: 1, stages: 3, time_s: Some(50.0), penalty_s: 0.0, target_s: 55.0, lines: vec![("a", 100), ("b", 50)], purse: 400 };
     assert_eq!(r.total(), 150);
     let quads = |t| {
         let mut out = ui::DrawList::default();
@@ -2045,8 +2045,8 @@ fn the_stage_results_fit_between_the_title_and_the_continue_button() {
     let Some(font) = font() else { return };
     let mut stacked = Vec::new();
     for (w, h) in [(400.0, 640.0), (500.0, 625.0), (640.0, 720.0), (800.0, 720.0), (1280.0, 720.0)] {
-        for (penalty_s, pay) in [(0.0, 40), (12.5, 1_250_000)] {
-            let r = Results { stage: 6, stages: 6, time_s: 612.4, penalty_s, target_s: 618.0, lines: vec![("Stage pay", pay), ("Speed bonus", pay), ("Coins", pay), ("Stunts", 0)], purse: 9 * pay };
+        for (time_s, penalty_s, pay) in [(Some(612.4), 0.0, 40), (Some(612.4), 12.5, 1_250_000), (None, 12.5, 40)] {
+            let r = Results { stage: 6, stages: 6, time_s, penalty_s, target_s: 618.0, lines: vec![("Stage pay", pay), ("Speed bonus", pay), ("Coins", pay), ("Stunts", 0)], purse: 9 * pay };
             let area = Rect::new(0.0, 0.0, w, h);
             let mut tree = Tree::new();
             let page = game::pages::run::build(&mut tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("continue", "Continue")], results: Some(r.clone()), ..Default::default() });

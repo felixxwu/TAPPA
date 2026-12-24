@@ -260,6 +260,33 @@ fn a_stage_beaten_by_one_player_clears_it_for_both() {
 }
 
 #[test]
+fn a_player_who_never_reached_the_finish_is_shown_no_time_and_sets_no_margin_record() {
+    for wrecked in [true, false] {
+        let Some((mut h, mut g)) = racing() else { return };
+        finish(&mut h);
+        pump(&mut h, &mut g);
+        if wrecked {
+            wreck(&mut g);
+        } else {
+            h.tick_no += (WAIT_S * 60.0) as i64;
+            h.tick(&TickInput::default());
+        }
+        pump(&mut h, &mut g);
+        assert_eq!(g.systems.run_screen, Screen::Finish, "wrecked: {wrecked}");
+        assert!(h.run_stats().get("best_margin_s") > 0.0);
+        assert_eq!(g.run_stats().get("best_margin_s"), 0.0, "wrecked: {wrecked}");
+        let header = g.run_page().unwrap().header.join("\n");
+        assert!(header.contains(if wrecked { "Wrecked" } else { "Out of time" }) && !header.contains("Beat the ghost by"), "{header}");
+        for (x, finished) in [(&mut h, true), (&mut g, false)] {
+            while x.systems.run_screen != Screen::Cleared {
+                press(x, "continue");
+            }
+            assert_eq!(x.run_page().unwrap().results.unwrap().time_s.is_some(), finished);
+        }
+    }
+}
+
+#[test]
 fn a_wreck_in_a_lobby_spectates_instead_of_failing() {
     let Some((mut h, mut g)) = racing() else { return };
     let money = g.profile.money;
