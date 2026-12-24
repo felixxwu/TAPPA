@@ -14,7 +14,6 @@ use physics::testing::{baseline_car, synthetic_setup};
 use physics::car::Car;
 use physics::world::GameWorld;
 use physics::Shape;
-use serde_json::json;
 use synth::mix::{Command, Cue};
 
 fn library() -> Library {
@@ -228,12 +227,9 @@ fn a_headless_game_has_only_master_and_sfx_buses() {
 }
 
 #[test]
-fn a_beep_is_logged_with_its_raw_arguments_and_taken_once() {
+fn a_headless_beep_queues_no_command() {
     let mut a = audio(true);
     assert!(!a.play_beep(0.0, 0.0, 0.0));
-    a.play_beep(1200.0, 0.25, 3.0);
-    assert_eq!(a.take_beeps(), [json!({"hz": 0.0, "sec": 0.0, "db": 0.0}), json!({"hz": 1200.0, "sec": 0.25, "db": 3.0})]);
-    assert!(a.take_beeps().is_empty());
     assert!(a.take_commands().iter().all(|c| !matches!(c, Command::Beep { .. })));
 }
 
@@ -250,13 +246,13 @@ fn a_beep_with_defaults_fills_them_in_and_an_audible_one_queues_a_command() {
 }
 
 #[test]
-fn a_disabled_sfx_config_makes_no_sound_but_still_logs() {
+fn a_disabled_sfx_config_makes_no_sound() {
     let mut cfg = Config::defaults();
     cfg.set("sfx_enabled", config::Value::Bool(false)).unwrap();
     let mut a = Audio::new(&cfg, 1, false, false);
     assert!(a.beep_spec(0.0, 0.0, 0.0).is_none());
     assert!(!a.play_beep(0.0, 0.0, 0.0));
-    assert_eq!(a.take_beeps().len(), 1);
+    assert!(a.take_commands().iter().all(|c| !matches!(c, Command::Beep { .. })));
 }
 
 #[test]
@@ -347,19 +343,6 @@ fn game_with_car() -> Option<game::Game> {
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
     let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
     Some(game::Game::new(gw, car))
-}
-
-#[test]
-fn a_beep_made_during_a_tick_is_a_beep_event_at_the_next_tick() {
-    let Some(mut g) = game_with_car() else { return };
-    g.tick(&Default::default());
-    g.audio.play_beep(880.0, 0.12, 0.0);
-    g.tick(&Default::default());
-    let beeps: Vec<_> = g.events.iter().filter(|e| e.kind == "beep").collect();
-    assert_eq!(beeps.len(), 1);
-    assert_eq!(beeps[0].tick, 1);
-    g.tick(&Default::default());
-    assert_eq!(g.events.iter().filter(|e| e.kind == "beep").count(), 1);
 }
 
 #[test]

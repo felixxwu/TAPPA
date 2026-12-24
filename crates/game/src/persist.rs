@@ -174,8 +174,8 @@ impl Persist {
         if progress(game) != self.written {
             self.record(game, now);
         }
-        if game.profile.get_setting(RALLY).and_then(Value::as_str).unwrap_or("") != game.trace_state.rally {
-            game.profile.set_setting(RALLY, json!(game.trace_state.rally), now);
+        if game.profile.get_setting(RALLY).and_then(Value::as_str).unwrap_or("") != game.rally {
+            game.profile.set_setting(RALLY, json!(game.rally), now);
         }
         let fitted_changed = game.roaming() && game.profile.get_setting(ROAM_KEY).is_none_or(|s| s["owned"] != game.profile.owned);
         if fitted_changed || now - self.pose_at >= POSE_EVERY_S {
@@ -268,7 +268,7 @@ impl Persist {
             crate::fitting::start(game);
         }
         let known = game.level.as_ref().map(|l| crate::world::rally_names(&l.json)).unwrap_or_default();
-        if let Some(r) = game.profile.get_setting(RALLY).and_then(Value::as_str).map(String::from).filter(|r| *r != game.trace_state.rally && known.contains(r)) {
+        if let Some(r) = game.profile.get_setting(RALLY).and_then(Value::as_str).map(String::from).filter(|r| *r != game.rally && known.contains(r)) {
             game.set_rally(&r);
         }
         give_starter_car(game);

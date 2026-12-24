@@ -13,7 +13,7 @@ pub const MUSIC_VOLUME_KEY: &str = "music_volume";
 use buses::Buses;
 use config::Config;
 use gdcompat::streams::make_stream;
-use serde_json::{json, Value};
+use serde_json::Value;
 use synth::mix::{Bus, Command, EngineFrame};
 
 pub use music_director::{Context, MusicAction, MusicDirector};
@@ -34,7 +34,6 @@ pub struct Audio {
     sfx_enabled: bool,
     beep_defaults: BeepSpec,
     master_slider_top_db: f64,
-    beeps: Vec<Value>,
     commands: Vec<Command>,
     engine_frame: Option<EngineFrame>,
     engine_cues: Vec<synth::mix::Cue>,
@@ -53,7 +52,6 @@ impl Audio {
             sfx_enabled: cfg.bool("sfx_enabled"),
             beep_defaults: BeepSpec { hz: cfg.f64("sfx_beep_frequency_hz"), sec: cfg.f64("sfx_beep_duration_sec"), db: cfg.f64("sfx_beep_volume_db"), decay: cfg.f64("sfx_beep_decay") },
             master_slider_top_db: cfg.f64("master_slider_top_db"),
-            beeps: Vec::new(),
             commands: Vec::new(),
             engine_frame: None,
             engine_cues: Vec::new(),
@@ -78,17 +76,12 @@ impl Audio {
     }
 
     pub fn play_beep(&mut self, hz: f64, sec: f64, db: f64) -> bool {
-        self.beeps.push(json!({"hz": hz, "sec": sec, "db": db}));
         if self.headless {
             return false;
         }
         let Some(s) = self.beep_spec(hz, sec, db) else { return false };
         self.commands.push(Command::Beep { hz: s.hz as f32, sec: s.sec as f32, amp: db_to_linear(s.db) as f32, decay: s.decay as f32 });
         true
-    }
-
-    pub fn take_beeps(&mut self) -> Vec<Value> {
-        std::mem::take(&mut self.beeps)
     }
 
     pub fn set_music_volume(&mut self, linear: f64) -> f64 {

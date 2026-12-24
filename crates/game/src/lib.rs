@@ -1,4 +1,4 @@
-//! The game: tick, events, profile and actions. `Game` owns the simulated state and `Game::tick` advances it one physics step.
+//! The game: tick, profile and actions. `Game` owns the simulated state and `Game::tick` advances it one physics step.
 
 pub mod audio;
 pub mod camera;
@@ -6,7 +6,6 @@ pub mod car_visual;
 pub mod cover;
 pub mod debug_draw;
 pub mod crowd;
-pub mod events;
 pub mod fitting;
 pub mod flyover;
 pub mod hud;
@@ -33,7 +32,6 @@ pub mod yard;
 mod load;
 pub mod tick;
 
-pub use events::GameEvent;
 pub use load::{LevelFiles, LevelState, SharedLevel, Spawn};
 pub use profile::Profile;
 pub use tick::{TickInput, ACTIONS};
@@ -98,12 +96,10 @@ pub struct Game {
     pub paused: bool,
     pub menu_up: bool,
     pub debug_overlay: DebugOverlay,
-    pub events: Vec<GameEvent>,
     pub replay: Option<replay::Recording>,
     pub pose_feed: bool,
-    pub trace_state: trace::TraceState,
+    pub rally: String,
     pub systems: world_systems::WorldSystems,
-    prev: Option<serde_json::Value>,
     pub stream_out: Option<Vec<streamer::Work>>,
     pub stream_done: Vec<(terrain::planner::JobId, terrain::Chunk)>,
     pub shared: Option<std::sync::Arc<SharedLevel>>,
@@ -111,6 +107,6 @@ pub struct Game {
 
 impl Game {
     pub fn new(world: GameWorld, car: Car) -> Game {
-        Game { world, car, wheel_driving: false, surface: None, trees: None, bushes: None, cover: Default::default(), fences: None, streamer: None, level: None, felled: Default::default(), spectators: None, chase: None, cameras: None, half_length: 0.0, half_width: 0.0, look_stick: 0.0, exhaust: Vec::new(), smoke_local: [0.0; 3], car_swaps: 0, lamps: Default::default(), config: Config::defaults(), fitted: Config::defaults(), body_layout: None, authored: Config::defaults(), catalogue: config::Catalogue::authored(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, menu_up: false, debug_overlay: DebugOverlay::Off, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), systems: Default::default(), prev: None, stream_out: None, stream_done: Vec::new(), shared: None }
+        Game { world, car, wheel_driving: false, surface: None, trees: None, bushes: None, cover: Default::default(), fences: None, streamer: None, level: None, felled: Default::default(), spectators: None, chase: None, cameras: None, half_length: 0.0, half_width: 0.0, look_stick: 0.0, exhaust: Vec::new(), smoke_local: [0.0; 3], car_swaps: 0, lamps: Default::default(), config: Config::defaults(), fitted: Config::defaults(), body_layout: None, authored: Config::defaults(), catalogue: config::Catalogue::authored(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, menu_up: false, debug_overlay: DebugOverlay::Off, replay: None, pose_feed: false, rally: String::new(), systems: Default::default(), stream_out: None, stream_done: Vec::new(), shared: None }
     }
 }

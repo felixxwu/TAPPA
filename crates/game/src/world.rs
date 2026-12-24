@@ -111,12 +111,12 @@ pub fn shop_labels(height: &dyn Fn(f64, f64) -> f64, buildings_bin: &[u8]) -> Re
 
 impl crate::Game {
     pub fn set_rally(&mut self, name: &str) {
-        self.trace_state.rally = name.to_string();
+        self.rally = name.to_string();
         self.show_rally();
     }
 
     pub fn show_rally(&mut self) {
-        let name = self.trace_state.rally.clone();
+        let name = self.rally.clone();
         let Some(level) = self.level.as_ref() else { return };
         let lines = rally_lines(&level.json, &name, &line_seeds());
         let crowd = self.show_lines(&lines);

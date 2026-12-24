@@ -1,7 +1,7 @@
 //! `Game::tick`: the call list of one physics tick, in the fixed order replays depend on.
 
 use crate::camera::{LookInput, Mode, Target, View};
-use crate::trace::{self, ActHost, CarTrace};
+use crate::trace::{self, ActHost};
 use crate::world_systems::run::game::roam::ROAM_MIN_HP;
 use crate::Game;
 use physics::car::CarInput;
@@ -52,7 +52,6 @@ impl Game {
             return;
         }
         let tick = self.tick_no;
-        self.trace_tick(tick);
         self.run_script(tick);
         self.feed_pose(tick as usize);
         self.step_snow();
@@ -93,26 +92,6 @@ impl Game {
         let q = quat_from_basis(&p.basis());
         self.world.world.set_body_state(self.car.id, arr(p.origin()), q, p.linear, p.angular);
         self.car.vehicle.sync(&mut self.world);
-    }
-
-    fn trace_tick(&mut self, tick: i64) {
-        let e = &self.car.drivetrain.engine;
-        self.trace_state.car = Some(CarTrace {
-            hp: self.car.damage.hp,
-            engine_temp: self.car.damage.engine_temp,
-            wrecked: self.car.damage.gave_up,
-            bov: e.bov_event,
-            nitrous: e.nitrous_event,
-            emptied: e.nitrous_emptied,
-            misfires: e.misfire_count,
-            limiter_cuts: e.limiter_cut_count,
-        });
-        self.trace_state.beeps = self.audio.take_beeps();
-        let now = trace::read(&self.profile, &self.trace_state);
-        if let Some(prev) = &self.prev {
-            self.events.extend(trace::diff(prev, &now, tick));
-        }
-        self.prev = Some(now);
     }
 
     fn run_script(&mut self, tick: i64) {

@@ -104,9 +104,7 @@ peak frame's instanced draw calls: `draws` in total and `by_owner` split by terr
 pipeline (`Tree`, `Cover`, `Plain`, …), not counting the car, props pass, effects or UI; the in-game P overlay lists every drawn object's count, tris
 and draws live (`Perf` in `crates/app/src/shell/perf_overlay.rs`, fed by `crates/render/src/stats.rs`).
 
-## Game-state event log
+## Scripted steps
 
-`crates/game/src/trace.rs` snapshots the game each tick (`trace::read`) and turns two
-snapshots into events in a fixed kind order (`trace::diff`), collected in `Game::events`
-by `Game::trace_tick`; `trace::act` runs a scripted step (`set_rally`, `money`, `wreck`)
-from `Game::script`. Tests: `crates/game/tests/game.rs`.
+`trace::act` (`crates/game/src/trace.rs`) runs the steps in `Game::script` (`set_rally`, `money`, `wreck`),
+each at its own tick. Tests: `crates/game/tests/game.rs`.

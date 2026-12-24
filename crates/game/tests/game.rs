@@ -1,4 +1,4 @@
-//! `Game::tick` on a flat ground with a synthetic car, the event diff on hand-built snapshots and the recording reader.
+//! `Game::tick` on a flat ground with a synthetic car, scripted steps and the recording reader.
 
 use game::replay::{Recording, STRIDE};
 use game::trace::{self, ActHost};
@@ -7,7 +7,7 @@ use physics::car::{Car, CarInput};
 use physics::testing::{baseline_car, synthetic_setup};
 use physics::world::GameWorld;
 use physics::Shape;
-use serde_json::{json, Value};
+use serde_json::json;
 
 fn flat_car() -> Option<(GameWorld, Car)> {
     let template = physics::testing::template();
@@ -57,65 +57,6 @@ fn game_tick_matches_ticking_the_car_directly() {
         car2.tick(&mut gw2, &CarInput(input.0), None, None, None);
         assert_eq!(game.car.snapshot(&game.world), car2.snapshot(&gw2), "tick {t}");
     }
-}
-
-fn state() -> Value {
-    json!({
-        "money": 100, "cars": ["a"],
-        "weather": "dry", "weather_setting": "dry", "rally": "",
-        "beeps": [], "hp": 1000.0, "engine_temp": 90.0, "wrecked": false,
-        "engine_sfx": {"bov": false, "nitrous": false, "emptied": false, "misfires": 0, "limiter_cuts": 0},
-    })
-}
-
-fn with(changes: Value) -> Value {
-    let mut s = state();
-    for (k, v) in changes.as_object().unwrap() {
-        s[k] = v.clone();
-    }
-    s
-}
-
-fn kinds(events: &[game::GameEvent]) -> Vec<&str> {
-    events.iter().map(|e| e.kind.as_str()).collect()
-}
-
-#[test]
-fn equal_states_give_no_events() {
-    assert!(trace::diff(&state(), &state(), 5).is_empty());
-}
-
-#[test]
-fn each_kind_fires_once_on_its_change_with_the_tick() {
-    let changes = [
-        ("money", json!({"money": 150})),
-        ("bought_car", json!({"cars": ["a", "b"]})),
-        ("weather", json!({"weather": "storm"})),
-        ("rally", json!({"rally": "Hafren"})),
-        ("hp", json!({"hp": 900.0})),
-        ("engine_temp", json!({"engine_temp": 91.0})),
-        ("wrecked", json!({"wrecked": true})),
-        ("beep", json!({"beeps": [{"hz": 0.0, "sec": 0.0, "db": 0.0}]})),
-        ("engine_sfx", json!({"engine_sfx": {"bov": true, "nitrous": false, "emptied": false, "misfires": 0, "limiter_cuts": 0}})),
-    ];
-    for (kind, change) in changes {
-        let events = trace::diff(&state(), &with(change), 42);
-        assert_eq!(kinds(&events), [kind], "{kind}");
-        assert_eq!(events[0].tick, 42, "{kind}");
-    }
-}
-
-#[test]
-fn an_integer_and_the_same_float_are_not_a_change() {
-    assert!(trace::diff(&state(), &with(json!({"money": 100.0})), 1).is_empty());
-}
-
-#[test]
-fn event_order_is_stable() {
-    let now = with(json!({"money": 1, "rally": "R", "hp": 1.0, "weather": "fog", "cars": ["a", "c"]}));
-    let first = trace::diff(&state(), &now, 7);
-    assert_eq!(kinds(&first), ["money", "bought_car", "weather", "rally", "hp"]);
-    assert_eq!(trace::diff(&state(), &now, 7), first);
 }
 
 #[test]
@@ -232,39 +173,16 @@ fn quiet_game() -> Option<Game> {
 }
 
 #[test]
-fn a_change_made_during_a_tick_is_reported_at_the_next_tick() {
-    let Some(mut game) = quiet_game() else { return };
-    game.profile.money = 10;
-    game.tick(&TickInput::default());
-    assert!(game.events.is_empty(), "tick 0 only sets the baseline");
-    game.profile.money = 25;
-    game.tick(&TickInput::default());
-    assert_eq!(kinds(&game.events), ["money"]);
-    assert_eq!(game.events[0].tick, 1);
-}
-
-#[test]
-fn a_scripted_step_runs_after_the_diff_so_its_effect_shows_a_tick_later() {
+fn a_scripted_step_runs_during_its_own_tick() {
     let Some(mut game) = quiet_game() else { return };
     game.script = vec![json!({"tick": 2, "do": "money", "args": {"amount": 50}})];
-    for _ in 0..3 {
+    let before = game.profile.money;
+    for _ in 0..2 {
         game.tick(&TickInput::default());
     }
-    assert!(game.events.is_empty(), "the step ran during tick 2, after tick 2's diff");
+    assert_eq!(game.profile.money, before);
     game.tick(&TickInput::default());
-    assert_eq!(kinds(&game.events), ["money"]);
-    assert_eq!(game.events[0].tick, 3);
     assert_eq!(game.profile.money, 50);
-}
-
-#[test]
-fn the_snapshot_reads_money_and_cars_from_the_profile() {
-    let mut profile = game::Profile::default();
-    profile.money = 70;
-    profile.cars = vec![json!("a")];
-    let now = trace::read(&profile, &Default::default());
-    assert_eq!(now["money"], 70);
-    assert_eq!(now["cars"], json!(["a"]));
 }
 
 #[test]

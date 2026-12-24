@@ -42,27 +42,22 @@ A browser drops stderr, so code that runs in the web game reports a problem with
 ## game: `Game` and its tick
 
 `crates/game/src/`: `lib.rs` (`Game`), `tick.rs` (`Game::tick`, `Game::tick_replay`,
-`TickInput`), `events.rs` (`GameEvent`; `same` compares numbers by value, so 100 equals
-100.0), `trace.rs` (`read`, `diff`, `audio_row`, `final_save`, scripted steps through the
+`TickInput`), `trace.rs` (`audio_row`, `final_save`, scripted steps through the
 `ActHost` trait), `replay.rs` (`Recording::parse` decodes a `.rec` file, Godot's
 `store_var` encoding that the existing recordings use, formats 1 and 2).
 
 - `TickInput` is the 11-float row (10 strengths plus a just-pressed bitmask); `.car()`
   hands it to `physics::car::CarInput`.
-- `Game::tick` (skipped entirely while paused), in order: `trace_tick` (reads and diffs at
-  the start of tick i, so it reports what tick i-1 changed; tick 0 only sets the
-  baseline), `run_script` (due `{tick, do, args}` steps through `trace::act`), `feed_pose`,
+- `Game::tick` (skipped entirely while paused), in order: `run_script` (due `{tick, do, args}` steps through `trace::act`), `feed_pose`,
   `step_snow` (`tick_snow`: snow drag and depth from `Game::set_snow`; the deep-snow ground
   lift is `terrain.wgsl`'s vertex shader, its depth set by `render::params::set_weather`),
   `step_flyover`, `stream_world`, `Felled::step`, `step_spectators`; then, unless a stage
   replay is playing (`tick_playback` + `step_weather` instead), `step_car` (`Car::tick`,
   then `after_car`), `step_chase_camera` (unless spectating), `step_weather`,
   `step_road_recovery`, `tick_run`, `lobby_tick`.
-- `Profile` (`profile.rs`) owns money, owned cars and the settings; `trace::read(&Profile,
-  &TraceState)` builds the snapshot from it, so new save state goes in `Profile`, not
-  `TraceState`.
-- Tests: `crates/game/tests/game.rs` (event tagging and scripted steps, `Game::load` on the
-  real level, W drives forward on flat ground, the event diff, `.rec` decoding).
+- `Profile` (`profile.rs`) owns money, owned cars and the settings; new save state goes there.
+- Tests: `crates/game/tests/game.rs` (scripted steps, `Game::load` on the
+  real level, W drives forward on flat ground, `.rec` decoding).
 
 ### Save and cloud
 
@@ -228,8 +223,7 @@ pause the game. See [damage.md](damage.md).
 row), `music_director.rs`, `schedule.rs`, `library.rs` (song table), `buses.rs`,
 `engine_feed.rs` (`EngineAudio::frame`, `synth_config`: the app's
 `Sound::frame` sends a fresh `Synth` whenever the car, engine or parts change the sound
-settings, read from `Game::fitted`). Pure state: no threads, no device. `trace_tick` moves
-`Audio::take_beeps` into the trace as `beep` events. The app calls `Audio::update(now,
+settings, read from `Game::fitted`). Pure state: no threads, no device. The app calls `Audio::update(now,
 Context)` and `Game::update_engine_audio(camera)` per frame, then sends `take_commands()`
 and `take_engine_frame()` to the audio thread. The loading page counts as a menu, so the
 first song at launch is a menu song.

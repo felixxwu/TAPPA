@@ -23,9 +23,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/audio/mod.rs`
 
 - `BeepSpec`: A beep request with the configured defaults filled in.
-- `new`: `headless` games log beeps and keep the music state moving but queue no commands.
-- `play_beep`: Always logged for the replay trace (zeros mean "the default"), queued to the audio thread unless headless.
-- `take_beeps`: Beeps since the last call, for `trace::read`.
+- `new`: `headless` games keep the music state moving but queue no commands.
+- `play_beep`: Zeros mean "the default"; queued to the audio thread unless headless.
 - `set_music_volume`: Applies a slider value; returns the clamped value for the caller to save.
 - `update`: One frame of music: the director's decisions become commands, and the engine bus mutes while a loading screen is up.
 - `publish_engine`: Hands the engine state to the audio side: the frame replaces the slot's value, the cues each play once.
@@ -186,12 +185,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `tile_fills`: Triangle-list vertices tinting the drawn ground near the car by its detail level, in the border colours.
 - `tile_fills`: A far chunk is not drawn while the same ground has a mid mesh.
 - `hull`: Triangle-list vertices for the hull prism.
-
-## `crates/game/src/events.rs`
-
-- `GameEvent`: `{tick, kind, ...data}`: one change between two trace snapshots.
-- `to_value`: One event as a JSON line: tick and kind first, then the data keys.
-- `same`: Loose equality on JSON-like values: 100 equals 100.0, which serde's `Value` does not say.
 
 ## `crates/game/src/fitting.rs`
 
@@ -875,10 +868,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `ACTIONS`: The driver's input actions in `TickInput` order; a `.rec` recording's input rows use the same order.
 - `TickInput`: One tick of driver input: a strength per action, then a bitmask of the actions that went down this tick.
-- `tick`: Advances the game one physics tick. A paused game does nothing; `present` and the UI still run. The call order is fixed because replays depend on it: trace diff, script, recorded pose, snow, flyover, streaming, falling trees, spectators, then (unless replaying) the car, chase camera, weather, road recovery, run and lobby.
+- `tick`: Advances the game one physics tick. A paused game does nothing; `present` and the UI still run. The call order is fixed because replays depend on it: script, recorded pose, snow, flyover, streaming, falling trees, spectators, then (unless replaying) the car, chase camera, weather, road recovery, run and lobby.
 - `tick_replay`: One tick of the loaded recording, driven by its own input row; false when it has ended.
-- `trace_tick`: The state as the previous tick left it, diffed and tagged with this tick; tick 0 only sets the baseline.
-- `run_script`: `trace::act` for every scripted step due this tick, after the event diff.
+- `run_script`: `trace::act` for every scripted step due this tick.
 - `step_snow`: Snow under the car (`tick_snow`), only on a level.
 - `course_afresh`: Felled trees and everyone near the car stand in their place again, for a stage starting or starting over.
 - `crowds_afresh`: Everyone near the car stands in their place again, at once.
@@ -925,9 +917,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/trace.rs`
 
 - `WALL_CLOCK_KEYS`: Keys stamped from the real clock, so they differ every run.
-- `CarTrace`: The car half of a snapshot (present when a car is being driven).
-- `TraceState`: The half of `trace::read` that is not the profile.
-- `diff`: The events between snapshot `prev` and `now`, in a fixed order so two runs list them identically.
 - `audio_row`: The tick's audio row: the music director's state and every bus's volume (`None` for a bus not created yet).
 - `final_save`: The save at the end of a run, minus the keys stamped from the real clock.
 - `ActHost`: What a scripted step calls into; the game implements it with the same functions the matching menu buttons call.
@@ -961,7 +950,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `line_seeds`: The seeds of the start-line variants there are to draw from.
 - `shop_labels`: Every shop's sign text in world space, standing on the ground at the shop's origin.
 - `set_rally`: Picks the rally whose lines show and whose crowds line the road; "" or an unknown name leaves none.
-- `show_rally`: Rebuilds the active rally's line poses (for drawing) and spectator crowds from `trace_state.rally`.
+- `show_rally`: Rebuilds the active rally's line poses (for drawing) and spectator crowds from `Game::rally`.
 - `show_lines`: Stands start lines `(seed, x, z, yaw)` in the world, drawn but not solid, in place of any shown before; returns the crowds that line them.
 
 ## `crates/game/src/world_systems/loot.rs`
@@ -970,7 +959,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world_systems/mod.rs`
 
-- `WorldSystems`: What the systems remember between ticks; the visible results live in `Game::trace_state` and `Game::profile`.
+- `WorldSystems`: What the systems remember between ticks; the visible results live in `Game` and `Game::profile`.
 - `lights`: The condition the headlights suit; it trails `shown` through a fade.
 - `fade`: How far the look has faded from the first of `look` to the second, 0..1.
 - `knocked`: Spectators the car knocked down since the stunts last counted them.

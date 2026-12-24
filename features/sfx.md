@@ -22,13 +22,10 @@ in `crates/platform/src/audio.rs` mixes them, so the game and its tests need no 
 
 ## How a beep travels
 
-1. `play_beep` always logs its raw arguments to `Audio::beeps` (read once per tick by
-   `take_beeps` into the trace row, `crates/game/src/tick.rs`, so tests and the trace see
-   every cue even headless).
-2. Headless (`Audio::new(.., headless: true)`) it stops there and returns `false`.
-3. Otherwise `beep_spec` fills in defaults and adds the per-call dB offset to
+1. Headless (`Audio::new(.., headless: true)`) `play_beep` does nothing and returns `false`.
+2. Otherwise `beep_spec` fills in defaults and adds the per-call dB offset to
    `sfx_beep_volume_db`; with `sfx_enabled = false` it returns `None` and nothing plays.
-4. It queues `Command::Beep { hz, sec, amp, decay }`; the mixer plays it as a decaying
+3. It queues `Command::Beep { hz, sec, amp, decay }`; the mixer plays it as a decaying
    sine on the **SFX** bus (`BeepVoice`; when all `BEEPS` slots are busy the first is overwritten).
 
 In split screen every local player's beeps are heard. `attach_seat` (`crates/app/src/link.rs`) gives

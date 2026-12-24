@@ -252,10 +252,10 @@ fn the_shown_rally_comes_back_after_a_restart_and_a_wipe_clears_it() {
     p.frame(&mut a, 10.0);
     p.frame(&mut a, 12.0);
     persist(&store).start(&mut b, "");
-    assert_eq!(b.trace_state.rally, "Pen Rhiw Stages");
+    assert_eq!(b.rally, "Pen Rhiw Stages");
 
     let _ = p.new_game(&mut a);
-    assert_eq!(a.trace_state.rally, "");
+    assert_eq!(a.rally, "");
     let saved: Value = serde_json::from_str(&store.get("profile.json").unwrap()).unwrap();
     for k in ["level_rally", "run_stats", "garage", "car_tuning", "run_saved", "roam_saved"] {
         assert!(saved["settings"].get(k).is_none(), "{k}");
@@ -286,7 +286,7 @@ fn a_saved_rally_the_level_does_not_have_is_not_restored() {
     let store = Rc::new(MemStore::default());
     store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": {"level_rally": "Gone Stages"}}).to_string()).unwrap();
     persist(&store).start(&mut b, "");
-    assert_eq!(b.trace_state.rally, "");
+    assert_eq!(b.rally, "");
 }
 
 #[test]
