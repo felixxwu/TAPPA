@@ -528,6 +528,27 @@ fn a_run_starts_with_the_tuning_its_car_was_given_before() {
 }
 
 #[test]
+fn tuning_the_car_before_or_during_a_stage_moves_the_lines_braking_points() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    game.systems.run_seed = Some(7);
+    let mut spec = game.catalogue.cars[0].to_json();
+    spec["brake_torque"] = json!(500.0);
+    game.catalogue.cars[0] = config::Value::from_json(&spec);
+    let limits = |game: &Game| game.systems.run.as_ref().unwrap().brake_limit.clone();
+    assert!(game.run_start(&car, &opponent));
+    let untuned = limits(&game);
+    game::fitting::set_tuning(&mut game, "brake_bias", -1.0);
+    let tuned = limits(&game);
+    assert!(tuned.iter().zip(&untuned).all(|(t, u)| t <= u) && tuned != untuned, "less braking force, so brake earlier");
+    assert!(game.run_start(&car, &opponent));
+    assert_eq!(tuned, limits(&game), "the same as a stage built with that tuning");
+}
+
+#[test]
 fn people_knocked_down_near_the_start_stand_again_when_the_stage_is_restarted() {
     let Some(mut game) = load() else { return };
     let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();

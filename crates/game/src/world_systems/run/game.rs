@@ -559,9 +559,7 @@ impl Game {
         let grip: Vec<f32> = raced.iter().map(|&p| road_grip(self, p)).collect();
         let raced_h: Vec<f32> = h.first().copied().into_iter().chain(h.iter().copied()).collect();
         let pace = super::target::times(&raced, &raced_h, &grip, &car);
-        let mut own = sim_fielded(&self.config, &self.fitted);
-        own.grip *= weather_mult(&self.catalogue, &self.config, weather) * self.config.f64("run_draw_brake_grip");
-        run.brake_limit = super::target::limits(&run.shown_line, &h, &run.shown_line.iter().map(|&p| road_grip(self, p)).collect::<Vec<_>>(), &own);
+        run.brake_limit = self.braking_points(&run.shown_line, &h, weather);
         run.ghost_line = raced;
         run.ghost_grip = car.grip;
         self.set_tapes(&stage);
@@ -570,6 +568,23 @@ impl Game {
         run.begin_stage(stage, pace);
         run.set_coins(coins);
         true
+    }
+
+    fn braking_points(&self, line: &[[f32; 2]], height: &[f32], weather: &str) -> Vec<f64> {
+        let mut own = sim_fielded(&self.config, &self.fitted);
+        own.grip *= weather_mult(&self.catalogue, &self.config, weather) * self.config.f64("run_draw_brake_grip");
+        let grip: Vec<f32> = line.iter().map(|&p| road_grip(self, p)).collect();
+        super::target::limits(line, height, &grip, &own)
+    }
+
+    pub(crate) fn run_retuned(&mut self) {
+        let (Some(run), Some(s)) = (&self.systems.run, &self.streamer) else { return };
+        let Some(stage) = &run.stage else { return };
+        let height: Vec<f32> = stage.line.iter().map(|p| s.terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
+        let limit = self.braking_points(&run.shown_line, &height, run.params.weather_for(run.k));
+        if let Some(run) = &mut self.systems.run {
+            run.brake_limit = limit;
+        }
     }
 
     fn set_tapes(&mut self, stage: &stage::Stage) {

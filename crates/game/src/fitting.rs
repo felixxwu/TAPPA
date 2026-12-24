@@ -379,6 +379,7 @@ pub fn set_tuning(game: &mut Game, key: &str, v: f64) {
     apply(game);
     game.car.damage = damage;
     game.car.drivetrain.engine = engine;
+    game.run_retuned();
 }
 
 pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -> Option<Fielded> {
