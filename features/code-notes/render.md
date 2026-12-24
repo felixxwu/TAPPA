@@ -371,7 +371,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/render/src/probe.rs`
 
 - `scene`: 1,000 unit cubes on a grid, spread over three batches, and a camera that sees part of it.
-- `run`: One uniform per batch, 256 bytes apart (WebGPU's default offset alignment).
+- `SceneBuffers::batch_base`: One uniform per batch, 256 bytes apart (WebGPU's default offset alignment).
 - `read_back`: Natively `poll` blocks until the map is done; on web it is a no-op and the await does the waiting.
 
 ## `crates/render/src/props.rs`
