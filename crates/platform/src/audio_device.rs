@@ -43,7 +43,7 @@ impl AudioOut {
             return;
         }
         let just_lost = self.stream.take().is_some();
-        if just_lost || now_ms >= self.retry_at_ms {
+        if now_ms >= self.retry_at_ms {
             self.retry_at_ms = now_ms + RETRY_MS;
             self.lost.store(false, Ordering::Release);
             match start(self.mixer.clone(), self.lost.clone()) {
@@ -258,6 +258,23 @@ mod tests {
         let mut late = [[1.0; 2]; 480];
         out.mixer.lock().unwrap().render(&mut late);
         assert!(late.iter().all(|f| f[0] == 0.0), "old beeps wait for the next device");
+    }
+
+    #[test]
+    fn a_device_that_opens_but_fails_at_once_is_not_reopened_every_frame() {
+        let (_handle, mixer) = detached(48000.0);
+        let mut out = AudioOut::silent(mixer);
+        out.stream = Some(Box::new(()));
+        out.lost.store(true, Ordering::Release);
+        let mut opened = 0;
+        for frame in 0..150 {
+            out.replace_lost_stream(frame as f64 * 20.0, |_, lost| {
+                opened += 1;
+                lost.store(true, Ordering::Release);
+                Ok(Box::new(()))
+            });
+        }
+        assert_eq!(opened, 3);
     }
 
     #[test]
