@@ -98,7 +98,8 @@ pub struct ChaseCamera {
     pub params: ChaseParams,
     pub transform: Transform3D,
     pub fov: f32,
-    travel_dir: Vec3,
+    subject: Option<String>,
+    travel_dir: Option<Vec3>,
     seated_base: f64,
     look_yaw: f64,
     look_idle: f64,
@@ -141,7 +142,8 @@ impl ChaseCamera {
             params,
             transform: Transform3D::IDENTITY,
             fov,
-            travel_dir: FORWARD,
+            subject: None,
+            travel_dir: None,
             seated_base: f64::NAN,
             look_yaw: 0.0,
             look_idle: f64::INFINITY,
@@ -155,8 +157,11 @@ impl ChaseCamera {
         }
     }
 
-    pub fn set_travel_dir(&mut self, dir: Vec3) {
-        self.travel_dir = dir;
+    pub fn follow(&mut self, subject: Option<&str>) {
+        if self.subject.as_deref() != subject {
+            self.subject = subject.map(str::to_string);
+            self.retarget();
+        }
     }
 
     pub fn look_yaw(&self) -> f64 {
@@ -200,6 +205,7 @@ impl ChaseCamera {
         let ChaseCamera {
             params,
             fov,
+            travel_dir,
             seated_base,
             roll,
             pitch,
@@ -208,12 +214,13 @@ impl ChaseCamera {
             have_prev_vel,
             prev_vel: _,
             transform: _,
-            travel_dir: _,
+            subject: _,
             look_yaw: _,
             look_idle: _,
             look_pointer: _,
         } = self;
         *fov = params.base_fov as f32;
+        *travel_dir = None;
         *seated_base = f64::NAN;
         (*roll, *pitch) = (0.0, 0.0);
         (*shake_impulse, *shake_phase) = (0.0, 0.0);
@@ -265,7 +272,7 @@ impl ChaseCamera {
         let p = self.params.clone();
         let mut vel = t.velocity;
         vel.y = 0.0;
-        let mut target_dir = self.travel_dir;
+        let mut target_dir = self.travel_dir.unwrap_or(FORWARD);
         if vel.length() as f64 >= MIN_TRAVEL_SPEED {
             target_dir = vel.normalized();
         } else {
@@ -277,9 +284,10 @@ impl ChaseCamera {
         }
 
         let weight = 1.0 - (-p.smoothing * dt).exp();
-        self.travel_dir = slerp(self.travel_dir, target_dir, weight as f32).normalized();
+        let travel_dir = self.travel_dir.map_or(target_dir, |from| slerp(from, target_dir, weight as f32).normalized());
+        self.travel_dir = Some(travel_dir);
         self.update_look(look, vel.length() as f64 >= MIN_TRAVEL_SPEED, dt);
-        let orbit_dir = self.travel_dir.rotated(Vec3::UP, self.look_yaw as f32);
+        let orbit_dir = travel_dir.rotated(Vec3::UP, self.look_yaw as f32);
 
         let speed = vel.length() as f64;
         let speed_frac = (speed / p.fov_speed.max(0.001)).clamp(0.0, 1.0);

@@ -138,10 +138,6 @@ impl Game {
         streamer.settle(here, vel, 0);
         game.streamer = Some(streamer);
         game.stream_world();
-        let facing = game.car.vehicle.transform.basis.column(2);
-        if let Some(c) = game.chase.as_mut() {
-            c.set_travel_dir(Vec3::new(-facing.x, -facing.y, -facing.z));
-        }
         game.start_world_systems(seed);
         game.car.damage.thermal = true;
         game.shared = Some(shared);
@@ -197,10 +193,6 @@ impl Game {
         self.stream_world_at([x, z], [0.0, 0.0]);
         let pose = Transform3D::new(Basis::axis_angle(Vec3::new(0.0, 1.0, 0.0), yaw), Vec3::new(x as f32, (self.ground_height(x, z) + 1.0) as f32, z as f32));
         self.put_car(pose);
-        let facing = self.car.vehicle.transform.basis.column(2);
-        if let Some(c) = self.chase.as_mut() {
-            c.set_travel_dir(Vec3::new(-facing.x, -facing.y, -facing.z));
-        }
     }
 
     fn focus(&self) -> ([f64; 2], [f64; 2]) {

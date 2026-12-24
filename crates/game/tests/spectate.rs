@@ -175,6 +175,28 @@ fn mouse_and_touch_look_round_the_watched_car_whatever_camera_is_saved() {
 }
 
 #[test]
+fn the_camera_is_behind_the_next_watched_car_at_once() {
+    use game::camera::{CameraManager, ChaseCamera, ChaseParams};
+    let Some(mut g) = game() else { return };
+    g.chase = Some(ChaseCamera::new(ChaseParams::from_config(&g.config, 9.8)));
+    g.cameras = Some(CameraManager::new(&g.config, None));
+    g.systems.lobby = Some(lobby());
+    g.systems.remote.entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
+    g.systems.remote.entry("c".into()).or_default().push(Pose { rot: [0.0, 1.0, 0.0, 0.0], ..friend("c", 4.0, 50.0) }, 10.0);
+    g.systems.net_now = 10.0;
+    let behind_z = |g: &Game| g.view().unwrap().transform.origin.z;
+    g.systems.spectate = Some("b".into());
+    for _ in 0..60 {
+        g.spectate_tick();
+    }
+    assert!(behind_z(&g) > 1.0, "b faces -Z");
+    g.spectate_step(1);
+    g.spectate_tick();
+    let v = g.view().unwrap().transform.origin;
+    assert!(v.z < -1.0 && (v.x - 50.0).abs() < 0.1, "c faces +Z: {v:?}");
+}
+
+#[test]
 fn while_spectating_the_target_ghost_runs_on_the_watched_players_clock() {
     let Some(mut g) = game() else { return };
     paced_run(&mut g, Phase::Over(Reason::Wrecked), 1.0);

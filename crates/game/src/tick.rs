@@ -171,6 +171,7 @@ impl Game {
             nitrous_delivering: car.drivetrain.engine.nitrous_delivering,
             wheelspin_excess: Some(car.drivetrain.drive_wheelspin_excess()),
         };
+        chase.follow(None);
         chase.tick(&target, LookInput { stick: self.look_stick as f64, current: cameras.mode() == Mode::Chase }, TICK_DT);
     }
 

@@ -471,9 +471,6 @@ impl Game {
         let m = level::looking_at([dir[0] / len, 0.0, dir[1] / len], [0.0, 1.0, 0.0]);
         let y = self.ground_height(p[0], p[1]) + 1.0;
         self.put_car(Transform3D::new(basis_of(m), Vec3::new(p[0] as f32, y as f32, p[1] as f32)));
-        if let Some(c) = self.chase.as_mut() {
-            c.set_travel_dir(Vec3::new(dir[0] / len, 0.0, dir[1] / len));
-        }
     }
 
     pub fn place_car_on(&mut self, p: [f64; 2]) {

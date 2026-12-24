@@ -346,6 +346,27 @@ fn the_chase_camera_is_at_its_usual_height_at_once_when_the_car_is_put_lower_dow
 }
 
 #[test]
+fn the_chase_camera_is_behind_the_car_at_once_after_a_slide_ends_in_a_reset() {
+    let Some(mut game) = quiet_game() else { return };
+    let cfg = config::Config::defaults();
+    game.chase = Some(game::camera::ChaseCamera::new(game::camera::ChaseParams::from_config(&cfg, 9.8)));
+    game.cameras = Some(game::camera::CameraManager::new(&cfg, None));
+    for _ in 0..90 {
+        game.world.world.set_body_state(game.car.id, [0.0, 3.0, 0.0], [0.0, 0.0, 0.0, 1.0], [20.0, 0.0, 0.0], [0.0; 3]);
+        game.tick(&TickInput::default());
+    }
+    let behind = |g: &Game| {
+        let car = g.car.vehicle.transform;
+        let back = g.view().unwrap().transform.origin - car.origin;
+        gdcompat::Vec3::new(back.x, 0.0, back.z).normalized().dot(car.basis.column(2))
+    };
+    assert!(behind(&game) < 0.5, "the camera follows the slide, not the nose");
+    game.place_car_on([50.0, 0.0]);
+    game.tick(&TickInput::default());
+    assert!(behind(&game) > 0.99, "{}", behind(&game));
+}
+
+#[test]
 fn a_menu_opening_frees_a_held_look_finger_so_the_next_one_can_look() {
     let Some(mut game) = quiet_game() else { return };
     let cfg = config::Config::defaults();

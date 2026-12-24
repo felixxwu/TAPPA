@@ -49,11 +49,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `ChaseParams`: The `config::Config` fields the chase camera reads, plus the world's gravity.
 - `Target`: What the camera reads off the car each tick. `wheelspin_excess` is `None` for targets with no drivetrain (replay and ghost bodies).
 - `LookInput`: Look input for one tick: the right stick axis (-1..1) and whether this is the camera in use (the bonnet camera has no swivel).
-- `set_travel_dir`: Which way the car is travelling, before it has moved (the camera starts behind it).
+- `follow`: Whose car the camera is on: a watched player's id, or `None` for the player's own. A change of car calls `retarget`.
 - `look_by`: Swivel the view by `yaw` radians and count it as look input.
 - `mouse_motion`: Mouse motion; the caller decides `may_look` (always on desktop, a drag or captured pointer on web).
 - `paused`: The game paused: a finger lifted meanwhile sends no release.
-- `retarget`: The camera now follows a different car, or the same one put somewhere else at a standstill: drop the velocity history so the first tick reads no acceleration spike, and the eased height, FOV, lean and shake so the camera sits at the new spot at once. Where the player was looking is kept.
+- `retarget`: The camera now follows a different car, or the same one put somewhere else at a standstill: drop the velocity history so the first tick reads no acceleration spike, and the eased travel direction, height, FOV, lean and shake so the camera sits at the new spot at once. Where the player was looking is kept.
 - `tick`: One physics tick (`_timed_physics_process`).
 - `update_shake`: Rotation-only shake: one intensity from impacts (a decaying envelope) and continuous sources, as three layered sines.
 
