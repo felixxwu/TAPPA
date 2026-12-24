@@ -534,3 +534,20 @@ fn multiplayer_auth_keeps_a_signed_in_account() {
     assert_eq!(d.cloud.multiplayer_auth().map(|(_, _, uid)| uid), Some("uid-a@b.co".into()));
     assert!(!server.borrow().log.iter().any(|(_, url, _)| url.contains("accounts:signUp")));
 }
+
+#[test]
+fn a_lobby_keeps_a_fresh_token_for_the_account_it_started_with() {
+    let (server, mut d) = setup();
+    d.cloud.multiplayer_auth();
+    d.run(1.0);
+    let (_, token, uid) = d.cloud.multiplayer_auth().expect("signed in as a guest");
+    assert_eq!(d.cloud.multiplayer_token(&uid), Some(token));
+    d.sign_in("a@b.co");
+    d.now += 3600.0;
+    d.run(0.1);
+    assert_eq!(d.cloud.multiplayer_token(&uid), None, "an expired token is not handed out");
+    d.run(1.0);
+    assert_eq!(d.cloud.multiplayer_token(&uid), Some("id2".into()));
+    assert_eq!(d.cloud.multiplayer_token("someone-else"), None);
+    assert_eq!(server.borrow().log.iter().filter(|(_, url, _)| url.contains("accounts:signUp")).count(), 1);
+}

@@ -80,8 +80,17 @@ pub struct Cloud {
 impl Cloud {
     pub fn multiplayer_auth(&mut self) -> Option<(codec::Config, String, String)> {
         let auth = if self.core.auth.is_signed_in() { self.core.auth.clone() } else { self.guest.clone() };
+        self.fresh_token(&auth).map(|token| (auth.config().clone(), token, auth.uid()))
+    }
+
+    pub fn multiplayer_token(&mut self, uid: &str) -> Option<String> {
+        let auth = [&self.core.auth, &self.guest].into_iter().find(|a| a.is_signed_in() && a.uid() == uid)?.clone();
+        self.fresh_token(&auth)
+    }
+
+    fn fresh_token(&mut self, auth: &Rc<Auth>) -> Option<String> {
         if auth.is_signed_in() && auth.token_fresh() {
-            return Some((auth.config().clone(), auth.id_token(), auth.uid()));
+            return Some(auth.id_token());
         }
         if let Some(op) = &self.mp_sign_in {
             if op.take().is_none() {
@@ -96,6 +105,7 @@ impl Cloud {
         if !auth.is_signed_in() {
             auth.restore();
         }
+        let auth = auth.clone();
         self.mp_sign_in = Some(self.tasks.spawn(async move {
             if auth.is_signed_in() { auth.ensure_fresh_token().await } else { auth.sign_in_anonymously().await }
         }));

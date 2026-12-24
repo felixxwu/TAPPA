@@ -22,9 +22,22 @@ pub struct Shared {
     pub host: Option<String>,
 }
 
+#[derive(Clone)]
+pub struct Token(Arc<Mutex<String>>);
+
+impl Token {
+    pub fn new(id_token: &str) -> Token {
+        Token(Arc::new(Mutex::new(id_token.into())))
+    }
+
+    pub fn set(&self, id_token: String) {
+        *self.0.lock().unwrap() = id_token;
+    }
+}
+
 pub struct FirestoreSignallerBuilder {
     pub cfg: Config,
-    pub id_token: String,
+    pub token: Token,
     pub uid: String,
     pub me: PeerId,
     pub hosting: bool,
@@ -48,7 +61,7 @@ impl SignallerBuilder for FirestoreSignallerBuilder {
     async fn new_signaller(&self, _attempts: Option<u16>, code: String) -> Result<Box<dyn Signaller>, SignalingError> {
         let docs = room::documents_url(&self.cfg);
         let me = self.me.to_string();
-        let mut s = FirestoreSignaller::new(self.cfg.clone(), &self.id_token, &self.uid, self.me, self.hosting, self.open.clone());
+        let mut s = FirestoreSignaller::new(self.cfg.clone(), self.token.clone(), &self.uid, self.me, self.hosting, self.open.clone());
         s.queue.push_back(PeerEvent::IdAssigned(self.me));
         if self.hosting {
             let mut code = code;
@@ -57,7 +70,7 @@ impl SignallerBuilder for FirestoreSignallerBuilder {
                     code = room::new_code(random(&self.uid, attempt as u64));
                 }
                 let url = format!("{docs}/rooms?documentId={code}");
-                let (status, _) = http("POST", &url, &self.id_token, Some(room::room_doc(&me, &self.uid, platform::unix_s()))).await?;
+                let (status, _) = http("POST", &url, &self.token, Some(room::room_doc(&me, &self.uid, platform::unix_s()))).await?;
                 match status {
                     200..=299 => {
                         s.code = code.clone();
@@ -70,7 +83,7 @@ impl SignallerBuilder for FirestoreSignallerBuilder {
             }
             return Err(user_error("Couldn't create a lobby"));
         }
-        let (status, doc) = http("GET", &format!("{docs}/rooms/{code}"), &self.id_token, None).await?;
+        let (status, doc) = http("GET", &format!("{docs}/rooms/{code}"), &self.token, None).await?;
         match status {
             404 => return Err(user_error("No lobby with that code")),
             200..=299 => {}
@@ -90,7 +103,7 @@ impl SignallerBuilder for FirestoreSignallerBuilder {
 
 pub struct FirestoreSignaller {
     cfg: Config,
-    id_token: String,
+    token: Token,
     uid: String,
     me: PeerId,
     hosting: bool,
@@ -104,10 +117,10 @@ pub struct FirestoreSignaller {
 }
 
 impl FirestoreSignaller {
-    fn new(cfg: Config, id_token: &str, uid: &str, me: PeerId, hosting: bool, open: Arc<AtomicBool>) -> FirestoreSignaller {
+    fn new(cfg: Config, token: Token, uid: &str, me: PeerId, hosting: bool, open: Arc<AtomicBool>) -> FirestoreSignaller {
         FirestoreSignaller {
             cfg,
-            id_token: id_token.into(),
+            token,
             uid: uid.into(),
             me,
             hosting,
@@ -148,7 +161,7 @@ impl Signaller for FirestoreSignaller {
         self.seq += 1;
         self.last_signal_ms = platform::now_ms();
         let s = Signal { doc_path: String::new(), from: self.me.to_string(), to: receiver.to_string(), author: self.uid.clone(), kind: kind.into(), payload, seq: self.seq };
-        let _ = http("POST", &format!("{}/signals", self.room_url()), &self.id_token, Some(room::signal_doc(&s, platform::unix_s()))).await;
+        let _ = http("POST", &format!("{}/signals", self.room_url()), &self.token, Some(room::signal_doc(&s, platform::unix_s()))).await;
         Ok(())
     }
 
@@ -168,13 +181,13 @@ impl Signaller for FirestoreSignaller {
             if !poll {
                 continue;
             }
-            let Ok((200..=299, reply)) = http("POST", &format!("{}:runQuery", self.room_url()), &self.id_token, Some(room::signals_query(&self.me.to_string()))).await else { continue };
+            let Ok((200..=299, reply)) = http("POST", &format!("{}:runQuery", self.room_url()), &self.token, Some(room::signals_query(&self.me.to_string()))).await else { continue };
             let names = self.take_batch(room::query_docs(&reply));
             if !names.is_empty() {
                 self.last_signal_ms = platform::now_ms();
             }
             for name in names {
-                fire("DELETE", &format!("{}/{name}", docs_root(&self.cfg)), &self.id_token, None);
+                fire("DELETE", &format!("{}/{name}", docs_root(&self.cfg)), &self.token, None);
             }
         }
     }
@@ -219,20 +232,20 @@ pub fn random(salt: &str, n: u64) -> u64 {
     h.finish()
 }
 
-fn headers(id_token: &str) -> Vec<(&'static str, String)> {
-    vec![("Content-Type", "application/json".into()), ("Authorization", format!("Bearer {id_token}"))]
+fn headers(token: &Token) -> Vec<(&'static str, String)> {
+    vec![("Content-Type", "application/json".into()), ("Authorization", format!("Bearer {}", token.0.lock().unwrap()))]
 }
 
-pub(crate) fn fire(method: &str, url: &str, id_token: &str, body: Option<Value>) -> platform::http::Pending {
-    let h = headers(id_token);
+pub(crate) fn fire(method: &str, url: &str, token: &Token, body: Option<Value>) -> platform::http::Pending {
+    let h = headers(token);
     let h: Vec<(&str, &str)> = h.iter().map(|(k, v)| (*k, v.as_str())).collect();
     platform::http::request(method, url, &h, body.map(|b| b.to_string().into_bytes()))
 }
 
 const REPLY_POLL_MS: u64 = 50;
 
-pub(crate) async fn http(method: &str, url: &str, id_token: &str, body: Option<Value>) -> Result<(u16, Value), SignalingError> {
-    let pending = fire(method, url, id_token, body);
+pub(crate) async fn http(method: &str, url: &str, token: &Token, body: Option<Value>) -> Result<(u16, Value), SignalingError> {
+    let pending = fire(method, url, token, body);
     loop {
         if let Some(r) = pending.try_take() {
             let r = r.map_err(|_| user_error("Network error"))?;
@@ -247,7 +260,7 @@ mod tests {
     use super::*;
 
     fn signaller() -> FirestoreSignaller {
-        FirestoreSignaller::new(Config::new(false, "linux", false), "token", "uid-a", new_peer("uid-a"), true, Arc::new(AtomicBool::new(true)))
+        FirestoreSignaller::new(Config::new(false, "linux", false), Token::new("token"), "uid-a", new_peer("uid-a"), true, Arc::new(AtomicBool::new(true)))
     }
 
     fn signal(name: &str, seq: i64, data: &PeerSignal, from: PeerId) -> Signal {

@@ -4,7 +4,7 @@ pub mod room;
 pub mod signaller;
 
 use matchbox_socket::{PeerState, WebRtcSocket};
-use signaller::{FirestoreSignallerBuilder, Shared};
+use signaller::{FirestoreSignallerBuilder, Shared, Token};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -14,7 +14,7 @@ const CONNECT_TIMEOUT_MS: f64 = 30_000.0;
 
 pub struct FireAuth {
     pub cfg: game::cloud::codec::Config,
-    pub id_token: String,
+    pub token: Token,
     pub uid: String,
 }
 
@@ -70,7 +70,7 @@ impl Net {
         let mut net = Net::idle(auth, hosting);
         let builder = FirestoreSignallerBuilder {
             cfg: net.auth.cfg.clone(),
-            id_token: net.auth.id_token.clone(),
+            token: net.auth.token.clone(),
             uid: net.auth.uid.clone(),
             me: signaller::new_peer(&net.auth.uid),
             hosting,
@@ -94,6 +94,14 @@ impl Net {
         net
     }
 
+    pub fn uid(&self) -> &str {
+        &self.auth.uid
+    }
+
+    pub fn set_token(&self, id_token: String) {
+        self.auth.token.set(id_token);
+    }
+
     pub fn poll(&mut self) -> Vec<NetEvent> {
         let mut out = Vec::new();
         if let Some(why) = self.end_reason.lock().unwrap().take() {
@@ -115,7 +123,7 @@ impl Net {
             self.ready = true;
             if !self.open.load(Ordering::Relaxed) {
                 let (url, body) = open_patch(&format!("{}/rooms/{}", room::documents_url(&self.auth.cfg), code), false);
-                signaller::fire("PATCH", &url, &self.auth.id_token, Some(body));
+                signaller::fire("PATCH", &url, &self.auth.token, Some(body));
             }
         }
         for (peer, state) in socket.try_update_peers().unwrap_or_default() {
@@ -151,7 +159,7 @@ impl Net {
             return;
         }
         let (url, body) = open_patch(&self.room_url(), open);
-        signaller::fire("PATCH", &url, &self.auth.id_token, Some(body));
+        signaller::fire("PATCH", &url, &self.auth.token, Some(body));
     }
 
     pub fn leave(mut self) {
@@ -159,7 +167,7 @@ impl Net {
             socket.close();
         }
         if self.hosting && self.ready {
-            signaller::fire("DELETE", &self.room_url(), &self.auth.id_token, None);
+            signaller::fire("DELETE", &self.room_url(), &self.auth.token, None);
         }
     }
 
@@ -176,6 +184,63 @@ fn open_patch(room_url: &str, open: bool) -> (String, serde_json::Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::time::Duration;
+
+    type Requests = Arc<Mutex<Vec<(String, String)>>>;
+
+    fn fake_firestore() -> (String, Requests) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        let requests = Requests::default();
+        let log = requests.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut reader = BufReader::new(stream.unwrap());
+                let (mut method, mut token, mut length) = (String::new(), String::new(), 0);
+                let mut line = String::new();
+                while reader.read_line(&mut line).unwrap_or(0) > 2 {
+                    if method.is_empty() {
+                        method = line.split(' ').next().unwrap().into();
+                    } else if let Some((name, value)) = line.split_once(':') {
+                        match name.to_ascii_lowercase().as_str() {
+                            "authorization" => token = value.trim().trim_start_matches("Bearer ").into(),
+                            "content-length" => length = value.trim().parse().unwrap(),
+                            _ => {}
+                        }
+                    }
+                    line.clear();
+                }
+                let _ = reader.read_exact(&mut vec![0; length]);
+                log.lock().unwrap().push((method, token));
+                let _ = reader.get_mut().write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]");
+            }
+        });
+        (address, requests)
+    }
+
+    fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+        let start = platform::now_ms();
+        while !done() {
+            assert!(platform::now_ms() - start < 20_000.0, "never happened: {what}");
+            futures::executor::block_on(futures_timer::Delay::new(Duration::from_millis(10)));
+        }
+    }
+
+    #[test]
+    fn a_host_polls_and_deletes_its_room_with_the_refreshed_token() {
+        let (address, requests) = fake_firestore();
+        let mut cfg = game::cloud::codec::Config::new(false, "linux", false);
+        cfg.firestore_emulator = Some(address);
+        let mut net = Net::host(FireAuth { cfg, token: Token::new("old"), uid: "uid-a".into() });
+        wait_for("the room is ready", || net.poll().iter().any(|e| matches!(e, NetEvent::Ready { .. })));
+        let sent = |method: &str, token: &str| requests.lock().unwrap().contains(&(method.into(), token.into()));
+        assert!(sent("POST", "old"));
+        net.set_token("new".into());
+        wait_for("a poll with the new token", || sent("POST", "new"));
+        net.leave();
+        wait_for("the room is deleted with the new token", || sent("DELETE", "new"));
+    }
 
     #[test]
     fn open_patch_writes_only_the_open_field() {

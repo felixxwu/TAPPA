@@ -7,6 +7,7 @@ use game::world_systems::NetCmd;
 use crate::play::later;
 use crate::seats::Seat;
 use game::Game;
+use net::signaller::Token;
 use net::{FireAuth, Net, NetEvent};
 use render::car::CarSource;
 use std::collections::BTreeMap;
@@ -46,8 +47,8 @@ impl Mp {
         match game.systems.net_cmd.take() {
             Some(NetCmd::Leave) => self.leave(game),
             Some(cmd) if self.net.is_none() => match persist.cloud.multiplayer_auth() {
-                Some((cfg, id_token, uid)) => {
-                    let auth = FireAuth { cfg, id_token, uid };
+                Some((cfg, token, uid)) => {
+                    let auth = FireAuth { cfg, token: Token::new(&token), uid };
                     self.net = Some(match &cmd {
                         NetCmd::Join(code) => Net::join(code, auth),
                         _ => Net::host(auth),
@@ -56,6 +57,11 @@ impl Mp {
                 None => game.systems.net_cmd = Some(cmd),
             },
             _ => {}
+        }
+        if let Some(net) = &self.net {
+            if let Some(token) = persist.cloud.multiplayer_token(net.uid()) {
+                net.set_token(token);
+            }
         }
         let events = self.net.as_mut().map(|n| n.poll()).unwrap_or_default();
         for ev in events {
