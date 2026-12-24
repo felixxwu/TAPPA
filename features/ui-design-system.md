@@ -118,6 +118,7 @@ only the darkening. The cost on a phone has not been measured.
 - **Slider** (`slider_row`): the words at its ends and its value have set widths, so every slider on a page lines up. A slider with a
   middle fills outwards from it in whole blocks (`DrawList::slider`).
 - **Strip** (`Kind::Strip`, `STRIP_H`): the run's stages as numbered blocks, on the screens between stages.
+  The current stage's moving sweep shows behind its number; only filled blocks put a black plate there.
 - **Content** in tagged panels (`tagged_panel`) or rows (`Rows`, `scroll_list`).
 - **Bottom bar** (`BOTTOM_BAR_H`): `< Back` and anything else that leaves on the left, the way on at the far right.
   A greyed button is skipped by navigation.

@@ -245,6 +245,17 @@ fn a_pattern_is_one_quad_however_large_and_its_fade_survives_clipping() {
 }
 
 #[test]
+fn only_a_filled_stage_has_a_plate_behind_its_number() {
+    let black_boxes = |fill: f32| {
+        let mut d = DrawList::default();
+        d.strip(&font(), Rect::new(0.0, 0.0, 200.0, 34.0), |_| fill, 1, Some(0));
+        d.quads.iter().filter(|q| q.color == theme::BLACK).count()
+    };
+    assert_eq!(black_boxes(0.0), 1, "just the block itself, so the sweep shows behind the number");
+    assert_eq!(black_boxes(1.0), 2, "a green number needs a plate to stand out from the green fill");
+}
+
+#[test]
 fn text_is_centred_by_its_visible_letters() {
     let real = assets::testing::repo_file("build/neutral/fonts/Jersey10.ttf.tapn").map(|b| ui::FontMetrics::from_font(&assets::font::Font::load(&b).unwrap()).unwrap());
     for f in [Some(font()), real].into_iter().flatten() {

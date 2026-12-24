@@ -89,9 +89,8 @@ impl DrawList {
             self.solid(b, theme::BLACK);
             self.outline(b, theme::LINE_W, theme::LINE);
             if fill < 1.0 {
-                for k in 1..10 {
-                    let h = if k == 5 { 10.0 } else { 6.0 };
-                    self.solid(Rect::new((b.x + b.w * k as f32 / 10.0).round(), b.bottom() - h, 2.0, h), theme::LINE);
+                for k in (1..10).filter(|k| *k != 5) {
+                    self.solid(Rect::new((b.x + b.w * k as f32 / 10.0).round(), b.bottom() - 6.0, 2.0, 6.0), theme::LINE);
                 }
             }
             if fill > 0.0 {
@@ -103,8 +102,10 @@ impl DrawList {
                 let head = b.x + (self.time * 0.5).rem_euclid(1.0) * b.w;
                 self.clipped(b, |d| d.checker(Rect::new(head - SWEEP_W, b.y, SWEEP_W, b.h), theme::GREEN, [0.0, 0.5]));
             }
-            let plate = Rect::new((b.x + b.w * 0.5 - 14.0).round(), b.y + theme::LINE_W, 28.0, b.h - 2.0 * theme::LINE_W);
-            self.solid(if fill > 0.0 { Rect::new(plate.x, plate.y + 4.0, plate.w, plate.h - 8.0) } else { plate }, theme::BLACK);
+            if fill > 0.0 {
+                let inset = theme::LINE_W + 4.0;
+                self.solid(Rect::new((b.x + b.w * 0.5 - 14.0).round(), b.y + inset, 28.0, b.h - 2.0 * inset), theme::BLACK);
+            }
             if now {
                 self.solid(Rect::new(b.x, b.bottom() - theme::HIGHLIGHT_LINE, b.w, theme::HIGHLIGHT_LINE), theme::GREEN);
                 let o = theme::LINE_W;
