@@ -888,6 +888,37 @@ mod diff_tests {
         assert_eq!(slip[0], slip[1]);
         assert_eq!(slip[2], slip[3]);
     }
+
+    fn close(w: &[f64], expected: &[f64]) {
+        assert!(w.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-9), "{w:?} is not {expected:?}");
+    }
+
+    #[test]
+    fn a_limited_slip_diff_passes_its_lock_share_of_the_torque_and_preload() {
+        for torque in [100.0, -100.0] {
+            let mut w = vec![1000.0, 0.0];
+            couple_axle(&mut w, &[0, 1], 2.0, 0.5, torque, 20.0, H);
+            let moved = 60.0 / 2.0 * H;
+            close(&w, &[1000.0 - moved, moved]);
+
+            let mut w = vec![1000.0, 1000.0, 0.0, 0.0];
+            couple_centre(&mut w, &[0, 1], &[2, 3], [1.0, 3.0], 0.5, torque, 20.0, H);
+            let (front, rear) = (60.0 / 2.0 * H, 60.0 / 6.0 * H);
+            close(&w, &[1000.0 - front, 1000.0 - front, rear, rear]);
+        }
+    }
+
+    #[test]
+    fn a_diff_strong_enough_to_close_the_gap_stops_at_one_shared_speed() {
+        let mut w = vec![30.0, 10.0];
+        couple_axle(&mut w, &[0, 1], 2.0, 0.5, 1e6, 0.0, H);
+        close(&w, &[20.0, 20.0]);
+        for lock in [0.5, 1.0] {
+            let mut w = vec![30.0, 30.0, 10.0, 10.0];
+            couple_centre(&mut w, &[0, 1], &[2, 3], [1.0, 3.0], lock, 1e6, 0.0, H);
+            close(&w, &[15.0; 4]);
+        }
+    }
 }
 
 #[cfg(test)]

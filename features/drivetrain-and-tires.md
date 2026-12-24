@@ -7,6 +7,7 @@
 [code-notes/engine_sim.md](code-notes/engine_sim.md).
 
 **Tests:** `crates/engine_sim/src/tire.rs` (curve, boost, surface rules),
+`crates/engine_sim/tests/drivetrain.rs` (forces, wheel speeds, diffs, brakes and ABS against hand calculation),
 `crates/physics/tests/car_behaviour.rs` (driving, handbrake, steering, the camber and parked-car
 tests named below), `crates/game/tests/fitting.rs` (gearing).
 
