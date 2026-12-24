@@ -563,10 +563,11 @@ impl Renderer {
         self.batches.list.len() as u32
     }
 
-    fn with_counts(&self, camera: &Camera) -> Camera {
+    fn with_info(&self, camera: &Camera, target_height: u32) -> Camera {
         let mut cam = *camera;
         cam.info[0] = self.buffers.capacity;
         cam.info[1] = self.batch_count();
+        cam.info[2] = target_height;
         cam
     }
 
@@ -664,8 +665,8 @@ impl Renderer {
         self.mirror_cfg = cfg;
     }
 
-    fn upload_scene(&mut self, camera: &Camera, enc: &mut wgpu::CommandEncoder) {
-        let cam = self.with_counts(camera);
+    fn upload_scene(&mut self, camera: &Camera, target_height: u32, enc: &mut wgpu::CommandEncoder) {
+        let cam = self.with_info(camera, target_height);
         self.queue.write_buffer(&self.buffers.camera, 0, cast_slice(&[cam]));
         let mut args = self.args_for(&cam);
         if self.gl {
@@ -799,7 +800,7 @@ impl Renderer {
             let rect = self.mirror_cfg.rect([self.color.width(), self.color.height()]);
             self.mirror_pass.prepare(&self.device, rect);
             let mut menc = self.device.create_command_encoder(&Default::default());
-            self.upload_scene(&mcam, &mut menc);
+            self.upload_scene(&mcam, rect[3], &mut menc);
             if let Some((color_view, depth_view)) = self.mirror_pass.views() {
                 self.mirror_drawn = true;
                 {
@@ -823,7 +824,7 @@ impl Renderer {
                 self.queue.submit([menc.finish()]);
             }
         }
-        self.upload_scene(camera, enc);
+        self.upload_scene(camera, self.color.height(), enc);
         {
             let mut pass = self.begin_main_pass(enc);
             self.draw_scene(&mut pass, &camera.view_proj, true);
@@ -835,7 +836,7 @@ impl Renderer {
             self.mirror_pass.composite(&self.queue, enc, &self.color_view, [self.color.width(), self.color.height()]);
         }
         if self.stats_on {
-            self.stats_camera = Some(self.with_counts(camera));
+            self.stats_camera = Some(self.with_info(camera, self.color.height()));
             if !self.gl {
                 let size = (self.args_template.len() as u64 * 4).max(4);
                 let rb = self.stats.get_or_insert_with(|| Readback::new(staging(&self.device, size)));

@@ -67,8 +67,8 @@ Felling a tree spoils any near-miss stunt under way ([loot.md](loot.md)).
 ## Sheet swapping by distance
 
 The tree array texture has six levels, 512 px tall down to 16. `tree.wgsl` picks one per tree:
-`pixels = height × proj_y × 720 / (2 × distance)`, `level = round(log2(512 / pixels))`, so FOV
-changes are accounted for. For a 22 m spruce at 65° FOV the swaps are near 34, 69, 138, 276 and
+`pixels = height × proj_y × target height / (2 × distance)`, `level = round(log2(512 / pixels))`, so FOV
+changes and the small rear-view mirror are accounted for. For a 22 m spruce at 65° FOV in the 720 px frame the swaps are near 34, 69, 138, 276 and
 550 m. Only the 512 px sheets ship: `padded_sheets` shrinks them at load, and `keep_coverage` keeps
 each level as solid as the full one so forest doesn't thin or thicken at a swap. The Welsh
 species' 512 px renders are in `tools/levels/trees/512/` (`tools/export_tree_lods.sh`).

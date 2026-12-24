@@ -68,8 +68,6 @@ fn bayer4(p: vec4<f32>) -> f32 {
 
 @group(2) @binding(7) var sheets: texture_2d_array<f32>;
 
-const FRAME_HEIGHT: f32 = 720.0;
-
 struct Out {
     @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -111,7 +109,7 @@ fn vs(vin: VertexIn, iin: InstanceIn) -> Out {
     out.fog = fog_amount(world);
     out.lamps = lamps(world);
     let y_scale = length(vec3<f32>(camera.view_proj[0].y, camera.view_proj[1].y, camera.view_proj[2].y));
-    let pixels = tree_height * y_scale * FRAME_HEIGHT * 0.5 / max(d, 1.0);
+    let pixels = tree_height * y_scale * f32(camera.info.z) * 0.5 / max(d, 1.0);
 //#if storage
     out.level = clamp(round(log2(f32(textureDimensions(sheets).y) / pixels)), 0.0, f32(textureNumLevels(sheets) - 1u));
 //#else

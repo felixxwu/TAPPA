@@ -299,6 +299,30 @@ fn the_rear_mirror_draws_a_second_view_and_insets_it_top_centre() {
 }
 
 #[test]
+fn the_mirror_drops_detail_too_small_for_its_own_height() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let draw = |place: bool, gl: bool| {
+        let blank_when_coarse = MeshSource { vertices: tri(2.0), lods: vec![vec![0, 1, 2]], coarse: vec![(0.2, vec![0, 0, 0])], ..Default::default() };
+        let assets = Assets { meshes: vec![blank_when_coarse], ..Default::default() };
+        let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets, Config { width: 64, height: 64, max_instances: 64, gl, ..Default::default() }).unwrap();
+        r.set_places(vec![(0, [0.0; 3], 0.0)]);
+        let cam = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
+        r.set_mirror(Some(cam), render::mirror::Config { width_frac: 0.5, aspect: 2.0, top_frac: 0.0, eye_height_m: 0.0, eye_back_m: 0.0, pitch_down_deg: 0.0, fov_deg: 32.0 });
+        let one = Instance { rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], mesh_id: r.batches.mesh_id(0), draw_distance: 100.0, lod_range: 0.0, custom: 0.0 };
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.frame(&cam, &[InstanceChange::Set(0, one)][..place as usize], &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        pollster::block_on(r.read_color())
+    };
+    for gl in [false, true] {
+        let (with, without) = (draw(true, gl), draw(false, gl));
+        let changed = |x: usize, y: usize| with[(y * 64 + x) * 4..][..4] != without[(y * 64 + x) * 4..][..4];
+        assert!((16..64).any(|y| (0..64).any(|x| changed(x, y))), "the main view lost its full detail, gl {gl}");
+        assert!(!(0..16).any(|y| (16..48).any(|x| changed(x, y))), "the mirror kept full detail, gl {gl}");
+    }
+}
+
+#[test]
 fn the_mirror_row_counts_only_what_the_mirror_draws() {
     let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), Config { width: 64, height: 64, gl: true, ..Default::default() }).unwrap();

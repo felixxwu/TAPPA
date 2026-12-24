@@ -99,8 +99,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/render/shaders/tree.wgsl`
 
 - `(top level)`: Numbers laid out by params.rs: P[0] frame and snow, P[1] cover fade, P[3].w clock, P[6] world light, P[7] and P[8] fog.
-- `FRAME_HEIGHT`: `render_height` in config/game.toml.
-- `vs`: The tree's height in pixels of the 720-tall frame, and so the sheet nearest one texel per pixel.
+- `vs`: The tree's height in pixels of the target being drawn, and so the sheet nearest one texel per pixel.
 - `vs`: WebGL2 cannot ask a texture for its mip count; `SHEET_LEVELS` in batches.rs is it.
 
 ## `crates/render/shaders/ui.wgsl`
@@ -199,8 +198,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `Instance`: One drawn thing: a 3x4 row-major transform (12 floats) plus per-instance data. `mesh_id`: low 24 bits are the batch of the finest level of detail, high 8 bits the number of coarser batches that follow it; with `lod_range > 0` the instance steps to the next batch every `lod_range` metres. `draw_distance <= 0` means unused.
 - `Camera`: `planes` point inward (keep when `dot(n, c) + w >= -radius`).
-- `info`: x: instance capacity, y: batch count. Each batch's run in the visible list starts at `bases[b]` (`Batches::visible_bases`).
-- `px_per_m`: Pixels a one-metre object covers at one metre, in a 720 px tall frame.
+- `info`: x: instance capacity, y: batch count, z: height in pixels of the target being drawn (the frame or the mirror inset). `Renderer` fills all three. Each batch's run in the visible list starts at `bases[b]` (`Batches::visible_bases`).
+- `px_per_m`: Pixels a one-metre object covers at one metre, in a target `info.z` pixels tall.
 - `batch_of`: The batch `r` draws into, or `None` when it is unused or culled: the single source of the test in `shaders/cull.wgsl`.
 - `cull_cpu`: Visible instance count per batch (a batch is a `mesh_id`); instances whose batch is past `info.y` are dropped, as `gl::Culled::run` does.
 

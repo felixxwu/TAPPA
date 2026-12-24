@@ -29,8 +29,8 @@ Rules: `Instance::mesh_id` low 24 bits = finest-LOD batch, high 8 bits = number 
 batches after it, stepped every `lod_range` metres (`lod_range <= 0`: no LOD);
 `draw_distance <= 0` = unused record (`Clear` writes zeros). Every args record has
 `firstInstance = 0`; the vertex shader reads `visible[batch_base + instance_index]` with
-`batch_base` a dynamic-offset uniform (256 B stride). Camera `info.x/y` are overwritten by
-the renderer (capacity, batch count).
+`batch_base` a dynamic-offset uniform (256 B stride). Camera `info.x/y/z` are overwritten by
+the renderer (capacity, batch count, height of the target being drawn).
 
 Level shaders: `terrain.wgsl` (4-layer splat, road frame, snow, ground AO), `cover.wgsl`
 (ground-cover tufts, sway, near/far via `custom`), `tree.wgsl` (star-card trees, tint and sheet
@@ -51,7 +51,8 @@ them would paint over them.
 - **Rear-view mirror** (`mirror.rs`): `Renderer::frame` renders the reference scene a second time into its
   own colour/depth target from the rear camera, then composites the mirror texture top-centre over
   `color_view` after post; the main pass is unchanged. The mirror pass omits the cockpit and debug draws,
-  shares all instance/terrain/car/effect buffers, and is counted as the P overlay "mirror" row (its
+  shares all instance/terrain/car/effect buffers, picks levels of detail for its own
+  height (`Camera::px_per_m`), and is counted as the P overlay "mirror" row (its
   draws are the duplicate scene draws plus the composite). See [camera.md](camera.md) › Rear-view mirror.
 - **No shader decodes or encodes sRGB**: the whole pipeline works in gamma space (textures,
   constants, vertex colour and fog used as they are; targets `Rgba8Unorm`, surface

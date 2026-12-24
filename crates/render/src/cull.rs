@@ -30,7 +30,7 @@ pub struct Camera {
 impl Camera {
     pub fn px_per_m(&self) -> f32 {
         let m = &self.view_proj;
-        360.0 * (m[0][1] * m[0][1] + m[1][1] * m[1][1] + m[2][1] * m[2][1]).sqrt()
+        0.5 * self.info[2] as f32 * (m[0][1] * m[0][1] + m[1][1] * m[1][1] + m[2][1] * m[2][1]).sqrt()
     }
 }
 
