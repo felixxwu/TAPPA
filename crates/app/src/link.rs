@@ -250,7 +250,7 @@ mod tests {
         music.lose(undownloaded, "download failed");
         music.lose(other_song, "download failed");
         music.decoding.push((undecodable, Workers::spawn(|| decode_ogg(b"not an ogg file", 22050.0))));
-        music.decoding.push((good, Workers::spawn(|| Ok(Track { frames: vec![[0.5; 2]; 8] }))));
+        music.decoding.push((good, Workers::spawn(|| Ok(Track { frames: vec![[16384; 2]; 8] }))));
         let mut sent = BTreeMap::new();
         let started = std::time::Instant::now();
         while !(music.decoding.is_empty() && music.lost.is_empty()) {

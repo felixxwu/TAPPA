@@ -21,7 +21,7 @@ pub enum Cue {
 }
 
 pub struct Track {
-    pub frames: Vec<[f32; 2]>,
+    pub frames: Vec<[i16; 2]>,
 }
 
 pub enum Command {
@@ -210,6 +210,7 @@ const VOICES: usize = 3;
 const FADE_FRAMES: usize = 256;
 const TRACKS: usize = 64;
 const BLOCK: usize = 512;
+const I16_TO_UNIT: f32 = 1.0 / 32768.0;
 
 #[derive(Clone, Copy, Default)]
 struct BeepVoice {
@@ -432,9 +433,9 @@ impl Mixer {
                 take = take.min(f);
             }
             for (i, (o, s)) in out[skip..].iter_mut().zip(&t.frames[v.pos.min(t.frames.len())..]).take(take).enumerate() {
-                let g = v.fade_left.map_or(music, |f| music * (f - i) as f32 / FADE_FRAMES as f32);
-                o[0] += s[0] * g;
-                o[1] += s[1] * g;
+                let g = v.fade_left.map_or(music, |f| music * (f - i) as f32 / FADE_FRAMES as f32) * I16_TO_UNIT;
+                o[0] += s[0] as f32 * g;
+                o[1] += s[1] as f32 * g;
             }
             v.pos += take;
             v.fade_left = v.fade_left.map(|f| f - take);
@@ -466,6 +467,10 @@ mod tests {
         let (tx, rx) = ring();
         let slot = Arc::new(Slot::new());
         (tx, slot.clone(), Mixer::new(22050.0, rx, slot))
+    }
+
+    fn pcm(level: f32) -> [i16; 2] {
+        [(level * 32768.0) as i16; 2]
     }
 
     fn peak(out: &[[f32; 2]]) -> f32 {
@@ -558,7 +563,7 @@ mod tests {
     #[test]
     fn music_plays_from_its_offset_and_stops_at_the_end() {
         let (mut tx, _slot, mut m) = mixer();
-        let frames: Vec<[f32; 2]> = (0..1000).map(|i| [i as f32 / 1000.0; 2]).collect();
+        let frames = (0..1000).map(|i| pcm(i as f32 / 1000.0)).collect();
         tx.push(Command::Track { id: 3, track: Arc::new(Track { frames }) }).ok();
         tx.push(Command::PlayTrack { id: 3, from_sec: 500.0 / 22050.0, lead_in_sec: 0.0, body_sec: 0.0 }).ok();
         let mut out = vec![[0.0; 2]; 1000];
@@ -572,8 +577,8 @@ mod tests {
     fn music_mixer() -> (Sender<Command>, Mixer) {
         let (mut tx, _slot, m) = mixer();
         for (id, at, v) in [(0, 3 * R, 0.25), (1, R, 0.5)] {
-            let mut frames = vec![[0.0; 2]; 4 * R];
-            frames[at] = [v; 2];
+            let mut frames = vec![[0; 2]; 4 * R];
+            frames[at] = pcm(v);
             tx.push(Command::Track { id, track: Arc::new(Track { frames }) }).ok();
         }
         (tx, m)
@@ -606,7 +611,7 @@ mod tests {
     fn steady_music_mixer() -> (Sender<Command>, Mixer) {
         let (mut tx, _slot, m) = mixer();
         for (id, v) in [(0, 0.25), (1, 0.5)] {
-            tx.push(Command::Track { id, track: Arc::new(Track { frames: vec![[v; 2]; 4 * R] }) }).ok();
+            tx.push(Command::Track { id, track: Arc::new(Track { frames: vec![pcm(v); 4 * R] }) }).ok();
         }
         (tx, m)
     }
@@ -663,7 +668,7 @@ mod tests {
     #[test]
     fn stopping_music_fades_to_silence() {
         let (mut tx, _slot, mut m) = mixer();
-        tx.push(Command::Track { id: 0, track: Arc::new(Track { frames: vec![[0.25; 2]; R] }) }).ok();
+        tx.push(Command::Track { id: 0, track: Arc::new(Track { frames: vec![pcm(0.25); R] }) }).ok();
         tx.push(play(0, 0.0)).ok();
         m.render(&mut vec![[0.0; 2]; 512]);
         tx.push(Command::StopMusic).ok();

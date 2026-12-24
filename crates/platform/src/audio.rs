@@ -129,19 +129,19 @@ pub fn decode_ogg(bytes: &[u8], rate: f64) -> Result<Track, String> {
     use lewton::inside_ogg::OggStreamReader;
     let mut r = OggStreamReader::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
     let (src_rate, channels) = (r.ident_hdr.audio_sample_rate as f64, r.ident_hdr.audio_channels as usize);
-    let mut frames: Vec<[f32; 2]> = Vec::new();
+    let mut frames: Vec<[i16; 2]> = Vec::new();
     while let Some(packet) = r.read_dec_packet_itl().map_err(|e| e.to_string())? {
         for f in packet.chunks_exact(channels) {
-            let l = f[0] as f32 / 32768.0;
-            frames.push([l, if channels > 1 { f[1] as f32 / 32768.0 } else { l }]);
+            frames.push([f[0], if channels > 1 { f[1] } else { f[0] }]);
         }
     }
-    Ok(Track { frames: resample(&frames, src_rate, rate) })
+    Ok(Track { frames: resample(frames, src_rate, rate) })
 }
 
-fn resample(frames: &[[f32; 2]], from: f64, to: f64) -> Vec<[f32; 2]> {
+fn resample(mut frames: Vec<[i16; 2]>, from: f64, to: f64) -> Vec<[i16; 2]> {
     if frames.is_empty() || from == to {
-        return frames.to_vec();
+        frames.shrink_to_fit();
+        return frames;
     }
     let n = (frames.len() as f64 * to / from) as usize;
     (0..n)
@@ -149,7 +149,7 @@ fn resample(frames: &[[f32; 2]], from: f64, to: f64) -> Vec<[f32; 2]> {
             let p = i as f64 * from / to;
             let (a, t) = (p as usize, (p - p.floor()) as f32);
             let (x, y) = (frames[a.min(frames.len() - 1)], frames[(a + 1).min(frames.len() - 1)]);
-            [x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t]
+            std::array::from_fn(|c| (x[c] as f32 + (y[c] as f32 - x[c] as f32) * t).round() as i16)
         })
         .collect()
 }
@@ -174,10 +174,26 @@ mod tests {
 
     #[test]
     fn resampling_changes_the_length_by_the_rate_ratio() {
-        let frames = vec![[0.5, -0.5]; 1000];
-        assert_eq!(resample(&frames, 44100.0, 22050.0).len(), 500);
-        assert_eq!(resample(&frames, 22050.0, 22050.0).len(), 1000);
-        assert!(resample(&frames, 44100.0, 48000.0).iter().all(|f| (f[0] - 0.5).abs() < 1e-6));
+        let frames = vec![[16384, -16384]; 1000];
+        assert_eq!(resample(frames.clone(), 44100.0, 22050.0).len(), 500);
+        assert_eq!(resample(frames.clone(), 22050.0, 22050.0), frames);
+        assert!(resample(frames, 44100.0, 48000.0).iter().all(|f| *f == [16384, -16384]));
+    }
+
+    #[test]
+    fn resampling_goes_between_full_scale_samples_without_wrapping() {
+        let up = resample(vec![[i16::MIN, i16::MAX], [i16::MAX, i16::MIN]], 22050.0, 44100.0);
+        assert_eq!(up, [[i16::MIN, i16::MAX], [-1, -1], [i16::MAX, i16::MIN], [i16::MAX, i16::MIN]]);
+    }
+
+    #[test]
+    fn a_decoded_segment_takes_four_bytes_a_frame_and_no_spare_room() {
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../music/skillz1.ogg")).unwrap();
+        for rate in [44100.0, 48000.0] {
+            let t = decode_ogg(&bytes, rate).unwrap();
+            assert_eq!(size_of_val(&t.frames[0]), 4);
+            assert_eq!(t.frames.capacity(), t.frames.len(), "{rate}");
+        }
     }
 
     #[test]
@@ -185,7 +201,7 @@ mod tests {
         let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../music/skillz1.ogg")).unwrap();
         let t = decode_ogg(&bytes, 22050.0).unwrap();
         assert!(t.frames.len() > 22050);
-        assert!(t.frames.iter().any(|f| f[0] != 0.0));
+        assert!(t.frames.iter().any(|f| f[0] != 0));
     }
 
     #[test]
