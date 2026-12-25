@@ -12,7 +12,7 @@ use physics::world::GameWorld;
 use physics::Shape;
 use synth::mix::Command;
 
-const IDS: [&str; 8] = ["wrong_way", "penalty", "checkpoint", "finish", "won", "lost", "low_hp", "overheat"];
+const IDS: [&str; 8] = ["wrong_way", "penalty", "reset", "finish", "won", "lost", "low_hp", "overheat"];
 
 fn steps(once: &mut Once, on: bool, ticks: usize) -> usize {
     (0..ticks).filter(|_| once.step(on, 0.1, 0.45)).count()
@@ -219,10 +219,10 @@ fn a_cut_penalty_sounds_once_as_it_is_charged() {
 }
 
 #[test]
-fn a_reset_to_the_checkpoint_sounds_unless_the_car_is_wrecked_or_under_a_menu() {
+fn a_reset_in_a_stage_sounds_unless_the_car_is_wrecked_or_under_a_menu() {
     let Some(mut g) = racing() else { return };
     g.reset_to_road();
-    assert_eq!(heard(&mut g), ["checkpoint"]);
+    assert_eq!(heard(&mut g), ["reset"]);
     g.menu_up = true;
     g.reset_to_road();
     assert!(heard(&mut g).is_empty());

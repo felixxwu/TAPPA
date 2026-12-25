@@ -1118,7 +1118,7 @@ gravel at speed, where stones are busiest; watch the replay; then with a second 
 | Fitting a part | `Game::run_pick` succeeding; the garage's fit action |
 | Money or PI counting | the counting display, if it has one: a tick per step, limited |
 | Lobby join, leave, ready | the lobby's player list and ready flags changing between frames |
-| Checkpoint reset | `Game::run_reset_to_checkpoint` |
+| Reset | `Game::reset_to_road` |
 | Wrong way | `Game::wrong_way()` becoming `Some` |
 | Penalty | `Run.penalty_s` rising |
 | Finish, won, lost | `run_phase_changed`, `run_finish_stats` |
@@ -1155,7 +1155,7 @@ warnings first, then weather; warnings sound once until they clear; counting tic
 ### Tasks
 
 1. **Groundwork** (built). Rows in `sounds.json`, the `config/game.toml` keys and `audio/alerts.rs`.
-2. **Race messages** (built). Wrong way, penalty, checkpoint reset, finish, won, lost. Depends on 1.
+2. **Race messages** (built). Wrong way, penalty, reset, finish, won, lost. Depends on 1.
 3. **Warnings** (built). Low health, overheating. Depends on 1.
 4. **Weather.** Rain, storm, sandstorm in layer 9, host only, faded by `weather_fade`. Depends on 1.
 5. **Menus.** Fitting a part, counting ticks, lobby join, leave, ready. Depends on 1.

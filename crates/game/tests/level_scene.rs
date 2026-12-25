@@ -151,7 +151,11 @@ fn a_jump_in_the_level_pays_money_and_a_reset_mid_air_does_not() {
     assert!(game.profile.money > money, "landing pays");
     assert_eq!(game.profile.money - money, game.systems.stunts.earned);
     hop(&mut game);
+    game.audio = game::audio::Audio::new(&game.config, 0, false, false);
+    game.audio.take_commands();
     game.reset_to_road();
+    let shots = game.audio.take_commands().into_iter().filter(|c| matches!(c, synth::mix::Command::Shot(_)));
+    assert_eq!(shots.count(), 1, "a reset in free roam is heard");
     let money = game.profile.money;
     for _ in 0..200 {
         game.tick(&idle);

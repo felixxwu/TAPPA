@@ -141,7 +141,7 @@
     {"length_s":0.03,"attack_s":0.004,"decay":90,"release_s":0.012,"noise_hz":700,"noise_q":1,"noise_amp":0.5},
     {"length_s":0.2,"attack_s":0.008,"decay":11,"release_s":0.06,"slide_s":0.12,"tone_hz":330,"tone_end_hz":233,"tone_amp":0.9,"triangle":1}
   ]},
-  {"id":"checkpoint","gain":0.45,"priority":2,"parts":[
+  {"id":"reset","gain":0.45,"priority":2,"parts":[
     {"length_s":0.22,"attack_s":0.08,"decay":4,"release_s":0.08,"slide_s":0.22,"noise_hz":450,"noise_end_hz":1400,"noise_q":1.2,"noise_amp":0.6},
     {"delay_s":0.18,"length_s":0.025,"attack_s":0.004,"decay":110,"release_s":0.01,"noise_hz":900,"noise_q":1.2,"noise_amp":0.5},
     {"delay_s":0.18,"length_s":0.18,"attack_s":0.006,"decay":16,"release_s":0.05,"tone_hz":587.33,"tone_amp":0.6}

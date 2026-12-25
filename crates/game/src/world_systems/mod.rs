@@ -552,7 +552,7 @@ impl Game {
             return;
         }
         if self.run_reset_to_checkpoint() {
-            self.hear_driving("checkpoint");
+            self.hear_driving("reset");
             return;
         }
         let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return };
@@ -561,6 +561,7 @@ impl Game {
         let charge = self.car.drivetrain.engine.nitrous_charge;
         self.put_car(Transform3D::new(basis_of(pose.basis), v3(pose.origin)));
         self.car.drivetrain.engine.nitrous_charge = charge;
+        self.hear_driving("reset");
     }
 
     pub fn off_road_hud(&self) -> Option<String> {

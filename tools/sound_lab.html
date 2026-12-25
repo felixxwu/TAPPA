@@ -173,7 +173,7 @@ function start() {
 const isLayer = r => "amp" in r;
 const levelKey = r => isLayer(r) ? "amp" : "gain";
 // The game plays only the menu, countdown and message rows quieter, by the gain below.
-const gainFor = r => /^(menu_|(countdown|go|wrong_way|penalty|checkpoint|finish|won|lost|low_hp|overheat)$)/.test(r.id) ? +$("gain_db").value : 0;
+const gainFor = r => /^(menu_|(countdown|go|wrong_way|penalty|reset|finish|won|lost|low_hp|overheat)$)/.test(r.id) ? +$("gain_db").value : 0;
 const isEdited = i => !same(rows[i], authored[i]);
 const fileChanged = i => !same(JSON.parse(drafts[authored[i].id].base), authored[i]);
 const db = x => x > 0 ? 20 * Math.log10(x) : -Infinity;

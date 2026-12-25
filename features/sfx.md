@@ -170,7 +170,7 @@ and `won` plays once, from the host.
 |---|---|
 | `wrong_way` | `Game::wrong_way` starts |
 | `penalty` | a cut penalty is charged, on rejoining the route |
-| `checkpoint` | a reset puts the car back at a checkpoint, the automatic one too |
+| `reset` | a reset puts the car back on the road, in a stage or free roam, the automatic one too |
 | `finish` | the player's own stage is cleared by reaching the finish |
 | `lost` | the player is too slow or out of time, or the lobby's wait ends a stage nobody cleared while they still drive |
 | `won` | the last stage's Victory page opens |
