@@ -1,6 +1,6 @@
 //! Free roam: the main menu's sandbox, where the player drives anywhere with no stage.
 
-use super::{group_entry, Entry, Row, RunPage, Screen, GROUP_KEY};
+use super::{group_entry, points, Entry, Row, RunPage, Screen, GROUP_KEY};
 use crate::fitting;
 use crate::pages::pause::PauseModel;
 use crate::tick::TICK_DT;
@@ -220,15 +220,21 @@ impl Game {
         fitting::apply(self);
     }
 
+    pub fn roam_gain(&self, id: &str) -> Option<i64> {
+        let (owned, lowest, level) = (&self.profile.owned, *self.roam_levels(id).start(), self.roam_level(id));
+        let at = |level: i64| self.perf_of(&if level == 0 { fitting::without_part(owned, id) } else { fitting::with_part(owned, id, level) });
+        Some(if level > lowest { at(level)? - at(lowest)? } else { at(lowest + 1)? - self.perf_of(owned)? })
+    }
+
     fn roam_part_row(&self, id: &str) -> Entry {
-        let (label, blurb) = fitting::shop_label(&self.catalogue, id);
+        let label = fitting::shop_label(&self.catalogue, id).0;
         let (value, role) = match self.roam_level(id) {
             0 => ("Off".to_string(), Role::Dim),
             _ if !fitting::is_system(&self.catalogue, id) => ("On".to_string(), Role::Gold),
             l if l >= *self.roam_levels(id).end() => ("Max".to_string(), Role::Accent),
             l => (format!("Level {}", l - 1), Role::Accent),
         };
-        Entry::new(&format!("part:{id}"), &label).desc(&blurb).value(&value, role).kind(Row::Step)
+        Entry::new(&format!("part:{id}"), &label).perf(&points(self.roam_gain(id))).value(&value, role).kind(Row::Step)
     }
 
     fn roam_engine_rows(&self) -> Vec<Entry> {

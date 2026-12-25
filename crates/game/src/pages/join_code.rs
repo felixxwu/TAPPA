@@ -58,7 +58,6 @@ pub fn page(code: &str, cursor: usize) -> RunPage {
     RunPage {
         id: "JoinCode".into(),
         title: "Join a lobby".into(),
-        header: vec!["Type the room code your friend sees".into()],
         cells: cells(code, cursor),
         keypad: keypad(),
         list: true,

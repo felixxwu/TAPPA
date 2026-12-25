@@ -401,6 +401,49 @@ fn the_buy_confirmation_shows_how_the_part_changes_the_performance_index() {
     assert!(pi.before.starts_with("PI ") && pi.after.starts_with("PI "));
 }
 
+#[test]
+fn the_parts_page_shows_the_points_each_part_adds_and_the_total_over_stock() {
+    let Some(mut g) = game() else { return };
+    let ids = g.catalogue_ids();
+    let car = ids[0].clone();
+    g.profile.cars = ids.iter().map(|id| json!(id)).collect();
+    g.profile.money = i64::MAX / 4;
+    g.run_menu_boot();
+    g.run_key("garage");
+    g.run_key(&format!("car:{car}"));
+    assert_eq!(g.run_page().unwrap().slots_total, "+0 PI", "a stock car");
+    assert!(g.buy_part(&car, "turbo") && g.buy_part(&car, game::fitting::SWAP));
+    let donor = g.swap_donors(&car)[0].clone();
+    assert!(g.fit_engine(&car, &donor));
+    let swap = game::fitting::swap_part(&donor);
+    let score = |parts: &[&str]| g.perf_of(&game::fitting::record(&car, &parts.iter().map(|p| (p.to_string(), g.part_level(p))).collect::<Vec<_>>())).unwrap();
+    let both = score(&["turbo", &swap]);
+    let points = |n: i64| format!("{n:+} PI");
+    let (stock, turbo, engine) = (score(&[]), points(both - score(&[&swap])), points(both - score(&["turbo"])));
+    let with_supercharger = points(score(&["turbo", &swap, "supercharger"]) - both);
+    g.run_key("group:Engine");
+    let page = g.run_page().unwrap();
+    assert_eq!(page.slots_total, points(both - stock));
+    assert_eq!(page.slots.iter().map(|s| s.perf.as_str()).collect::<Vec<_>>(), [turbo.as_str(), &engine, ""]);
+    let row = |id: &str| page.entries.iter().find(|e| e.key == format!("part:{id}")).unwrap();
+    assert_eq!((&row("turbo").perf, &row(game::fitting::SWAP).perf), (&turbo, &engine));
+    assert_eq!(row("supercharger").perf, with_supercharger, "a part not fitted counts on top of what is");
+    assert!(page.entries.iter().all(|e| e.desc.is_empty()));
+}
+
+#[test]
+fn an_engine_swap_not_fitted_shows_the_most_an_owned_engine_adds() {
+    let Some(mut g) = game() else { return };
+    let ids = g.catalogue_ids();
+    let car = ids[0].clone();
+    g.profile.cars = vec![json!(car)];
+    assert_eq!(g.part_gain(&car, game::fitting::SWAP), None, "no other engine to fit");
+    g.profile.cars = ids.iter().map(|id| json!(id)).collect();
+    let score = |parts: &[(String, i64)]| g.perf_of(&game::fitting::record(&car, parts)).unwrap();
+    let best = g.swap_donors(&car).iter().map(|d| score(&[(game::fitting::swap_part(d), 1)])).max().unwrap();
+    assert_eq!(g.part_gain(&car, game::fitting::SWAP), Some(best - score(&[])));
+}
+
 fn pay_curve(g: &mut Game, reference: f64, doubling: f64) {
     g.config.set("run_money_pi_reference", config::Value::Float(reference)).unwrap();
     g.config.set("run_money_pi_doubling", config::Value::Float(doubling)).unwrap();
@@ -1021,6 +1064,28 @@ fn free_roam_upgrades_step_systems_through_levels_and_parts_on_and_off() {
 }
 
 #[test]
+fn free_roam_upgrades_show_the_points_the_next_level_adds_then_what_the_fitted_ones_add() {
+    use game::world_systems::run::game::roam::UPGRADES;
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    game::fitting::switch_to(&mut g, &car);
+    g.run_menu_boot();
+    g.run_key("roam");
+    g.run_key(UPGRADES);
+    g.run_key("group:Engine");
+    let score = |g: &Game, parts: &[(&str, i64)]| g.perf_of(&game::fitting::record(&car, &parts.iter().map(|(p, l)| (p.to_string(), *l)).collect::<Vec<_>>())).unwrap();
+    let shown = |g: &Game, id: &str| g.run_page().unwrap().entries.into_iter().find(|e| e.key == format!("part:{id}")).unwrap().perf;
+    let stock = score(&g, &[]);
+    for (id, first) in [("turbo", 1), ("engine", 2)] {
+        assert_eq!(shown(&g, id), format!("{:+} PI", score(&g, &[(id, first)]) - stock), "{id} not fitted");
+    }
+    g.run_key("part:engine:+");
+    g.run_key("part:engine:+");
+    assert_eq!(shown(&g, "engine"), format!("{:+} PI", score(&g, &[("engine", 3)]) - stock), "both levels count");
+    assert!(g.run_page().unwrap().entries.iter().all(|e| e.desc.is_empty()));
+}
+
+#[test]
 fn free_roam_upgrades_swap_in_another_cars_engine_and_take_it_back_out() {
     use game::world_systems::run::game::roam::{CHANGE_CAR, UPGRADES};
     let Some(mut g) = game() else { return };
@@ -1242,6 +1307,8 @@ fn the_ready_screen_lists_the_garage_slots_and_only_what_this_run_added() {
     assert_eq!(m.slots.len(), g.part_slots());
     assert_eq!(m.slots.iter().flatten().count(), 1, "one part fitted, the rest empty");
     assert!(m.upgrades.is_empty(), "a garage part is not an upgrade of this run");
+    let gain = format!("{:+} PI", g.fitted_gain(&car).unwrap());
+    assert_eq!((&m.slots[0].as_ref().unwrap().gain, &m.total), (&gain, &gain), "the only part fitted is the whole gain");
     g.systems.run.as_mut().unwrap().taken.push((drafted.clone(), 1));
     g.profile.owned = game::fitting::with_part(&g.profile.owned, &drafted, 2);
     let m = sheet(&g);

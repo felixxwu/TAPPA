@@ -27,7 +27,7 @@ pub fn multiplayer_page(lobby: Option<(&str, usize)>, seats: &Seats) -> RunPage 
             page.entries.push(Entry::new("leave", "Leave lobby"));
         }
         None => {
-            page.entries = vec![Entry::new("create", "Create a lobby").desc("Get a room code to give your friends"), Entry::new("join", "Join a lobby").desc("Type in a friend's room code")];
+            page.entries = vec![Entry::new("create", "Create a lobby").desc("Get a room code to give your friends"), Entry::new("join", "Join a lobby")];
         }
     }
     if seats.joining {

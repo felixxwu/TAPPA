@@ -1,6 +1,6 @@
 //! The last screen before a stage: garage parts and this run's upgrades on either side of the car standing on the road.
 
-use super::common::PANEL_GAP;
+use super::common::{PANEL_GAP, TOTAL_LABEL};
 use super::panels::{columns, ease, fade, panel, under_strip, THREE_COLUMNS_MIN_W};
 use ui::theme;
 use ui::{DrawList, FontMetrics, Quad, Rect};
@@ -11,6 +11,7 @@ pub const TUNE: &str = "tune";
 pub struct Part {
     pub icon: String,
     pub name: String,
+    pub gain: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -27,7 +28,14 @@ pub struct Ready {
     pub stage: usize,
     pub stages: usize,
     pub slots: Vec<Option<Part>>,
+    pub total: String,
     pub upgrades: Vec<Upgrade>,
+}
+
+impl Ready {
+    fn part_rows(&self) -> usize {
+        self.slots.len() + usize::from(!self.total.is_empty())
+    }
 }
 
 const SLOT: f32 = 52.0;
@@ -50,7 +58,7 @@ pub fn layout(m: &Ready, area: Rect) -> Layout {
         let [parts, _, upgrades] = columns(body, [1.0; 3]);
         return Layout { strip, parts, upgrades };
     }
-    let (a, b) = (m.slots.len().max(1) as f32 + 1.5, m.upgrades.len().max(1) as f32 + 1.5);
+    let (a, b) = (m.part_rows().max(1) as f32 + 1.5, m.upgrades.len().max(1) as f32 + 1.5);
     let h = body.h - PANEL_GAP;
     let share = |rows: f32| (h * rows / (a + b)).round().min(STACKED_FRAME_H + (rows - 1.5) * STACKED_ROW_H);
     let low = share(b);
@@ -143,8 +151,17 @@ fn text_x(r: Rect, roomy: bool) -> f32 {
     if roomy { r.x + SLOT + PANEL_GAP } else { r.x }
 }
 
+fn paint_gain(gain: &str, r: Rect, font: &FontMetrics, out: &mut DrawList) -> f32 {
+    if gain.is_empty() {
+        return 0.0;
+    }
+    let w = font.width(gain, theme::BODY);
+    out.text(font, gain, (r.right() - w).round(), font.centred_y(r, theme::BODY), theme::BODY, theme::role_color(theme::Role::Accent));
+    w + PANEL_GAP
+}
+
 fn paint_parts(m: &Ready, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
-    let size = rows(area, m.slots.len());
+    let size = rows(area, m.part_rows());
     for (i, slot) in m.slots.iter().enumerate() {
         let (r, k) = row(area, i, size.h, t);
         let (icon, name, color) = slot.as_ref().map_or(("", "Empty slot", theme::MUTED), |p| (p.icon.as_str(), p.name.as_str(), theme::INK));
@@ -153,12 +170,21 @@ fn paint_parts(m: &Ready, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
                 out.slot(font, slot_rect(r), icon, theme::INK);
             }
             let x = text_x(r, size.roomy);
-            let lines = if size.roomy { font.wrap(&theme::caps(name), theme::BODY, r.right() - x) } else { vec![theme::caps(name)] };
+            let gain = slot.as_ref().map_or("", |p| p.gain.as_str());
+            let room = r.right() - x - paint_gain(gain, r, font, out);
+            let lines = if size.roomy { font.wrap(&theme::caps(name), theme::BODY, room) } else { vec![theme::caps(name)] };
             let h = font.height(theme::BODY);
             for (j, l) in lines.iter().take(2).enumerate() {
                 let y = r.y + (r.h - h * lines.len().min(2) as f32) * 0.5 + j as f32 * h;
                 out.text(font, l, x, font.centred_y(Rect::new(x, y, 1.0, h), theme::BODY), theme::BODY, color);
             }
+        });
+    }
+    if !m.total.is_empty() {
+        let (r, k) = row(area, m.slots.len(), size.h, t);
+        out.faded(k, |out| {
+            out.text(font, &theme::caps(TOTAL_LABEL), r.x, font.centred_y(r, theme::BODY), theme::BODY, theme::INK);
+            paint_gain(&m.total, r, font, out);
         });
     }
 }

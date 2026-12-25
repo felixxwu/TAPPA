@@ -82,6 +82,21 @@ impl Game {
         best.zip(self.stock_pi(car)).map_or(0, |(new, stock)| new - stock)
     }
 
+    pub fn part_gain(&self, car: &str, part: &str) -> Option<i64> {
+        let now = self.run_record(car);
+        let fitted = self.fitted_parts(car).into_iter().find(|f| f == part || part == fitting::SWAP && fitting::part_type(f) == fitting::SWAP);
+        if let Some(f) = fitted {
+            return Some(self.perf_of(&now)? - self.perf_of(&fitting::without_part(&now, &f))?);
+        }
+        let with = |id: &str| self.perf_of(&fitting::with_part(&now, id, self.part_level(id)));
+        let after = if part == fitting::SWAP { self.swap_donors(car).iter().filter_map(|d| with(&fitting::swap_part(d))).max() } else { with(part) };
+        Some(after? - self.perf_of(&now)?)
+    }
+
+    pub fn fitted_gain(&self, car: &str) -> Option<i64> {
+        Some(self.perf_of_car(car)? - self.stock_pi(car)?)
+    }
+
     pub fn has_free_slot(&self, car: &str, part: &str) -> bool {
         let fitted = self.fitted_parts(car);
         let swaps = fitted.iter().any(|f| fitting::part_type(f) == fitting::part_type(part));

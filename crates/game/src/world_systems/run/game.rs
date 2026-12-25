@@ -293,6 +293,10 @@ pub fn ghost_tune(g: &Game) -> super::ghost::Tune {
     super::ghost::Tune { spring_hz: f("run_ghost_spring_hz"), damping: f("run_ghost_damping"), roll_per_g: f("run_ghost_roll_deg_per_g").to_radians(), pitch_per_g: f("run_ghost_pitch_deg_per_g").to_radians() }
 }
 
+fn points(gain: Option<i64>) -> String {
+    gain.map_or(String::new(), |n| format!("{n:+} PI"))
+}
+
 impl Game {
     pub(crate) fn level_max(&self) -> i64 {
         self.config.f64("run_level_max") as i64
@@ -947,9 +951,10 @@ impl Game {
         let car = &self.systems.parts_car;
         let (bought, fitted) = (self.bought_parts(car), self.fitted_parts(car));
         page.list = true;
+        page.slots_total = points(self.fitted_gain(car));
         page.slots = (0..self.part_slots())
             .map(|i| match fitted.get(i) {
-                Some(p) => Entry::new("", &fitting::shop_label(&self.catalogue, p).0).icon(&fitting::part_icon(&self.catalogue, p)),
+                Some(p) => Entry::new("", &fitting::shop_label(&self.catalogue, p).0).icon(&fitting::part_icon(&self.catalogue, p)).perf(&points(self.part_gain(car, p))),
                 None => Entry::new("", "Empty slot"),
             })
             .collect();
@@ -970,10 +975,9 @@ impl Game {
             .map_or(&[][..], |g| &g.parts)
             .iter()
             .map(|p| {
-                let (label, blurb) = fitting::shop_label(&self.catalogue, p);
-                let drawback = fitting::drawback(&self.catalogue, p);
-                let desc = if fitting::is_system(&self.catalogue, p) || drawback.is_empty() { blurb } else { format!("Drawback: {drawback}") };
-                let e = Entry::new(&format!("part:{p}"), &label).icon(&fitting::part_icon(&self.catalogue, p)).desc(&desc);
+                let gain = points(self.part_gain(car, p));
+                let gain = if *p == fitting::SWAP && !on_car(p) && !gain.is_empty() { format!("Up to {gain}") } else { gain };
+                let e = Entry::new(&format!("part:{p}"), &fitting::shop_label(&self.catalogue, p).0).icon(&fitting::part_icon(&self.catalogue, p)).perf(&gain);
                 if on_car(p) {
                     e.value("Fitted", Role::Green)
                 } else if *p == fitting::SWAP && self.swap_donors(car).is_empty() {

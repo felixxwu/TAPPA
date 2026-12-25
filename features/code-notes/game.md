@@ -1244,6 +1244,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pay_mult`: What a rally against a car of this PI pays against the base, never below it.
 - `stock_pi`: A car's PI without parts, kept per car because each one drives a simulated lap; not kept while the stand-in route is in use.
 - `part_price`: Rounded to the three digits `money` shows, so the shown price is the charge. Measured on the stock car, so it never depends on what is fitted or owned.
+- `roam_gain`: PI points a free-roam upgrade adds: what its fitted levels add now, or what its first step would add when it is off.
+- `part_gain`: PI points `part` adds to `car` with its other fitted parts on. An engine swap that isn't fitted counts the best engine the player owns; none without another engine.
+- `fitted_gain`: PI points all the fitted parts add together over the stock car.
 - `stock_gain`: PI points a part adds to the stock car. An engine swap counts its best engine in the catalogue, because one purchase fits any of them.
 - `can_fit`: Whether bought part `part` can go on `car`: a slot is free and no part of its type is on (a conversion swaps for another).
 - `refund_off_sale_parts`: Runs at the end of `Persist::apply`, after `written` is noted, so the next frame sees the new money and saves it with the garage.

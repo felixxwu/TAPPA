@@ -24,7 +24,7 @@ levels from those (`fitting::starting_taken`), so the draft can still raise it t
 
 ## `parts.json`
 
-- **`boosts`**: one row per part or upgrade, looked up by `id`. Shown with `label`, `blurb`, `icon` on draft cards; the garage, part confirm and sandbox use `shop_label` / `shop_blurb` when set (`fitting::shop_label`); `sold: false` keeps a row out of the garage and, for a plain part, out of free roam (`fitting::off_sale`), while the draft still offers a system, and a car that already bought it has it taken off and refunded at today's price when the save loads (`Game::refund_off_sale_parts`);
+- **`boosts`**: one row per part or upgrade, looked up by `id`. Shown with `label` and `icon` on draft cards; the garage, part confirm and sandbox use `shop_label` when set, and only the part confirm shows the `blurb` (or `shop_blurb`) (`fitting::shop_label`); `sold: false` keeps a row out of the garage and, for a plain part, out of free roam (`fitting::off_sale`), while the draft still offers a system, and a car that already bought it has it taken off and refunded at today's price when the save loads (`Game::refund_off_sale_parts`);
   prices are worked out from PI gain (or from `price_pi` where a row sets it) and the car's stock PI ([rally-runs.md](rally-runs.md), Garage); `max` caps its level (default `run_level_max`).
   - A row with a **`system`** is a stock upgrade every car has (a draft card) and is also sold in
     the Garage at its first upgrade level, using a part slot like a bought part (`fitting::shop_items`

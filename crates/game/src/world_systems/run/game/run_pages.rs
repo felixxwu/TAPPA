@@ -1,6 +1,6 @@
 //! What each screen of a run shows: the title, rows and cards the menus draw.
 
-use super::{stage_pay_text, time_text, Entry, RunPage, Screen, FIT_PARTS, LEVEL_STALE_NOTICE, LIMPING_HP};
+use super::{points, stage_pay_text, time_text, Entry, RunPage, Screen, FIT_PARTS, LEVEL_STALE_NOTICE, LIMPING_HP};
 use crate::fitting;
 use crate::pages::common::{Row, Strip};
 use crate::pages::confirm::{Action, ConfirmSpec};
@@ -106,7 +106,6 @@ impl Game {
     fn cars_page(&self, page: &mut RunPage) {
         let owned = self.owned_ids();
         page.title = format!("vs {}: pick your car", self.car_name(&self.systems.run_opponent));
-        page.header = vec!["Your cars with the parts fitted".into()];
         let min = self.entry_min(&self.systems.run_opponent);
         page.entries = owned
             .iter()
@@ -132,7 +131,7 @@ impl Game {
         page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.slots_text(id)).perf(&self.perf_text(id))).collect();
         let left = self.catalogue.cars.len().saturating_sub(owned.len());
         if left > 0 {
-            page.entries.push(Entry::new("", &format!("{left} to win")).icon("trophy").desc("Race opponents to win cars").greyed());
+            page.entries.push(Entry::new("", &format!("{left} to win")).icon("trophy").greyed());
         }
         page.selected = owned.iter().position(|id| *id == self.systems.parts_car).unwrap_or(0);
         page.back_key = Some("back".into());
@@ -300,7 +299,7 @@ impl Game {
         page.header = header;
         page.header_roles = vec![Role::Red];
         let retry = Entry::new("retry", "Retry stage").desc("Drive this stage again, the car fully repaired").value(&format!("{} left", run.retries_left), Role::Gold);
-        page.entries = vec![retry, Entry::new("give_up", "Give up").desc("End the run here")];
+        page.entries = vec![retry, Entry::new("give_up", "Give up")];
     }
 
     fn over_page(&self, run: &Run, page: &mut RunPage) {
@@ -328,7 +327,7 @@ impl Game {
     fn ready_sheet(&self, run: &Run) -> Ready {
         let (cat, owned, start) = (&self.catalogue, &self.profile.owned, self.run_record(&run.car));
         let fitted = self.fitted_parts(&run.car);
-        let slots = (0..self.part_slots()).map(|i| fitted.get(i).map(|p| ready::Part { icon: fitting::part_icon(cat, p), name: fitting::shop_label(cat, p).0 })).collect();
+        let slots = (0..self.part_slots()).map(|i| fitted.get(i).map(|p| ready::Part { icon: fitting::part_icon(cat, p), name: fitting::shop_label(cat, p).0, gain: points(self.part_gain(&run.car, p)) })).collect();
         let upgrades = run
             .taken
             .iter()
@@ -339,7 +338,7 @@ impl Game {
                 ready::Upgrade { icon: fitting::part_icon(cat, id), name: fitting::part_label(cat, id).0, level, top: fitting::max_level(cat, id, run.params.level_max), change: self.part_change(id, &before, owned) }
             })
             .collect();
-        Ready { stage: run.k + 1, stages: run.params.stages, slots, upgrades }
+        Ready { stage: run.k + 1, stages: run.params.stages, slots, total: points(self.fitted_gain(&run.car)), upgrades }
     }
 }
 

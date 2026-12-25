@@ -108,6 +108,19 @@ fn the_frame_rate_page_holds_the_fps_cap_options() {
 }
 
 #[test]
+fn an_option_without_a_hint_leaves_no_empty_line_under_its_name() {
+    use game::pages::settings::{FPS_OPTIONS, SCHEME_OPTIONS};
+    for (page, options) in [(SettingsPage::FrameRate, &FPS_OPTIONS[..]), (SettingsPage::Schemes, &SCHEME_OPTIONS[..])] {
+        let mut tree = Tree::new();
+        game::pages::settings::build(&mut tree, page, &Default::default());
+        for (_, name, hint) in options {
+            let label = tree.nodes.iter().find(|n| matches!(&n.kind, ui::layout::Kind::Label { text, .. } if text.eq_ignore_ascii_case(name))).unwrap();
+            assert_eq!(tree.n(label.parent.unwrap()).children.len(), if hint.is_empty() { 1 } else { 2 }, "{name}");
+        }
+    }
+}
+
+#[test]
 fn a_popup_is_modal_refuses_a_second_and_back_picks_its_back_action() {
     let Some(font) = font() else { return };
     let mut tree = Tree::new();
@@ -1929,7 +1942,7 @@ fn no_menu_elements_overlap_on_any_page() {
     use ui::layout::NodeId;
     let Some(font) = font() else { return };
     let car = |id: &str, name: &str| Entry::new(id, name).car("x1").desc("42 hp, 780 kg, AWD").perf("PI 250").extra("Stock", false);
-    let spec = CardSpec { title: "vs Us Fjord: pick your car".into(), header: vec!["Your cars with the parts fitted".into()], entries: vec![car("car:a", "Honcho Actus"), Entry { greyed: true, note: "Entry is PI 300-480".into(), ..car("car:b", "Fjord P1") }], back: Some("< Back".into()), back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], ..Default::default() };
+    let spec = CardSpec { title: "vs Us Fjord: pick your car".into(), entries: vec![car("car:a", "Honcho Actus"), Entry { greyed: true, note: "Entry is PI 300-480".into(), ..car("car:b", "Fjord P1") }], back: Some("< Back".into()), back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], ..Default::default() };
     let mut pages: Vec<(String, Tree, NodeId)> = registry().into_iter().map(|d| {
         let mut tree = Tree::new();
         let root = (d.build)(&mut tree);
@@ -2292,7 +2305,7 @@ fn the_car_picker_fits_a_short_window_below_the_hud_corner() {
     use game::pages::common::{card_page, CardSpec, Entry};
     let Some(font) = font() else { return };
     let car = |id: &str, name: &str| Entry::new(id, name).car("x1").desc("42 hp, 780 kg, AWD").perf("PI 250").extra("Stock", false);
-    let spec = CardSpec { title: "vs Us Fjord: pick your car".into(), header: vec!["Your cars with the parts fitted".into()], entries: vec![car("car:a", "Honcho Actus"), Entry { greyed: true, note: "Entry is PI 300-480".into(), ..car("car:b", "Fjord P1") }], back: Some("< Back".into()), back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], ..Default::default() };
+    let spec = CardSpec { title: "vs Us Fjord: pick your car".into(), entries: vec![car("car:a", "Honcho Actus"), Entry { greyed: true, note: "Entry is PI 300-480".into(), ..car("car:b", "Fjord P1") }], back: Some("< Back".into()), back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], ..Default::default() };
     for (w, h) in [(500.0, 625.0), (960.0, 540.0)] {
         let mut tree = Tree::new();
         tree.corner = [150.0, game::hud::chrome::menu_corner([w, h]).bottom()];
@@ -2396,7 +2409,7 @@ fn sample_roadmap(opponent: &str) -> game::pages::roadmap::Roadmap {
 fn sample_ready(upgrades: usize) -> game::pages::ready::Ready {
     use game::pages::ready::{Part, Ready, Upgrade};
     let up = Upgrade { icon: "aero".into(), name: "Downforce".into(), level: 2, top: 4, change: "+157 kg downforce at 100 km/h, +15 kg".into() };
-    Ready { stage: 6, stages: 6, slots: vec![Some(Part { icon: "gearbox".into(), name: "Sequential gearbox".into() }), None, None], upgrades: vec![up; upgrades] }
+    Ready { stage: 6, stages: 6, slots: vec![Some(Part { icon: "gearbox".into(), name: "Sequential gearbox".into(), gain: "+21 PI".into() }), None, None], total: "+21 PI".into(), upgrades: vec![up; upgrades] }
 }
 
 fn ready_page(m: &game::pages::ready::Ready) -> game::pages::run::RunPage {
@@ -2499,9 +2512,24 @@ fn a_performance_index_is_drawn_blue_on_cards_and_in_the_compare_table() {
 fn parts_run_page(n: usize) -> game::pages::run::RunPage {
     use game::pages::common::Entry;
     use ui::theme::Role;
-    let entries = (0..n).map(|i| Entry::new(&format!("part:{i}"), &format!("Part {i}")).icon("tire").desc("Near-instant gear changes and a limited-slip diff.").value("$4,200", Role::Money)).collect();
-    let slots = vec![Entry::new("", "Fitted tyres").icon("tire"), Entry::new("", "Nitrous bottle").icon("nitrous"), Entry::new("", "Empty")];
-    game::pages::run::RunPage { id: "Parts".into(), title: "Hatch parts".into(), list: true, slots, entries, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() }
+    let entries = (0..n).map(|i| Entry::new(&format!("part:{i}"), &format!("Part {i}")).icon("tire").perf("+21 PI").value("$4,200", Role::Money)).collect();
+    let slots = vec![Entry::new("", "Fitted tyres").icon("tire").perf("+84 PI"), Entry::new("", "Nitrous bottle").icon("nitrous").perf("+21 PI"), Entry::new("", "Empty")];
+    game::pages::run::RunPage { id: "Parts".into(), title: "Hatch parts".into(), list: true, slots, slots_total: "+97 PI".into(), entries, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() }
+}
+
+#[test]
+fn the_parts_list_draws_each_parts_points_and_the_total_in_blue() {
+    use ui::layout::Kind;
+    let mut run = parts_run_page(1);
+    run.entries[0].perf = "+11 PI".into();
+    run.slots[0].perf = "+22 PI".into();
+    run.slots_total = "+33 PI".into();
+    let mut tree = Tree::new();
+    game::pages::run::build(&mut tree, &run);
+    for want in ["+11 PI", "+22 PI", "+33 PI"] {
+        let label = tree.nodes.iter().find(|n| matches!(&n.kind, Kind::Label { text, .. } if text == want)).unwrap_or_else(|| panic!("{want} is not drawn"));
+        assert_eq!(label.color, ui::theme::role_color(ui::theme::Role::Accent), "{want}");
+    }
 }
 
 #[test]

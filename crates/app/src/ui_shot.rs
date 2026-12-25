@@ -207,13 +207,13 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
             };
             let cards = || groups.iter().map(game::world_systems::run::game::group_entry).enumerate().map(|(i, e)| if i == 0 { e.value("2 fitted", Role::Green) } else { e }).collect();
             let parts = || groups[0].parts.iter().enumerate().map(|(i, id)| {
-                let (label, blurb) = game::fitting::shop_label(&cat, id);
+                let label = game::fitting::shop_label(&cat, id).0;
                 let (v, role) = state(i);
-                Entry::new(&format!("part:{id}"), &label).icon(&game::fitting::part_icon(&cat, id)).desc(&blurb).value(&v, role)
+                Entry::new(&format!("part:{id}"), &label).icon(&game::fitting::part_icon(&cat, id)).perf(&format!("{:+} PI", 12 + 9 * i)).value(&v, role)
             }).collect();
             let (title, entries) = if name == "parts" { ("Rally Hatch", cards()) } else { ("Rally Hatch", parts()) };
-            let slots = vec![Entry::new("", "2.0 Skyactiv-G i4").icon("engine_swap"), Entry::new("", "Nitrous bottle").icon("nitrous"), Entry::new("", "Empty slot")];
-            game::pages::run::build(tree, &game::pages::run::RunPage { id: "Parts".into(), title: title.into(), list: true, header: vec![if name == "parts" { "Parts" } else { "Engine parts" }.into()], slots, entries, selected: 1, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() })
+            let slots = vec![Entry::new("", "2.0 Skyactiv-G i4").icon("engine_swap").perf("+84 PI"), Entry::new("", "Sequential gearbox").icon("gearbox").perf("+21 PI"), Entry::new("", "Empty slot")];
+            game::pages::run::build(tree, &game::pages::run::RunPage { id: "Parts".into(), title: title.into(), list: true, header: vec![if name == "parts" { "Parts" } else { "Engine parts" }.into()], slots, slots_total: "+97 PI".into(), entries, selected: 1, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() })
         }
         "engines" => {
             use game::pages::common::Entry;
@@ -546,9 +546,9 @@ fn sample_graph(others: usize) -> game::pages::stage_graph::StageGraph {
 
 fn sample_ready() -> game::pages::ready::Ready {
     use game::pages::ready::{Part, Ready, Upgrade};
-    let part = |icon: &str, name: &str| Some(Part { icon: icon.into(), name: name.into() });
+    let part = |icon: &str, name: &str, gain: &str| Some(Part { icon: icon.into(), name: name.into(), gain: gain.into() });
     let up = |icon: &str, name: &str, level, change: &str| Upgrade { icon: icon.into(), name: name.into(), level, top: 3, change: change.into() };
-    Ready { stage: 4, stages: 6, slots: vec![part("turbo", "Turbo"), part("gearbox", "Sequential gearbox"), None], upgrades: vec![up("engine_swap", "Engine", 3, "+68 hp"), up("tire", "Tyres", 2, "+12% grip")] }
+    Ready { stage: 4, stages: 6, slots: vec![part("turbo", "Turbo", "+84 PI"), part("gearbox", "Sequential gearbox", "+21 PI"), None], total: "+97 PI".into(), upgrades: vec![up("engine_swap", "Engine", 3, "+68 hp"), up("tire", "Tyres", 2, "+12% grip")] }
 }
 
 fn sample_roadmap() -> game::pages::roadmap::Roadmap {

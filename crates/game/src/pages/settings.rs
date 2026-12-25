@@ -86,17 +86,17 @@ const SCHEMES_ROW: (&str, &str) = ("schemes", "Mobile controls");
 pub const FPS_OPTIONS: [(i64, &str, &str); 4] = [
     (crate::shell::fps::AUTO, "Auto", "Matches your monitor's refresh rate."),
     (30, "30 FPS", "Battery-friendly; easiest on phones."),
-    (60, "60 FPS", "The standard cap."),
-    (crate::shell::fps::UNCAPPED, "Uncapped", "No limit — as fast as the hardware allows."),
+    (60, "60 FPS", ""),
+    (crate::shell::fps::UNCAPPED, "Uncapped", ""),
 ];
 
 pub const SCHEME_OPTIONS: [(i64, &str, &str); 6] = [
-    (1, "Steer buttons + Gas/Brake", "Left/Right buttons steer; tap Gas and Brake."),
-    (0, "Slider + Gas/Brake", "Drag the slider to steer; tap Gas and Brake."),
-    (2, "Slider + Brake (auto gas)", "Drag the slider to steer; auto throttle, tap Brake."),
-    (3, "Steer buttons + Brake (auto gas)", "Left/Right buttons steer; auto throttle, tap Brake."),
+    (1, "Steer buttons + Gas/Brake", ""),
+    (0, "Slider + Gas/Brake", ""),
+    (2, "Slider + Brake (auto gas)", ""),
+    (3, "Steer buttons + Brake (auto gas)", ""),
     (4, "Simple Left / Right (auto gas)", "Tap the left/right side to steer; both = brake; auto throttle."),
-    (5, "Tilt steering + Gas/Brake", "Tilt the phone to steer; tap Gas and Brake."),
+    (5, "Tilt steering + Gas/Brake", ""),
 ];
 
 pub const BINDINGS: [(&str, &str, &str); 9] = [
@@ -395,7 +395,7 @@ fn options(r: &mut Rows, opts: &[(i64, &str, &str)], chosen: i64, diagrams: bool
         let words = r.tree.add(Some(line), Kind::VBox { sep: 10.0 });
         r.tree.m(words).h_expand = true;
         r.tree.m(words).v_align = Align::Center;
-        for (text, role) in [(name, if *value == chosen { Role::Green } else { Role::Ink }), (desc, Role::Muted)] {
+        for (text, role) in [(name, if *value == chosen { Role::Green } else { Role::Ink }), (desc, Role::Muted)].into_iter().filter(|(text, _)| !text.is_empty()) {
             let l = r.tree.label(words, text, role);
             wrapped(r.tree, l);
         }
