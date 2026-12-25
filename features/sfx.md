@@ -70,6 +70,10 @@ Built so far: wind and skids. `rolling.rs` returns silence until its task in `to
 3. `Sound::frame` publishes all the blocks with the engine frames. The mixer fades each change over 5 ms, so stopping
    doesn't click.
 
+**Stones** (`stones.rs`) are shots of the `stone` row, not layers: a wheel on moving gravel throws one now and then,
+up to `sfx_stone_rate_hz` a second over four wheels (double for a skidding wheel), never within `sfx_stone_gap_s`,
+on the wheel's side. None on tarmac, grass or snow, under that player's menu or while paused. A stage replay has them. Tests: `crates/game/tests/audio_stones.rs`.
+
 Every layer goes through `driving::heard`, which lowers it with the camera's distance and returns silence at the
 farthest distance, below `sfx_layer_floor_db`, with `sfx_enabled` off, or if any of its numbers isn't finite.
 
@@ -105,6 +109,7 @@ headless too (only playback is skipped), so the bus layout holds in tests.
 | `sfx_skid_fade_from_ms`, `sfx_skid_fade_to_ms` | Slip speeds a skid fades in between, so walking pace is silent |
 | `sfx_skid_full_ms` | Slip speed at which a skid reaches its row's level |
 | `sfx_wind_full_ms` | Speed at which wind reaches its row's level |
+| `sfx_stone_rate_hz`, `sfx_stone_gap_s` | Most stones a second off four wheels, and the least time between two |
 | `sfx_beep_decay` | Exponential tail decay rate; higher = more percussive |
 
 Tests must not pin these values (see `CLAUDE.md` → Testing).

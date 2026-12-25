@@ -10,6 +10,7 @@ pub mod rolling;
 pub mod schedule;
 pub mod skids;
 pub mod sounds;
+pub mod stones;
 mod synth_config;
 
 use crate::Game;
@@ -48,6 +49,8 @@ pub struct Audio {
     engine_frame: Option<EngineFrame>,
     engine_cues: Vec<synth::mix::Cue>,
     layers: Option<[LayerFrame; LAYERS_PER_CAR]>,
+    stones: stones::Stones,
+    stones_tick: i64,
 }
 
 impl Audio {
@@ -68,6 +71,8 @@ impl Audio {
             engine_frame: None,
             engine_cues: Vec::new(),
             layers: None,
+            stones: stones::Stones::new(seed),
+            stones_tick: 0,
         };
         a.buses.create(Bus::Sfx);
         if !headless {
@@ -203,5 +208,17 @@ impl Game {
         self.audio.publish_engine(frame, cues);
         let input = self.driving_in(engine_feed::distance_db(dist_sq, &self.fitted));
         self.audio.publish_layers(driving::layers(&input, &self.fitted));
+        self.throw_stones(&input);
+    }
+
+    fn throw_stones(&mut self, input: &driving::DrivingIn) {
+        let dt_s = (self.tick_no - self.audio.stones_tick) as f64 * crate::tick::TICK_DT;
+        self.audio.stones_tick = self.tick_no;
+        if self.menu_up || input.volume_db <= self.fitted.f64("engine_audio_max_attenuation_db") {
+            return;
+        }
+        if let Some((gain_db, pan)) = self.audio.stones.step(input, dt_s, &self.fitted) {
+            self.audio.play("stone", gain_db + input.volume_db, pan);
+        }
     }
 }

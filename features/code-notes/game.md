@@ -49,6 +49,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `skid`: `slip_use` jumps at walking pace, so a skid also needs some slip speed before it is heard.
 - `HISS_GRAINS_HZ`: A steady row has 0 grains, which would blend with a crackling one into single clicks, so it counts as this many.
 
+## `crates/game/src/audio/stones.rs`
+
+- `Stones::step`: `due` is the random wait left, spent only while stones can hit and the gap is over. A hit adds the next wait to the overshoot instead of replacing it, so the rate is the same at any frame rate.
+- `LONGEST_STEP_S`: A longer wait between calls throws nothing, so a stall or a closed menu isn't caught up.
+
 ## `crates/game/src/audio/sounds.rs`
 
 - `read`: A row with `gain` is a shot and one with `amp` a layer. A row that could never be heard is refused.
