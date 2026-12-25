@@ -33,7 +33,7 @@ impl Game {
             load: contact.n_force / (self.fitted.f64("mass") * GRAVITY / 4.0),
             road: contact.road_weight,
             tarmac: contact.tarmac_weight,
-            ice: 0.0,
+            ice: contact.ice_weight,
         }
     }
 }

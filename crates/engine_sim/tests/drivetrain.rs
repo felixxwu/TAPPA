@@ -503,6 +503,25 @@ fn deep_snow_drags_on_the_wheel_by_how_far_it_is_off_the_road() {
 }
 
 #[test]
+fn a_wheel_knows_how_icy_the_ground_under_it_is() {
+    struct Road;
+    impl engine_sim::surface::Surface for Road {
+        fn surface_at(&self, _x: f64, _z: f64) -> engine_sim::surface::SurfaceMix {
+            engine_sim::surface::SurfaceMix { road: 1.0, tarmac: 0.0 }
+        }
+    }
+    let ice = |ice_noise_cutoff: f64, deep_snow_depth_m: f64| {
+        let mut rig = Rig::new(DrivetrainConfig { ice_noise_cutoff, deep_snow_depth_m, ..cfg() }, DriveMode::Rwd);
+        rig.d.step(&rig.chassis, &rig.wheels, Some(&Road), DT, &COAST);
+        rig.d.contacts.iter().map(|c| c.ice_weight).collect::<Vec<_>>()
+    };
+    let (all_ice, no_ice) = (-1.0, 1.0);
+    assert_eq!(ice(all_ice, 0.1), [1.0; 4]);
+    assert_eq!(ice(no_ice, 0.1), [0.0; 4]);
+    assert_eq!(ice(all_ice, 0.0), [0.0; 4], "ice needs snow");
+}
+
+#[test]
 fn a_change_of_weather_or_grip_setting_is_felt_at_once() {
     let weather_grip = [("rain".to_string(), 0.6), ("fog".to_string(), 0.9)].into();
     let mut d = Rig::new(DrivetrainConfig { weather_grip, ..cfg() }, DriveMode::Rwd).d;

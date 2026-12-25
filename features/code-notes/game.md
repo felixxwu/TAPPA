@@ -41,6 +41,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `driving.rs`, `rolling.rs`, `skids.rs` and `sounds.rs` may use only `config`, `synth` and each other (through `super::`), so that `crates/labs` can compile them in.
 - `heard`: The last step of every layer. Pass the layer before distance; it applies `volume_db`.
 
+## `crates/game/src/audio/rolling.rs`
+
+- `mix`: Pitch, width and grains are averaged by loudness, so a wheel or surface fading to nothing leaves no step.
+- `HISS_GRAINS_HZ`: The mixer reads 0 grains as a steady hiss, but on the way down to 0 they thin out into single clicks. This many already sound steady.
+- `tyre`: `level` is halved because a side adds two wheels.
+
 ## `crates/game/src/audio/driving_feed.rs`
 
 - `wheel_in`: A contact keeps its last values while its wheel is in the air, so only the tread speed is passed on then.

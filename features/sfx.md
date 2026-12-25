@@ -59,9 +59,9 @@ A sound that goes on (tyres, wind) is a `LayerFrame` in the slot, next to the en
 ## Driving sounds
 
 **Source:** `crates/game/src/audio/driving.rs` (`DrivingIn`, `layers`, wind), `driving_feed.rs` (`Game::driving_in`),
-`rolling.rs` and `skids.rs`. **Tests:** `crates/game/tests/audio_wind.rs`, `audio_skids.rs`; `crates/app/src/link.rs` for split screen and menus.
+`rolling.rs` and `skids.rs`. **Tests:** `crates/game/tests/audio_wind.rs`, `audio_rolling.rs`, `audio_skids.rs`; `crates/app/src/link.rs` for split screen and menus.
 
-Built so far: wind and skids. `rolling.rs` returns silence until its task in `todo/game-sounds.md` lands.
+Built so far: wind, rolling, skids and stones.
 
 1. Once a drawn frame `Game::update_engine_audio` reads the car into a `DrivingIn` and turns it into the car's 12 layers
    (`driving::layers`). They stay in `Audio` until taken, and a headless game keeps none.
@@ -76,6 +76,12 @@ on the wheel's side. None on tarmac, grass or snow, under that player's menu or 
 
 Every layer goes through `driving::heard`, which lowers it with the camera's distance and returns silence at the
 farthest distance, below `sfx_layer_floor_db`, with `sfx_enabled` off, or if any of its numbers isn't finite.
+
+**Rolling** (`rolling.rs`) is one layer for the left wheels and one for the right, panned by `sfx_side_pan`. Each wheel
+on the ground takes the `roll_*` row of what is under it, blended by weight at an edge; in snow, `roll_snow` and
+`roll_ice` replace the rest. It gets louder, higher and denser with speed and louder with load. A wheel that is locked,
+or spinning on the spot, doesn't roll. A row with `grain_hz` 0 plays as very dense grains, so a crackle turns into it
+smoothly. `remote_rolling` is the same sound for a whole lobby car, in one layer.
 
 **Skids** (`skids.rs`) are one layer a wheel, on its own side, and one sound covers sliding, wheelspin and locked
 wheels. A wheel on the ground is heard when both are true: `slip_use` is past `sfx_skid_start_use` (fully in at
@@ -104,6 +110,7 @@ headless too (only playback is skipped), so the bus layout holds in tests.
 | `sfx_gearbox_volume_db` | Level of the menu, countdown and go rows against the music |
 | `menu_sound_gap_s`, `menu_sound_blocked_gap_s` | Shortest time before a menu sound, or the blocked one, plays again |
 | `sfx_layer_floor_db` | A driving sound quieter than this is switched off and costs nothing |
+| `sfx_roll_full_ms` | Speed at which rolling reaches its row's level (1.5 times that at most) |
 | `sfx_side_pan` | How far left and right the wheels sound |
 | `sfx_skid_start_use`, `sfx_skid_full_use` | `slip_use` where a skid fades in, and where it is fully in |
 | `sfx_skid_fade_from_ms`, `sfx_skid_fade_to_ms` | Slip speeds a skid fades in between, so walking pace is silent |

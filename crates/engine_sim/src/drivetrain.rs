@@ -234,6 +234,7 @@ pub struct WheelContact {
     pub force_n: f64,
     pub road_weight: f64,
     pub tarmac_weight: f64,
+    pub ice_weight: f64,
     pub abs_active: bool,
 }
 
@@ -395,6 +396,7 @@ impl Drivetrain {
             c.fall_span = surf.fall_span;
             c.road_weight = surf.road_weight;
             c.tarmac_weight = surf.tarmac_weight;
+            c.ice_weight = surf.ice_weight;
             c.mu = mu;
             c.lean = w.lean as f64;
             c.impulse_long = 0.0;
