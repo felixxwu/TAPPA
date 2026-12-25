@@ -390,8 +390,8 @@ through `ui::DrawList`. The whole map shows from the start.
   fetches the level and car files in one batch; `play/startup.rs` joins it with `Shell::load`.
 - Streaming in play: `Player::pump_streaming` runs `Game::stream_out` work on `Workers`;
   `World::settle_game` uploads the first chunks. `Renderer::frame` keeps a CPU mirror of the
-  instance table and uploads each frame's changes as one write per cluster of nearby slots
-  (`apply_all`, `CLUSTER_GAP`) under a budget, and the viewer builds at most
+  instance table and uploads each frame's changes in one staging buffer, copied on the GPU to each
+  cluster of nearby slots (`apply_all`, `CLUSTER_GAP`), under a budget, and the viewer builds at most
   `LIVE_PER_FRAME` new instances a frame. The live set's keys (`stream.rs` `Keys`) hash with
   foldhash and are held in parts, one per ground cover tile and one for everything else, so only
   the parts that changed are compared.

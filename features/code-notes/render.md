@@ -269,7 +269,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `cockpit`: The cockpit camera's interior, posed at the eye; hidden unless that camera is in use.
 - `stats_on`: Set while the P overlay's perf page is up: each frame then copies the draw arguments for `poll_stats` when no read is in flight.
 - `GHOST_REACH_M`: No part of a car is farther than this from its origin, so a ghost out of view by this much does not split the blended effects.
-- `CLUSTER_GAP`: Instance slots closer than this go up in one write, the gap re-sent from the mirror.
+- `CLUSTER_GAP`: Instance slots closer than this go up in one copy, the gap re-sent from the mirror.
 - `size`: WebGL needs uniforms in multiples of 16 bytes
 - `warm`: One tiny offscreen draw, on a target of its own, so no driver compiles a pipeline mid-game. Every setter that builds pipelines warms them there and then, whatever order the setters run in; cars only borrow `CarPipes`, warmed once in `with_config`; debug shapes are the exception, as they are only made to be drawn at once.
 - `warm_level`: The cull, mirror inset and level pipelines, which exist from the start. The GL path links its level pipelines when they are made and has no vertex-less draws to warm them with.
@@ -296,7 +296,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `draw_over`: Hook for the UI: runs `draw` in a pass over the finished frame (after `Post`), at the renderer's logical size, keeping what is there.
 - `read_color`: The last frame's colour as tightly packed RGBA8 rows. The copy is queued by the call itself, so awaiting it later still gives that frame.
 - `pending`: Changes still waiting on the upload budget.
-- `apply_all`: Applies one frame's changes; instance slots that sit side by side go up in a single write, because thousands of tiny writes cost far more than the bytes.
+- `apply_all`: Applies one frame's changes; instance slots that sit side by side are one copy, and all copies share one staging buffer, because `write_buffer` makes a staging buffer of its own on every call and hundreds of those cost far more than the bytes.
 - `set_places`: Where each mesh with `coarse` levels stands, as (mesh, centre, radius); one not listed draws in full.
 - `rewrite_mesh`: Replaces the vertices of a mesh built with room for them and with `coarse` levels: the first `full` are full detail, each of `coarse` is (error, first vertex, count). Its finest index list must count straight up from 0.
 - `args_for`: The indirect args with each such mesh's index range set for its distance.

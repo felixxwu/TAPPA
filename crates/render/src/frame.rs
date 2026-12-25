@@ -15,6 +15,7 @@ use crate::stats::{add, tally, FrameStats, Readback, Row};
 use crate::stream::{InstanceChange, Stream};
 use crate::texture::upload_rgba8;
 use bytemuck::{cast_slice, Zeroable};
+use wgpu::util::DeviceExt;
 
 pub(crate) const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -647,6 +648,8 @@ impl Renderer {
         }
         touched.sort_unstable();
         touched.dedup();
+        let mut staged: Vec<crate::cull::Instance> = Vec::new();
+        let mut runs: Vec<(u64, u64, u64)> = Vec::new();
         let mut n = 0;
         while n < touched.len() {
             let start = touched[n];
@@ -656,8 +659,19 @@ impl Renderer {
                 end = touched[n];
             }
             n += 1;
-            self.queue.write_buffer(&self.buffers.instances, start as u64 * record, cast_slice(&self.mirror[start as usize..=end as usize]));
+            let run = &self.mirror[start as usize..=end as usize];
+            runs.push((staged.len() as u64 * record, start as u64 * record, run.len() as u64 * record));
+            staged.extend_from_slice(run);
         }
+        if runs.is_empty() {
+            return;
+        }
+        let staging = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("instance changes"), contents: cast_slice(&staged), usage: wgpu::BufferUsages::COPY_SRC });
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        for (from, to, bytes) in runs {
+            enc.copy_buffer_to_buffer(&staging, from, &self.buffers.instances, to, bytes);
+        }
+        self.queue.submit([enc.finish()]);
     }
 
     pub fn set_places(&mut self, places: Vec<(usize, [f32; 3], f32)>) {

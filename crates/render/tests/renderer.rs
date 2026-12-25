@@ -100,6 +100,34 @@ fn counts_match_cull_cpu(gl: bool) {
 }
 
 #[test]
+fn changes_to_far_apart_slots_each_land_in_their_own_slot() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(std::env::var("TAPPA_GPU_FALLBACK").as_deref() == Ok("1")))) else { return };
+    let mut renderer = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), Config { max_instances: 4096, ..Default::default() }).unwrap();
+    let spread = |i: usize| (i / 10 * 200 + i % 10) as u32;
+    let mut table: Vec<Instance> = vec![bytemuck::Zeroable::zeroed(); 4096];
+    let all = scene(&renderer, 0);
+    let placed: Vec<InstanceChange> = all[..200].iter().enumerate().map(|(i, r)| InstanceChange::Set(spread(i), *r)).collect();
+    let swapped: Vec<InstanceChange> = (0..200).step_by(3).map(|i| if i % 2 == 0 { InstanceChange::Clear(spread(i)) } else { InstanceChange::Set(spread(i), all[i + 201]) }).collect();
+    let mut cam = camera(Vec3::new(0.0, 60.0, -150.0), Vec3::ZERO, renderer.batch_count());
+    for changes in [placed, swapped] {
+        for change in &changes {
+            match change {
+                InstanceChange::Set(i, r) => table[*i as usize] = *r,
+                InstanceChange::Clear(i) => table[*i as usize] = bytemuck::Zeroable::zeroed(),
+                InstanceChange::TerrainVertices { .. } => unreachable!(),
+            }
+        }
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        renderer.frame(&cam, &changes, &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        cam.info[0] = renderer.instance_capacity();
+        let expected = cull_cpu(&table, &cam);
+        assert!(expected.iter().sum::<u32>() > 50, "most of the scene is in view");
+        assert_eq!(pollster::block_on(renderer.read_counts()), expected);
+    }
+}
+
+#[test]
 fn slot_pool_hands_out_each_slot_once() {
     let mut pool = SlotPool::new(3);
     let mut got: Vec<u32> = (0..3).map(|_| pool.alloc().unwrap()).collect();
