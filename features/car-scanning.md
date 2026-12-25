@@ -4,7 +4,7 @@
 
 **Tests:** `tools/tests/car_splat_*.py` (run each with `python3`; needs numpy and Pillow). The bodies themselves are checked by eye.
 
-The procedure is `.claude/skills/car-from-video/SKILL.md`; this file holds the details, and `.claude/skills/car-from-video/LOG.md` holds each run. The splat is only a visual guide: no mesh is extracted, the user models over it, and the colour comes from the source frames. The first run was the 2013 Toyota Yaris 5-door (2026-12-21/22). The Clio II three-door ("Rondel Cleo", `blender/clio/`) came from a 720p phone clip.
+The procedure is `.claude/skills/car-from-video/SKILL.md`; this file holds the details, and `.claude/skills/car-from-video/LOG.md` holds each run. The splat is only a visual guide: no mesh is extracted, the user models over it, and the colour comes from the source frames. The first run was the 2013 Toyota Yaris 5-door (2026-12-21/22). The Yaris's body and wheel textures were later redone from a second video over the unchanged mesh (LOG.md, 2026-12-25). The Clio II three-door ("Rondel Cleo", `blender/clio/`) came from a 720p phone clip.
 
 The MX-5 and F-150 bodies came from an older Apple Object Capture pipeline, `tools/car_scan/`, since deleted; `git log --all -- tools/car_scan` finds it.
 
@@ -98,7 +98,7 @@ $BLENDER -b <work>/model.blend --python tools/car_splat/texture_frames.py -- <wo
 - The `TOP PANEL` lines give the share treated as paint and the best frames: pass a bad one to `--skip-frames` to get the next best.
 - Faces whose material name starts with `Glass` become dark glass.
 - The arches must already be modelled; nothing cuts them.
-- The bake prints one `COVERAGE` line with exclusive buckets (each texel counted once; empty atlas is left out). The Yaris video saw about 42% of the body; the rest is filler.
+- The bake prints one `COVERAGE` line with exclusive buckets (each texel counted once; empty atlas is left out). The first Yaris video saw about 42% of the body; the rest is filler.
 - The roof, bonnet and boot are seen only at shallow angles from an eye-level orbit. The roof is the weakest: a camera no higher than the roof smears it (the A6's front half shows a stretched windscreen edge). Leave it as the video shows it and tell the user which panels need hand editing. Blank the number plates and darken lined arches, which only ever show the wheels in front of them. Painting in Blender only changes the image packed in that `.blend` until it is saved with Image > Save; the export must use the `.blend` or PNG that holds the edit (on the Yaris, the edit lived in the image packed in `yaris_with_wheels2.blend`).
 - A posed frame that isn't in `--frames` is left out with a `WARNING: N of M posed frames are missing`: extract the frames again before trusting the colour.
 - Tests: `python3 -m unittest -v tools/tests/car_splat_texture_frames.py`.

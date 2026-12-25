@@ -94,3 +94,16 @@ Source: user's phone walk-around, 60 s, 720×1280 portrait, 30 fps, two orbits (
 - Twingo suspension mounts failed `suspension_handling.rs` on the narrower track. Fix: rear pivots moved in by half the track difference, front mounts refitted by a temporary search test (one-off).
 - An olive strip of background beside the windscreen was resampled from the paint next to it; the `.glb` and `.blend` were re-packed from a file named `car_body_texture.png`, or the embedded image gets a doubled name.
 - Run OK: `ghost_effort` 1.178 from `run_balance`; `config`, `game` and `suspension_handling` tests pass. Web build not checked.
+
+## 2026-12-25 · Yaris · new textures on the existing mesh
+Source: user-supplied walk-around video, 1280x720, 54 s, a 2014 car. Work dir `build/splat-yaris-2/`; the scripts there are one-offs and are not in `tools/car_splat/`. Goal: replace the body and wheel textures, keeping the mesh and UVs. Result: the user accepted it.
+
+- Frames: the sharpest of each of 360 equal time slices. Pairs: each frame with the next 10, plus frames about 25 s (one orbit) later.
+- Camera solve: COLMAP, 360/360 registered in one model, 1.03 px. Then a 7000-step Brush splat for a first alignment.
+- Alignment: features picked by hand on orthographic renders of the old textured body and on frames, fitted as a similarity with per-axis scale (`align.py`).
+- Refinement: a rigid fit left the mesh and the filmed car apart, so a smooth warp (RBF on the left-right mirrored residuals, `cam.py`) bends the mesh points used for sampling only. The mesh itself is unchanged; wireframes over frames checked it.
+- Bake (`bake.py`, `compose.py`): every texel of the existing UVs is sampled from the frames, with the wheels and door mirrors masked out as occluders.
+- Bake fixes: roof, bonnet and windscreen use one shared set of frames per panel so the halves match; the mirrors, which are not in the mesh, are painted flat from level close-ups; faces that are black in the old texture keep it; warm road light on the silver paint is pulled towards grey; both plates are filled flat.
+- Export: only the image inside `yaris.glb` and `yaris.blend` was swapped, so geometry, UVs and names stay. In Blender, unpack the image (`method='REMOVE'`) before packing new bytes, or the old ones are kept without any error.
+- Wheel: rectified from this video and symmetrised.
+- Known flaws, left as they are: front side windows look noisy, the wheels are dark, the rear bumper has streaks.
