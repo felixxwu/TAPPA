@@ -90,7 +90,7 @@ Source: user's phone walk-around, 60 s, 720×1280 portrait, 30 fps, two orbits (
 - `texturing.py`: the bake has no margin, which showed as dark dashed seams. Fix (one-off): grew the islands 8 px.
 
 ## 2026-12-25 · Clio II · into the game
-- The body floated about 9 cm with the node height copied by eye from the Yaris. Fix: lowered to -0.56 after a `--wheel-scene=rest` shot; lamps and exhaust moved with it.
+- The body floated about 9 cm with the node height copied by eye from the Yaris. Fix: lowered to -0.56 by eye, which was 4 cm too far and closed the arch gap; later set to -0.517 from the formula in `features/car-scanning.md`, with the lamps, exhaust and splitter.
 - Twingo suspension mounts failed `suspension_handling.rs` on the narrower track. Fix: rear pivots moved in by half the track difference, front mounts refitted by a temporary search test (one-off).
 - An olive strip of background beside the windscreen was resampled from the paint next to it; the `.glb` and `.blend` were re-packed from a file named `car_body_texture.png`, or the embedded image gets a doubled name.
 - Run OK: `ghost_effort` 1.178 from `run_balance`; `config`, `game` and `suspension_handling` tests pass. Web build not checked.
