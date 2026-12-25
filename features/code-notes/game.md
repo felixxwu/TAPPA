@@ -1315,7 +1315,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `shown_line`: The racing line drawn on the road: like the ghost's, but staying further from the edges.
 - `shown_here_m`: How far along `shown_line` the player is: its point nearest the road node reached, looked for only around the road distance so a looping stage cannot jump.
 - `brake_limit`: The speed the player's car may carry at each sample of `shown_line` and still make the bends ahead.
-- `earned`: Money the run has earned: stage pay, fast bonuses, stunts and the victory bonus.
+- `earned`: Money the run has earned: stage pay, fast bonuses, coins, the victory bonus, and the stunts of every try, cleared or not.
 - `offer`: Upgrade card keys on offer (no Repair card).
 - `hp_history`: The cleared stage's HP fractions over time, from the tape's keyframes, for the damage report.
 - `repair_advance`: Repair chosen on the damage report: skips any open draft and moves to the next stage; the last stage wins the run instead.
@@ -1328,7 +1328,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `stage_rng`: The generator stage `k` is built from: the same for every player sharing the seed, whatever cards each drew.
 - `group_clear`: Someone else in the lobby beat the target: this stage counts as cleared, without the fast bonus.
 - `stop`: The lobby's wait ran out with this player still driving: the stage ends here, no retry spent.
-- `end_driving`: The one way out of `Phase::Driving` other than quitting or restarting. It takes `final_stunts` so an ending cannot forget to settle the stunt under way.
+- `end_driving`: The one way out of `Phase::Driving`, quitting and restarting included. It takes the stage's stunt money, already in the purse, so no ending can leave it out of `earned`.
 - `begin_stage`: Stage `k` starts on `stage`, `pace` being the ghost's seconds to each of its samples (the last is the target): the clock is zero and the countdown is running.
 - `set_coins`: The stage's coins: they stand again if the stage is retried.
 - `restart`: The clock back to zero and the countdown running, on the stage already built.
@@ -1348,10 +1348,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `coin_value`: What one coin pays in this run (paid with the stage's pay at the finish).
 - `cut_penalty`: The penalty for rejoining the route at `progress` after leaving it at sample `left`, `off_s` seconds ago: nothing when the time off cost the player at least `cut_mult` times the ghost's time for the road skipped, or when it is within the grace.
 - `fast`: Never more than the stage itself pays, however far under the target time.
-- `finish`: Stunt money is already in the purse; the rest is paid by the host from `pay`.
+- `finish`: Stunt money is already in the purse and in `earned`; the rest (`Payout::due`) is paid by the host.
 - `advance`: After the pay screen: the last stage wins the run, else the cards are drawn from `pool` (the keys that can still be levelled).
 - `pick`: Takes card `key`; the run moves on to the next stage (which the host then builds). Returns how many times the card is now held (0 for the old Repair key), or `None` for a key not on offer.
-- `quit`: Ends the run by the player's choice.
+- `quit`: Ends the run by the player's choice. `stunts` is the stage's stunt money so far, counted only if the car was still driving.
 - `level`: The level `key` is at: 1 as every run starts, one more for each time it was taken.
 - `held`: How often `key` has been taken this run.
 - `steady`: A ghost taking 1.5 s per sample of `straight(n)`.

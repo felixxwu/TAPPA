@@ -822,6 +822,36 @@ fn a_restarted_stage_drives_exactly_like_its_first_try() {
 }
 
 #[test]
+fn stunt_money_from_a_try_that_did_not_clear_the_stage_is_in_what_the_run_earned() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    game.run_key("go");
+    game.run_key("go");
+    let drive = |game: &mut Game| {
+        for _ in 0..60 * 20 {
+            if game.run_driving() {
+                break;
+            }
+            game.tick(&Default::default());
+        }
+        assert!(game.run_driving());
+    };
+    drive(&mut game);
+    game.systems.stunts.earned += 500;
+    game.run_key(game::world_systems::run::game::RESTART_STAGE);
+    assert_eq!(game.systems.run.as_ref().unwrap().earned, 500, "after a restart");
+    drive(&mut game);
+    game.systems.stunts.earned += 40;
+    game.run_quit();
+    assert_eq!(game.systems.run.as_ref().unwrap().earned, 540, "after quitting mid-stage");
+    assert_eq!(game.run_stats().earned, 540);
+}
+
+#[test]
 fn nobody_beside_the_road_has_their_place_inside_a_building() {
     let Some(mut game) = load() else { return };
     let mut crowds = game.spectators.take().unwrap();

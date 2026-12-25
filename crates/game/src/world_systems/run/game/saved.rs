@@ -97,7 +97,7 @@ impl Game {
     pub(crate) fn discard_saved_run(&mut self) {
         if let Some(saved) = self.saved_run() {
             let mut run = saved.into_run(Params::from_config(&self.config));
-            run.quit();
+            run.quit(0);
             self.run_finish_stats(&mut run, false);
         }
         self.clear_saved_run();

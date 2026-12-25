@@ -430,6 +430,10 @@ impl Game {
             let paid = self.systems.stunts.settle(&self.config);
             self.pay_stunts(paid);
         }
+        self.stage_stunts()
+    }
+
+    pub(crate) fn stage_stunts(&self) -> i64 {
         self.systems.stunts.earned - self.systems.stunt_base
     }
 

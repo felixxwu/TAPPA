@@ -175,7 +175,11 @@ pub struct Payout {
 
 impl Payout {
     pub fn total(&self) -> i64 {
-        self.stage + self.fast + self.coins + self.stunts
+        self.due() + self.stunts
+    }
+
+    pub fn due(&self) -> i64 {
+        self.stage + self.fast + self.coins
     }
 }
 
@@ -253,7 +257,7 @@ impl Run {
         };
         let stage = self.params.stage_pay(self.pay_mult, self.k);
         self.pay = Payout { stage, fast: 0, coins: self.coins_pay(), stunts: self.pay.stunts };
-        self.earned += self.pay.total();
+        self.earned += self.pay.due();
         self.phase = Phase::Cleared;
     }
 
@@ -267,6 +271,7 @@ impl Run {
 
     fn end_driving(&mut self, phase: Phase, final_stunts: impl FnOnce() -> i64) {
         self.pay.stunts = final_stunts();
+        self.earned += self.pay.stunts;
         self.phase = phase;
     }
 
@@ -318,8 +323,12 @@ impl Run {
         self.spend_retry()
     }
 
-    pub fn restart_stage(&mut self) -> bool {
-        self.can_restart() && self.spend_retry()
+    pub fn restart_stage(&mut self, stunts: i64) -> bool {
+        if !self.can_restart() {
+            return false;
+        }
+        self.quit(stunts);
+        self.spend_retry()
     }
 
     fn spend_retry(&mut self) -> bool {
@@ -478,7 +487,7 @@ impl Run {
             coins: self.coins_pay(),
             stunts: self.pay.stunts,
         };
-        self.earned += self.pay.total();
+        self.earned += self.pay.due();
         true
     }
 
@@ -577,10 +586,14 @@ impl Run {
         Some(held)
     }
 
-    pub fn quit(&mut self) {
-        if matches!(self.phase, Phase::Cleared | Phase::Draft) {
-            self.k += 1;
-            self.offer.clear();
+    pub fn quit(&mut self, stunts: i64) {
+        match self.phase {
+            Phase::Cleared | Phase::Draft => {
+                self.k += 1;
+                self.offer.clear();
+            }
+            Phase::Driving => self.end_driving(Phase::Over(Reason::Quit), || stunts),
+            _ => {}
         }
         self.halt();
     }
@@ -903,7 +916,7 @@ mod tests {
         r.tick(0.1, [0.0, 0.0], true, || 0);
         assert_eq!(r.phase, Phase::Over(Reason::Wrecked));
         let mut q = Run::new("x", "o", 1.0, 1, params());
-        q.quit();
+        q.quit(0);
         assert_eq!(q.phase, Phase::Over(Reason::Quit));
     }
 
@@ -931,11 +944,36 @@ mod tests {
     }
 
     #[test]
+    fn stunt_money_counts_as_earned_once_however_the_driving_ends() {
+        type End = fn(&mut Run);
+        let ends: [(&str, End); 4] = [
+            ("wrecked", |r| {
+                r.tick(0.1, [0.0, 0.0], true, || 300);
+            }),
+            ("stopped", |r| r.stop(|| 300)),
+            ("quit", |r| r.quit(300)),
+            ("restarted", |r| assert!(r.restart_stage(300))),
+        ];
+        for (how, end) in ends {
+            let mut p = params();
+            p.retries = 1;
+            let mut r = Run::new("x", "o", 1.0, 1, p);
+            r.begin_stage(straight(11), steady(12));
+            drive_through(&mut r, &[[10.0, 0.0]]);
+            assert_eq!(r.phase, Phase::Driving, "{how}");
+            end(&mut r);
+            assert_eq!(r.earned, 300, "{how}");
+            r.quit(300);
+            assert_eq!(r.earned, 300, "{how}, then quit");
+        }
+    }
+
+    #[test]
     fn quitting_is_not_retried() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
         r.begin_stage(straight(11), steady(12));
         r.retries_left = 1;
-        r.quit();
+        r.quit(0);
         assert!(!r.retry());
         assert_eq!(r.phase, Phase::Over(Reason::Quit));
     }
@@ -951,7 +989,7 @@ mod tests {
                 r.advance(&[]);
                 assert_eq!(r.phase, Phase::Draft);
             }
-            r.quit();
+            r.quit(0);
             assert_eq!((r.k, r.phase), (1, Phase::Over(Reason::Quit)), "advanced: {advanced}");
         }
     }
@@ -960,7 +998,7 @@ mod tests {
     fn quitting_during_a_stage_counts_only_the_stages_before_it() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
         r.begin_stage(straight(11), steady(12));
-        r.quit();
+        r.quit(0);
         assert_eq!(r.k, 0);
     }
 

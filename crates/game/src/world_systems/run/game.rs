@@ -684,7 +684,7 @@ impl Game {
                 if let Some(time) = run.finish_s() {
                     self.stat(|s| s.best("best_margin_s", run.target_s - time));
                 }
-                self.profile.money += run.pay.stage + run.pay.fast + run.pay.coins;
+                self.profile.money += run.pay.due();
                 self.systems.run_screen = Screen::Finish;
                 self.run_bump();
             }
@@ -830,7 +830,10 @@ impl Game {
             }
             (Screen::Draft, k) => self.run_pick(k),
             (Screen::Failed, "retry") => self.run_retry(),
-            (Screen::Stage, RESTART_STAGE) if self.systems.lobby.is_none() => self.run_again(Run::restart_stage),
+            (Screen::Stage, RESTART_STAGE) if self.systems.lobby.is_none() => {
+                let stunts = self.stage_stunts();
+                self.run_again(|r| r.restart_stage(stunts))
+            }
             (Screen::Failed, "give_up") => self.run_give_up(),
             (Screen::Over | Screen::Victory, "menu") => self.run_leave(),
             (Screen::Victory, "garage") if self.systems.run_gift.is_some() => {
@@ -1136,7 +1139,7 @@ impl Game {
         self.run_again(Run::retry);
     }
 
-    fn run_again(&mut self, spend: fn(&mut Run) -> bool) {
+    fn run_again(&mut self, spend: impl FnOnce(&mut Run) -> bool) {
         let Some(mut run) = self.systems.run.take() else { return };
         if !spend(&mut run) {
             self.systems.run = Some(run);
@@ -1187,7 +1190,7 @@ impl Game {
                 return self.run_continue();
             }
         }
-        run.quit();
+        run.quit(self.stage_stunts());
         self.run_finish_stats(&mut run, false);
         self.systems.run = Some(run);
         self.systems.run_screen = Screen::Over;
