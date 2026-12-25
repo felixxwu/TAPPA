@@ -1,7 +1,8 @@
 # Game sounds: menus, driving, crashes and the world
 
 **Status:** 2026-12-25. Phase 1 is built (tasks A to E); the "How the user checks it" steps are still to be done by ear.
-The user approved the four phases and their order. Phases 2 to 4 get split into tasks, as phase 1 was, when they start.
+The user approved the four phases and their order. Phase 2 is split into tasks and not started.
+Phases 3 and 4 get split the same way when they start.
 
 **Depends on:** nothing. Later phases depend on phase 1 (see each phase).
 
@@ -78,7 +79,7 @@ of filtered noise whose level, pitch, width and graininess follow the game. Grai
 - **Distance.** Sounds away from the listener use `synth::attenuation_db` with the engine's
   `engine_audio_ref_distance_m` and `engine_audio_max_attenuation_db`, measured to the nearest local camera.
 - **Loudness, as a starting point for tuning by ear**, against the player's own engine at full throttle: all
-  tyre and wind layers together about 6 dB below it, a big crash level with it, small hits 6 to 12 dB below.
+  tyre and wind layers together about 10 dB below it (measured in phase 2, "First levels"), a big crash level with it, small hits 6 to 12 dB below.
   Menu sounds sit about 6 dB below the music. The lab shows these numbers. The engine and music levels don't change.
 - **Overload.** A limiter on the master turns peaks down smoothly. Below its ceiling it does nothing.
 
@@ -344,43 +345,319 @@ it ([benchmark.md](../features/benchmark.md), "Web audio dropouts").
 
 ## Phase 2: tyres, stones and wind
 
-**Depends on:** phase 1.
+**Depends on:** phase 1 (built).
 
-**Scope:** rolling noise on gravel, tarmac, grass, snow and ice; skids, wheelspin and lock-up; stones hitting the
-underside; wind with speed and gusts.
+**Scope:** rolling noise on gravel, tarmac, grass, snow and ice; skids, wheelspin and lock-ups; stones hitting the
+underside; wind from speed; rolling noise for lobby cars.
 
-**Design.** One new file, `crates/game/src/audio/driving.rs`, with a pure function from a `DrivingIn` (plain
-numbers read from the car) to the car's `LAYERS_PER_CAR` frames. `Game::update_engine_audio` calls it and
-publishes the result beside the engine frame; `EngineMix::frame` copies it into the car's block and silences it by the
-menu rule. Block: 0 and 1 rolling left and right, 2 to 5 one skid per wheel, 6 wind, 7 scraping (phase 3), 8
-steam, 9 rain or storm, 10 forest (phase 4), 11 spare. Lobby cars fill only 0.
+**Left out:** gusts, because no row in `config/catalogue/weather.json` has a `wind` key, so `Car.wind` is always
+`None` (storm noise is phase 4's weather layer); a wet-road hiss; skids, stones and wind for lobby cars, whose `Pose`
+can't support them; opponents' pace ghosts, which have no engine sound either.
 
-| Sound | Signal |
-|---|---|
-| Rolling, by surface | `WheelContact.road_weight`, `tarmac_weight`, new `ice_weight`; snow from `Game::world_snow()`; level from `v_long` and `n_force`; nothing unless `live` |
-| Skid | `WheelContact.slide_ratio`, `s_lat`: squeal on tarmac, scrub on loose ground |
-| Wheelspin, lock-up | `Drivetrain.wheel_w[i]` × wheel radius against `v_long`; `slip_long_norm` |
-| Stones | shots at random, more often with speed and slip on loose ground |
-| Wind | `Vehicle.linear_velocity`, plus `Car.wind` gusts through `wind_magnitude` |
+### Where each signal comes from
 
-- `WheelContact` has no ice value. `surface_tire_params` already computes it (`SurfaceParams.ice_weight`), so
-  carry it across where `tarmac_weight` is set in `drivetrain.rs`. Check it doesn't change any recorded trace.
-- Reuse `looseness` from `crates/game/src/input/rumble.rs`, so sound and rumble agree about the ground.
-- `Car.wind` is `None` in most weather, so wind noise has to come from speed first. A gust depends on distance
-  driven, not time, so a parked car hears a steady value; let the gust fade out at a standstill.
-- Lobby cars: panning needs the listener's right-hand direction, and `EngineMix::frame` collects only camera
-  positions. Collect both.
+Everything is read once per drawn frame in `Game::update_engine_audio` (`crates/game/src/audio/mod.rs`), which already
+runs for the host and every local player. `Drivetrain` and `WheelContact` are in
+`crates/engine_sim/src/drivetrain.rs`. Ranges are from a scripted drive of three cars on flat ground (see "First
+levels").
 
-**Tests first** (synthetic `DrivingIn`): airborne wheels are silent; a parked car is silent; gravel, tarmac and
-ice differ in level or grain; a locked wheel at speed skids and a rolling one doesn't; the left wheels sound from
-the left; wind rises with speed; a menu silences the layers; stones never come faster than their minimum gap.
+| Signal | Source | Per | Unit and range |
+|---|---|---|---|
+| Speed of the car | `Car.vehicle.linear_velocity`, length | car | m/s, 0 to about 50 |
+| Wheel on the ground | `Drivetrain.contacts[i].live`; the other fields are stale while it is false | wheel | bool |
+| Speed along the ground | `WheelContact.v_long` | wheel | m/s, signed |
+| Tread speed | `Drivetrain::wheel_omega(i)` × `wheel_radius` in `Game.fitted` | wheel | m/s, signed |
+| Slip speed | hypot(tread speed − `v_long`, `s_lat`) | wheel | m/s; under 1 rolling, 5 to 15 cornering hard, up to the car's speed when locked |
+| How far past the grip limit | `WheelContact.slip_use` | wheel | 1 is the limit; 0 to 0.4 rolling straight, about 1.4 in a hard corner, 3 to 11 locked or spinning |
+| Load | `WheelContact.n_force` ÷ (`mass` in `Game.fitted` × 9.8 ÷ 4) | wheel | about 1 at rest, 0 to 4 |
+| Road, tarmac | `WheelContact.road_weight`, `tarmac_weight`; gravel is road − tarmac, grass is 1 − road | wheel | 0 to 1 |
+| Snow | `Drivetrain.cfg.deep_snow_depth_m > 0`; then all ground that isn't ice is snow, roads too | car | bool |
+| Ice | new `WheelContact.ice_weight`, from `SurfaceParams.ice_weight` | wheel | 0 to 1, only in snow |
+| Left or right | `Drivetrain.specs[i].hardpoint.x`: negative is left | wheel | m |
+| Lobby car | `Pose.speed` (m/s), `Pose.pos`; ground from `Game.surface`, `surface_at(x, z)`, with `ice_weight()` in `crates/engine_sim/src/surface.rs` | car | |
 
-**By ear:** drive from tarmac to gravel to grass; lock the brakes; spin the wheels from a standstill; coast at speed
-with the throttle closed to hear the wind; then the same in snow and storm, and with a second player. The
-lab plays each surface with a speed slider.
+- **Don't use `WheelContact.slide_ratio`.** Despite its name it is a grip constant of the surface, not a measure of
+  sliding.
+- Wheelspin is a tread faster than the ground and a lock-up is one slower. Both show up in the slip speed, so one skid
+  sound covers sliding, wheelspin and lock-ups with no separate cases.
+- Neither slip measure works alone. Slip speed is high in any fast corner, and `slip_use` jumps at walking pace. A
+  skid needs both.
 
-**Layer rows:** `read` in `crates/game/src/audio/sounds.rs` rejects a row without `gain`, so before the first layer row
-ships it must accept one as the lab copies it: told apart by `amp`, with no `gain` and zero fields left out.
+### What sounds when
+
+| State | Rolling, skids, wind | Stones |
+|---|---|---|
+| In the air | no rolling or skid from a wheel whose `live` is false; wind goes on | none |
+| Stopped | silent; a wheel spinning on the spot still skids, also during the countdown | none unless a wheel spins |
+| Engine dead, wreck page, still rolling | sound: `EngineFrame` silence from `engine.killed` must not reach the layers | sound |
+| Pause menu, photo mode, live page, lobby page, finish page, loading | silent, by the rule the engine follows in `EngineMix::frame` | not started |
+| Reset to checkpoint | silent at once: `Car::reset_to` clears contacts and speed. Nothing extra to do | none |
+| Stage replay | sound, at the replay camera's distance: `tick_playback` ticks the real car, so contacts are live | sound; so don't start them from `Game::step_car`, which playback skips |
+| Split screen | every local player's own, centred on their car, silenced by their own `menu_up` | same |
+| Lobby car | rolling only, quieter with distance, panned from the nearest local camera | none |
+| Spectating | the watched car is a lobby car, so rolling only; the player's own car fades with distance | own car: with distance |
+| Pace ghost | silent | none |
+| `sfx_enabled = false`, or headless | silent | none |
+
+### Shared API, pinned
+
+Three small files under `crates/game/src/audio/`, each using only `config` and `synth`, so the sound lab compiles the
+same code by `#[path]`, as it does `synth_config.rs`. Any of them reaches the rows through `super::sounds`, which the
+lab also includes at its crate root. Nested modules wouldn't resolve both ways, so keep them side by side.
+
+```rust
+// crates/game/src/audio/driving.rs
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WheelIn {
+    pub live: bool,
+    pub right: bool,
+    pub ground_ms: f64,
+    pub tread_ms: f64,
+    pub side_ms: f64,
+    pub slip_use: f64,
+    pub load: f64,
+    pub road: f64,
+    pub tarmac: f64,
+    pub ice: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DrivingIn {
+    pub speed_ms: f64,
+    pub snowy: bool,
+    pub volume_db: f64,
+    pub wheels: [WheelIn; 4],
+}
+
+pub const ROLL_LEFT: usize = 0;
+pub const ROLL_RIGHT: usize = 1;
+pub const SKID: usize = 2;
+pub const WIND: usize = 6;
+
+impl WheelIn { pub fn slip_ms(&self) -> f64; }
+pub fn layers(input: &DrivingIn, cfg: &Config) -> [LayerFrame; LAYERS_PER_CAR];
+
+// crates/game/src/audio/rolling.rs
+pub fn rolling(input: &DrivingIn, cfg: &Config) -> [LayerFrame; 2];
+pub fn remote_rolling(speed_ms: f64, wheel: WheelIn, snowy: bool, volume_db: f64, pan: f32, cfg: &Config) -> LayerFrame;
+
+// crates/game/src/audio/skids.rs
+pub fn skids(input: &DrivingIn, cfg: &Config) -> [LayerFrame; 4];
+
+// crates/game/src/audio/sounds.rs
+pub enum Sound { Shot(Shot), Layer(LayerFrame) }
+pub fn read(rows: &[Value]) -> Result<Vec<(String, Sound)>, String>;
+pub fn shot(id: &str) -> Option<Shot>;
+pub fn layer(id: &str) -> Option<LayerFrame>;
+
+// crates/game/src/audio/mod.rs
+impl Audio {
+    pub fn publish_layers(&mut self, layers: [LayerFrame; LAYERS_PER_CAR]);
+    pub fn take_layers(&mut self) -> Option<[LayerFrame; LAYERS_PER_CAR]>;
+}
+
+// crates/game/src/audio/stones.rs
+pub struct Stones { /* random generator, seconds since the last stone */ }
+impl Stones {
+    pub fn new(seed: i64) -> Stones;
+    pub fn step(&mut self, input: &DrivingIn, dt_s: f64, cfg: &Config) -> Option<(f64, f32)>;
+}
+
+// crates/app/src/link.rs
+pub struct EngineUpdate { /* as now */ pub layers: [LayerFrame; LAYERS] }
+```
+
+- **Block of 12 layers per car:** 0 and 1 rolling left and right, 2 to 5 one skid per wheel, 6 wind, 7 scraping (phase
+  3), 8 steam, 9 rain or storm, 10 forest (phase 4), 11 spare. Lobby cars fill only 0. Car `slot` starts at `slot *
+  LAYERS_PER_CAR`.
+- `volume_db` is the distance loss from `synth::attenuation_db`, 0 with no camera distance. Work it out in
+  `update_engine_audio`, not from `EngineFrame.volume_db`, which a dead engine silences. It multiplies every `amp`; at
+  the floor (`engine_audio_max_attenuation_db`) every `amp` is 0.
+- `Stones::step` returns `(gain_db, pan)`, before distance.
+- **Rows** hold a sound at full level. The loader tells a layer from a shot by `amp`; fields left out read as 0, which
+  is how the sound page copies them. A row with `amp` needs `amp`, `hz` and `q` above 0. One with neither `amp` nor
+  `gain`, or with both, is an error naming its id.
+
+### First levels
+
+Tried through the real `Mixer` with a throwaway program: a scripted drive (full throttle, coast, corner, handbrake,
+brake) at 48 kHz. Levels are averages in dBFS for the MX-5, whose engine is typical. Every one is a starting point for
+tuning by ear.
+
+| Row | amp | hz | q | grain_hz |
+|---|---|---|---|---|
+| `roll_gravel` | 0.6 | 900 | 0.5 | 350 |
+| `roll_tarmac` | 0.4 | 700 | 0.4 | 4000 |
+| `roll_grass` | 0.7 | 350 | 0.5 | 120 |
+| `roll_snow` | 0.55 | 500 | 0.6 | 700 |
+| `roll_ice` (not tried in the drive) | 0.25 | 2200 | 0.7 | |
+| `skid_tarmac` | 5.0 | 950 | 6 | |
+| `skid_loose` | 2.0 | 600 | 0.7 | 500 |
+| `skid_snow` | 1.2 | 500 | 0.7 | 700 |
+| `wind` | 0.7 | 420 | 0.35 | |
+
+`stone` is a shot, priority 0, `vary` 0.2, not yet tried: one part, 0.03 s, noise at 1800 Hz (q 2) with a 420 Hz tone
+under it, `gain` 0.15.
+
+Keys in `config/game.toml`, beside the other `sfx_` ones:
+
+| Key | First value | Meaning |
+|---|---|---|
+| `sfx_roll_full_ms` | 30 | speed at which rolling reaches its row's level |
+| `sfx_skid_full_ms` | 8 | slip speed at which a skid reaches its row's level |
+| `sfx_skid_start_use`, `sfx_skid_full_use` | 0.9, 1.6 | `slip_use` where a skid fades in, and where it is fully in |
+| `sfx_wind_full_ms` | 45 | speed at which wind reaches its row's level |
+| `sfx_side_pan` | 0.6 | how far left and right the wheels sound |
+| `sfx_layer_floor_db` | -60 | a layer quieter than this gets `amp` 0 and costs nothing |
+| `sfx_stone_rate_hz`, `sfx_stone_gap_s` | 5, 0.12 | most stones a second, and the least time between two |
+
+Formulas, with `w = min(1.5, sqrt(load))`:
+
+- **Rolling, per wheel:** `amp × min(1.5, (r ÷ full)^1.5) × w ÷ 2`, where `r` is the smaller of ground and tread
+  speed, so a locked wheel stops rolling. A side adds its two wheels. `hz` × (0.7 + 0.3 × r ÷ full), `grain_hz` × r ÷
+  full. Between surfaces, blend the rows' numbers by weight.
+- **Skid, per wheel:** `amp × smoothstep(start_use, full_use, slip_use) × sqrt(min(1, slip ÷ full)) × w ÷ 2`. Blend
+  tarmac, loose and snow rows by weight; ice uses the snow row at a third of the level.
+- **Wind:** `amp × min(1.5, (speed ÷ full)²)`, `hz` + 6 × speed.
+
+| MX-5, average dBFS | Engine | Rolling | Skids | Wind | Limiter turns the mix down by |
+|---|---|---|---|---|---|
+| Full throttle to 37 m/s, gravel | -5.5 | -19.5 | -33 | -26 | 1.4 dB |
+| Same, tarmac | -5.6 | -23 | -31 | -25 | 0.3 dB |
+| Coasting from 37 m/s, gravel | -13.6 | -16 | silent | -21 | 1.2 dB |
+| Same, tarmac | -13.4 | -19 | silent | -21 | 0 dB |
+| Handbrake at speed, tarmac | -13.7 | -25 | -17 | -22 | 0.2 dB |
+| Handbrake at speed, gravel | -13.3 | -23 | -18 | -23 | 0.7 dB |
+
+So the layers together sit about 10 dB below the engine at full throttle, not the 6 dB first planned: the engine alone
+almost fills the headroom, and louder layers only make the limiter turn the engine down. The Charger, the loudest
+engine, already loses 2 to 3 dB. Aim for under 1.5 dB with the MX-5. If a layer should be louder than that allows, the
+engine has to come down, which is the user's choice.
+
+### Tasks
+
+Agents run `cargo check` only; the parent runs the tests. A corrects `features/sfx.md` where it says what the loader
+accepts and that the game sends no layers; G writes up the rest, so B to E don't collide there.
+
+| Task | Files | After | Model |
+|---|---|---|---|
+| A. Wind, and the path for layers | `game/src/audio/{sounds,driving,rolling,skids,mod}.rs`, `app/src/link.rs`, `sounds.json`, `game.toml`, `features/sfx.md` | | Opus |
+| B. Rolling | `game/src/audio/rolling.rs`, `engine_sim/src/drivetrain.rs`, one line in `driving.rs` | A | Opus |
+| C. Skids | `game/src/audio/skids.rs` | A | Sonnet |
+| D. Stones | `game/src/audio/stones.rs`, `game/src/audio/mod.rs` | A | Sonnet |
+| E. Lobby cars | `app/src/link.rs` | B | Sonnet |
+| F. Drive to WAV | `app/examples/drive_wav.rs` | A | Opus |
+| G. Lab panel, cost, docs | `crates/labs/**`, `tools/sound_lab.html`, `synth/examples/mix_cost.rs`, `features/` | B, C, D, E | Sonnet |
+
+B, C, D and F share no file and can run together. E can join as soon as B is in. Tests go in a new file per task
+(`crates/game/tests/audio_{wind,rolling,skids,stones}.rs`), so they don't collide either.
+
+**A. Wind, and the path for layers** (first, alone; the smallest thing that can be heard while driving).
+
+1. The loader reads both kinds of row, as pinned above.
+2. Add every row and key from "First levels", so B, C and D never edit the shared files. The rows can be played in the
+   lab at once.
+3. `driving.rs` fills `DrivingIn` from the car (a method on `Game` in `mod.rs`, since `driving.rs` can't use `Game`)
+   and `layers` puts wind in layer 6. `rolling` and `skids` exist and return silent frames; `ice` is 0 until B.
+4. `update_engine_audio` publishes the layers. `EngineMix::frame` copies them into the car's block, leaving them
+   silent under the same test as `f.silent` (`host_menu_open` for the host, `menu_up` for others), kept apart from the
+   engine's own silence. `Sound::frame` publishes `&update.layers` in place of `silent_layers()`.
+
+*Accepted when* wind rises with speed, stops with the car and in every menu, and is there with a dead engine.
+*Tests:* a layer row without `gain` loads and one without `q` doesn't; `layer` and `shot` don't return each other's
+rows; wind is silent parked and louder at higher speed; a killed engine leaves it on; `EngineMix::frame` puts each
+player's layers in their own block, and a menu silences only that player's; `sfx_enabled = false` gives silence.
+
+**B. Rolling.** Add `ice_weight` to `WheelContact`, set beside `tarmac_weight` from `surf`. The struct isn't in any
+recorded trace, so none should change. Write `rolling` and `remote_rolling` by the formula, and fill `WheelIn.ice` in
+the one place A left it 0.
+
+*Accepted when* each of the five surfaces sounds different and changing surface has no step.
+*Tests:* an airborne wheel and a parked car are silent; each surface alone gives its row's numbers at full speed; half
+gravel and half tarmac lies between; only the left wheels on the ground sounds only on the left; a locked wheel
+doesn't roll; snow replaces gravel, tarmac and grass; ice shows only in snow; more load is louder, up to the cap.
+
+**C. Skids.** Write `skids` by the formula, layer `SKID + i` for wheel `i`, panned to its side.
+
+*Accepted when* a handbrake turn, a launch and a locked brake are heard on tarmac and on loose ground, and gentle
+driving has none.
+*Tests:* a rolling wheel is silent at any speed; a locked wheel at speed and a spinning one at a standstill both
+sound; high `slip_use` with almost no slip speed is nearly silent; a fast corner under the limit is silent; an
+airborne spinning wheel is silent; tarmac and gravel use their own rows.
+
+**D. Stones.** `Stones` lives in `Audio`, with a `gdcompat::Rng` of its own, so no game or trace randomness moves. For
+each live wheel, the chance per second is `sfx_stone_rate_hz ÷ 4 × gravel × min(1, faster of ground and tread speed ÷
+sfx_roll_full_ms)`, doubled in a skid; nothing on tarmac, grass or snow. Gain is random from -12 to 0 dB and pan
+follows the wheel. `update_engine_audio` calls `step` with the time since its last call, from `Game.tick_no` ×
+`TICK_DT`, so a paused game throws none, and not at all while `menu_up`. It plays through `Audio::play("stone", gain +
+volume_db, pan)`, and the host's and seats' commands are both collected after that in the same frame. After a pause of
+over 0.25 s in calls, start again rather than catch up.
+
+*Accepted when* gravel ticks now and then at speed and never rattles steadily.
+*Tests:* never two inside the gap; none on tarmac, parked, airborne or under a menu; more at speed than slowly, over
+60 s with a fixed seed; the same seed gives the same stones; the recorded traces don't change.
+
+**E. Lobby cars.** `EngineMix::frame` collects each local camera's right-hand direction (basis column 0 of
+`game.view()`) as well as its position. For each remote slot it reads the ground under `pose.pos` from the host's
+`surface`, or gravel without one as other code does, and writes `remote_rolling` to that car's layer 0. Pan is the
+direction to the car along the nearest camera's right, × `sfx_side_pan`. A car more than 0.5 m above
+`Game::ground_height` is in the air: silent. A parked lobby car with its engine off is silent too. `remote_frame`
+doesn't change, and the network protocol doesn't either.
+
+*Accepted when* a passing car sweeps from one side to the other and fades with distance.
+*Tests* (in `link.rs`, with its existing `game()`): a car to the camera's right pans right; a far one is silent; two
+local players hear it once, from the nearer; a local seat's own ghost adds nothing; when a car leaves, its layer goes
+silent.
+
+**F. Drive to WAV: the check without ears.** `cargo run --release -p app --example drive_wav -- <out dir>`, run by the
+parent. It needs no window, sound card or graphics.
+
+1. Build a `Game` on a flat box, as the tests in `link.rs` do but 10 km wide, with a real car from the catalogue and a
+   fixed surface. Drive it with scripted `TickInput`s: parked, launch, full throttle for 12 s, coast, corner,
+   handbrake, brake to a stop, a drop from 3 m, a reset, then a menu. Repeat for gravel, tarmac, grass, snow and ice,
+   with the MX-5, the Charger and the F-150.
+2. Feed `EngineMix::frame` and the real `Mixer` (through `ring()` and `slot()`), 800 samples a tick. Render each group
+   alone as well: engine, rolling, skids, wind, stones.
+3. Write one 16-bit WAV for each mix. Writing the 44-byte header by hand needs no new dependency.
+4. Print the table under "First levels" for every stage, with average and peak, and how many dB the limiter took. End
+   with an error if a "silent" cell in "What sounds when" isn't under -80 dBFS after 0.2 s, if any sample goes over 1,
+   or if a skid isn't at least 15 dB louder under the handbrake than while coasting.
+
+The recorded drives (`hafren*.rec`) can't stand in for driving: they were made on older terrain, so the car is in the
+air for a fifth to three quarters of them. A drive along Hafren's own roads would need something that steers, which
+doesn't exist; leave it to the user's ears. Hafren has all of gravel, tarmac and grass.
+
+*Accepted when* the tables hold for all three cars and the WAVs exist to send to the user.
+
+**G. Lab panel, cost, docs** (last).
+
+1. The lab gets a "Driving" panel: surface, speed, slip speed, slip use and load, feeding a `DrivingIn` with four
+   equal wheels through the shared `layers`, over the engine it can already play. Drop `SCRATCH_LAYER` for the
+   catalogue's rows. Change the page's loudness note from 6 to 10 dB.
+2. `mix_cost`: add "driving", the MX-5's real layers with two skids at once. Measure again and write it below.
+3. `features/sfx.md` (what each sound is driven by), `sound-lab.md`, `engine-audio.md`, `code-notes/{game,app}.md`.
+
+### Cost
+
+- Budget: the full lobby, 8 engines and 17 layers, costs about 10 ms per second of audio on the web. Phase 2 sends the
+  mixer nothing beyond what that case measured, so it should stay there. Anything over 12 ms has to be explained.
+- A layer costs nothing at `amp` 0, once faded. So a grounded car that isn't sliding pays for three layers, not seven:
+  that is what `sfx_layer_floor_db` and the `slip_use` gate are for.
+- **Sharing noise.** Each layer now draws its own random numbers. One block of noise per car, shared by its layers, is
+  simple in `LayerVoice::add_to`, since each layer filters it differently. Do it only if G measures over budget,
+  because left and right would then carry the same noise and sound narrower. After that, one skid per axle.
+- **The 16-shot case, 21 to 28 ms on the web, is unexplained**, and native barely moved (15 to 16). The web wrapper
+  was thrown away, so the two figures may not be comparable. In G, keep the wrapper in the repo beside `mix_cost`,
+  then build phase 1's task A code and today's with the same wrapper and browser, three runs each. Use a separate
+  clone in a temporary folder for the old code, not a worktree. If the gap is gone, correct the table; if it is real,
+  look at what the review fixes changed in `shot.rs`.
+
+### How the user checks it
+
+F's WAVs first. Then in the game: drive from tarmac to gravel to grass; lock the brakes; pull the handbrake in a
+corner; spin the wheels from a standstill; coast at speed to hear the wind; jump; pause in a slide; watch the stage
+replay; then the same in snow, with a second player, and with a car passing in a lobby. Levels are tuned in the lab
+and copied to `sounds.json`.
 
 ## Phase 3: hits, crashes and the car's own noises
 
@@ -481,7 +758,7 @@ Listen for anything tiring after ten minutes, and turn that down first.
 ## Risks
 
 - **Web cost.** Audio shares one worker loop with a 43 ms cushion. If phase 2's layers use it up, the sound
-  crackles. Compare with the baseline after each phase; reduce per-wheel skids to one per axle first.
+  crackles. Compare with the baseline after each phase; phase 2's "Cost" says what to cut first.
 - **Hot phones** ([2026-12-23-hot-phone-slowdown.md](2026-12-23-hot-phone-slowdown.md)): every layer adds work all the time.
 - **Late sounds.** About 43 ms on web is fine for driving but may be noticed on menu clicks. Judge it in phase 1.
 - **Taste.** Levels can't be tested automatically. The lab and the "By ear" steps are the check.
