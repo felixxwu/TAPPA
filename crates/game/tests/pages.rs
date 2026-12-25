@@ -2874,3 +2874,160 @@ fn every_slider_on_a_page_starts_and_ends_at_the_same_place() {
         assert!(spans.iter().all(|s| *s == spans[0]), "{w} wide: {spans:?}");
     }
 }
+
+mod upgrade_spin {
+    use game::pages::common::Entry;
+    use game::pages::menus::{Effect, Menus};
+    use game::pages::run::RunPage;
+    use game::pages::spin::{Cue, SPIN};
+    use ui::layout::Rect;
+    use ui::nav::Action;
+    use ui::{DrawList, FontMetrics};
+
+    fn card(id: &str) -> Entry {
+        Entry::new(id, id).icon("generic").desc("+1% of something").extra("Level 0 -> 1", false)
+    }
+
+    fn draft(deal: u64) -> RunPage {
+        RunPage {
+            id: "Draft".into(),
+            title: "Pick one".into(),
+            entries: ["a", "b", "c"].map(card).to_vec(),
+            reel: ["a", "b", "c", "d", "e"].map(card).to_vec(),
+            deal,
+            back_key: Some("back".into()),
+            actions: vec![Entry::new("save_quit", "Save & quit")],
+            ..Default::default()
+        }
+    }
+
+    fn layout(m: &mut Menus, font: &FontMetrics) {
+        m.update();
+        for r in m.roots() {
+            m.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 720.0), font);
+        }
+    }
+
+    fn open(page: RunPage) -> (Menus, FontMetrics) {
+        let (mut m, font) = (Menus::default(), ui::text::test_font(8.0));
+        m.open_run(page);
+        layout(&mut m, &font);
+        (m, font)
+    }
+
+    fn run_for(m: &mut Menus, font: &FontMetrics, secs: f32) {
+        for _ in 0..(secs * 100.0).round() as u32 {
+            m.glide_tick(0.01);
+            m.spin_tick(0.01);
+            layout(m, font);
+        }
+    }
+
+    fn picture(m: &Menus, font: &FontMetrics) -> Vec<([f32; 4], [f32; 4])> {
+        let mut out = DrawList::default();
+        for r in m.roots() {
+            ui::draw::paint(&m.tree, r, font, &mut out);
+        }
+        out.quads.iter().map(|q| (q.rect, q.color)).collect()
+    }
+
+    fn presses(fx: &[Effect]) -> Vec<String> {
+        fx.iter().filter_map(|e| if let Effect::RunKey(k) = e { Some(k.clone()) } else { None }).collect()
+    }
+
+    #[test]
+    fn the_cards_land_one_after_another_from_the_left() {
+        let (mut m, font) = open(draft(1));
+        assert_eq!(m.spin_landed(), Some(0));
+        run_for(&mut m, &font, SPIN.spin_s - 0.05);
+        assert_eq!(m.spin_landed(), Some(0));
+        run_for(&mut m, &font, 0.1);
+        assert_eq!(m.spin_landed(), Some(1));
+        run_for(&mut m, &font, SPIN.gap_s);
+        assert_eq!(m.spin_landed(), Some(2));
+        run_for(&mut m, &font, SPIN.gap_s);
+        assert_eq!(m.spin_landed(), None);
+    }
+
+    #[test]
+    fn a_spin_ticks_while_it_turns_and_clunks_once_for_each_card() {
+        let (mut m, font) = open(draft(1));
+        run_for(&mut m, &font, SPIN.spin_s + 3.0 * SPIN.gap_s);
+        let cues = m.take_spin_cues();
+        assert_eq!(cues.iter().filter(|c| **c == Cue::Clunk).count(), 3);
+        assert!(cues.iter().filter(|c| **c == Cue::Tick).count() > 3);
+        assert!(m.take_spin_cues().is_empty());
+    }
+
+    #[test]
+    fn a_press_during_the_spin_lands_every_card_and_picks_nothing() {
+        for a in [Action::Accept, Action::Back, Action::Right, Action::Down] {
+            let (mut m, font) = open(draft(1));
+            run_for(&mut m, &font, 0.2);
+            assert_eq!(presses(&m.press(a)), Vec::<String>::new(), "{a:?}");
+            layout(&mut m, &font);
+            assert_eq!(m.spin_landed(), None);
+            assert_eq!(presses(&m.press(Action::Accept)), ["a"], "{a:?} left the selection on the first card");
+        }
+    }
+
+    #[test]
+    fn a_tap_during_the_spin_lands_every_card_and_picks_nothing() {
+        let (mut m, font) = open(draft(1));
+        run_for(&mut m, &font, 0.2);
+        let row = m.page.as_ref().unwrap().carousel.unwrap();
+        let at = m.tree.n(m.tree.n(row).children[0]).rect.center();
+        let mut fx = m.pointer_down(at);
+        layout(&mut m, &font);
+        fx.extend(m.pointer_up(at));
+        assert_eq!(presses(&fx), Vec::<String>::new());
+        assert_eq!(m.spin_landed(), None);
+    }
+
+    #[test]
+    fn a_wheel_scroll_during_the_spin_lands_every_card_and_picks_nothing() {
+        let (mut m, font) = open(draft(1));
+        run_for(&mut m, &font, 0.2);
+        m.wheel(1.0);
+        layout(&mut m, &font);
+        assert_eq!(m.spin_landed(), None);
+        assert_eq!(presses(&m.press(Action::Accept)), ["a"]);
+    }
+
+    #[test]
+    fn after_landing_the_page_looks_like_one_that_never_spun_and_navigates() {
+        let (mut m, font) = open(draft(1));
+        assert_ne!(picture(&m, &font), picture(&open(draft(0)).0, &font));
+        run_for(&mut m, &font, SPIN.spin_s + 3.0 * SPIN.gap_s);
+        let (mut still, _) = open(draft(0));
+        run_for(&mut still, &font, 0.1);
+        assert_eq!(picture(&m, &font), picture(&still, &font));
+        m.press(Action::Right);
+        layout(&mut m, &font);
+        assert_eq!(presses(&m.press(Action::Accept)), ["b"]);
+        m.press(Action::Down);
+        assert!(["back", "save_quit"].contains(&presses(&m.press(Action::Accept))[0].as_str()));
+    }
+
+    #[test]
+    fn a_rebuilt_page_keeps_spinning_and_a_landed_offer_never_spins_again() {
+        let (mut m, font) = open(draft(1));
+        run_for(&mut m, &font, SPIN.spin_s + 0.05);
+        m.open_run(draft(1));
+        layout(&mut m, &font);
+        assert_eq!(m.spin_landed(), Some(1), "a rebuild mid-spin carries on");
+        run_for(&mut m, &font, 2.0 * SPIN.gap_s);
+        m.open_run(draft(1));
+        assert_eq!(m.spin_landed(), None);
+        m.close_run();
+        m.open_run(draft(1));
+        assert_eq!(m.spin_landed(), None, "going back does not replay");
+        m.open_run(draft(2));
+        assert_eq!(m.spin_landed(), Some(0), "a new offer spins");
+    }
+
+    #[test]
+    fn an_offer_no_one_rolled_this_session_shows_landed() {
+        assert_eq!(open(draft(0)).0.spin_landed(), None);
+    }
+}

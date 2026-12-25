@@ -1,6 +1,6 @@
 //! Shared page shapes: the house page frame, the card page and the list page, and how a nav outcome becomes an intent.
 
-use ui::layout::{Align, Kind, NodeId};
+use ui::layout::{Align, Focus, Kind, NodeId};
 use ui::nav::{Nav, Opts, Outcome};
 use ui::theme::{self, BoxStyle, Role};
 use ui::Tree;
@@ -14,6 +14,7 @@ pub struct Page {
     pub steps: Vec<NodeId>,
     pub area: Option<NodeId>,
     pub bar_gap: Option<NodeId>,
+    pub reels: Vec<NodeId>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -26,7 +27,7 @@ pub enum Intent {
 
 impl Page {
     pub fn new(root: NodeId) -> Page {
-        Page { root, keys: vec![], back_key: None, carousel: None, rows: vec![], steps: vec![], area: None, bar_gap: None }
+        Page { root, keys: vec![], back_key: None, carousel: None, rows: vec![], steps: vec![], area: None, bar_gap: None, reels: vec![] }
     }
 
     pub fn key(&mut self, id: NodeId, key: &str) {
@@ -72,6 +73,9 @@ impl Page {
         for (j, card) in tree.n(row).children.clone().into_iter().enumerate() {
             let near = (1.0 - (x - carousel_x(tree, row, j)).abs() / CAROUSEL.step).clamp(0.0, 1.0);
             for held in tree.n(card).children.clone() {
+                if matches!(tree.n(held).kind, Kind::Reel { .. }) {
+                    continue;
+                }
                 tree.m(held).alpha = card_alpha(false) + (card_alpha(true) - card_alpha(false)) * near;
             }
         }
@@ -462,6 +466,41 @@ pub struct CardSpec {
     pub actions: Vec<Entry>,
     pub strip: Option<Strip>,
     pub cards_centred: bool,
+    pub reels: Vec<Vec<Entry>>,
+}
+
+fn card_face(tree: &mut Tree, parent: NodeId, e: &Entry, art_h: f32, centred: bool) -> (NodeId, NodeId) {
+    let col = tree.add(Some(parent), Kind::VBox { sep: CARD_COL_SEP });
+    if centred {
+        tree.m(col).v_align = Align::Center;
+    }
+    let art = tree.add(Some(col), Kind::Control);
+    let inset = art_h * CARD_ICON_INSET * 0.8;
+    let top = if centred { 0.0 } else { inset };
+    tree.m(art).min = [0.0, art_h - inset + top];
+    let kind = if e.car.is_empty() { Kind::Icon { name: if e.icon.is_empty() { "generic".into() } else { e.icon.clone() } } } else { Kind::CarPreview { id: e.car.clone() } };
+    let icon = tree.add(Some(art), kind);
+    if let Some(r) = e.icon_role {
+        tree.m(icon).color = theme::role_color(r);
+    }
+    tree.m(icon).anchors = [CARD_ICON_INSET, 0.0, 1.0 - CARD_ICON_INSET, 1.0];
+    tree.m(icon).offsets = [0.0, top, 0.0, -inset];
+    let b = tree.add(Some(col), Kind::Button { text: theme::caps(&e.title), disabled: false, mult: theme::TITLE });
+    tree.m(b).wrap_text = true;
+    tree.m(b).style = Some(BoxStyle::EMPTY);
+    tree.m(b).focus_style = Some(BoxStyle::EMPTY);
+    if e.greyed {
+        tree.m(b).color = theme::MUTED;
+    }
+    for (t, role, wraps) in [(&e.desc, Role::Dim, true), (&e.subtitle, Role::Dim, true), (&e.pay, Role::Money, true), (&e.perf, Role::Accent, false), (&e.extra, e.role.unwrap_or(if e.dim_extra { Role::Dim } else { Role::Money }), false), (&e.note, Role::Dim, true)] {
+        if !t.is_empty() {
+            let l = tree.label(col, t, role);
+            if let Kind::Label { center, wrap, .. } = &mut tree.m(l).kind {
+                (*center, *wrap) = (true, wraps);
+            }
+        }
+    }
+    (col, b)
 }
 
 pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
@@ -477,41 +516,27 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     tree.m(row).anchors = [0.5, 0.0, 0.5, 0.0];
     tree.m(row).offsets[3] = -CARD_VIEW_PAD;
     let mut buttons = vec![];
-    for e in &spec.entries {
+    for (i, e) in spec.entries.iter().enumerate() {
+        let reel = spec.reels.get(i);
         let card = tree.add(Some(row), Kind::Panel);
         tree.m(card).min = [CAROUSEL.card_w, card_h];
         tree.m(card).style = Some(theme::mark_panel_focused(false, CARD_PAD));
-        tree.m(card).focus_style = Some(theme::mark_panel_focused(true, CARD_PAD));
-        let col = tree.add(Some(card), Kind::VBox { sep: CARD_COL_SEP });
-        tree.m(col).alpha = card_alpha(buttons.len() == spec.selected);
-        if spec.cards_centred {
-            tree.m(col).v_align = Align::Center;
-        }
-        let art = tree.add(Some(col), Kind::Control);
-        let inset = art_h * CARD_ICON_INSET * 0.8;
-        let top = if spec.cards_centred { 0.0 } else { inset };
-        tree.m(art).min = [0.0, art_h - inset + top];
-        let kind = if e.car.is_empty() { Kind::Icon { name: if e.icon.is_empty() { "generic".into() } else { e.icon.clone() } } } else { Kind::CarPreview { id: e.car.clone() } };
-        let icon = tree.add(Some(art), kind);
-        if let Some(r) = e.icon_role {
-            tree.m(icon).color = theme::role_color(r);
-        }
-        tree.m(icon).anchors = [CARD_ICON_INSET, 0.0, 1.0 - CARD_ICON_INSET, 1.0];
-        tree.m(icon).offsets = [0.0, top, 0.0, -inset];
-        let b = tree.add(Some(col), Kind::Button { text: theme::caps(&e.title), disabled: false, mult: theme::TITLE });
-        tree.m(b).wrap_text = true;
-        tree.m(b).style = Some(BoxStyle::EMPTY);
-        tree.m(b).focus_style = Some(BoxStyle::EMPTY);
-        if e.greyed {
-            tree.m(b).color = theme::MUTED;
-        }
-        for (t, role, wraps) in [(&e.desc, Role::Dim, true), (&e.subtitle, Role::Dim, true), (&e.pay, Role::Money, true), (&e.perf, Role::Accent, false), (&e.extra, e.role.unwrap_or(if e.dim_extra { Role::Dim } else { Role::Money }), false), (&e.note, Role::Dim, true)] {
-            if !t.is_empty() {
-                let l = tree.label(col, t, role);
-                if let Kind::Label { center, wrap, .. } = &mut tree.m(l).kind {
-                    (*center, *wrap) = (true, wraps);
-                }
+        tree.m(card).focus_style = reel.is_none().then(|| theme::mark_panel_focused(true, CARD_PAD));
+        let parent = match reel {
+            Some(_) => {
+                let window = tree.add(Some(card), Kind::Reel { left: 0.0, over: 0.0, bleed: CARD_PAD as f32 - theme::LINE_W, fade: 0.0 });
+                page.reels.push(window);
+                window
             }
+            None => card,
+        };
+        let (col, b) = card_face(tree, parent, e, art_h, spec.cards_centred);
+        if reel.is_none() {
+            tree.m(col).alpha = card_alpha(i == spec.selected);
+        }
+        for filler in reel.into_iter().flatten() {
+            let (_, b) = card_face(tree, parent, filler, art_h, spec.cards_centred);
+            tree.m(b).focus = Focus::None;
         }
         if !e.key.is_empty() {
             page.key(b, &e.key);

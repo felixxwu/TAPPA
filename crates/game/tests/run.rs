@@ -2283,3 +2283,21 @@ fn a_cars_tuning_is_kept_through_runs_free_roam_and_other_cars() {
     g.run_key("continue");
     assert_eq!(brakes(&g), 0.25, "a continued run has the newest tuning");
 }
+
+#[test]
+fn only_a_newly_rolled_draft_counts_as_a_new_deal_and_its_reel_holds_the_offerable_upgrades() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    let page = g.run_page().unwrap();
+    assert!(page.deal > 0);
+    let pool = g.run_pool(g.systems.run.as_ref().unwrap());
+    assert_eq!(page.reel.iter().map(|e| e.key.clone()).collect::<Vec<_>>(), pool);
+    assert!(page.entries.iter().all(|e| page.reel.iter().any(|r| r.key == e.key && r.desc == e.desc)));
+    g.run_key("back");
+    g.run_key("damage:upgrade");
+    assert_eq!(g.run_page().unwrap().deal, page.deal);
+    g.run_key("save_quit");
+    g.run_key("start");
+    g.run_key("continue");
+    assert_eq!(g.run_page().unwrap().deal, page.deal);
+}

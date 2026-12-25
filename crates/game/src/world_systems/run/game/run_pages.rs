@@ -236,34 +236,33 @@ impl Game {
         page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
     }
 
+    fn upgrade_card(&self, run: &Run, k: &str) -> Entry {
+        let (label, _) = fitting::part_label(&self.catalogue, k);
+        let (at, owned) = (run.level(k), &self.profile.owned);
+        let after = fitting::with_part(owned, k, at + 1);
+        let delta = match (self.perf_of(owned), self.perf_of(&after)) {
+            (Some(a), Some(b)) => format!(" ({:+} PI)", b - a),
+            _ => String::new(),
+        };
+        let mut e = Entry::new(k, &label).icon(&fitting::part_icon(&self.catalogue, k)).desc(&format!("{}{delta}", self.part_change(k, owned, &after)));
+        let top = fitting::max_level(&self.catalogue, k, run.params.level_max);
+        e.extra = format!("Level {} -> {}", at - 1, if at + 1 >= top { "Max".to_string() } else { at.to_string() });
+        e.role = Some(Role::Accent);
+        let too: Vec<String> = self.fitted_parts(&run.car).iter().filter(|p| fitting::follows(&self.catalogue, p) == Some(k)).map(|p| fitting::part_label(&self.catalogue, p).0).collect();
+        if !too.is_empty() {
+            e.subtitle = format!("{} too", too.join(", "));
+        }
+        e
+    }
+
     fn draft_page(&self, run: &Run, page: &mut RunPage) {
         page.title = "Pick one".into();
         page.strip = Some(strip(run, run.k + 1, None));
         page.header = vec!["Levels last for this run".into()];
         page.back_key = Some("back".into());
-        page.entries = run
-            .offer
-            .iter()
-            .filter(|k| *k != REPAIR)
-            .map(|k| {
-                let (label, _) = fitting::part_label(&self.catalogue, k);
-                let (at, owned) = (run.level(k), &self.profile.owned);
-                let after = fitting::with_part(owned, k, at + 1);
-                let delta = match (self.perf_of(owned), self.perf_of(&after)) {
-                    (Some(a), Some(b)) => format!(" ({:+} PI)", b - a),
-                    _ => String::new(),
-                };
-                let mut e = Entry::new(k, &label).icon(&fitting::part_icon(&self.catalogue, k)).desc(&format!("{}{delta}", self.part_change(k, owned, &after)));
-                let top = fitting::max_level(&self.catalogue, k, run.params.level_max);
-                e.extra = format!("Level {} -> {}", at - 1, if at + 1 >= top { "Max".to_string() } else { at.to_string() });
-                e.role = Some(Role::Accent);
-                let too: Vec<String> = self.fitted_parts(&run.car).iter().filter(|p| fitting::follows(&self.catalogue, p) == Some(k.as_str())).map(|p| fitting::part_label(&self.catalogue, p).0).collect();
-                if !too.is_empty() {
-                    e.subtitle = format!("{} too", too.join(", "));
-                }
-                e
-            })
-            .collect();
+        page.entries = run.offer.iter().filter(|k| *k != REPAIR).map(|k| self.upgrade_card(run, k)).collect();
+        page.deal = self.systems.run_deal;
+        page.reel = self.run_pool(run).iter().map(|k| self.upgrade_card(run, k)).collect();
         if self.systems.lobby.is_none() {
             page.actions = vec![Entry::new("save_quit", "Save & quit")];
         }

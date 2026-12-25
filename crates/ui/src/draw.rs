@@ -393,6 +393,9 @@ fn v_mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
+const REEL_SHADE: f32 = 0.18;
+const REEL_SHADE_STEPS: usize = 6;
+
 pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) {
     let n = tree.n(root);
     if !n.visible {
@@ -419,6 +422,11 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
                 Some(c) => snapped.intersect(c),
                 None => snapped,
             });
+            clipped = true;
+        }
+        &Kind::Reel { bleed, .. } => {
+            let window = Rect::new((r.x - bleed).round(), (r.y - bleed).round(), (r.w + 2.0 * bleed).round(), (r.h + 2.0 * bleed).round());
+            out.clip.push(out.clip.last().map_or(window, |c| window.intersect(c)));
             clipped = true;
         }
         Kind::Label { text, mult, wrap, center } => {
@@ -478,6 +486,16 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
     }
     for &c in &n.children {
         paint(tree, c, font, out);
+    }
+    if let Kind::Reel { bleed, fade, .. } = n.kind {
+        let band = ((r.h + 2.0 * bleed) * REEL_SHADE / REEL_SHADE_STEPS as f32).round();
+        for i in 0..REEL_SHADE_STEPS {
+            let a = fade * (1.0 - i as f32 / REEL_SHADE_STEPS as f32);
+            let color = [theme::BLACK[0], theme::BLACK[1], theme::BLACK[2], a];
+            for y in [r.y - bleed + i as f32 * band, r.bottom() + bleed - (i + 1) as f32 * band] {
+                out.solid(Rect::new(r.x - bleed, y.round(), r.w + 2.0 * bleed, band), color);
+            }
+        }
     }
     if clipped {
         out.clip.pop();

@@ -581,6 +581,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/pages/menus.rs`
 
+- `offer_spin`: `spun` remembers the last offer revealed, so only a new `RunPage::deal` spins; a popup or another page drops the spin, which leaves the cards landed.
+
 - `Effect`: What the host must apply after a press; the menus own their own state, the game owns the rest.
 - `(top level)`: A weather id to force, or "" to follow the level's own draw.
 - `(top level)`: A card on a rally-run screen; the game moves the run on.
@@ -669,6 +671,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `StageGraph::of`: Colours go by join order, so a player keeps theirs unless somebody leaves. A player who left the lobby has no number and is called Left.
 - `paint`: The key goes first when the height is short, then the whole graph.
 - `paint_curve`: Works in columns of 2 px, each filled from the lowest to the highest point the curve has in it, so a checkpoint reset shows as a drop and the line never breaks. Equal neighbouring columns become one quad.
+
+## `crates/game/src/pages/spin.rs`
+
+- `filler`: The reel above and behind the landing card; it starts on the last entry and avoids showing the pick right beside itself.
+- `WIND_UP`, `turned`: The share of the spin spent speeding up; after it the reel slows along a cubic.
 
 ## `crates/game/src/pages/ready.rs`
 

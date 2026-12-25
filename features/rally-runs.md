@@ -58,6 +58,9 @@ The stage-cleared screen (`pages/results.rs`) is painted in the shared frame: th
 
 **Finish screen and replay** (`Screen::Finish`, `pages/finish.rs`). Over the clear world, with no bottom bar: a timing board at the bottom left with the opponent and the player in finishing order, the gap between them and a red line for a cut penalty, and Continue alone at the bottom right. A player who did not finish gets DNF and the reason in red. UI shots: `finish`, `finish_behind`, `finish_dnf`, `replay`.
 
+**The reveal.** A newly rolled offer spins into place on the cards; see
+[card-carousel.md](card-carousel.md), "Upgrade draft spin".
+
 **Draft confirmation.** Picking a card doesn't take it at once: `run_key` holds it in `systems.run_confirm` and the Draft page carries a `confirm` popup with a before-and-after table (`run/compare.rs`: power, weight, top speed, 0-60, braking, grip at two speeds, health, crash damage, gear change, and nitrous when either side has it, `-` on the side without), worked out with the same speed model as the ghost; changed figures are green or red. Take / Cancel, and with `damage.cooling_broken` a warning and Repair as the default. The keys come back as `run:take`, `run:cancel`, `run:repair`.
 
 **Coin pickups show their value** in the stunt message spot ("Coin +£n", or "Coins xN +£n" for several in one tick): `tick_run` calls `stunts.say` with `Run::coin_value` (`run_coin_pay` × the pay multiplier). The money itself is still paid with the stage at the finish. Test: `a_coin_picked_up_shows_what_it_pays`.

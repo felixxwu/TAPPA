@@ -246,6 +246,8 @@ fn the_damage_report_buttons_work_by_keyboard_and_pad_and_repair_skips_the_draft
     press(&mut m, &mut g, &font, Nav::Accept);
     assert_eq!(g.systems.run_screen, Screen::Draft, "Accept on the preselected card opens the upgrade draft");
     press(&mut m, &mut g, &font, Nav::Back);
+    assert_eq!(g.systems.run_screen, Screen::Draft, "the first press only lands the spinning cards");
+    press(&mut m, &mut g, &font, Nav::Back);
     assert_eq!(g.systems.run_screen, Screen::Damage, "Back on the draft returns to the damage report");
     show(&mut m, &g, &font);
     press(&mut m, &mut g, &font, Nav::Left);

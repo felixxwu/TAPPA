@@ -15,6 +15,7 @@ use super::settings::{self, AccountModel, DeviceReport, Settings, SettingsModel,
 use super::tune;
 use crate::fitting::TUNE_AXES;
 use super::wreck;
+use super::spin::{Cue, Spin};
 use ui::layout::{Kind, NodeId, Rect};
 use ui::nav::{self, Action, Nav};
 use ui::{theme, Tree};
@@ -122,13 +123,16 @@ pub struct Menus {
     pressed: Option<NodeId>,
     pressed_again: bool,
     last_card: usize,
+    spin: Option<Spin>,
+    spun: u64,
+    cues: Vec<Cue>,
 }
 
 impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), popup: None, under_popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0 };
+        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), popup: None, under_popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0, spin: None, spun: 0, cues: vec![] };
         m.refresh_binds();
         m
     }
@@ -171,6 +175,7 @@ impl Menus {
         self.from_run = false;
         self.popup = None;
         self.page = None;
+        self.spin = None;
         self.stop_listening();
         self.release_pointer();
         self.tree = Tree::new();
@@ -197,6 +202,7 @@ impl Menus {
     fn show(&mut self, focus: Option<&str>) {
         self.tree = Tree { corner: self.tree.corner, ..Tree::new() };
         self.release_pointer();
+        self.offer_spin();
         let page = match self.view {
             View::Pause => pause::build(&mut self.tree, &self.pause_model, &self.pause.return_card),
             View::PauseCar => pause::build_car(&mut self.tree, &self.pause_model, &self.pause.return_card),
@@ -204,7 +210,7 @@ impl Menus {
             View::Tune => tune::build(&mut self.tree, self.tune, self.tune_split),
             View::Wreck => wreck::build(&mut self.tree),
             View::Run => match &self.run_page {
-                Some(p) => super::run::build(&mut self.tree, p),
+                Some(p) => super::run::build_reels(&mut self.tree, p, self.spin.as_ref().map_or_else(Vec::new, |s| s.reels.clone())),
                 None => pause::build(&mut self.tree, &self.pause_model, &self.pause.return_card),
             },
         };
@@ -220,6 +226,53 @@ impl Menus {
             }
         }
         self.page = Some(page);
+        self.turn_reels();
+    }
+
+    fn offer_spin(&mut self) {
+        let shown = self.run_page.as_ref().filter(|_| self.view == View::Run && self.popup.is_none());
+        self.spin = self.spin.take().filter(|s| shown.is_some_and(|p| p.deal == s.deal));
+        if let Some(p) = shown.filter(|p| p.deal != 0 && p.deal != self.spun) {
+            self.spun = p.deal;
+            self.spin = Some(Spin::new(p.deal, &p.entries, &p.reel));
+        }
+    }
+
+    fn turn_reels(&mut self) {
+        let (Some(spin), Some(page)) = (&self.spin, &self.page) else { return };
+        for (i, &n) in page.reels.iter().enumerate() {
+            if let Kind::Reel { bleed, .. } = self.tree.n(n).kind {
+                let (left, over, shade) = spin.reel(i);
+                self.tree.m(n).kind = Kind::Reel { left, over, bleed, fade: shade };
+            }
+        }
+    }
+
+    fn land(&mut self) -> bool {
+        let Some(spin) = self.spin.take() else { return false };
+        if !spin.done() {
+            self.cues.push(Cue::Clunk);
+        }
+        self.rebuild_in_place();
+        true
+    }
+
+    pub fn spin_tick(&mut self, dt: f32) {
+        let Some(spin) = &mut self.spin else { return };
+        self.cues.extend(spin.step(dt.min(0.1)));
+        if spin.done() {
+            self.land();
+        } else {
+            self.turn_reels();
+        }
+    }
+
+    pub fn spin_landed(&self) -> Option<usize> {
+        self.spin.as_ref().map(Spin::landed)
+    }
+
+    pub fn take_spin_cues(&mut self) -> Vec<Cue> {
+        std::mem::take(&mut self.cues)
     }
 
     fn refresh(&mut self, key: &str) {
@@ -252,6 +305,9 @@ impl Menus {
     pub fn press(&mut self, a: Action) -> Vec<Effect> {
         if a == Action::Accept && self.is_typing() {
             self.tree.editing = false;
+            return vec![];
+        }
+        if self.land() {
             return vec![];
         }
         if let Some(fx) = self.step_press(a) {
@@ -1076,6 +1132,9 @@ impl Menus {
     }
 
     pub fn pointer_down(&mut self, p: [f32; 2]) -> Vec<Effect> {
+        if self.land() {
+            return vec![];
+        }
         self.cancel_capture();
         self.release_pointer();
         self.note_card();
@@ -1118,6 +1177,9 @@ impl Menus {
     }
 
     pub fn wheel(&mut self, notches: f32) {
+        if self.land() {
+            return;
+        }
         let Some(root) = self.top().map(|p| p.root) else { return };
         let Some(node) = self.tree.descendants(root).into_iter().find(|&i| matches!(self.tree.n(i).kind, Kind::Scroll { .. })) else { return };
         let Kind::Scroll { scroll_y, .. } = self.tree.n(node).kind else { return };

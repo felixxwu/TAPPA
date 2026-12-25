@@ -524,6 +524,10 @@ impl Shell {
         if self.photo.is_some() {
             return;
         }
+        for cue in self.menus.take_spin_cues() {
+            let (hz, sec, db) = cue.beep();
+            game.audio.play_beep(hz, sec, db);
+        }
         game.run_menu_boot();
         if self.run_rev == game.systems.run_rev {
             return;
@@ -748,6 +752,7 @@ impl Shell {
             paint(&self.tree, root, &self.font, &mut self.list);
         } else {
             self.menus.glide_tick(dt);
+            self.menus.spin_tick(dt);
             if let (Some(g), None, false) = (game, &self.photo, self.menus.replay_up()) {
                 let from = self.list.quads.len();
                 self.paint_hud(g, safe, dt, seconds);

@@ -1024,6 +1024,7 @@ impl Game {
     fn run_continue(&mut self) {
         let Some(mut run) = self.systems.run.take() else { return };
         let lobby = self.systems.lobby.as_ref().map(|l| (l.is_host(), l.draft_cards(run.k)));
+        let rolls = run.phase == Phase::Cleared;
         match lobby {
             None => {
                 let pool = self.run_pool(&run);
@@ -1062,7 +1063,10 @@ impl Game {
                 }
                 self.systems.run_screen = Screen::Victory;
             }
-            _ => self.systems.run_screen = Screen::Draft,
+            _ => {
+                self.systems.run_deal += u64::from(rolls);
+                self.systems.run_screen = Screen::Draft;
+            }
         }
         self.systems.run = Some(run);
         self.run_bump();

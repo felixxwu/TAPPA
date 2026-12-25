@@ -84,6 +84,7 @@ pub enum Kind {
     Chevron,
     Strip { stages: usize, done: usize, current: Option<usize> },
     Slot { icon: String },
+    Reel { left: f32, over: f32, bleed: f32, fade: f32 },
 }
 
 pub fn side_margin(w: f32) -> f32 {
@@ -173,7 +174,7 @@ impl Node {
     pub fn box_name(&self) -> String {
         match &self.kind {
             Kind::Label { text, .. } | Kind::Button { text, .. } | Kind::Tag { text, .. } => text.clone(),
-            Kind::Control | Kind::Layer | Kind::Icon { .. } | Kind::CarPreview { .. } | Kind::Chevron | Kind::Strip { .. } | Kind::Slot { .. } => "Control".into(),
+            Kind::Control | Kind::Layer | Kind::Icon { .. } | Kind::CarPreview { .. } | Kind::Chevron | Kind::Strip { .. } | Kind::Slot { .. } | Kind::Reel { .. } => "Control".into(),
             Kind::Sides { .. } | Kind::Flow { .. } | Kind::Split { .. } => "Container".into(),
             Kind::ColorRect => "ColorRect".into(),
             Kind::VBox { .. } => "VBoxContainer".into(),
@@ -398,6 +399,7 @@ impl Tree {
                 m[a] += sep * kids.len().saturating_sub(1) as f32;
                 m
             }
+            Kind::Reel { .. } => kids.first().map_or([0.0; 2], |&k| self.min_size(k, font)),
             Kind::Margin(mg) => add(self.largest_child(&kids, font), [mg[0] + mg[2], mg[1] + mg[3]]),
             Kind::Panel => add(self.largest_child(&kids, font), n.panel_style().min_size()),
             Kind::Center => self.largest_child(&kids, font),
@@ -519,6 +521,15 @@ impl Tree {
             Kind::VBox { sep } => self.place_box(&kids, r, sep, true, font),
             Kind::HBox { sep } => self.place_box(&kids, r, sep, false, font),
             Kind::Margin(m) => self.fit_all(&kids, r.inset(m), font),
+            Kind::Reel { left, over, bleed, .. } => {
+                let pitch = r.h + 2.0 * bleed;
+                let scroll = (over - left * pitch).round();
+                for (i, k) in kids.into_iter().enumerate() {
+                    let slot = [0.0, -1.0].get(i).copied().unwrap_or((i as f32) - 1.0);
+                    let kr = self.fit(k, Rect { y: r.y + scroll + slot * pitch, ..r }, font);
+                    self.place(k, kr, font);
+                }
+            }
             Kind::Sides { top, bottom } => {
                 let m = side_margin(r.w);
                 self.fit_all(&kids, r.inset([m, top, m, bottom]), font)

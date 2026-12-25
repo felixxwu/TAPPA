@@ -609,6 +609,18 @@ card_carousel_car_preview_fov_deg = 12.0
 card_carousel_car_preview_frame_margin = 1.15
 panel_car_preview_frame_margin = 1.4
 card_carousel_gap = 36.0
+# The slot-machine reveal of a newly rolled upgrade draft: the first card turns for spin_s, each later one gap_s longer.
+upgrade_spin_s = 1.3
+upgrade_spin_gap_s = 0.35
+upgrade_spin_items_per_s = 8.0
+upgrade_spin_settle_s = 0.2
+upgrade_spin_overshoot_px = 18.0
+upgrade_spin_tick_hz = 1400.0
+upgrade_spin_tick_s = 0.02
+upgrade_spin_tick_db = -14.0
+upgrade_spin_clunk_hz = 150.0
+upgrade_spin_clunk_s = 0.12
+upgrade_spin_clunk_db = -4.0
 
 # The game world: the authored level
 level_weather = "dry"
