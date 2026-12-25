@@ -430,12 +430,16 @@ mod tests {
     }
 
     #[test]
-    fn a_tree_felled_in_the_replay_cracks_and_then_lands() {
+    fn a_tree_felled_in_the_replay_cracks_and_thuds_as_the_drawn_tree_reaches_the_ground() {
         let mut g = replay_of(200, Some(fell()));
         let ids = ["tree_crack", "tree_land"];
         let mut heard = Vec::new();
+        let mut drawn_flat = None;
         for tick in 0..120 {
-            g.tick_playback();
+            g.tick(&TickInput::default());
+            if g.felled.pose(1).is_some_and(|t| t.basis.column(1).y <= 0.0) {
+                drawn_flat.get_or_insert(tick);
+            }
             g.update_engine_audio(None);
             for c in g.audio.take_commands() {
                 let Command::Shot(shot) = c else { continue };
@@ -444,7 +448,8 @@ mod tests {
         }
         assert_eq!(heard.iter().map(|h| h.0).collect::<Vec<_>>(), ids, "{heard:?}");
         assert_eq!(heard[0].1, 0);
-        assert!((58..=61).contains(&heard[1].1), "{heard:?}");
+        let drawn_flat: i32 = drawn_flat.expect("the tree goes down");
+        assert!(heard[1].1.abs_diff(drawn_flat) <= 1, "{heard:?} {drawn_flat}");
     }
 
     #[test]

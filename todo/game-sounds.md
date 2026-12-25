@@ -719,7 +719,7 @@ tick in m/s. It only has to be passed on.
 | What was hit | the body contact with the largest impulse. A tree if `Trees::hit` knows it, else by `GameWorld::name_of`, see below | |
 | Scraping | a body contact this tick, and the car's speed along it: `v + ω × (point − centre)` less the part along the contact normal | m/s |
 | Tree falls | `Fell` (`crates/game/src/stage_replay.rs`), made in `Game::after_car` and replayed by `tick_playback`; size is `standing.basis.rows[1][1]` ÷ `level_tree_full_height_m`, as in `Trees::hit` | 0 to 1 |
-| Tree lands | the same `Fell`, `duration` seconds later (`tree_fell_duration_s`, 2 s) | s |
+| Tree lands | `trees::landing_s`: when the drawn fall (`fall_angle`) over `tree_fell_duration_s` (2 s) first lies level, about 1.1 s; the rest only tips it on into the ground | s |
 | Speed into the tree | `Car.approach_velocity`, flat | m/s |
 | Wreck | where `Game::after_car` sets `systems.wrecked`; overheating wrecks too, with no impact | |
 | Landing | `Vehicle::wheels_in_contact()` rising from 0; hardness is `−approach_velocity · contact_normal` of a touching wheel | m/s |
@@ -989,7 +989,7 @@ Reads `Falling`. Edge cases: a second tree felled while the first is falling, a 
 place before it lands.
 Also owns `crates/game/src/stage_replay.rs`: `stop_stage_replay` has to clear `audio.falls`, or a tree felled in the replay
 lands after it is closed.
-*Accepted when* a felled tree cracks at the car and thuds two seconds later from where it stood, in the replay too.
+*Accepted when* a felled tree cracks at the car and thuds from where it stood as the drawn tree reaches the ground, in the replay too.
 *Tests:* it lands once, after its time and not before; a faster hit and a larger tree are louder; a second tree felled while the first
 falls lands too; `clear` forgets trees on the way down; no time passing lands nothing.
 
