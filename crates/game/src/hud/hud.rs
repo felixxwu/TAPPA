@@ -186,8 +186,12 @@ impl Hud {
         let Some(d) = dmg.filter(|d| d.thermal) else { return };
         self.dial.temp = d.temp_fraction;
         self.dial.overheating = d.overheating;
-        if d.cooling_broken {
-            self.cooling_text = if d.overheating { "OVERHEATING \u{2014} REACH A CHECKPOINT" } else { "RADIATOR DAMAGED" }.into();
+        self.cooling_text = match (d.overheating, d.cooling_broken) {
+            (true, true) => "OVERHEATING \u{2014} LOSING HEALTH",
+            (true, false) => "OVERHEATING \u{2014} EASE OFF",
+            (false, true) => "RADIATOR DAMAGED",
+            (false, false) => "",
         }
+        .into();
     }
 }

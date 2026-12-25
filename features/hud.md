@@ -54,8 +54,9 @@ The text can't shrink with the dial, so on a small one (a 400 wide window, a spl
 cover something else. The speed, gear and ABS light always stay; then **HOT**, BOOST, the scale's numbers and X1000 are
 added in that order, each only if it is clear of those before it.
 
-`Hud::cooling_text` sits in a box, right-aligned just above the dial once the cooling breaks:
-"RADIATOR DAMAGED", or "OVERHEATING — REACH A CHECKPOINT" past the threshold.
+`Hud::cooling_text` sits in a box, right-aligned just above the dial. Past the overheat threshold it
+reads "OVERHEATING — EASE OFF" while the cooling works, as lower revs bring the temperature down, and "OVERHEATING — LOSING HEALTH"
+once it is broken, as easing off no longer cools it enough. A broken radiator below the threshold reads "RADIATOR DAMAGED".
 
 ## Impact flash
 

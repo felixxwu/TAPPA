@@ -186,6 +186,18 @@ fn damage_drives_the_rim_flash_and_cooling_warning() {
 }
 
 #[test]
+fn an_overheating_car_says_so_and_only_tells_the_driver_to_ease_off_when_that_cools_it() {
+    let warning = |cooling_broken: bool, overheating: bool| {
+        let mut h = Hud::default();
+        h.update_damage(Some(Damage { hp: 50.0, max_hp: 100.0, impact_loss_total: 0.0, thermal: true, cooling_broken, temp_fraction: 1.0, overheating }), true, 0.3, 0.016);
+        h.cooling_text
+    };
+    assert_eq!(warning(false, false), "");
+    assert_eq!(warning(false, true), "OVERHEATING \u{2014} EASE OFF");
+    assert_eq!(warning(true, true), "OVERHEATING \u{2014} LOSING HEALTH");
+}
+
+#[test]
 fn arrow_points_along_the_road_and_faces_the_eye() {
     let pos = [0.0, 0.0, -10.0];
     let r = rows(pos, [1.0, 0.0], [0.0, 5.0, 0.0]);
