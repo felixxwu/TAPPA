@@ -5,16 +5,17 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/models/src/adverts.rs`
 
 - `(module)`: Sponsor adverts (fence banners and gazebo valances) as the designed pictures, packed into the right half of the shared building atlas. A picture is found by seed, sponsor name and shape; a sign with no picture is drawn as flat colour with its name as a text marker.
-- `PICTURES`: The restored pictures in `models/start_lines/adverts/`, one per seed, sponsor and shape; each file name carries the same key. They are compiled in, so the labs and the bake paint the same atlas.
+- `PICTURES`: The restored pictures in `models/start_lines/adverts/`, one per seed, sponsor and shape; each file name carries the same key. They are compiled in, so the labs and the bake paint the same atlas. Only `paint` may use the picture bytes: the game never calls it, so the linker leaves them (about 630 KB) out of the game.
 - `COLUMN_X`: The advert column starts this far in: just past the strip half, with a gutter.
 - `COLUMN_W`: The widest picture the column holds; wider pictures are shrunk to it.
 - `GUTTER`: Blank pixels kept around each picture, so filtering never blends one picture into the next.
-- `Placed`: A picture in the column: its key, its shape (width over height in its own pixels) and its pixels after any shrinking.
+- `Placed`: A picture in the column: its key, its shape (width over height in its own pixels) and its cell after any shrinking.
 - `decode`: Reads a PNG as RGBA pixels. The pictures are RGBA, 8 bits a channel.
 - `shrink`: Box-filtered downscale, so a shrunk advert keeps its colours and edges instead of picking single pixels.
-- `placed`: Every picture in `PICTURES` order, shrunk once and stacked down the column from the top.
+- `PLACED`: Every picture in `PICTURES` order, stacked down the column from the top. Worked out at compile time from the PNG headers (`place`), so `cell` never decodes a picture while the game dresses a line.
+- `header_u32`: A big-endian number in a PNG's header: the width is at byte 16, the height at 20.
 - `cell`: The atlas cell of the picture for `sponsor` on `seed`, if one was drawn at this shape (within 1%).
-- `paint`: Copies every picture into the atlas's right half; the strips are painted first and stay in the left half.
+- `paint`: Decodes every picture, shrinks the wide ones and copies them into the atlas's right half; the strips are painted first and stay in the left half.
 - `the_pictures_fit_the_advert_column_without_overlap`: Every cell is inside the right half and the atlas's height, and no two cells share a row.
 - `an_advert_is_painted_upright_in_its_cell`: The restored pictures are the right way up; a copy flipped vertically would fail this.
 

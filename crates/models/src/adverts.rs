@@ -1,7 +1,6 @@
 //! The designed sponsor adverts (fence banners and gazebo valances) packed into the right half of the shared building atlas, beside the strips.
 
 use crate::buildings::{Cell, ATLAS_W, STRIP_W};
-use std::sync::OnceLock;
 
 const GUTTER: usize = 2;
 const COLUMN_X: usize = STRIP_W + GUTTER;
@@ -47,12 +46,33 @@ const PICTURES: [(u32, &str, &[u8]); 37] = [
     (21, "Severn Motors", include_bytes!("../../../models/start_lines/adverts/21-severn-motors-valance.png")),
 ];
 
+#[derive(Clone, Copy)]
 struct Placed {
     seed: u32,
     sponsor: &'static str,
     aspect: f64,
     cell: Cell,
-    rgba: Vec<u8>,
+}
+
+static PLACED: [Placed; PICTURES.len()] = place();
+
+const fn header_u32(png: &[u8], at: usize) -> usize {
+    u32::from_be_bytes([png[at], png[at + 1], png[at + 2], png[at + 3]]) as usize
+}
+
+const fn place() -> [Placed; PICTURES.len()] {
+    let mut out = [Placed { seed: 0, sponsor: "", aspect: 0.0, cell: Cell { x: 0, y: 0, w: 0, h: 0 } }; PICTURES.len()];
+    let mut y = GUTTER;
+    let mut i = 0;
+    while i < PICTURES.len() {
+        let (seed, sponsor, png) = PICTURES[i];
+        let (w, h) = (header_u32(png, 16), header_u32(png, 20));
+        let (cw, ch) = if w > COLUMN_W { (COLUMN_W, (h * COLUMN_W + w / 2) / w) } else { (w, h) };
+        out[i] = Placed { seed, sponsor, aspect: w as f64 / h as f64, cell: Cell { x: COLUMN_X, y, w: cw, h: ch } };
+        y += ch + GUTTER;
+        i += 1;
+    }
+    out
 }
 
 fn decode(png: &[u8]) -> (usize, usize, Vec<u8>) {
@@ -92,38 +112,19 @@ fn shrink(rgba: &[u8], (w, h): (usize, usize), (nw, nh): (usize, usize)) -> Vec<
     out
 }
 
-fn placed() -> &'static [Placed] {
-    static PLACED: OnceLock<Vec<Placed>> = OnceLock::new();
-    PLACED.get_or_init(|| {
-        let mut y = GUTTER;
-        PICTURES
-            .iter()
-            .map(|&(seed, sponsor, png)| {
-                let (w, h, rgba) = decode(png);
-                let (cw, ch, rgba) = if w > COLUMN_W {
-                    let ch = (h * COLUMN_W + w / 2) / w;
-                    (COLUMN_W, ch, shrink(&rgba, (w, h), (COLUMN_W, ch)))
-                } else {
-                    (w, h, rgba)
-                };
-                let cell = Cell { x: COLUMN_X, y, w: cw, h: ch };
-                y += ch + GUTTER;
-                Placed { seed, sponsor, aspect: w as f64 / h as f64, cell, rgba }
-            })
-            .collect()
-    })
-}
-
 pub fn cell(seed: u32, sponsor: &str, aspect: f64) -> Option<Cell> {
-    placed().iter().find(|p| p.seed == seed && p.sponsor == sponsor && (p.aspect - aspect).abs() < 0.01 * aspect).map(|p| p.cell)
+    PLACED.iter().find(|p| p.seed == seed && p.sponsor == sponsor && (p.aspect - aspect).abs() < 0.01 * aspect).map(|p| p.cell)
 }
 
 pub fn paint(px: &mut [u8]) {
-    for p in placed() {
-        for row in 0..p.cell.h {
-            let dst = ((p.cell.y + row) * ATLAS_W + p.cell.x) * 4;
-            let src = row * p.cell.w * 4;
-            px[dst..dst + p.cell.w * 4].copy_from_slice(&p.rgba[src..src + p.cell.w * 4]);
+    for (&(_, _, png), Placed { cell, .. }) in PICTURES.iter().zip(&PLACED) {
+        let (w, h, mut rgba) = decode(png);
+        if (w, h) != (cell.w, cell.h) {
+            rgba = shrink(&rgba, (w, h), (cell.w, cell.h));
+        }
+        for (row, src) in rgba.chunks_exact(cell.w * 4).enumerate() {
+            let dst = ((cell.y + row) * ATLAS_W + cell.x) * 4;
+            px[dst..dst + src.len()].copy_from_slice(src);
         }
     }
 }
@@ -135,7 +136,7 @@ mod tests {
 
     #[test]
     fn the_pictures_fit_the_advert_column_without_overlap() {
-        let cells: Vec<Cell> = placed().iter().map(|p| p.cell).collect();
+        let cells: Vec<Cell> = PLACED.iter().map(|p| p.cell).collect();
         for c in &cells {
             assert!(c.x >= STRIP_W && c.x + c.w <= ATLAS_W && c.y + c.h <= ATLAS_H, "{c:?} leaves the column");
         }
@@ -143,6 +144,14 @@ mod tests {
             for b in &cells[i + 1..] {
                 assert!(a.y + a.h <= b.y || b.y + b.h <= a.y, "{a:?} overlaps {b:?}");
             }
+        }
+    }
+
+    #[test]
+    fn every_picture_is_placed_at_the_shape_it_decodes_to() {
+        for (&(seed, sponsor, png), p) in PICTURES.iter().zip(&PLACED) {
+            let (w, h, _) = decode(png);
+            assert_eq!((p.seed, p.sponsor, p.aspect), (seed, sponsor, w as f64 / h as f64));
         }
     }
 
