@@ -2,7 +2,7 @@
 
 **Status:** 2026-12-25. Phase 1 is built (tasks A to E); the "How the user checks it" steps are still to be done by ear.
 The user approved the four phases and their order. Phase 2 is split into tasks; all of A to G are built, and its levels are still to be balanced by ear.
-Phases 3 and 4 get split the same way when they start.
+Phase 3 is split into tasks A to H and not started; phase 4 gets split the same way when it starts.
 
 **Depends on:** nothing. Later phases depend on phase 1 (see each phase).
 
@@ -12,7 +12,7 @@ beeps (coin, stunt, upgrade reels).
 **Agreed:**
 
 - The game's own synth makes every sound, except licence-free recordings for the few it fakes badly: big
-  crashes, wrecks, falling trees, crowds and birds. Playing recordings arrives in phase 3, which needs it first.
+  crashes, wrecks, falling trees, crowds and birds. Playing recordings arrives in phase 3's task H.
 - Menu sounds, countdown and go use the **Gearbox** style, a variant of the mechanical one. The user picked it by
   ear on 2026-12-25; it is the only style shipped. Its parameters are in "Gearbox rows" below.
 
@@ -700,68 +700,365 @@ and copied to `sounds.json`.
 
 ## Phase 3: hits, crashes and the car's own noises
 
-**Depends on:** phase 1. Scraping uses phase 2's layer block.
+**Depends on:** phases 1 and 2 (built).
 
-**Scope:** impacts by strength, position and what was hit; falling trees; wreck; scraping bodywork; landing;
-bottoming out; gear shift; handbrake. Playing recordings.
+**Scope:** impacts by strength, position and what was hit; falling trees; the wreck; scraping; landing; bottoming out;
+gear shift; handbrake; people knocked down; crashes of lobby cars. Last, recordings for the few the synth fakes badly.
 
-**Design.** The game already works out how hard each crash is: `Car::after_step` (`crates/physics/src/car.rs`)
-computes `dv`, the car's change of speed in that tick in m/s. `Damage::register_deceleration` turns it into HP
-loss, which also sizes the dents. The only thing missing is passing it on. In `after_step`, push
-`Impact { at, dv, struck }` to a new `Car.impacts` list, drained in `Game::after_car` as `Car.felled_trees` is. `at` is
-`Hit.at`, in the car's own space, so `at.x` gives the pan. (`Hit.push` is only a direction.) `dv` picks between
-small, medium and big rows and sets the level.
+**Left out:** bushes (they stay soft), breaking glass and loose parts, and any sound for a lobby car's gears or landings.
 
-| Sound | Signal |
+### Where each signal comes from
+
+`Car::after_step` (`crates/physics/src/car.rs`) already works out how hard a crash is: `dv`, the change of speed in that
+tick in m/s. It only has to be passed on.
+
+| Signal | Source | Unit and range |
+|---|---|---|
+| Impact | `dv` and `body_hit`'s `Hit.at` in `after_step`, pushed to a new `Car.impacts` | m/s in one tick; the damage floor is about 0.82, a wall at 50 km/h up to 14 |
+| Side | `Hit.at.x` in the car's own space: above 0 is right | m |
+| What was hit | the body contact with the largest impulse. A tree if `Trees::hit` knows it, else by `GameWorld::name_of`, see below | |
+| Scraping | a body contact this tick, and the car's speed along it: `v + ω × (point − centre)` less the part along the contact normal | m/s |
+| Tree falls | `Fell` (`crates/game/src/stage_replay.rs`), made in `Game::after_car` and replayed by `tick_playback`; size is `standing.basis.rows[1][1]` ÷ `level_tree_full_height_m`, as in `Trees::hit` | 0 to 1 |
+| Tree lands | the same `Fell`, `duration` seconds later (`tree_fell_duration_s`, 2 s) | s |
+| Speed into the tree | `Car.approach_velocity`, flat | m/s |
+| Wreck | where `Game::after_car` sets `systems.wrecked`; overheating wrecks too, with no impact | |
+| Landing | `Vehicle::wheels_in_contact()` rising from 0; hardness is `−approach_velocity · contact_normal` of a touching wheel | m/s |
+| Bottoming out | `rest_length − WheelState.suspension_length` passing `rest_length × WheelParams.bump_start` | share of the bump zone, 0 to 1 |
+| Gear shift | `Drivetrain.engine.gear` changing | −1, 0, 1 and up |
+| Handbrake | `CarInput::HANDBRAKE` going down in the input the car was ticked with; the constant has to become `pub` | bool |
+| Person knocked | `knocks` in `Game::step_spectators` | count |
+| Lobby car crash | `Pose.hp` falling quickly | 0 to 1 share of full health |
+
+`name_of` gives `Building`, `Shop`, `ParkedCar`, `LogPile<n>` and `EdgeWall` (`crates/physics/src/statics.rs`),
+`Collision` for both trees and fences (`static_world.rs`), and nothing for ground.
+
+- **`dv` is only a crash when the body touched something.** It also rises on landings, kerbs and bushes. Push an
+  `Impact` only when `body_hit` returns a `Hit`, inside the `suppress_impact_frames` check (or a reset sounds like a
+  crash), and before `register_deceleration`, which ignores invulnerable cars and light knocks.
+- Classify contacts **before** `react_to_trees` fells any tree. `Trees::fell` rebuilds the tile's shape, after which the
+  same contact names another tree or none.
+- A felled tree gives speed back (`plough_restore_velocity`) before `dv` is taken, so `dv` is far too small for the noise.
+  The crack therefore comes from `Fell` and approach speed, never from the impact.
+- Gravity alone is 0.16 m/s a tick, so a car lying on its roof has a small `dv` every tick. The floor
+  `sfx_impact_min_ms` has to stay above that.
+- One crash lasts several ticks and the first is not always the hardest. That is what the gap rule below is for.
+- Don't use `last_contacts` (`crates/physics/src/contacts.rs`): it builds JSON for traces.
+- People become ragdolls with bodies of their own. If those can touch the car, their contacts must not count as
+  ground: leave them out of the classification.
+
+### What sounds when
+
+| State | What happens |
 |---|---|
-| Impact | `Car.impacts`; within the minimum gap only a clearly harder hit sounds again |
-| What was hit | `Impact.struck`, new: the strongest body contact. A tree if `react_to_trees` found one there, else by `GameWorld::name_of`: `Building`, `Shop`, `ParkedCar`, `LogPile<n>`, `EdgeWall`; `Collision` that isn't a tree is a fence or hedge; no name is ground |
-| Tree cracks, then lands | `Car.felled_trees`, level from approach speed and tree size; the thud comes `tree_fell_duration_s` later |
-| Lobby car crashes | a sudden drop in `Pose.hp`, a 0 to 1 share of full health; there is no `dv`, position or material |
-| Person or prop knocked | the count `step_spectators` gets from `s.tick`; bushes stay soft |
-| Wreck | `Damage.gave_up_count` changing, where `after_car` sets `systems.wrecked` |
-| Scraping | body contact that lasts, with sideways speed along it: layer 7 |
-| Landing | `Vehicle::wheels_in_contact()` rising from 0, scaled by the downward speed of the tick before |
-| Bottoming out | `WheelState.suspension_length` passing into the bump stop (`WheelParams.bump_start`) |
-| Gear shift | `Engine.gear` changing |
-| Handbrake | `CarInput::HANDBRAKE` going down in `Game::step_car` |
+| Pause, photo mode, menus, finish page | nothing new starts; detectors keep up, so closing the menu releases no backlog. Falling trees stay due while paused and are dropped silently if they land under a menu |
+| Rolling out after the finish | hits sound; `step_car` puts the damage back, so no wreck |
+| Wreck page, engine dead | hits, scraping and landing still sound |
+| Reset to checkpoint, spawn, new run | silent: while `suppress_impact_frames > 0` the detectors only take in the new state. Trees still falling are forgotten in `course_afresh`. The first frame of a replay, and each time it starts over, settles the same way and forgets them too |
+| Stage replay | sounds, at the replay camera's distance. `tick_playback` skips `step_car` and `after_car`, so it calls `hear_car` itself. It ticks the car without `Trees`, so a tree that stood sounds as a fence, and the wreck itself has no sound, only its hit |
+| Split screen | every player's own, centred on their car. Seats' shots already pass `is_heard_from_a_seat` |
+| Lobby car | a crash from `hp` only |
+| `sfx_enabled = false`, headless | nothing, and nothing piles up |
 
-- Don't build on `last_contacts` (`crates/physics/src/contacts.rs`): it makes JSON for traces. Read
-  `World::contact_points()`, as `body_hit` does.
-- `register_deceleration` ignores invulnerable cars and any `dv` below a floor (`impact_threshold_g`, about 0.82 m/s
-  per tick). `dv` still exists there, so record the impact before that call and light knocks can be heard. Stay inside
-  the same `suppress_impact_frames` check, or a reset would sound like a crash.
-- Record an impact only when `body_hit` returns a `Hit`. `dv` alone also rises on landings, wheel bumps and bushes;
-  wheels aren't part of the body's contacts, so this filters those out.
-- Classify trees inside the contact loop of `react_to_trees`, before it fells any. `Trees::fell` rebuilds the
-  tile's shape, so `Trees::hit` with the same contact afterwards can name the wrong tree or none.
-- A felled tree gives back part of the car's speed (`plough_restore_velocity`) before `dv` is worked out, so `dv`
-  is too small for the noise it should make. When the struck thing is a felled tree, set the level from
-  `Car.approach_velocity` and the tree's size (the second value of `Trees::hit`), not from `dv`. A tree that stays
-  standing uses `dv` like anything else. Damage keeps using `dv` unchanged.
-- `Game::step_car` puts the damage back after the tick while a run is finishing or a menu is up. `Car.impacts` is outside
-  `Damage`, so it survives: a car still rolling after the finish makes crash sounds, as the player sees the hit, but
-  never the wreck sound. While a menu is up the list is drained without playing, by the rule in "Design".
-- `WheelState.relative_velocity` and `suspension_force` are private; the signals above don't need them.
+### Voices: hits before stones
 
-**Recordings.** Add `Command::Clip { id, gain, pan, priority }`, played by the shot voices so stealing and panning
-are shared. Files load through `decode_ogg` and `Command::Track`, with ids after the music's (24 used of
-`TRACKS = 64`), and `EngineMix::frame` must let `Clip` through from seats. Each file gets a line in
-`assets.json`, and a new `features/sound-licences.md` lists its source, author, licence and link. Take CC0 where
-possible and nothing that forbids commercial use. Keep the set small (two or three takes each, mono, a few
-seconds), since web players download it. If a file is missing, the synth row plays instead.
+No mixer change is needed. In `shot::start` (`crates/synth/src/shot.rs`) a new shot takes a free voice, or replaces the
+one with the lowest priority, then the quietest, then the oldest, unless every voice outranks it. The `stone` row has no
+`priority`, so it is 0; every row below has at least 1. So any hit takes a stone's voice at once, with the usual
+2 ms fade, and a stone can never take a hit's. Stones use up to 9 of the 16 voices, and one crash uses at most
+three (the car's body, what it hit, a tree or the wreck).
 
-**Tests first:** a hit on the left pans left; a harder hit is louder; two hits inside the gap make one sound; a reset
-makes none; a landing on the wheels records no impact; a knock below the damage floor does; an invulnerable car is still
-heard; each struck kind picks its row; a felled tree is recorded as a tree and is louder at higher speed; a hit after
-the finish sounds and one under a menu doesn't; landing sounds once per jump; a felled tree lands after its fall; a missing clip falls back to the synth.
+| Priority | Rows |
+|---|---|
+| 1 | `hit_small`, all `struck_*`, `land`, `bottom_out`, `gear_shift`, `handbrake`, `knock_person`, `tree_land` |
+| 2 | `hit_medium`, `tree_crack` |
+| 3 | `hit_big`, `wreck` |
 
-**By ear:** hit a building, a tree that falls, a log pile and a parked car, slowly and fast; slide along a wall; jump;
-wreck the car. The lab gets a "crash" panel with strength, side and material.
+### Shared API, pinned
+
+One tick's noises are found in `Game`, queued, and played from `update_engine_audio`, the only place that knows the
+camera. The rules are in small files that use only `config` and `synth`, side by side in `crates/game/src/audio/`, so
+the sound page compiles the same code by `#[path]`.
+
+```rust
+// crates/physics/src/impact.rs
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Struck { Ground, Stone, Wood, Metal, Tree, Fence }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Impact { pub at: Vec3, pub dv_ms: f64, pub struck: Struck }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scrape { pub at: Vec3, pub speed_ms: f64, pub struck: Struck }
+// new fields of Car, cleared in stop_driving
+pub impacts: Vec<Impact>,
+pub scrape: Option<Scrape>,
+
+// crates/game/src/audio/noise.rs
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Noise { pub id: &'static str, pub gain_db: f64, pub pan: f32, pub at: Option<[f32; 3]> }
+
+// crates/game/src/audio/impacts.rs
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Material { Ground, Stone, Wood, Metal, Tree, Fence }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ImpactIn { pub dv_ms: f64, pub side: f32, pub material: Material }
+#[derive(Default)]
+pub struct Impacts { /* seconds since the last hit, how hard it was */ }
+impl Impacts { pub fn step(&mut self, hits: &[ImpactIn], dt_s: f64, cfg: &Config) -> Vec<Noise>; }
+
+// crates/game/src/audio/falls.rs
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Falling { pub size: f64, pub speed_ms: f64, pub at: [f32; 3], pub lands_in_s: f64 }
+#[derive(Default)]
+pub struct Falls { /* trees on their way down */ }
+impl Falls {
+    pub fn start(&mut self, tree: Falling, cfg: &Config) -> Noise;
+    pub fn step(&mut self, dt_s: f64, cfg: &Config) -> Vec<Noise>;
+    pub fn clear(&mut self);
+}
+
+// crates/game/src/audio/scrape.rs
+pub const SCRAPE: usize = 7;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrapeIn { pub speed_ms: f64, pub side: f32, pub material: Material }
+#[derive(Default)]
+pub struct Scraping { /* the last contact and its fading level */ }
+impl Scraping {
+    pub fn step(&mut self, touch: Option<ScrapeIn>, dt_s: f64, cfg: &Config);
+    pub fn layer(&self, volume_db: f64, cfg: &Config) -> LayerFrame;
+    pub fn clear(&mut self);
+}
+
+// crates/game/src/audio/car_noises.rs
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CarNow { pub wheels_down: usize, pub fall_ms: f64, pub into_stop: [f64; 4], pub right: [bool; 4], pub gear: i32, pub handbrake: bool }
+#[derive(Default)]
+pub struct CarNoises { /* the last CarNow, seconds in the air and since each noise */ }
+impl CarNoises {
+    pub fn settle(&mut self, now: &CarNow);
+    pub fn step(&mut self, now: &CarNow, dt_s: f64, cfg: &Config) -> Vec<Noise>;
+}
+
+// crates/game/src/audio/lobby_hits.rs
+#[derive(Default)]
+pub struct LobbyHits { /* recent health */ }
+impl LobbyHits { pub fn step(&mut self, hp: f64, now_s: f64, cfg: &Config) -> Option<Noise>; }
+
+// crates/game/src/audio/car_feed.rs (not for the lab: it reads the car)
+impl Game {
+    pub(crate) fn hear_car(&mut self, input: &TickInput);
+    pub(crate) fn hear_tree(&mut self, fell: &Fell);
+}
+
+// crates/game/src/audio/mod.rs
+impl Audio { pub fn note(&mut self, noise: Noise); }
+```
+
+- `Struck` from names: `Building`, `Shop`, `EdgeWall` are `Stone`; `LogPile<n>` is `Wood`; `ParkedCar` is `Metal`;
+  `Collision` that isn't a tree is `Fence`; no name is `Ground`. `car_feed.rs` turns it into `Material`, because
+  the lab has no physics.
+- `side` is `at.x` ÷ the car's half width, held to −1 to 1; pan is `side × sfx_side_pan`.
+- `hear_car` runs at the end of `step_car` and of `tick_playback`, once per tick: several ticks can fall in one
+  frame, and an edge must not be lost between them. It always empties `Car.impacts`, headless or not.
+- `note` queues, and does nothing when headless. `update_engine_audio` empties the queue: nothing plays if `menu_up` or
+  too far, else `play(id, gain_db + distance, pan)`. With `at` set, distance is from the camera to that place, and pan is
+  its direction along the car's right. The scrape layer is written over slot 7 of what `driving::layers` returned.
+
+### Formulas
+
+- **Impact.** Under `sfx_impact_min_ms`: nothing. Gain is `−20 × (1 − √(dv ÷ sfx_impact_full_ms))` dB, at most 0. The
+  car's body sounds as `hit_small`, `hit_medium` from `sfx_impact_medium_ms`, or `hit_big` from `sfx_impact_big_ms`;
+  what it struck sounds with it, at the same gain. Two rows per hit instead of a row for every pair keeps
+  tuning to nine rows. Within `sfx_impact_gap_s` of a hit, only one at least twice as hard sounds.
+- **Tree.** `tree_crack` at `−14 × (1 − √(size × min(1, speed ÷ 20)))` dB; `tree_land` at `−14 × (1 − size)` dB from
+  where it stood. Several trees in one tick: only the largest cracks and lands.
+- **Scrape.** Level is `min(1, speed ÷ sfx_scrape_full_ms)`, nothing under 0.5 m/s. It rises at once and fades over
+  `sfx_scrape_hold_s`, since contacts flicker from tick to tick. `scrape_hard` for stone and metal, else `scrape_soft`.
+- **Landing.** After at least `sfx_land_air_s` with no wheel down, `−18 × (1 − √(fall ÷ sfx_land_full_ms))` dB;
+  under 0.8 m/s nothing.
+- **Bottoming out.** On passing into the stop, per wheel, gain by how deep it gets in that tick; armed again only once
+  the spring is 5% of its travel back out. At most one each `sfx_bottom_gap_s`.
+- **Gear shift** at most every 0.1 s, **handbrake** on the press only. Both centred at 0 dB: the row sets the level.
+- **Lobby car.** `hp` is smoothed between network updates, so a crash arrives over several frames. Compare with the
+  highest value of the last 0.25 s; a fall of 0.02 or more is a hit, and the comparison starts afresh. `hit_small`,
+  `hit_medium` from 0.08, `hit_big` from 0.25, `wreck` on reaching 0. Rising health is never a sound.
+
+### First levels
+
+Applying what the user said about phase 2: nothing crunchy or chopped, so every attack is 1.5 ms or more and every release
+12 ms or more; no hummable pitch, so noise only, with `noise_q` under 1.6, and bands that slide down instead of
+ringing; every repeated hit has a `vary`. Each big sound has a low part for weight and a part between 500 and 1500 Hz,
+which is what gets through the engine. All of it is in `sounds.json`; no code may hold a frequency, a decay or a gain
+that belongs to one sound.
+
+Parts are `delay ms / length ms / attack ms / decay / release ms / noise Hz → end Hz / q / amp`; where there is an end Hz,
+`slide_s` is the part's length.
+
+| Row | gain | vary | Parts |
+|---|---|---|---|
+| `hit_small` | 0.9 | 0.12 | 0/90/2/45/20/320→200/1.0/1 · 0/50/1.5/80/15/900/0.8/0.4 |
+| `hit_medium` | 1.3 | 0.1 | 0/180/2.5/24/40/220→120/0.9/1.2 · 0/120/2/38/30/700→450/0.8/0.7 |
+| `hit_big` | 1.8 | 0.08 | 0/420/3/10/120/150→70/0.8/1.5 · 0/300/3/15/80/600→300/0.7/1 · 60/350/15/12/120/1100→600/0.6/0.35 |
+| `struck_ground` | 0.7 | 0.15 | 0/140/4/30/40/260→160/0.8/1 |
+| `struck_stone` | 0.8 | 0.12 | 0/80/1.5/55/20/1200→800/0.8/0.8 · 20/160/8/25/50/500/0.7/0.5 |
+| `struck_wood` | 0.9 | 0.15 | 0/90/2/48/20/480→380/1.5/1 · 25/70/3/60/20/760/1.4/0.5 |
+| `struck_metal` | 0.7 | 0.15 | 0/160/2/28/40/1400→900/0.9/0.7 · 15/200/6/20/60/650→420/1.1/0.8 |
+| `struck_tree` | 1.0 | 0.12 | 0/120/2/36/30/360→260/1.4/1.2 · 0/60/2/70/15/950/0.9/0.4 |
+| `struck_fence` | 0.7 | 0.2 | 0/50/1.5/75/15/850/1.2/0.8 · 35/60/2/65/15/620/1.2/0.6 · 80/70/2/60/20/980/1.1/0.4 |
+| `tree_crack` | 1.2 | 0.12 | 0/70/1.5/60/20/900→600/1.2/1 · 45/90/2/45/25/650→450/1.3/0.9 · 120/300/20/12/100/500→300/0.8/0.5 |
+| `tree_land` | 1.3 | 0.1 | 0/350/8/11/120/140→80/0.8/1.4 · 0/600/30/6/250/1500→900/0.5/0.3 |
+| `wreck` | 1.8 | 0.05 | 0/600/3/7/200/130→60/0.8/1.5 · 80/500/10/9/150/700→350/0.7/0.9 · 250/900/60/4/400/1300→500/0.5/0.35 |
+| `land` | 1.1 | 0.1 | 0/160/4/26/50/200→110/0.9/1.3 · 0/90/3/45/30/650→450/0.8/0.4 |
+| `bottom_out` | 0.9 | 0.12 | 0/80/2/50/20/280→190/1.2/1.1 · 0/40/1.5/90/12/800/0.9/0.4 |
+| `gear_shift` | 0.35 | 0.06 | 0/30/1.5/130/12/700/1.3/0.8 · 35/45/2/90/15/420/1.3/1 |
+| `handbrake` | 0.4 | 0.08 | 0/25/1.5/150/12/1100/1.2/0.6 · 30/25/1.5/150/12/1000/1.2/0.6 · 60/50/2/85/15/480/1.2/0.9 |
+| `knock_person` | 0.8 | 0.15 | 0/110/5/38/35/230→150/0.9/1.1 |
+
+| Layer row | amp | hz | q | grain hz | grain attack / release ms | peaks |
+|---|---|---|---|---|---|---|
+| `scrape_hard` | 0.35 | 700 | 0.6 | 350 | 15 / 60 | 420 Hz 5 dB q 0.8 · 1500 Hz 4 dB q 0.7 |
+| `scrape_soft` | 0.3 | 420 | 0.7 | 180 | 25 / 90 | 300 Hz 4 dB q 0.7 · 900 Hz 2 dB q 0.7 |
+
+| `config/game.toml` key | Value | |
+|---|---|---|
+| `sfx_impact_min_ms` | 0.4 | lightest knock heard |
+| `sfx_impact_medium_ms`, `sfx_impact_big_ms` | 2, 6 | |
+| `sfx_impact_full_ms` | 12 | loudest |
+| `sfx_impact_gap_s` | 0.12 | |
+| `sfx_scrape_full_ms`, `sfx_scrape_hold_s` | 15, 0.12 | |
+| `sfx_land_air_s`, `sfx_land_full_ms` | 0.2, 6 | |
+| `sfx_bottom_gap_s` | 0.25 | |
+
+These are guesses until task G measures them against the engine at the Engine slider's default of 40%. Aim for: a big
+crash level with that engine at full throttle, small hits, landings and bottoming out 6 to 10 dB below, gear shift and handbrake about
+12 dB below, scraping level with the skids.
+
+### On the sound page
+
+`/sound` lists every row of `sounds.json`, with a slider for each field, a play button and a copy button, so each new
+row is there as soon as A adds it, and can be tuned before the game plays it. `./web_start.sh` rebuilds the page when the file
+is saved. What the page can't do by itself is play a hit as the game puts it together; that is G's "Crash" panel.
+
+### Tasks
+
+A first, alone. Then B, C, D, E and F in parallel: each owns its own files, and none edits what A owns. Then G. H waits
+for the user. Subagents don't run tests; the parent does.
+
+`sounds.json` is being edited live by the user. Only A and H add rows: re-read the file just before, append at the end,
+reformat nothing, change no existing row. If it has uncommitted changes that aren't yours, stage only your own added
+lines, with a patch through `git apply --cached`.
+
+**A. Signals, queue and rows.** *Opus. Depends on nothing.*
+Owns `crates/physics/src/{impact,car,world,lib}.rs`, `crates/physics/tests/car_behaviour.rs`,
+`crates/game/src/audio/{mod,noise,car_feed}.rs`, `crates/game/src/{tick,stage_replay}.rs`,
+`crates/game/src/world_systems/mod.rs`, `crates/labs/src/lib.rs`, `config/catalogue/sounds.json`, `config/game.toml`,
+`crates/game/tests/audio_car.rs` (new).
+
+1. Land every signature above. The five rule files start as stubs that return nothing, already called from
+   `hear_car`, `hear_tree` and `update_engine_audio`, and included in the lab.
+2. `after_step` fills `Car.impacts` and `Car.scrape`. `stop_driving` lists every field of `Car`, so the compiler asks for
+   the new ones there. `scrape` is `None` in any tick without body contact or while impacts are suppressed. Neither goes
+   into `snapshot`, so recorded traces don't change.
+3. `hear_car`, `hear_tree`, `note` and the queue. The wreck and `knock_person` need no rule file, so A plays them
+   directly: `after_car` and `step_spectators` call `note`, one person sound a tick however many fall.
+4. All rows and keys from "First levels".
+
+*Accepted when* a car driven into a wall leaves an `Impact` with the right side and material, the wreck is heard, and all new
+rows play on `/sound`.
+*Tests:* a hit on the left has `at.x < 0`; each named body gives its `Struck`; a felled tree is still `Tree`; a reset
+and a landing on the wheels leave no impact; a knock below the damage floor does, and so does one on an invulnerable car;
+sliding along a wall gives a `Scrape` of about the car's speed and resting against it about 0; a noise under a menu is dropped
+and not played later; a headless game queues nothing; the replay reaches `hear_car`; a wreck sounds once, and never after the finish.
+
+**B. Impacts.** *Sonnet. Depends on A.* Owns `crates/game/src/audio/impacts.rs`, `crates/game/tests/audio_impacts.rs`.
+Reads `ImpactIn`. Edge cases: several hits in one tick (take the hardest), `dv` that isn't finite, a car resting on its
+roof.
+*Accepted when* the same wall is heard as light, medium and heavy at three speeds, on the side it was hit.
+*Tests:* harder is louder; a left hit pans left; each material plays its row; two equal hits inside the gap make one
+sound; one twice as hard inside the gap is heard; under the floor is silent; a steady small `dv` every tick is silent.
+
+**C. Falling trees.** *Sonnet. Depends on A.* Owns `crates/game/src/audio/falls.rs`, `crates/game/tests/audio_falls.rs`.
+Reads `Falling`. Edge cases: a second tree felled while the first is falling, a run restarted mid-fall, leaving the
+place before it lands.
+*Accepted when* a felled tree cracks at the car and thuds two seconds later from where it stood, in the replay too.
+*Tests:* it lands once, after its time and not before; a faster hit and a larger tree are louder; two trees in one tick crack
+once; `clear` forgets trees on the way down; no time passing lands nothing.
+
+**D. Scraping.** *Sonnet. Depends on A.* Owns `crates/game/src/audio/scrape.rs`, `crates/game/tests/audio_scrape.rs`.
+Reads `ScrapeIn`; reuses `driving::heard` for distance, the floor and `sfx_enabled`. Edge cases: contact that comes and
+goes every other tick, turning from wall to grass, stopping against the wall.
+*Accepted when* sliding along a wall is one steady rasp that fades when the car leaves it.
+*Tests:* faster is louder; flickering contact holds the level; it reaches silence after the hold; standing still is
+silent; hard and soft surfaces pick their rows; it pans to its side; `clear` silences it at once.
+
+**E. The car's own noises.** *Sonnet. Depends on A.* Owns `crates/game/src/audio/car_noises.rs`,
+`crates/game/tests/audio_car_noises.rs`. Reads `CarNow`. Edge cases: washboard road (no landing), wheels touching one
+after another, a car at rest on a bent spring, reverse to first at a standstill, a shift while another is still inside
+its gap, the handbrake held through a menu.
+*Accepted when* a jump gives one landing and a hard one a bottoming thud too, and each shift and handbrake pull clicks once.
+*Tests:* one landing per jump, louder from higher; a hop shorter than the limit is silent; one sound per trip into the
+stop, none while it stays there; one per gear change, none for the same gear; the handbrake sounds on the press and not
+while held; after `settle` with a new gear or in the air, nothing sounds.
+
+**F. Lobby car crashes.** *Sonnet. Depends on A.* Owns `crates/game/src/audio/lobby_hits.rs`, `crates/app/src/link.rs`,
+`crates/game/tests/audio_lobby_hits.rs`. `RemoteCar` keeps a `LobbyHits`; `EngineMix::frame` plays its noise through the host's
+`Audio::play` after the loop (the host is borrowed until then, and its commands are taken later in `Sound::frame`), at
+that car's `volume_db` and with the pan `lobby_tyres` works out, which moves into a function both use. Nothing plays
+unless `someone_playing`. Edge cases: a car seen for the first time, already damaged; a new run filling health up; a
+driver changing car; slow loss from overheating.
+*Accepted when* a lobby car that hits something is heard from its side, quieter further away.
+*Tests:* a sudden drop sounds once, even spread over several frames; a slow loss and a rise don't; the first value
+doesn't; a bigger drop picks a bigger row; reaching 0 is a wreck; under every player's menu nothing plays.
+
+**G. WAV scenes, crash panel, levels, cost, docs.** *Opus. Depends on B to F.*
+Owns `crates/app/examples/drive_wav.rs`, `crates/labs/src/sound.rs`, `tools/sound_lab.html`, `crates/labs/tests/sound.rs`,
+`crates/synth/examples/mix_cost.rs`, `features/{sfx,sound-lab,debug-tools}.md`, `features/code-notes/{physics,game,labs}.md`.
+
+1. `drive_wav` gets the scenes `wall_hits` (three speeds), `wall_slide`, `tree_fall`, `drop` (landing and bottoming out) and
+   `gears_and_handbrake`, and the groups `impacts`, `scrape` and `car`. `group_of_shot` knows only the stone row and
+   `group_of_layer` has nothing for slot 7. The scenes are built from synthetic statics, as `ramp_at` is.
+2. Measure each group against the engine at 40% and correct the gains in "First levels". Hand changed gains to the
+   user as a list if they have touched those rows by then, and don't overwrite them.
+3. The page's "Crash" panel: strength, side, material and a Hit button through the shared `Impacts`; a scrape held at a speed
+   through `Scraping`; buttons for the other rows; and level sliders like the driving ones. It can run over the
+   driving mix, so hits are judged with stones and engine playing. JavaScript is UI only.
+4. Add a `mix_cost` case of driving with a big crash and measure as phase 2 did. A crash is at most three shots of three
+   parts for under a second, less than the "16 three-part shots" case; anything over 12 ms has to be explained.
+
+*Accepted when* each scene's sound can be found in its WAV above the engine, a full set of stones never swallows a hit, and
+the panel sounds like the game.
+*Tests:* with 16 voices full of priority 0 shots, a priority 1 shot is heard (in `crates/synth`, synthetic shots); the
+panel plays the same rows as `Impacts` for the same hit.
+
+**H. Recordings.** *Opus. Depends on G, and on the user's answer below.*
+Owns `crates/synth/src/{mix,shot}.rs`, `crates/app/src/link.rs`, `crates/game/src/audio/{mod,sounds}.rs`, `assets.json`,
+`features/sound-licences.md` (new). For `hit_big`, `wreck`, `tree_crack` and `tree_land` only.
+
+1. `Command::Clip { id, gain, pan, priority }`, played by the shot voices so stealing and pan are shared.
+   Files load through `decode_ogg` and `Command::Track`, with ids after the music's (24 used of `TRACKS = 64`), and
+   `is_heard_from_a_seat` lets `Clip` through.
+2. A row names its takes in `sounds.json`; one is picked at random, never the same twice running. While a file
+   is missing or still loading, the row's synth parts play.
+3. Two or three takes each, mono, a few seconds: web players download them. CC0 where possible, nothing that forbids commercial
+   use. `sound-licences.md` lists source, author, licence and link.
+
+*Accepted when* the user prefers each recording to the synth row it replaces; one that they don't is left out.
+*Tests:* a missing clip falls back to the synth; a clip obeys priority, pan and gain; it ends on time; seats' clips pass.
+
+### Choices for the user
+
+1. **Recordings now, or after hearing the synth versions?** They are agreed for big crashes, wrecks and trees, but they add
+   downloads and licences. *Recommended:* after G, and only where the synth disappoints.
+2. **Should an automatic gearbox click too?** *Recommended:* yes, the same quiet sound; the row's gain turns it off for both.
+3. **Should knocking a person down make a sound?** *Recommended:* yes, a soft dull thud and no voice.
+
+### How the user checks it
+
+G's WAVs first. Then in the game: hit a building, a log pile, a parked car, a fence and a tree that falls, slowly and
+fast, on each side; slide along a wall; jump; shift by hand and pull the handbrake; wreck the car; do some of it on
+gravel at speed, where stones are busiest; watch the replay; then with a second player and in a lobby.
 
 ## Phase 4: results, warnings and atmosphere
 
-**Depends on:** phase 1; crowds and birds need phase 3's recordings; steam, rain and forest need phase 2's layers.
+**Depends on:** phase 1; crowds and birds need phase 3's task H; steam, rain and forest need phase 2's layers.
 
 | Sound | Signal |
 |---|---|
