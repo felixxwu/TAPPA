@@ -883,9 +883,11 @@ impl Audio {
 - **Bottoming out.** On passing into the stop, per wheel, gain by how deep it gets in that tick; armed again only once
   the spring is 5% of its travel back out, which is an `into_stop` of about −0.17 with `bump_start` at 0.7. At most one each `sfx_bottom_gap_s`.
 - **Gear shift** at most every 0.1 s, **handbrake** on the press only. Both centred at 0 dB: the row sets the level.
-- **Lobby car.** `hp` is smoothed between network updates, so a crash arrives over several frames. Compare with the
-  highest value of the last 0.25 s; a fall of 0.02 or more is a hit, and the comparison starts afresh. `hit_small`,
-  `hit_medium` from 0.08, `hit_big` from 0.25, `wreck` on reaching 0. Rising health is never a sound.
+- **Lobby car.** `hp` isn't interpolated, so each pose shows its drop as one step. Compare with the highest value of
+  the last `sfx_lobby_compare_s`; a fall of `sfx_lobby_min_fall` or more is a hit at once, and the comparison starts
+  afresh. Within `sfx_impact_gap_s` of a hit, only a fall at least twice as big sounds. `hit_small`, `hit_medium` from
+  `sfx_lobby_medium_fall`, `hit_big` from `sfx_lobby_big_fall`, `wreck` on reaching 0. Gain is
+  `−20 × (1 − √(fall ÷ sfx_lobby_big_fall))` dB, at most 0. Rising health is never a sound.
 
 ### First levels
 

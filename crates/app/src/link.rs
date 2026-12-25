@@ -5,6 +5,7 @@ use engine_sim::surface::{ice_weight, SurfaceMix};
 use game::audio::driving::{WheelIn, ROLL_LEFT};
 use game::audio::engine_feed::{remote_frame, synth_config};
 use game::audio::library::{authored_files, same_song_ids};
+use game::audio::lobby_hits::LobbyHits;
 use game::audio::rolling::remote_rolling;
 use game::audio::Context;
 use game::cloud::net::{Poller, Raw, Req, Transport};
@@ -73,6 +74,17 @@ struct Ear {
     right: [f32; 3],
 }
 
+fn pan_from(ears: &[Ear], at: [f32; 3], cfg: &Config) -> f32 {
+    let to = |ear: &Ear| [0, 1, 2].map(|i| at[i] - ear.at[i]);
+    let length_sq = |v: [f32; 3]| v.iter().map(|a| a * a).sum::<f32>();
+    let across = ears.iter().min_by(|a, b| length_sq(to(a)).total_cmp(&length_sq(to(b)))).map_or(0.0, |ear| {
+        let to = to(ear);
+        let along_right: f32 = (0..3).map(|i| to[i] * ear.right[i]).sum();
+        along_right / length_sq(to).sqrt().max(1.0)
+    });
+    across * cfg.f64("sfx_side_pan") as f32
+}
+
 fn lobby_tyres(host: &Game, pose: &Pose, volume_db: f64, ears: &[Ear], cfg: &Config) -> LayerFrame {
     let [x, y, z] = pose.pos;
     let (x, z) = (x as f64, z as f64);
@@ -90,14 +102,7 @@ fn lobby_tyres(host: &Game, pose: &Pose, volume_db: f64, ears: &[Ear], cfg: &Con
         ice: ice_weight(snowy, surface.road, x, z, ground.ice_noise_freq_per_m, ground.ice_noise_cutoff),
         ..Default::default()
     };
-    let to = |ear: &Ear| [0, 1, 2].map(|i| pose.pos[i] - ear.at[i]);
-    let length_sq = |v: [f32; 3]| v.iter().map(|a| a * a).sum::<f32>();
-    let across = ears.iter().min_by(|a, b| length_sq(to(a)).total_cmp(&length_sq(to(b)))).map_or(0.0, |ear| {
-        let to = to(ear);
-        let along_right: f32 = (0..3).map(|i| to[i] * ear.right[i]).sum();
-        along_right / length_sq(to).sqrt().max(1.0)
-    });
-    remote_rolling(pose.speed as f64, wheel, snowy, volume_db, across * cfg.f64("sfx_side_pan") as f32, cfg)
+    remote_rolling(pose.speed as f64, wheel, snowy, volume_db, pan_from(ears, pose.pos, cfg), cfg)
 }
 
 struct RemoteCar {
@@ -105,6 +110,7 @@ struct RemoteCar {
     car: String,
     engine_from: String,
     config: Config,
+    hits: LobbyHits,
 }
 
 #[derive(Default)]
@@ -171,19 +177,31 @@ impl EngineMix {
             .collect();
         self.remotes.retain(|id, remote| remote.slot >= games.len() && active.iter().any(|(a, _)| a == id));
         let cameras: Vec<[f32; 3]> = ears.iter().map(|e| e.at).collect();
+        let mut crashes = Vec::new();
         for (id, pose) in &active {
             let Some(slot) = self.slot_for(id, games.len()) else { continue };
             let same_sound = self.remotes.get(id).is_some_and(|v| v.car == pose.car && v.engine_from == pose.engine_from);
             if !same_sound {
                 let Some(config) = host.engine_config_for_model(&pose.engine_from).or_else(|| host.engine_config_for_model(&pose.car)) else { continue };
-                self.remotes.insert(id.clone(), RemoteCar { slot, car: pose.car.clone(), engine_from: pose.engine_from.clone(), config });
+                self.remotes.insert(id.clone(), RemoteCar { slot, car: pose.car.clone(), engine_from: pose.engine_from.clone(), config, hits: LobbyHits::default() });
             }
-            let config = &self.remotes[id].config;
+            let Some(remote) = self.remotes.get_mut(id) else { continue };
+            let config = &remote.config;
             update.frames[slot] = remote_frame(pose, config, &cameras);
-            if someone_playing {
-                update.layers[layers_of(slot)][ROLL_LEFT] = lobby_tyres(host, pose, update.frames[slot].volume_db, &ears, config);
+            let volume_db = update.frames[slot].volume_db;
+            if let Some(noise) = remote.hits.step(pose.hp as f64, now_s, config) {
+                if someone_playing && volume_db > config.f64("engine_audio_max_attenuation_db") {
+                    crashes.push((noise.id, noise.gain_db + volume_db, pan_from(&ears, pose.pos, config)));
+                }
             }
-            self.play_in_slot(slot, synth_config(config), &mut update);
+            if someone_playing {
+                update.layers[layers_of(slot)][ROLL_LEFT] = lobby_tyres(host, pose, volume_db, &ears, config);
+            }
+            let voice = synth_config(config);
+            self.play_in_slot(slot, voice, &mut update);
+        }
+        for (id, gain_db, pan) in crashes {
+            games[0].audio.play(id, gain_db, pan);
         }
         update
     }
@@ -581,9 +599,17 @@ mod tests {
         join(&mut host, driving_past(5.0));
         let up = EngineMix::default().frame(&mut [&mut host], &[], false, 1.0);
         assert!(up.layers[layers_of(1)][1..].iter().all(|l| l.amp == 0.0));
-        let (near, far) = (hears(driving_past(5.0)), hears(driving_past(60.0)));
+        let heard_at = |x: f32| {
+            let mut host = listener(0.0);
+            for (key, value) in [("engine_audio_ref_distance_m", 10.0), ("engine_audio_max_attenuation_db", -40.0), ("sfx_layer_floor_db", -200.0)] {
+                host.authored.set_num(key, value).unwrap();
+            }
+            join(&mut host, driving_past(x));
+            tyres(&EngineMix::default().frame(&mut [&mut host], &[], false, 1.0), 1)
+        };
+        let (near, far) = (heard_at(5.0), heard_at(60.0));
         assert!(near.amp > far.amp && far.amp > 0.0);
-        assert_eq!(hears(driving_past(5000.0)), LayerFrame::default());
+        assert_eq!(heard_at(5000.0), LayerFrame::default());
     }
 
     #[test]
@@ -658,5 +684,58 @@ mod tests {
         assert_eq!(tyres(&mix.frame(&mut [&mut host], &[], false, 5.0), 1), LayerFrame::default());
         host.systems.remote.clear();
         assert_eq!(tyres(&mix.frame(&mut [&mut host], &[], false, 1.0), 1), LayerFrame::default());
+    }
+
+    fn crash(host: &mut Game, x: f32, mix: &mut EngineMix, host_menu_open: bool) -> Vec<(f32, f32)> {
+        let car = car_id(host, 0);
+        let mut shots = Vec::new();
+        host.audio.take_commands();
+        for i in 0..60 {
+            let now = 1.0 + i as f64 / 60.0;
+            let hp = if i < 20 { 1.0 } else { 0.5 };
+            host.systems.remote.entry("peer".into()).or_default().push(Pose { car: car.clone(), t: now, hp, speed: 0.0, ..driving_past(x) }, now);
+            mix.frame(&mut [&mut *host], &[], host_menu_open, now);
+            shots.extend(host.audio.take_commands().into_iter().filter_map(|c| match c {
+                Command::Shot(s) => Some((s.gain, s.pan)),
+                _ => None,
+            }));
+        }
+        shots
+    }
+
+    #[test]
+    fn a_lobby_cars_crash_is_heard_from_its_side_and_quieter_further_away() {
+        let hear = |x: f32| {
+            let shots = crash(&mut listener(0.0), x, &mut EngineMix::default(), false);
+            assert_eq!(shots.len(), 1, "at {x}");
+            shots[0]
+        };
+        let (right, left, far) = (hear(5.0), hear(-5.0), hear(60.0));
+        assert!(right.1 > 0.0 && left.1 < 0.0);
+        assert!(far.0 > 0.0 && far.0 < right.0);
+    }
+
+    #[test]
+    fn a_crash_under_every_players_menu_is_dropped_and_not_played_later() {
+        let mut host = listener(0.0);
+        let mut mix = EngineMix::default();
+        assert!(crash(&mut host, 5.0, &mut mix, true).is_empty());
+        mix.frame(&mut [&mut host], &[], false, 2.0);
+        assert!(!host.audio.take_commands().iter().any(|c| matches!(c, Command::Shot(_))));
+    }
+
+    #[test]
+    fn a_lobby_driver_changing_car_is_not_a_crash() {
+        let mut host = listener(0.0);
+        let cars = [car_id(&host, 0), car_id(&host, 1)];
+        let mut mix = EngineMix::default();
+        host.audio.take_commands();
+        for i in 0..40 {
+            let now = 1.0 + i as f64 / 60.0;
+            let (car, hp) = if i < 20 { (&cars[0], 1.0) } else { (&cars[1], 0.4) };
+            host.systems.remote.entry("peer".into()).or_default().push(Pose { car: car.clone(), t: now, hp, ..driving_past(5.0) }, now);
+            mix.frame(&mut [&mut host], &[], false, now);
+        }
+        assert!(!host.audio.take_commands().iter().any(|c| matches!(c, Command::Shot(_))));
     }
 }
