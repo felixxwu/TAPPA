@@ -180,15 +180,20 @@ impl Game {
         set_body(self, &frame.body, &frame.vehicle);
         if at == 0 {
             self.felled.stand_all();
+            self.audio.falls.clear();
             self.crowds_afresh();
         }
         self.car.steer_assist = frame.steer_assist;
         self.car.direct_steering = frame.direct_steering;
         self.car.tick(&mut self.world, &frame.input.car(), self.surface.as_deref(), None, self.bushes.as_mut());
         self.car.damage = damage;
-        for f in fells {
+        for f in &fells {
             self.felled.knock_down(f.id, f.standing, f.dir, f.duration);
         }
+        if let Some(f) = crate::audio::largest(&fells) {
+            self.hear_tree(f);
+        }
+        self.hear_car(&frame.input);
         let car = self.car.vehicle.transform;
         let streamer = self.streamer.as_ref();
         let ground = |x: f64, z: f64| streamer.map(|s| s.terrain.bake.height(x, z));

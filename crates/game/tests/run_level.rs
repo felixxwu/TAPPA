@@ -706,8 +706,13 @@ fn people_knocked_down_near_the_start_stand_again_when_the_stage_is_restarted() 
     let near = |p: &[f32; 3]| (p[0] - start.x).hypot(p[2] - start.z);
     let someone = standing(&game).into_iter().map(|f| f.pos).min_by(|a, b| near(a).total_cmp(&near(b))).expect("a crowd lines the start");
     game.place_car_on([someone[0] as f64, someone[2] as f64]);
+    game.audio = game::audio::Audio::new(&game.config, 0, false, false);
     game.tick(&TickInput::default());
     assert!(fallen(&game) > 0, "the car lands among the crowd");
+    game.update_engine_audio(None);
+    let person = game::audio::sounds::shot("knock_person").unwrap().parts;
+    let thuds = game.audio.take_commands().iter().filter(|c| matches!(c, synth::mix::Command::Shot(s) if s.parts == person)).count();
+    assert_eq!(thuds, 1, "one thud however many fall");
     game.run_key(game::world_systems::run::game::RESTART_STAGE);
     assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown);
     assert_eq!(fallen(&game), 0);

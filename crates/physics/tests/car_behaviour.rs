@@ -5,6 +5,7 @@ use engine_sim::surface::Surface;
 use gdcompat::{Transform3D, Vec3};
 use physics::bushes::{BushField, BushParams, Bushes};
 use physics::car::{peak_grip_angle, wind_magnitude, Car, CarInput, Wind};
+use physics::impact::{Impact, Scrape, Struck};
 use physics::restore::restore_car;
 use physics::static_world::{TreeParams, Trees};
 use physics::testing::{baseline_car, fixture_cars, synthetic_setup, CarConfig};
@@ -1265,4 +1266,129 @@ fn a_car_landing_on_its_roof_or_a_corner_stays_on_top_of_the_ground() {
             assert!(y > -0.5, "rolled {roll}, drop {drop}: the car fell through the ground to {y}");
         }
     }
+}
+
+fn beside_a_wall(name: &str, side: f32, speed: [f32; 3]) -> Sim {
+    let mut sim = Sim::new(&baseline_car(), |_| {}).unwrap();
+    let wall = sim.gw.add_static(&Shape::boxed([0.5, 3.0, 200.0]), [side * (baseline_car().body[0] * 0.5 + 0.55), 2.0, 0.0], 1, 1);
+    sim.gw.set_name(wall, name);
+    sim.set_velocity(speed);
+    sim
+}
+
+fn hardest(impacts: &[Impact]) -> Impact {
+    *impacts.iter().max_by(|a, b| a.dv_ms.total_cmp(&b.dv_ms)).expect("the car hit something")
+}
+
+#[test]
+fn a_crash_reports_its_side_its_strength_and_what_was_struck() {
+    for (name, struck) in [
+        ("Building", Struck::Stone),
+        ("Shop", Struck::Stone),
+        ("EdgeWall", Struck::Stone),
+        ("LogPile3", Struck::Wood),
+        ("ParkedCar", Struck::Metal),
+        ("Collision", Struck::Fence),
+        ("", Struck::Ground),
+    ] {
+        let mut sim = beside_a_wall(name, -1.0, [-6.0, 0.0, 0.0]);
+        sim.run(&CarInput::default(), 10);
+        let hit = hardest(&sim.car.impacts);
+        assert_eq!(hit.struck, struck, "{name}");
+        assert!(hit.at.x < 0.0, "{name}: hit on the left, at {:?}", hit.at);
+        assert!(hit.dv_ms > 1.0 && hit.dv_ms < 12.0, "{name}: {}", hit.dv_ms);
+    }
+    let mut sim = beside_a_wall("Building", 1.0, [6.0, 0.0, 0.0]);
+    sim.run(&CarInput::default(), 10);
+    assert!(hardest(&sim.car.impacts).at.x > 0.0);
+}
+
+#[test]
+fn a_tree_is_reported_as_a_tree_even_when_the_hit_fells_it() {
+    for (height, falls) in [(3.0, true), (16.0, false)] {
+        let mut sim = Sim::new(&baseline_car(), |_| {}).unwrap();
+        let params = TreeParams { radius: 0.5, height: 6.0, min_hitbox_height: 2.0, full_height: 16.0, collision_m: 50.0 };
+        let mut trees = Trees::new(vec![1.0, 0.0, 0.0, 0.0, 0.0, height, 0.0, 0.0, 0.0, 0.0, 1.0, -8.0], vec![0, 1], 1, 100.0, params);
+        trees.update(&mut sim.gw, &[[0.0, 0.0]]);
+        sim.set_velocity([0.0, 0.0, -10.0]);
+        for _ in 0..90 {
+            sim.car.tick(&mut sim.gw, &CarInput::default(), None, Some(&mut trees), None);
+            if !sim.car.impacts.is_empty() {
+                break;
+            }
+        }
+        assert_eq!(!sim.car.felled_trees.is_empty(), falls);
+        assert_eq!(sim.car.impacts.first().map(|i| i.struck), Some(Struck::Tree));
+    }
+}
+
+#[test]
+fn landing_on_the_wheels_is_no_impact() {
+    let mut sim = sim!(baseline_car());
+    let s = sim.gw.world.body_state(sim.car.id);
+    sim.gw.world.set_body_state(sim.car.id, [s[0], s[1] + 0.3, s[2]], [s[3], s[4], s[5], s[6]], [0.0, 0.0, -10.0], [0.0; 3]);
+    sim.car.vehicle.sync(&mut sim.gw);
+    assert!(!sim.car.is_grounded());
+    sim.run(&CarInput::default(), 90);
+    assert!(sim.car.is_grounded());
+    assert_eq!((sim.car.impacts.len(), sim.car.scrape), (0, None));
+}
+
+#[test]
+fn a_reset_reports_no_impact_and_forgets_the_last_ones() {
+    let mut sim = beside_a_wall("Building", -1.0, [-6.0, 0.0, -20.0]);
+    while sim.car.scrape.is_none() {
+        sim.run(&CarInput::default(), 1);
+    }
+    assert!(!sim.car.impacts.is_empty());
+    let start = Transform3D::new(sim.car.vehicle.transform.basis, Vec3::new(50.0, sim.pos().y, 5.0));
+    sim.car.reset_to(&mut sim.gw, start);
+    assert_eq!((sim.car.impacts.len(), sim.car.scrape), (0, None));
+    sim.run(&CarInput::default(), 10);
+    assert_eq!((sim.car.impacts.len(), sim.car.scrape), (0, None));
+}
+
+#[test]
+fn a_knock_that_does_no_damage_and_one_on_an_invulnerable_car_are_still_reported() {
+    let mut sim = beside_a_wall("Building", -1.0, [0.0; 3]);
+    fastest_scrape_pushed_left(&mut sim, 40);
+    assert_eq!(sim.car.damage.hp, sim.car.damage.max_hp);
+    assert!(hardest(&sim.car.impacts).dv_ms > 0.0);
+
+    let mut sim = beside_a_wall("Building", -1.0, [-6.0, 0.0, 0.0]);
+    sim.car.damage.invulnerable = true;
+    sim.run(&CarInput::default(), 10);
+    assert_eq!(sim.car.damage.hp, sim.car.damage.max_hp);
+    assert!(hardest(&sim.car.impacts).dv_ms > 1.0);
+}
+
+fn fastest_scrape_pushed_left(sim: &mut Sim, ticks: usize) -> Scrape {
+    let mut found: Vec<Scrape> = Vec::new();
+    for _ in 0..ticks {
+        sim.gw.world.add_force(sim.car.id, [-20_000.0, 0.0, 0.0]);
+        sim.run(&CarInput::default(), 1);
+        found.extend(sim.car.scrape);
+    }
+    found.into_iter().max_by(|a, b| a.speed_ms.total_cmp(&b.speed_ms)).expect("the car touches the wall")
+}
+
+#[test]
+fn sliding_along_a_wall_scrapes_at_the_cars_speed_and_resting_against_it_does_not() {
+    let sliding = fastest_scrape_pushed_left(&mut beside_a_wall("Building", -1.0, [-1.0, 0.0, -15.0]), 20);
+    assert!((12.0..17.0).contains(&sliding.speed_ms), "{sliding:?}");
+    assert_eq!(sliding.struck, Struck::Stone);
+    assert!(sliding.at.x < 0.0);
+    let mut sim = beside_a_wall("Building", -1.0, [0.0; 3]);
+    fastest_scrape_pushed_left(&mut sim, 60);
+    let resting = fastest_scrape_pushed_left(&mut sim, 20);
+    assert!(resting.speed_ms < 0.1, "{resting:?}");
+}
+
+#[test]
+fn nothing_scrapes_once_the_car_is_clear_of_the_wall() {
+    let mut sim = beside_a_wall("Building", -1.0, [-1.0, 0.0, -15.0]);
+    fastest_scrape_pushed_left(&mut sim, 20);
+    sim.set_velocity([6.0, 0.0, -15.0]);
+    sim.run(&CarInput::default(), 20);
+    assert_eq!(sim.car.scrape, None);
 }

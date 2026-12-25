@@ -373,12 +373,18 @@ impl Game {
         if !felled.is_empty() {
             self.systems.stunts.spoil_near();
         }
+        let mut fells = Vec::new();
         for id in felled {
             let Some(s) = self.streamer.as_ref() else { break };
             let f = &s.terrain.bake.raw.tree_xf[id as usize * 12..id as usize * 12 + 12];
             let standing = Transform3D::new(Basis { rows: [[f[0], f[1], f[2]], [f[4], f[5], f[6]], [f[8], f[9], f[10]]] }, Vec3::new(f[3], f[7], f[11]));
-            self.record_stage_fell(crate::stage_replay::Fell { id, standing, dir, duration });
+            let fell = crate::stage_replay::Fell { id, standing, dir, duration };
+            self.record_stage_fell(fell);
             self.felled.knock_down(id, standing, dir, duration);
+            fells.push(fell);
+        }
+        if let Some(fell) = crate::audio::largest(&fells) {
+            self.hear_tree(fell);
         }
         let total = self.car.damage.impact_loss_total;
         let loss = total - self.systems.impact_seen;
@@ -394,6 +400,7 @@ impl Game {
             self.systems.gave_up_seen = self.car.damage.gave_up_count;
             self.systems.wrecked = true;
             self.systems.wrecked_s = 0.0;
+            self.audio.note(crate::audio::noise::Noise { id: "wreck", gain_db: 0.0, pan: 0.0, at: None });
             self.stat(|s| s.add("wrecks", 1.0));
             self.car.drivetrain.engine.killed = true;
         }

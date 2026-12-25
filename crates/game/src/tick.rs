@@ -1,5 +1,6 @@
 //! `Game::tick`: the call list of one physics tick, in the fixed order replays depend on.
 
+use crate::audio::noise::Noise;
 use crate::camera::{LookInput, Mode, View};
 use crate::trace::{self, ActHost};
 use crate::world_systems::run::game::roam::ROAM_MIN_HP;
@@ -116,6 +117,7 @@ impl Game {
     }
 
     pub(crate) fn course_afresh(&mut self) {
+        self.audio.falls.clear();
         self.felled.stand_all();
         if let Some(trees) = self.trees.as_mut() {
             trees.stand_all(&mut self.world);
@@ -139,6 +141,9 @@ impl Game {
             return;
         }
         self.systems.knocked += knocks;
+        if knocks > 0 {
+            self.audio.note(Noise { id: "knock_person", gain_db: 0.0, pan: 0.0, at: None });
+        }
         let strength = self.config.f64("spectator_drag_strength");
         for _ in 0..knocks {
             physics::bushes::soft_drag(&self.car, &mut self.world, strength);
@@ -163,6 +168,7 @@ impl Game {
             self.car.damage = d;
         }
         self.after_car();
+        self.hear_car(input);
     }
 
     pub(crate) fn step_chase_camera(&mut self) {

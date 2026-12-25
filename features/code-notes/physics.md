@@ -26,6 +26,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/physics/src/car.rs`
 
+- `hardest_touch`: Has to run before `react_to_trees`: felling a tree rebuilds its tile's shape, after which the same contact names another tree or none.
+- `impacts`: Left empty while `suppress_impact_frames` runs, or a reset would sound like a crash.
 - `YAW_CLOSE_S`: How soon a turn-rate gap counts as closed when it is turned into a yaw torque for the readout: the torque that would close it in this long.
 - `YawReadout`: The turning story of one tick, in yaw torque about the centre of mass (N m, positive turns the nose left), for the H overlay.
 - `wants`: What the steering input wants right now: the torque that would bring the car to its turn rate in `YAW_CLOSE_S`.
@@ -125,6 +127,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `gap`: The furthest any grid point differs between two shapes; infinite when their body boxes differ.
 - `Mount`: A wheel's bent suspension: how far its top moved and which way it now points. `STRAIGHT` is exact, so an undamaged car drives bit for bit as before.
 - `bend`: Reads the grid around a hub to get its toe and mount.
+
+## `crates/physics/src/impact.rs`
+
+- `Impact`: `at` is in the car's own space, above 0 in x is right; `dv_ms` is the speed lost in that tick. For sounds only: nothing in the physics reads it, and it isn't in snapshots.
+- `Scrape`: `speed_ms` is the car's speed along the surface at the contact.
+- `Struck::from_body_name`: Trees and fences share the name `Collision`, so a tree has to be recognised through `Trees` first. Ground has no name. People can't touch the car (`ragdolls_ignore`), so they never show up here.
 
 ## `crates/physics/src/lib.rs`
 

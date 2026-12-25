@@ -34,8 +34,8 @@ leaves the last good build served.
 - The table shows each sound's peak and average level and the average against that engine at full throttle and
   the chosen rpm, for the loudness targets in `todo/game-sounds.md`. The music isn't played, so the menu sounds'
   target against it has to be judged in the game.
-- "Gain dB" is added to the menu and countdown shots (rows with a `priority`), as the gain given to `Audio::play`
-  is. It starts at `sfx_gearbox_volume_db` (`config/game.toml`). Stones play at their row's gain, as in the game.
+- "Gain dB" is added to the menu and countdown shots only, as the gain given to `Audio::play`
+  is. It starts at `sfx_gearbox_volume_db` (`config/game.toml`). All other rows play at their own gain; the game turns hits down from there by strength.
 
 ## On a phone
 

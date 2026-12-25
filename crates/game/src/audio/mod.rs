@@ -1,17 +1,26 @@
 //! The game's side of audio: pure state and commands. The audio thread that plays them lives in `platform`, so tests need no device.
 
 pub mod buses;
+mod car_feed;
+pub mod car_noises;
 pub mod driving;
 mod driving_feed;
 pub mod engine_feed;
+pub mod falls;
+pub mod impacts;
 pub mod library;
+pub mod lobby_hits;
 pub mod music_director;
+pub mod noise;
 pub mod rolling;
 pub mod schedule;
+pub mod scrape;
 pub mod skids;
 pub mod sounds;
 pub mod stones;
 mod synth_config;
+
+pub(crate) use car_feed::largest;
 
 use crate::Game;
 
@@ -24,6 +33,8 @@ pub const DEFAULT_ENGINE_VOLUME: f64 = 0.7;
 use buses::Buses;
 use config::Config;
 use gdcompat::streams::make_stream;
+use gdcompat::Vec3;
+use noise::Noise;
 use serde_json::Value;
 use synth::layer::LayerFrame;
 use synth::mix::{Bus, Command, EngineFrame, LAYERS_PER_CAR};
@@ -54,6 +65,11 @@ pub struct Audio {
     layers: Option<[LayerFrame; LAYERS_PER_CAR]>,
     stones: stones::Stones,
     stones_tick: i64,
+    noises: Vec<Noise>,
+    impacts: impacts::Impacts,
+    pub(crate) falls: falls::Falls,
+    scraping: scrape::Scraping,
+    car_noises: car_noises::CarNoises,
 }
 
 impl Audio {
@@ -77,6 +93,11 @@ impl Audio {
             layers: None,
             stones: stones::Stones::new(seed),
             stones_tick: 0,
+            noises: Vec::new(),
+            impacts: Default::default(),
+            falls: Default::default(),
+            scraping: Default::default(),
+            car_noises: Default::default(),
         };
         a.buses.create(Bus::Sfx);
         if !headless {
@@ -116,6 +137,16 @@ impl Audio {
         shot.pan = pan;
         self.commands.push(Command::Shot(shot));
         true
+    }
+
+    pub fn note(&mut self, noise: Noise) {
+        if !self.headless && self.sfx_enabled && noise.gain_db.is_finite() {
+            self.noises.push(noise);
+        }
+    }
+
+    pub fn waiting(&self) -> usize {
+        self.noises.len()
     }
 
     pub fn play_shared(&mut self, id: &str) -> bool {
@@ -218,8 +249,28 @@ impl Game {
         let (frame, cues) = engine_feed::local_frame(&mut self.car.drivetrain.engine, &self.fitted, wheel_speed, dist_sq);
         self.audio.publish_engine(frame, cues);
         let input = self.driving_in(engine_feed::distance_db(dist_sq, &self.fitted));
-        self.audio.publish_layers(driving::layers(&input, &self.fitted));
+        let mut layers = driving::layers(&input, &self.fitted);
+        layers[scrape::SCRAPE] = self.audio.scraping.layer(input.volume_db, &self.fitted);
+        self.audio.publish_layers(layers);
         self.throw_stones(&input);
+        self.play_noises(camera, input.volume_db);
+    }
+
+    fn play_noises(&mut self, camera: Option<[f32; 3]>, car_db: f64) {
+        for noise in std::mem::take(&mut self.audio.noises) {
+            let (distance_db, pan) = noise.at.map_or((car_db, noise.pan), |at| self.heard_at(at, camera));
+            if !self.menu_up && distance_db > self.fitted.f64("engine_audio_max_attenuation_db") {
+                self.audio.play(noise.id, noise.gain_db + distance_db, pan);
+            }
+        }
+    }
+
+    fn heard_at(&self, at: [f32; 3], camera: Option<[f32; 3]>) -> (f64, f32) {
+        let car = &self.car.vehicle.transform;
+        let ear = camera.map_or(car.origin, |c| Vec3::new(c[0], c[1], c[2]));
+        let away = Vec3::new(at[0], at[1], at[2]) - ear;
+        let side = if away.length_squared() > 0.0 { away.normalized().dot(car.basis.column(0)) } else { 0.0 };
+        (engine_feed::distance_db(Some(away.length_squared() as f64), &self.fitted), side * self.fitted.f64("sfx_side_pan") as f32)
     }
 
     fn throw_stones(&mut self, input: &driving::DrivingIn) {

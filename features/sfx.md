@@ -107,6 +107,27 @@ Centres in a simple ratio, such as 2 or 1.5, sound like a chord.
 `sfx_wind_full_ms` and at most 1.5 times that beyond, and its pitch rises too. It goes on in the air and in a
 stage replay. Lobby cars have none.
 
+## Hits and the car's own noises
+
+**Source:** `crates/game/src/audio/car_feed.rs` (`hear_car`, `hear_tree`), `noise.rs` and `Audio::note`; what the car hit is
+`crates/physics/src/impact.rs`. **Tests:** `crates/game/tests/audio_car.rs`, `crates/physics/tests/car_behaviour.rs`.
+
+The wreck and a person knocked down (one thud a tick, however many fall) are heard. The signals and `sounds.json` rows for
+crashes, falling trees, scraping, landing, bottoming out, gear shifts, the handbrake and lobby cars' crashes are in, but the
+rules that play them are still stubs: see phase 3 in `todo/game-sounds.md`.
+
+1. `Car::after_step` reports what the body struck (`Car.impacts`: where, how hard, what) and slides along (`Car.scrape`).
+   It only reports; the physics never reads them.
+2. At the end of each tick, in a stage replay too, `Game::hear_car` hands these, the wheels, the gear and the handbrake to the rules in
+   `impacts.rs`, `scrape.rs` and `car_noises.rs`. `Game::hear_tree` gives the largest tree felled in a tick to `falls.rs`.
+   After a reset, and on a replay's first tick, the rules only take in the new state, so being placed is silent.
+3. A rule returns `Noise`s, which `Audio::note` queues. A tick doesn't know the camera, so `update_engine_audio` plays them once a drawn
+   frame: at the car's distance, or from their own place if they have one. Under that player's menu, or too far away, they are
+   dropped, not kept for later.
+4. Scraping is a layer, in slot `scrape::SCRAPE` of the car's block.
+
+All these shots have a `priority` of 1 to 3, so they take a voice from the stones, which have none.
+
 ## Buses
 
 `crates/game/src/audio/buses.rs` holds four buses: Master, Music, Engine, SFX. Every sound
@@ -131,6 +152,12 @@ headless too (only playback is skipped), so the bus layout holds in tests.
 | `sfx_skid_full_ms` | Slip speed at which a skid reaches its row's level |
 | `sfx_wind_full_ms` | Speed at which wind reaches its row's level |
 | `sfx_stone_rate_hz`, `sfx_stone_gap_s` | Most stones a second off four wheels, and the least time between two |
+| `sfx_impact_min_ms`, `sfx_impact_full_ms` | Speed lost in a tick for the lightest hit heard, and for the loudest |
+| `sfx_impact_medium_ms`, `sfx_impact_big_ms` | Where a hit changes from the small row to the medium and the big one |
+| `sfx_impact_gap_s` | How long after a hit only a much harder one is heard |
+| `sfx_scrape_full_ms`, `sfx_scrape_hold_s` | Speed at which scraping reaches its row's level, and how long it takes to fade |
+| `sfx_land_air_s`, `sfx_land_full_ms` | Shortest time in the air that makes a landing sound, and the fall speed of the loudest |
+| `sfx_bottom_gap_s` | Least time between two bottoming-out thuds |
 | `sfx_beep_decay` | Exponential tail decay rate; higher = more percussive |
 
 Tests must not pin these values (see `CLAUDE.md` → Testing).
@@ -162,4 +189,7 @@ Tests must not pin these values (see `CLAUDE.md` → Testing).
 - **Countdown and go** — `Game::tick_run` asks `sounds::countdown_sound` for a beep on each new second of the
   countdown, the first moment included, and `go` when it runs out.
 
-Impact and wreck sounds have no cue yet. Recorded clips would add another `Command` kind, on the same SFX bus.
+- **Wreck** — `Game::after_car` notes `wreck` where it sets the car wrecked.
+- **Person knocked down** — `Game::step_spectators` notes `knock_person`, not for a car that is only watched.
+
+Recorded clips would add another `Command` kind, on the same SFX bus.

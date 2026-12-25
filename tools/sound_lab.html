@@ -93,7 +93,7 @@ const $ = id => document.getElementById(id);
 const DRAFT = "sound_lab_draft";
 
 // [key, min, max, step]
-const SHOT = [["gain", 0, 2, 0.001], ["vary", 0, 0.5, 0.005], ["pan", -1, 1, 0.05], ["priority", 0, 3, 1]];
+const SHOT = [["gain", 0, 5, 0.001], ["vary", 0, 0.5, 0.005], ["pan", -1, 1, 0.05], ["priority", 0, 3, 1]];
 const PART = [["delay_s", 0, 1, 0.001], ["length_s", 0, 2, 0.001], ["attack_s", 0, 0.2, 0.0005], ["decay", 0, 1000, 1], ["release_s", 0, 0.5, 0.0005], ["slide_s", 0, 1, 0.001],
   ["tone_hz", 0, 8000, 5], ["tone_end_hz", 0, 8000, 5], ["tone_amp", 0, 1.5, 0.01], ["triangle", 0, 1, 0.05],
   ["noise_hz", 0, 8000, 10], ["noise_end_hz", 0, 8000, 10], ["noise_q", 0, 20, 0.1], ["noise_amp", 0, 1.5, 0.01], ["high_pass", 0, 1, 0.05]];
@@ -148,8 +148,8 @@ function start() {
 
 const isLayer = r => "amp" in r;
 const levelKey = r => isLayer(r) ? "amp" : "gain";
-// Only the menu and countdown rows have a priority, and only they are played with the gain below.
-const gainFor = r => r.priority ? +$("gain_db").value : 0;
+// The game plays only the menu and countdown rows quieter, by the gain below.
+const gainFor = r => /^(menu_|countdown$|go$)/.test(r.id) ? +$("gain_db").value : 0;
 const isEdited = i => !same(rows[i], authored[i]);
 const fileChanged = i => !same(JSON.parse(drafts[authored[i].id].base), authored[i]);
 const db = x => x > 0 ? 20 * Math.log10(x) : -Infinity;

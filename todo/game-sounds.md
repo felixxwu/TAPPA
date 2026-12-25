@@ -2,7 +2,7 @@
 
 **Status:** 2026-12-25. Phase 1 is built (tasks A to E); the "How the user checks it" steps are still to be done by ear.
 The user approved the four phases and their order. Phase 2 is split into tasks; all of A to G are built, and its levels are still to be balanced by ear.
-Phase 3 is split into tasks A to H and not started; phase 4 gets split the same way when it starts.
+Phase 3 is split into tasks A to H: A is built, B to H are not; phase 4 gets split the same way when it starts.
 
 **Depends on:** nothing. Later phases depend on phase 1 (see each phase).
 
@@ -723,7 +723,7 @@ tick in m/s. It only has to be passed on.
 | Speed into the tree | `Car.approach_velocity`, flat | m/s |
 | Wreck | where `Game::after_car` sets `systems.wrecked`; overheating wrecks too, with no impact | |
 | Landing | `Vehicle::wheels_in_contact()` rising from 0; hardness is `−approach_velocity · contact_normal` of a touching wheel | m/s |
-| Bottoming out | `rest_length − WheelState.suspension_length` passing `rest_length × WheelParams.bump_start` | share of the bump zone, 0 to 1 |
+| Bottoming out | `rest_length − WheelState.suspension_length` passing `rest_length × WheelParams.bump_start` | share of the bump zone: 0 at its start, 1 fully in, below 0 while the spring is out of it |
 | Gear shift | `Drivetrain.engine.gear` changing | −1, 0, 1 and up |
 | Handbrake | `CarInput::HANDBRAKE` going down in the input the car was ticked with; the constant has to become `pub` | bool |
 | Person knocked | `knocks` in `Game::step_spectators` | count |
@@ -743,8 +743,8 @@ tick in m/s. It only has to be passed on.
   `sfx_impact_min_ms` has to stay above that.
 - One crash lasts several ticks and the first is not always the hardest. That is what the gap rule below is for.
 - Don't use `last_contacts` (`crates/physics/src/contacts.rs`): it builds JSON for traces.
-- People become ragdolls with bodies of their own. If those can touch the car, their contacts must not count as
-  ground: leave them out of the classification.
+- People become ragdolls with bodies of their own, but those never touch the car (`ragdolls_ignore`), so they need no
+  classification.
 
 ### What sounds when
 
@@ -849,16 +849,22 @@ impl Game {
 }
 
 // crates/game/src/audio/mod.rs
-impl Audio { pub fn note(&mut self, noise: Noise); }
+impl Audio {
+    pub fn note(&mut self, noise: Noise);
+    pub fn waiting(&self) -> usize; // noises queued, for tests
+}
 ```
 
-- `Struck` from names: `Building`, `Shop`, `EdgeWall` are `Stone`; `LogPile<n>` is `Wood`; `ParkedCar` is `Metal`;
+- `Struck::from_body_name`: `Building`, `Shop`, `EdgeWall` are `Stone`; `LogPile<n>` is `Wood`; `ParkedCar` is `Metal`;
   `Collision` that isn't a tree is `Fence`; no name is `Ground`. `car_feed.rs` turns it into `Material`, because
   the lab has no physics.
 - `side` is `at.x` ÷ the car's half width, held to −1 to 1; pan is `side × sfx_side_pan`.
 - `hear_car` runs at the end of `step_car` and of `tick_playback`, once per tick: several ticks can fall in one
   frame, and an edge must not be lost between them. It always empties `Car.impacts`, headless or not.
-- `note` queues, and does nothing when headless. `update_engine_audio` empties the queue: nothing plays if `menu_up` or
+- `hear_tree` is called once a tick, with the largest tree felled (`car_feed::largest`), so `Falls::start` always gets
+  one tree.
+- `note` queues, and does nothing when headless, with `sfx_enabled` off, or for a `gain_db` that isn't finite. `Falls::start`
+  has to return a `Noise`, so until C is built its stub returns `tree_crack` at minus infinity dB. `update_engine_audio` empties the queue: nothing plays if `menu_up` or
   too far, else `play(id, gain_db + distance, pan)`. With `at` set, distance is from the camera to that place, and pan is
   its direction along the car's right. The scrape layer is written over slot 7 of what `driving::layers` returned.
 
@@ -875,7 +881,7 @@ impl Audio { pub fn note(&mut self, noise: Noise); }
 - **Landing.** After at least `sfx_land_air_s` with no wheel down, `−18 × (1 − √(fall ÷ sfx_land_full_ms))` dB;
   under 0.8 m/s nothing.
 - **Bottoming out.** On passing into the stop, per wheel, gain by how deep it gets in that tick; armed again only once
-  the spring is 5% of its travel back out. At most one each `sfx_bottom_gap_s`.
+  the spring is 5% of its travel back out, which is an `into_stop` of about −0.17 with `bump_start` at 0.7. At most one each `sfx_bottom_gap_s`.
 - **Gear shift** at most every 0.1 s, **handbrake** on the press only. Both centred at 0 dB: the row sets the level.
 - **Lobby car.** `hp` is smoothed between network updates, so a crash arrives over several frames. Compare with the
   highest value of the last 0.25 s; a fall of 0.02 or more is a hit, and the comparison starts afresh. `hit_small`,
@@ -894,28 +900,28 @@ Parts are `delay ms / length ms / attack ms / decay / release ms / noise Hz → 
 
 | Row | gain | vary | Parts |
 |---|---|---|---|
-| `hit_small` | 0.9 | 0.12 | 0/90/2/45/20/320→200/1.0/1 · 0/50/1.5/80/15/900/0.8/0.4 |
-| `hit_medium` | 1.3 | 0.1 | 0/180/2.5/24/40/220→120/0.9/1.2 · 0/120/2/38/30/700→450/0.8/0.7 |
-| `hit_big` | 1.8 | 0.08 | 0/420/3/10/120/150→70/0.8/1.5 · 0/300/3/15/80/600→300/0.7/1 · 60/350/15/12/120/1100→600/0.6/0.35 |
-| `struck_ground` | 0.7 | 0.15 | 0/140/4/30/40/260→160/0.8/1 |
-| `struck_stone` | 0.8 | 0.12 | 0/80/1.5/55/20/1200→800/0.8/0.8 · 20/160/8/25/50/500/0.7/0.5 |
-| `struck_wood` | 0.9 | 0.15 | 0/90/2/48/20/480→380/1.5/1 · 25/70/3/60/20/760/1.4/0.5 |
-| `struck_metal` | 0.7 | 0.15 | 0/160/2/28/40/1400→900/0.9/0.7 · 15/200/6/20/60/650→420/1.1/0.8 |
-| `struck_tree` | 1.0 | 0.12 | 0/120/2/36/30/360→260/1.4/1.2 · 0/60/2/70/15/950/0.9/0.4 |
-| `struck_fence` | 0.7 | 0.2 | 0/50/1.5/75/15/850/1.2/0.8 · 35/60/2/65/15/620/1.2/0.6 · 80/70/2/60/20/980/1.1/0.4 |
-| `tree_crack` | 1.2 | 0.12 | 0/70/1.5/60/20/900→600/1.2/1 · 45/90/2/45/25/650→450/1.3/0.9 · 120/300/20/12/100/500→300/0.8/0.5 |
-| `tree_land` | 1.3 | 0.1 | 0/350/8/11/120/140→80/0.8/1.4 · 0/600/30/6/250/1500→900/0.5/0.3 |
-| `wreck` | 1.8 | 0.05 | 0/600/3/7/200/130→60/0.8/1.5 · 80/500/10/9/150/700→350/0.7/0.9 · 250/900/60/4/400/1300→500/0.5/0.35 |
-| `land` | 1.1 | 0.1 | 0/160/4/26/50/200→110/0.9/1.3 · 0/90/3/45/30/650→450/0.8/0.4 |
-| `bottom_out` | 0.9 | 0.12 | 0/80/2/50/20/280→190/1.2/1.1 · 0/40/1.5/90/12/800/0.9/0.4 |
-| `gear_shift` | 0.35 | 0.06 | 0/30/1.5/130/12/700/1.3/0.8 · 35/45/2/90/15/420/1.3/1 |
-| `handbrake` | 0.4 | 0.08 | 0/25/1.5/150/12/1100/1.2/0.6 · 30/25/1.5/150/12/1000/1.2/0.6 · 60/50/2/85/15/480/1.2/0.9 |
-| `knock_person` | 0.8 | 0.15 | 0/110/5/38/35/230→150/0.9/1.1 |
+| `hit_small` | 3.4 | 0.12 | 0/90/2/45/20/320→200/1.0/1 · 0/50/1.5/80/15/900/0.8/0.4 |
+| `hit_medium` | 2.8 | 0.1 | 0/180/2.5/24/40/220→120/0.9/1.2 · 0/120/2/38/30/700→450/0.8/0.7 |
+| `hit_big` | 1.5 | 0.08 | 0/420/3/10/120/150→70/0.8/1.5 · 0/300/3/15/80/600→300/0.7/1 · 60/350/15/12/120/1100→600/0.6/0.35 |
+| `struck_ground` | 2.2 | 0.15 | 0/140/4/30/40/260→160/0.8/1 |
+| `struck_stone` | 1.25 | 0.12 | 0/80/1.5/55/20/1200→800/0.8/0.8 · 20/160/8/25/50/500/0.7/0.5 |
+| `struck_wood` | 2.25 | 0.15 | 0/90/2/48/20/480→380/1.5/1 · 25/70/3/60/20/760/1.4/0.5 |
+| `struck_metal` | 0.9 | 0.15 | 0/160/2/28/40/1400→900/0.9/0.7 · 15/200/6/20/60/650→420/1.1/0.8 |
+| `struck_tree` | 2.2 | 0.12 | 0/120/2/36/30/360→260/1.4/1.2 · 0/60/2/70/15/950/0.9/0.4 |
+| `struck_fence` | 1.8 | 0.2 | 0/50/1.5/75/15/850/1.2/0.8 · 35/60/2/65/15/620/1.2/0.6 · 80/70/2/60/20/980/1.1/0.4 |
+| `tree_crack` | 2 | 0.12 | 0/70/1.5/60/20/900→600/1.2/1 · 45/90/2/45/25/650→450/1.3/0.9 · 120/300/20/12/100/500→300/0.8/0.5 |
+| `tree_land` | 2 | 0.1 | 0/350/8/11/120/140→80/0.8/1.4 · 0/600/30/6/250/1500→900/0.5/0.3 |
+| `wreck` | 1.6 | 0.05 | 0/600/3/7/200/130→60/0.8/1.5 · 80/500/10/9/150/700→350/0.7/0.9 · 250/900/60/4/400/1300→500/0.5/0.35 |
+| `land` | 2.9 | 0.1 | 0/160/4/26/50/200→110/0.9/1.3 · 0/90/3/45/30/650→450/0.8/0.4 |
+| `bottom_out` | 2.1 | 0.12 | 0/80/2/50/20/280→190/1.2/1.1 · 0/40/1.5/90/12/800/0.9/0.4 |
+| `gear_shift` | 0.95 | 0.06 | 0/30/1.5/130/12/700/1.3/0.8 · 35/45/2/90/15/420/1.3/1 |
+| `handbrake` | 0.9 | 0.08 | 0/25/1.5/150/12/1100/1.2/0.6 · 30/25/1.5/150/12/1000/1.2/0.6 · 60/50/2/85/15/480/1.2/0.9 |
+| `knock_person` | 2 | 0.15 | 0/110/5/38/35/230→150/0.9/1.1 |
 
 | Layer row | amp | hz | q | grain hz | grain attack / release ms | peaks |
 |---|---|---|---|---|---|---|
-| `scrape_hard` | 0.35 | 700 | 0.6 | 350 | 15 / 60 | 420 Hz 5 dB q 0.8 · 1500 Hz 4 dB q 0.7 |
-| `scrape_soft` | 0.3 | 420 | 0.7 | 180 | 25 / 90 | 300 Hz 4 dB q 0.7 · 900 Hz 2 dB q 0.7 |
+| `scrape_hard` | 0.3 | 700 | 0.6 | 350 | 15 / 60 | 420 Hz 5 dB q 0.8 · 1500 Hz 4 dB q 0.7 |
+| `scrape_soft` | 0.42 | 420 | 0.7 | 180 | 25 / 90 | 300 Hz 4 dB q 0.7 · 900 Hz 2 dB q 0.7 |
 
 | `config/game.toml` key | Value | |
 |---|---|---|
@@ -927,7 +933,9 @@ Parts are `delay ms / length ms / attack ms / decay / release ms / noise Hz → 
 | `sfx_land_air_s`, `sfx_land_full_ms` | 0.2, 6 | |
 | `sfx_bottom_gap_s` | 0.25 | |
 
-These are guesses until task G measures them against the engine at the Engine slider's default of 40%. Aim for: a big
+A set these by measuring each row's loudest 60 ms (A-weighted) against the average of six engines at full throttle with
+the Engine slider at its default of 70%. The formulas then turn most hits down: `hit_small` and `hit_medium` have high gains because
+they only play below `sfx_impact_big_ms`. Task G checks them as played. Aim for: a big
 crash level with that engine at full throttle, small hits, landings and bottoming out 6 to 10 dB below, gear shift and handbrake about
 12 dB below, scraping level with the skids.
 
@@ -978,9 +986,11 @@ sound; one twice as hard inside the gap is heard; under the floor is silent; a s
 **C. Falling trees.** *Sonnet. Depends on A.* Owns `crates/game/src/audio/falls.rs`, `crates/game/tests/audio_falls.rs`.
 Reads `Falling`. Edge cases: a second tree felled while the first is falling, a run restarted mid-fall, leaving the
 place before it lands.
+Also owns `crates/game/src/stage_replay.rs`: `stop_stage_replay` has to clear `audio.falls`, or a tree felled in the replay
+lands after it is closed.
 *Accepted when* a felled tree cracks at the car and thuds two seconds later from where it stood, in the replay too.
-*Tests:* it lands once, after its time and not before; a faster hit and a larger tree are louder; two trees in one tick crack
-once; `clear` forgets trees on the way down; no time passing lands nothing.
+*Tests:* it lands once, after its time and not before; a faster hit and a larger tree are louder; a second tree felled while the first
+falls lands too; `clear` forgets trees on the way down; no time passing lands nothing.
 
 **D. Scraping.** *Sonnet. Depends on A.* Owns `crates/game/src/audio/scrape.rs`, `crates/game/tests/audio_scrape.rs`.
 Reads `ScrapeIn`; reuses `driving::heard` for distance, the floor and `sfx_enabled`. Edge cases: contact that comes and
@@ -993,6 +1003,9 @@ silent; hard and soft surfaces pick their rows; it pans to its side; `clear` sil
 `crates/game/tests/audio_car_noises.rs`. Reads `CarNow`. Edge cases: washboard road (no landing), wheels touching one
 after another, a car at rest on a bent spring, reverse to first at a standstill, a shift while another is still inside
 its gap, the handbrake held through a menu.
+After `settle`, ignore landings until the first touchdown: a reset drops the car from 1 m, and some would thud.
+Also owns `crates/game/src/tick.rs`: at the finish `step_car` drives the car with a made-up input that holds the handbrake
+(`stopping`), and that mustn't click.
 *Accepted when* a jump gives one landing and a hard one a bottoming thud too, and each shift and handbrake pull clicks once.
 *Tests:* one landing per jump, louder from higher; a hop shorter than the limit is silent; one sound per trip into the
 stop, none while it stays there; one per gear change, none for the same gear; the handbrake sounds on the press and not
@@ -1004,6 +1017,9 @@ while held; after `settle` with a new gear or in the air, nothing sounds.
 that car's `volume_db` and with the pan `lobby_tyres` works out, which moves into a function both use. Nothing plays
 unless `someone_playing`. Edge cases: a car seen for the first time, already damaged; a new run filling health up; a
 driver changing car; slow loss from overheating.
+First make `a_lobby_car_sends_only_rolling_and_fades_with_distance_until_silent` (`link.rs`) independent of the tuned rows: a
+louder `roll_gravel` keeps the layer just above the floor at 5 km. That is inaudible, about 70 dB below the engine, so only
+the test is wrong.
 *Accepted when* a lobby car that hits something is heard from its side, quieter further away.
 *Tests:* a sudden drop sounds once, even spread over several frames; a slow loss and a rise don't; the first value
 doesn't; a bigger drop picks a bigger row; reaching 0 is a wreck; under every player's menu nothing plays.
@@ -1015,7 +1031,7 @@ Owns `crates/app/examples/drive_wav.rs`, `crates/labs/src/sound.rs`, `tools/soun
 1. `drive_wav` gets the scenes `wall_hits` (three speeds), `wall_slide`, `tree_fall`, `drop` (landing and bottoming out) and
    `gears_and_handbrake`, and the groups `impacts`, `scrape` and `car`. `group_of_shot` knows only the stone row and
    `group_of_layer` has nothing for slot 7. The scenes are built from synthetic statics, as `ramp_at` is.
-2. Measure each group against the engine at 40% and correct the gains in "First levels". Hand changed gains to the
+2. Measure each group against the engine at 70% and correct the gains in "First levels". Hand changed gains to the
    user as a list if they have touched those rows by then, and don't overwrite them.
 3. The page's "Crash" panel: strength, side, material and a Hit button through the shared `Impacts`; a scrape held at a speed
    through `Scraping`; buttons for the other rows; and level sliders like the driving ones. It can run over the
@@ -1044,6 +1060,9 @@ Owns `crates/synth/src/{mix,shot}.rs`, `crates/app/src/link.rs`, `crates/game/sr
 *Tests:* a missing clip falls back to the synth; a clip obeys priority, pan and gain; it ends on time; seats' clips pass.
 
 ### Choices for the user
+
+Decided: synth only for now, no recordings; automatic shifts click too, quietly; a person knocked down makes a dull
+thud, no voice.
 
 1. **Recordings now, or after hearing the synth versions?** They are agreed for big crashes, wrecks and trees, but they add
    downloads and licences. *Recommended:* after G, and only where the synth disappoints.

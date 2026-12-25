@@ -3,6 +3,7 @@
 use crate::damage::{Damage, DamageConfig, WHEEL_NAMES};
 use crate::dents::{Hit, Hub};
 use crate::bushes::Bushes;
+use crate::impact::{Impact, Scrape, Struck, Touch};
 use crate::static_world::Trees;
 use crate::tree_fall::{plough_keep, plough_restore_velocity, should_fell_sized, stopped_by, TreeFallConfig};
 use crate::vehicle::{arr, quat_from_basis, Vehicle, WheelParams, STEP};
@@ -56,7 +57,7 @@ impl CarInput {
     const BRAKE_REVERSE: usize = 1;
     const STEER_LEFT: usize = 2;
     const STEER_RIGHT: usize = 3;
-    const HANDBRAKE: usize = 4;
+    pub const HANDBRAKE: usize = 4;
     const SHIFT_UP: usize = 5;
     const SHIFT_DOWN: usize = 6;
     pub const NITROUS: usize = 7;
@@ -291,6 +292,8 @@ pub struct Car {
     pub steer_request: f64,
     yaw_rates: Option<(f64, f64)>,
     pub felled_trees: Vec<u32>,
+    pub impacts: Vec<Impact>,
+    pub scrape: Option<Scrape>,
     pending_reset: Option<Transform3D>,
     mass_shape: Shape,
     front_axle: Vec3,
@@ -480,6 +483,8 @@ impl Car {
             steer_request: 0.0,
             yaw_rates: None,
             felled_trees: Vec::new(),
+            impacts: Vec::new(),
+            scrape: None,
             pending_reset: None,
             mass_shape: authored,
             front_axle: front,
@@ -788,6 +793,8 @@ impl Car {
             rack,
             yaw_rates,
             drivetrain,
+            impacts,
+            scrape,
             id: _,
             vehicle: _,
             damage: _,
@@ -820,6 +827,8 @@ impl Car {
         *yaw = YawReadout::default();
         *rack = RackReadout::default();
         *yaw_rates = None;
+        impacts.clear();
+        *scrape = None;
         drivetrain.reset();
     }
 
@@ -966,7 +975,35 @@ impl Car {
         Some(Hit { at: inverse.xform(at / total), push: inverse.basis.xform(push).normalized() })
     }
 
+    fn hardest_touch(&self, gw: &GameWorld, trees: Option<&Trees>) -> Option<Touch> {
+        let mut hardest: Option<(f32, Touch)> = None;
+        for p in gw.world.contact_points() {
+            let (point, other, sub) = match self.id {
+                id if id == p.a => (p.point_a, p.b, p.sub_b),
+                id if id == p.b => (p.point_b, p.a, p.sub_a),
+                _ => continue,
+            };
+            let normal = vec3_from(p.normal);
+            let strength = vec3_from(p.impulse_on_b).dot(normal);
+            if strength <= hardest.map_or(0.0, |(s, _)| s) {
+                continue;
+            }
+            let tree = trees.is_some_and(|t| t.hit(other, sub).is_some());
+            let struck = if tree { Struck::Tree } else { Struck::from_body_name(gw.name_of(other)) };
+            hardest = Some((strength, Touch { point: vec3_from(point), normal, struck }));
+        }
+        hardest.map(|(_, touch)| touch)
+    }
+
+    fn scrape_along(&self, gw: &GameWorld, touch: &Touch, linear: Vec3, spin: Vec3) -> Scrape {
+        let arm = touch.point - vec3_from(gw.world.mass_state(self.id).center_of_mass);
+        let v = linear + spin.cross(arm);
+        let along = v - touch.normal * v.dot(touch.normal);
+        Scrape { at: self.vehicle.transform.inverse().xform(touch.point), speed_ms: along.length() as f64, struck: touch.struck }
+    }
+
     pub fn after_step(&mut self, gw: &mut GameWorld, mut trees: Option<&mut Trees>) {
+        self.scrape = None;
         let s = gw.world.body_state(self.id);
         if let Some(x) = self.pending_reset.take() {
             gw.world.set_body_state(self.id, arr(x.origin), quat_from_basis(&x.basis), [s[7], s[8], s[9]], [s[10], s[11], s[12]]);
@@ -975,6 +1012,7 @@ impl Car {
             return;
         }
         let mut state_lv = Vec3::new(s[7], s[8], s[9]);
+        let touch = self.hardest_touch(gw, trees.as_deref());
         if let Some(trees) = trees.as_deref_mut() {
             if let Some(v) = self.react_to_trees(gw, trees, state_lv) {
                 gw.world.set_body_state(self.id, [s[0], s[1], s[2]], [s[3], s[4], s[5], s[6]], arr(v), [s[10], s[11], s[12]]);
@@ -987,6 +1025,10 @@ impl Car {
         } else {
             let dv = (self.approach_velocity - state_lv).length() as f64;
             let hit = self.body_hit(gw);
+            if let Some(touch) = touch {
+                self.scrape = Some(self.scrape_along(gw, &touch, state_lv, Vec3::new(s[10], s[11], s[12])));
+                self.impacts.extend(hit.map(|h| Impact { at: h.at, dv_ms: dv, struck: touch.struck }));
+            }
             self.damage.register_deceleration(dv, step, hit, &self.dcfg);
         }
         self.damage.regen(step, &self.dcfg);

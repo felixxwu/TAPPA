@@ -35,10 +35,19 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `publish_engine`: Hands the engine state to the audio side: the frame replaces the slot's value, the cues each play once.
 - `row`: The tick's `audio` row for the replay trace.
 - `update_engine_audio`: Frame side: reads the engine's audio state and queues it. `camera` is where the player listens from.
+- `note`: Queues a tick's noise for the next drawn frame. A gain that isn't finite is dropped.
+- `play_noises`: Empties the queue even under a menu, so nothing old sounds when it closes.
+- `heard_at`: Distance is from the camera, or from the car without one; pan is how far the place lies to the car's right.
+
+## `crates/game/src/audio/car_feed.rs`
+
+- `hear_car`: Runs once a tick, not once a frame, because several ticks can fall in one frame and a gear change or touchdown between them would be lost. It always empties `Car.impacts`.
+- `into_stop`: Goes below 0 while the spring is out of its bump stop, so a rule can tell how far back out it came.
+- `material`: The rules have their own `Material`, because the sound page compiles them without the physics.
 
 ## `crates/game/src/audio/driving.rs`
 
-- `driving.rs`, `rolling.rs`, `skids.rs`, `stones.rs` and `sounds.rs` may use only `config`, `synth` and each other (through `super::`), so that `crates/labs` can compile them in.
+- `driving.rs`, `rolling.rs`, `skids.rs`, `stones.rs`, `sounds.rs`, `noise.rs`, `impacts.rs`, `falls.rs`, `scrape.rs`, `car_noises.rs` and `lobby_hits.rs` may use only `config`, `synth` and each other (through `super::`), so that `crates/labs` can compile them in.
 - `heard`: The last step of every layer. Pass the layer before distance; it applies `volume_db`.
 
 ## `crates/game/src/audio/rolling.rs`
