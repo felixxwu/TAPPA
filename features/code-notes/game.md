@@ -44,6 +44,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `wheel_in`: A contact keeps its last values while its wheel is in the air, so only the tread speed is passed on then.
 
+## `crates/game/src/audio/skids.rs`
+
+- `skid`: `slip_use` jumps at walking pace, so a skid also needs some slip speed before it is heard.
+- `HISS_GRAINS_HZ`: A steady row has 0 grains, which would blend with a crackling one into single clicks, so it counts as this many.
+
 ## `crates/game/src/audio/sounds.rs`
 
 - `read`: A row with `gain` is a shot and one with `amp` a layer. A row that could never be heard is refused.
