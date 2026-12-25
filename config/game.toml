@@ -263,7 +263,9 @@ impact_ref_hp_loss = 560.0
 impact_max_loss = 640.0
 
 # Damage chain
-cooling_failure_hp_fraction = 0.25
+# The radiator breaks from one hit on the nose that takes off at least this much speed, pushing back within this angle of the car's long axis.
+radiator_break_speed_kmh = 25.0
+radiator_break_angle_deg = 35.0
 max_hp_mult = 1.0
 overheat_temp_threshold_c = 120.0
 engine_temp_max_c = 140.0
@@ -280,7 +282,7 @@ snow_cooling_mult = 1.3
 snow_ambient_cooling_retain_per_s = 0.9896
 # The same for a storm (rain): slightly stronger than snow.
 storm_ambient_cooling_retain_per_s = 0.985
-overheat_hp_drain_per_s = 8.0
+overheat_hp_drain_per_s = 3.0
 # How long after a wreck the player watches the car crash before the wreck screen or the stage's result.
 wreck_page_delay_s = 2.0
 damage_regen_hp_per_s = 0.0

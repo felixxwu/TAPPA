@@ -382,6 +382,56 @@ fn head_on_collision_costs_hp() {
     assert!(sim.car.damage.snapshot().hp < max);
 }
 
+fn radiator_broken_by_a_wall(cfg: &CarConfig, toward: Vec3, speed_of_threshold: f64) -> bool {
+    let mut sim = Sim::new(cfg, |_| {}).unwrap();
+    sim.car.damage.thermal = true;
+    let kmh = sim.car.dcfg.radiator_break_speed_kmh * speed_of_threshold;
+    let half = Vec3::new(cfg.body[0], cfg.body[1], cfg.body[2]) * 0.5;
+    let reach = (half * toward).length() + 0.6;
+    let size = [if toward.x == 0.0 { 5.0 } else { 0.5 }, 3.0, if toward.z == 0.0 { 5.0 } else { 0.5 }];
+    let at = sim.pos() + toward * reach;
+    sim.gw.add_static(&Shape::boxed(size), [at.x, 2.0, at.z], 1, 1);
+    let v = toward * (kmh / 3.6) as f32;
+    sim.set_velocity([v.x, v.y, v.z]);
+    sim.run(&CarInput::default(), 30);
+    assert!(sim.car.damage.impact_loss_total > 0.0, "the car never hit the wall");
+    sim.car.damage.cooling_broken
+}
+
+#[test]
+fn a_real_head_on_hit_just_over_the_threshold_breaks_the_radiator() {
+    for cfg in &fixture_cars() {
+        assert!(radiator_broken_by_a_wall(cfg, Vec3::new(0.0, 0.0, -1.0), 1.1), "{}", cfg.mass);
+        assert!(!radiator_broken_by_a_wall(cfg, Vec3::new(0.0, 0.0, -1.0), 0.85), "{}", cfg.mass);
+    }
+}
+
+#[test]
+fn real_side_and_rear_hits_leave_the_radiator_whole() {
+    for cfg in &fixture_cars() {
+        for toward in [Vec3::new(1.0, 0.0, 0.0), Vec3::new(-1.0, 0.0, 0.0), Vec3::new(0.0, 0.0, 1.0)] {
+            assert!(!radiator_broken_by_a_wall(cfg, toward, 1.6), "{toward:?}");
+        }
+    }
+}
+
+#[test]
+fn real_hard_landings_on_wheels_and_roof_leave_the_radiator_whole() {
+    for cfg in &fixture_cars() {
+        for roll in [0.0f32, std::f32::consts::PI] {
+            let mut sim = sim!(cfg);
+            sim.car.damage.thermal = true;
+            let fall = sim.car.dcfg.radiator_break_speed_kmh as f32 * 1.6 / 3.6;
+            let s = sim.gw.world.body_state(sim.car.id);
+            sim.gw.world.set_body_state(sim.car.id, [s[0], 2.5, s[2]], [0.0, 0.0, (roll * 0.5).sin(), (roll * 0.5).cos()], [0.0, -fall, 0.0], [0.0; 3]);
+            sim.car.vehicle.sync(&mut sim.gw);
+            sim.run(&CarInput::default(), 60);
+            assert!(sim.car.damage.impact_loss_total > 0.0, "roll {roll}: the car never landed hard");
+            assert!(!sim.car.damage.cooling_broken, "roll {roll}");
+        }
+    }
+}
+
 fn speed_after_felling_a_small_tree(wall: Option<([f32; 3], [f32; 3])>) -> f32 {
     let mut sim = Sim::new(&baseline_car(), |_| {}).unwrap();
     let xf = vec![1.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 0.0, 1.0, -8.0];

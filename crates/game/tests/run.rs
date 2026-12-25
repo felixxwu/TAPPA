@@ -1058,10 +1058,11 @@ fn free_roam_teleports_the_car_to_the_picked_spot() {
     g.run_menu_boot();
     g.run_key("roam");
     g.car.damage.hp = 0.0;
+    g.car.damage.cooling_broken = true;
     g.teleport_to([30.0, -40.0]);
     let p = g.car.vehicle.transform.origin;
     assert!((p.x - 30.0).abs() < 0.5 && (p.z + 40.0).abs() < 0.5, "the car is there: {p:?}");
-    assert!(g.car.damage.hp > 0.0, "free roam teleport mends the car");
+    assert!(g.car.damage.hp > 0.0 && !g.car.damage.cooling_broken, "free roam teleport mends the car");
     assert_eq!(g.systems.run_screen, Screen::Roam);
 }
 
@@ -1088,7 +1089,10 @@ fn free_roam_mends_the_car_steadily_and_its_nitrous_never_runs_out() {
     assert_eq!(g.car.damage.hp, 1.0);
     g.car.damage.hp = max * 0.9;
     g.tick(&TickInput::default());
-    assert!(!g.car.damage.cooling_broken);
+    assert!(g.car.damage.cooling_broken, "part-healed, the radiator is still broken");
+    (g.car.damage.hp, g.car.damage.engine_temp) = (max - 0.01, g.car.dcfg.engine_temp_max_c);
+    g.tick(&TickInput::default());
+    assert!(!g.car.damage.cooling_broken, "healed to full, the radiator works again");
     assert_eq!(g.car.drivetrain.engine.nitrous_charge, full);
     assert!(!g.systems.wrecked);
     g.run_key(game::world_systems::run::game::roam::LEAVE);

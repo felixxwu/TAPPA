@@ -56,7 +56,7 @@ impl Game {
         let heal = self.config.f64("free_roam_heal_hp_per_s") * TICK_DT;
         let physics::car::Car { damage: d, dcfg, .. } = &mut self.car;
         d.heal(heal, dcfg);
-        if d.health_fraction() > dcfg.cooling_failure_hp_fraction {
+        if d.hp >= d.max_hp {
             d.cooling_broken = false;
         }
         let e = &mut self.car.drivetrain.engine;

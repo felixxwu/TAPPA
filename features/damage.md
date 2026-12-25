@@ -20,8 +20,8 @@
 
 Each car has a depleting **HP pool**. Impacts drain it, and the engine and handling degrade
 as HP falls: a misfiring, rev-capped engine and bent wheels. The **thermal chain** is on for
-the game's car (`Game::load` sets `Damage::thermal`): the cooling fails at a fraction of max
-HP, the engine overheats and drains HP, and at 0 HP the car gives up and is wrecked.
+the game's car (`Game::load` sets `Damage::thermal`): a hard hit on the nose breaks the
+radiator, the engine overheats and slowly drains HP, and at 0 HP the car gives up and is wrecked.
 
 ## State (`Damage`)
 
@@ -168,8 +168,12 @@ together, so "the car is hurt" reads as one state. Each tick `Car` feeds:
 
 ## The thermal chain
 
-1. **Cooling failure:** the first time HP falls to `cooling_failure_hp_fraction` of max (a quarter in `config/game.toml`),
-   `cooling_broken` is set, and stays set until `repair()`.
+1. **Cooling failure:** only a heavy front-on hit breaks the radiator, whatever HP is left.
+   `register_deceleration` sets `cooling_broken` when the speed change is at least
+   `radiator_break_speed_kmh`, the contact is on the front half of the car and the push into the body
+   is within `radiator_break_angle_deg` of its long axis, pointing back. Side and rear hits, rolls
+   and landings don't count. A crash usually arrives in one tick; if it is split, the speed changes of
+   consecutive front-on ticks above the braking threshold add up. It stays broken until `repair()`, or until free roam heals the car to full.
 2. **Temperature** (`thermal_step`, each tick): adds `engine_heat_c_per_s` × rpm/redline
    (plus `engine_heat_nitrous_c_per_s` while nitrous delivers, in `Car::after_step`, unless `nitrous_heatless`); working
    cooling multiplies it by `engine_cooling_retain_per_s ^ (dt × air)`, where `air` runs from
@@ -197,7 +201,7 @@ together, so "the car is hurt" reads as one state. Each tick `Car` feeds:
 In free roam damage lands but never takes HP below `ROAM_MIN_HP` (1, `Damage::min_hp`, set in
 `Game::step_car`), so the car never wrecks there, and `Game::roam_tick` mends it at
 `free_roam_heal_hp_per_s` through `Damage::heal`: dents, bent wheels and damper wear ease with the
-HP, and the cooling works again once HP is back above `cooling_failure_hp_fraction`. The engine
+HP, and a broken radiator works again once HP is back to full. The engine
 heats and overheats as usual. Teleporting or changing car still mends it outright.
 
 With `thermal` off (unit tests), HP bottoms out at 0 without signalling anything and the car
@@ -230,8 +234,7 @@ Engine temperature and the cooling warning show on the dial. See [hud.md](hud.md
 After a cleared stage's pay (and, in a lobby, the leaderboard), `Screen::Damage` (`pages/damage.rs`)
 paints two panels. The top bar and the stage strip are the shared frame's:
 
-- **Car**: the car drawn from above. The radiator is red once `Damage::cooling_broken` trips (at
-  `cooling_failure_hp_fraction`), and each wheel turns the way it is bent (`DamageReport::nose_left`), by how far its alignment is off, and takes the colour of its state.
+- **Car**: the car drawn from above. The radiator is red once `Damage::cooling_broken` trips, and each wheel turns the way it is bent (`DamageReport::nose_left`), by how far its alignment is off, and takes the colour of its state.
   Beside each wheel its alignment (`wheel_toe`) and damper wear (`damper_wear`) are words only: Straight / Slightly off /
   Misaligned / Very misaligned, and OK / Lightly damaged / Damaged / Very damaged. `DamageReport::new` grades the raw values
   with `Grading`: a value reads light, heavy or severe once it reaches `damage_report_light_frac`,
@@ -264,7 +267,7 @@ navigation).
 `damage_rev_limit_min_fraction`, `damage_misfire_rate_max`, `damage_misfire_load_bias`,
 `damage_misfire_duration_min` / `_max`, `dent_depth_m`, `dent_radius_m`,
 `dent_deepest_m`, `damage_wheel_toe_max`, `damage_wheel_move_max_m`,
-`damage_damper_wear_gain` / `_max`; the thermal chain's `cooling_failure_hp_fraction`,
+`damage_damper_wear_gain` / `_max`; the thermal chain's `radiator_break_speed_kmh`, `radiator_break_angle_deg`,
 `engine_heat_c_per_s`, `engine_heat_nitrous_c_per_s`, `engine_cooling_retain_per_s`,
 `engine_cooling_still_share`, `engine_cooling_ref_mps`, `snow_cooling_mult`,
 `snow_ambient_cooling_retain_per_s`, `storm_ambient_cooling_retain_per_s`, `overheat_temp_threshold_c`,

@@ -13,7 +13,8 @@ pub struct DamageConfig {
     pub impact_ref_speed_kmh: f64,
     pub impact_ref_hp_loss: f64,
     pub impact_max_loss: f64,
-    pub cooling_failure_hp_fraction: f64,
+    pub radiator_break_speed_kmh: f64,
+    pub radiator_break_angle_deg: f64,
     pub overheat_temp_threshold_c: f64,
     pub engine_temp_max_c: f64,
     pub engine_heat_c_per_s: f64,
@@ -46,7 +47,8 @@ impl Default for DamageConfig {
             impact_ref_speed_kmh: 30.0,
             impact_ref_hp_loss: 560.0,
             impact_max_loss: 640.0,
-            cooling_failure_hp_fraction: 0.25,
+            radiator_break_speed_kmh: 25.0,
+            radiator_break_angle_deg: 35.0,
             overheat_temp_threshold_c: 120.0,
             engine_temp_max_c: 140.0,
             engine_heat_c_per_s: 4.0,
@@ -105,6 +107,7 @@ pub struct Damage {
     pub gave_up: bool,
     pub gave_up_count: u32,
     pub impact_loss_total: f64,
+    head_on_mps: f64,
     hubs: [Option<Hub>; 4],
     wear_rng: Rng,
 }
@@ -126,6 +129,7 @@ impl Damage {
             gave_up: false,
             gave_up_count: 0,
             impact_loss_total: 0.0,
+            head_on_mps: 0.0,
             hubs: [None; 4],
             wear_rng: Rng::new(fnv1a32(&format!("{}/dampers/0", game_seed)) as u64),
         }
@@ -310,7 +314,14 @@ impl Damage {
         }
         let floor_mps = cfg.impact_threshold_g * cfg.gravity * dt;
         if dv_mps <= floor_mps {
+            self.head_on_mps = 0.0;
             return 0.0;
+        }
+        let min_along = cfg.radiator_break_angle_deg.to_radians().cos() as f32;
+        let head_on = hit.is_some_and(|h| h.at.z < 0.0 && h.push.z >= min_along);
+        self.head_on_mps = if head_on { self.head_on_mps + dv_mps } else { 0.0 };
+        if self.head_on_mps * MPS_TO_KMH >= cfg.radiator_break_speed_kmh {
+            self.cooling_broken = true;
         }
         let loss = Self::hp_loss_for_speed(dv_mps, cfg);
         if loss <= 0.0 {
@@ -346,9 +357,6 @@ impl Damage {
         if !self.thermal || dt <= 0.0 {
             return 0.0;
         }
-        if !self.cooling_broken && self.max_hp > 0.0 && self.hp <= self.max_hp * cfg.cooling_failure_hp_fraction {
-            self.cooling_broken = true;
-        }
         self.engine_temp += cfg.engine_heat_c_per_s * rpm_frac.max(0.0) * dt;
         if self.cooling_broken {
             self.engine_temp *= ambient_retain.powf(dt);
@@ -376,6 +384,7 @@ impl Damage {
     pub fn repair(&mut self) {
         self.hp = self.max_hp;
         self.cooling_broken = false;
+        self.head_on_mps = 0.0;
         self.gave_up = false;
         self.straighten();
         self.damper_wear = [0.0; 4];
@@ -426,7 +435,6 @@ mod tests {
 
     fn thermal_cfg() -> DamageConfig {
         DamageConfig {
-            cooling_failure_hp_fraction: 0.25,
             overheat_temp_threshold_c: 120.0,
             engine_temp_max_c: 140.0,
             engine_heat_c_per_s: 2.0,
@@ -817,22 +825,102 @@ mod tests {
         assert_eq!(d.hp, 0.0);
     }
 
+    const NOSE: Vec3 = Vec3::new(0.0, 0.0, -2.0);
+    const BACKWARDS: Vec3 = Vec3::new(0.0, 0.0, 1.0);
+
+    fn radiator_cfg() -> DamageConfig {
+        DamageConfig { radiator_break_speed_kmh: 25.0, radiator_break_angle_deg: 35.0, ..thermal_cfg() }
+    }
+
+    fn breaks(at: Vec3, push: Vec3, kmh: f64) -> bool {
+        let mut d = thermal_model();
+        d.register_deceleration(mps(kmh), DT, Some(Hit { at, push }), &radiator_cfg());
+        d.cooling_broken
+    }
+
     #[test]
-    fn cooling_breaks_at_the_failure_fraction_and_stays_broken() {
-        for fraction in [0.25, 0.5] {
-            let cfg = DamageConfig { cooling_failure_hp_fraction: fraction, ..thermal_cfg() };
-            let mut d = thermal_model();
-            let at = d.max_hp * fraction;
-            d.hp = at + 1.0;
-            d.thermal_step(0.1, 0.0, 0.0, 1.0, 1.0, &cfg);
-            assert!(!d.cooling_broken);
-            d.hp = at;
-            d.thermal_step(0.1, 0.0, 0.0, 1.0, 1.0, &cfg);
-            assert!(d.cooling_broken);
-            d.hp = d.max_hp * 0.9;
-            d.thermal_step(0.1, 0.0, 0.0, 1.0, 1.0, &cfg);
-            assert!(d.cooling_broken);
+    fn only_a_hard_hit_on_the_nose_breaks_the_radiator() {
+        let hard = radiator_cfg().radiator_break_speed_kmh + 0.1;
+        assert!(breaks(NOSE, BACKWARDS, hard));
+        assert!(!breaks(NOSE, BACKWARDS, hard - 0.2));
+        for (name, at, push) in [
+            ("side", Vec3::new(0.9, 0.0, 0.0), Vec3::new(-1.0, 0.0, 0.0)),
+            ("front wing from the side", Vec3::new(0.9, 0.0, -1.6), Vec3::new(-1.0, 0.0, 0.0)),
+            ("rear", Vec3::new(0.0, 0.0, 2.0), Vec3::new(0.0, 0.0, -1.0)),
+            ("backwards push behind the middle", Vec3::new(0.0, 0.0, 1.0), BACKWARDS),
+            ("roof", Vec3::new(0.0, 0.7, -0.5), Vec3::new(0.0, -1.0, 0.0)),
+            ("landing", Vec3::new(0.0, -0.4, -1.5), Vec3::new(0.0, 1.0, 0.0)),
+        ] {
+            assert!(!breaks(at, push, hard * 2.0), "{name}");
         }
+    }
+
+    #[test]
+    fn the_radiator_break_takes_a_push_close_to_the_cars_long_axis_both_ways() {
+        let cfg = radiator_cfg();
+        for (off_axis, broken) in [(cfg.radiator_break_angle_deg - 1.0, true), (cfg.radiator_break_angle_deg + 1.0, false)] {
+            let (sin, cos) = (off_axis.to_radians().sin() as f32, off_axis.to_radians().cos() as f32);
+            for push in [Vec3::new(sin, 0.0, cos), Vec3::new(0.0, sin, cos)] {
+                assert_eq!(breaks(NOSE, push, cfg.radiator_break_speed_kmh * 2.0), broken, "{off_axis}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_head_on_hit_spread_over_ticks_adds_up_and_separate_knocks_do_not() {
+        let cfg = radiator_cfg();
+        let part = mps(cfg.radiator_break_speed_kmh * 0.6);
+        let hit = Some(Hit { at: NOSE, push: BACKWARDS });
+        let mut d = thermal_model();
+        d.register_deceleration(part, DT, hit, &cfg);
+        d.register_deceleration(0.0, DT, None, &cfg);
+        d.register_deceleration(part, DT, hit, &cfg);
+        assert!(!d.cooling_broken);
+        d.register_deceleration(part, DT, hit, &cfg);
+        assert!(d.cooling_broken);
+    }
+
+    #[test]
+    fn a_repair_forgets_the_hit_in_progress() {
+        let cfg = radiator_cfg();
+        let part = mps(cfg.radiator_break_speed_kmh * 0.6);
+        let hit = Some(Hit { at: NOSE, push: BACKWARDS });
+        let mut d = thermal_model();
+        d.register_deceleration(part, DT, hit, &cfg);
+        d.repair();
+        d.register_deceleration(part, DT, hit, &cfg);
+        assert!(!d.cooling_broken);
+    }
+
+    #[test]
+    fn low_health_alone_never_breaks_the_radiator() {
+        let cfg = radiator_cfg();
+        let mut d = thermal_model();
+        d.hp = 1.0;
+        d.thermal_step(0.1, 1.0, 0.0, 1.0, 1.0, &cfg);
+        d.register_deceleration(mps(cfg.radiator_break_speed_kmh * 2.0), DT, None, &cfg);
+        assert!(!d.cooling_broken);
+    }
+
+    #[test]
+    fn an_invulnerable_car_keeps_its_radiator() {
+        let cfg = radiator_cfg();
+        let mut d = thermal_model();
+        d.invulnerable = true;
+        d.register_deceleration(mps(cfg.radiator_break_speed_kmh * 2.0), DT, Some(Hit { at: NOSE, push: BACKWARDS }), &cfg);
+        assert!(!d.cooling_broken);
+    }
+
+    #[test]
+    fn a_broken_radiator_stays_broken_as_the_car_heals_until_it_is_repaired() {
+        let cfg = radiator_cfg();
+        let mut d = thermal_model();
+        d.register_deceleration(mps(cfg.radiator_break_speed_kmh * 2.0), DT, Some(Hit { at: NOSE, push: BACKWARDS }), &cfg);
+        d.heal(d.max_hp, &cfg);
+        d.thermal_step(0.1, 0.0, 0.0, 1.0, 1.0, &cfg);
+        assert!(d.cooling_broken);
+        d.repair();
+        assert!(!d.cooling_broken);
     }
 
     #[test]
