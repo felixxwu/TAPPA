@@ -16,6 +16,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `LayerFrame::grain_hz`: Grains per second. A low number crackles like gravel, 0 is a steady hiss like tarmac.
 - `LayerFrame::grain_attack_ms`, `grain_release_ms`: About how long a grain takes to reach its top, and then to fall to a tenth of it. A row without a release gets `SHORT_RELEASE_MS`.
 - `Grains`: All grains share one envelope, clicks smoothed by three one-pole filters, so overlapping grains cost no more than one. Two of the filters are the attack, because one alone leaves a corner at the start.
+- `Peak::blend`: `hz` and `q` are weighted by share times decibels, so a row with no peak neither drags the centre nor leaves a step as its share reaches 0.
+- `Bell`: A peaking filter made from the band filter: the sound plus some of its own band. `gain` includes the band's width, so both ramp together; stepping the width once a block clicks.
 - `Grains::level`: Keeps the loudness the same whatever the rate and length of the grains, by dividing by the envelope's average level.
 
 ## `crates/synth/src/noise.rs`

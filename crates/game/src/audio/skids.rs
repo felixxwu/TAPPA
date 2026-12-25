@@ -21,7 +21,6 @@ fn skid(wheel: &WheelIn, input: &DrivingIn, cfg: &Config) -> LayerFrame {
     let ice = if input.snowy { wheel.ice } else { 0.0 };
     let shares = if input.snowy { [0.0, 0.0, 1.0 - ice] } else { [wheel.tarmac, 1.0 - wheel.tarmac, 0.0] };
     let rows = [(tarmac, shares[0], shares[0]), (loose, shares[1], shares[1]), (snow, shares[2] + ice, shares[2] + ice * ICE_LEVEL)];
-    let blend = |value: fn(&LayerFrame) -> f32| rows.iter().map(|(row, share, _)| value(row) as f64 * share).sum::<f64>() as f32;
     let full_amp: f64 = rows.iter().map(|(row, _, level)| row.amp as f64 * level).sum();
 
     let slip = wheel.slip_ms();
@@ -32,14 +31,23 @@ fn skid(wheel: &WheelIn, input: &DrivingIn, cfg: &Config) -> LayerFrame {
 
     let layer = LayerFrame {
         amp: (full_amp * past_limit * speed * weight / 2.0) as f32,
+        pan: if wheel.right { side } else { -side },
+        ..blend(&rows.map(|(row, share, _)| (row, share as f32)))
+    };
+    heard(layer, input.volume_db, cfg)
+}
+
+pub fn blend(rows: &[(LayerFrame, f32)]) -> LayerFrame {
+    let blend = |value: fn(&LayerFrame) -> f32| rows.iter().map(|(row, share)| value(row) * share).sum();
+    LayerFrame {
         hz: blend(|row| row.hz),
         q: blend(|row| row.q),
         grain_hz: blend(|row| if row.grain_hz > 0.0 { row.grain_hz } else { HISS_GRAINS_HZ }),
         grain_attack_ms: blend(|row| row.grain_attack_ms),
         grain_release_ms: blend(|row| row.grain_release_ms),
-        pan: if wheel.right { side } else { -side },
-    };
-    heard(layer, input.volume_db, cfg)
+        peaks: LayerFrame::blend_peaks(rows.iter().copied()),
+        ..Default::default()
+    }
 }
 
 fn smoothstep(from: f64, to: f64, x: f64) -> f64 {

@@ -1,6 +1,7 @@
 # Sound lab
 
-**Source:** `tools/sound_lab.html`, `crates/labs/src/sound.rs` (`SoundLab`), `crates/labs/src/sounds.rs`. **Tests:** `crates/labs/tests/sound.rs`.
+**Source:** `tools/sound_lab.html`, `crates/labs/src/sound.rs` (`SoundLab`), `crates/labs/src/sounds.rs`. **Tests:** `crates/labs/tests/sound.rs`,
+`node tools/tests/sound_lab_peaks.js`.
 
 A page to hear and tune the game's sounds, on a computer or a phone. Every sample comes from the game's mixer (`synth::mix::Mixer`) built to
 WASM; the page's JavaScript only draws controls and plays what it is given.
@@ -25,6 +26,8 @@ leaves the last good build served.
   its "Reset" (or "Revert row") or "Reset all rows" drops them, or the catalogue row comes to say the same. If
   the row changes to something else, the edit is kept and marked "file changed too"; Reset takes the file's row. "Copy row
   as JSON" gives the row to paste into the catalogue, leaving out fields that are zero.
+- A layer's `peak1_db` and `peak2_db` stop at 24 dB either way, as in the game. Moving one on a row with no pitch for
+  that peak also gives the row the pitch and `q` its sliders show, so it is heard at once.
 - A layer sounds while one of its sliders is dragged, or for a second after a key moves one. "Hold / release"
   keeps it sounding until pressed again.
 - "Start engine" plays the engine alone, with the same rpm and throttle sliders.

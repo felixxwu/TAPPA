@@ -37,6 +37,7 @@ pub fn mix(layers: &[LayerFrame]) -> LayerFrame {
         grain_attack_ms: blend(|l| l.grain_attack_ms),
         grain_release_ms: blend(|l| l.grain_release_ms),
         pan: 0.0,
+        peaks: LayerFrame::blend_peaks(layers.iter().map(|l| (*l, l.amp / amp))),
     }
 }
 

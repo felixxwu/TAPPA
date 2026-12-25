@@ -3,15 +3,15 @@
 use config::Config;
 use game::audio::driving::{layers, DrivingIn, WheelIn, SKID};
 use game::audio::sounds;
-use game::audio::skids::skids;
-use synth::layer::LayerFrame;
+use game::audio::skids::{blend, skids};
+use synth::layer::{LayerFrame, Peak};
 
 const FULL_MS: f64 = 8.0;
 const SIDE_PAN: f64 = 0.5;
 
 fn config() -> Config {
     let mut cfg = Config::defaults();
-    for (key, value) in [("sfx_skid_start_use", 1.0), ("sfx_skid_full_use", 2.0), ("sfx_skid_full_ms", FULL_MS), ("sfx_side_pan", SIDE_PAN), ("sfx_skid_fade_from_ms", 1.0), ("sfx_skid_fade_to_ms", 2.0), ("sfx_layer_floor_db", -60.0)] {
+    for (key, value) in [("sfx_skid_start_use", 1.0), ("sfx_skid_full_use", 2.0), ("sfx_skid_full_ms", FULL_MS), ("sfx_side_pan", SIDE_PAN), ("sfx_skid_fade_from_ms", 1.0), ("sfx_skid_fade_to_ms", 2.0), ("sfx_layer_floor_db", -200.0)] {
         cfg.set_num(key, value).unwrap();
     }
     cfg
@@ -37,12 +37,26 @@ fn row(id: &str) -> LayerFrame {
     sounds::layer(id).unwrap()
 }
 
+fn assert_peaks_like(heard: LayerFrame, expected: [Peak; 2]) {
+    for (heard, expected) in heard.peaks.iter().zip(expected) {
+        let close = (heard.hz - expected.hz).abs() < 0.01 && (heard.q - expected.q).abs() < 1e-4;
+        assert!((heard.db - expected.db).abs() < 1e-4 && (close || expected.db == 0.0), "{heard:?} {expected:?}");
+    }
+}
+
 fn assert_sounds_like(heard: LayerFrame, expected: LayerFrame, level: f32) {
-    assert!((heard.amp - expected.amp * level).abs() < 1e-5, "{heard:?} {expected:?}");
+    assert!((heard.amp / (expected.amp * level) - 1.0).abs() < 1e-5, "{heard:?} {expected:?}");
     assert_eq!((heard.hz, heard.q), (expected.hz, expected.q));
+    assert_peaks_like(heard, expected.peaks);
     if expected.grain_hz > 0.0 {
         assert_eq!((heard.grain_hz, heard.grain_attack_ms, heard.grain_release_ms), (expected.grain_hz, expected.grain_attack_ms, expected.grain_release_ms));
     }
+}
+
+#[test]
+fn peaks_blend_by_how_much_of_each_surface_is_under_the_wheel() {
+    let edge = skid(WheelIn { tarmac: 0.25, ..sliding() });
+    assert_peaks_like(edge, LayerFrame::blend_peaks([(row("skid_tarmac"), 0.25), (row("skid_loose"), 0.75)].into_iter()));
 }
 
 #[test]
@@ -107,7 +121,7 @@ fn each_surface_has_its_own_sound() {
     assert_sounds_like(ground(0.0, 0.0), row("skid_loose"), 0.5);
     let half = ground(1.0, 0.5);
     let (tarmac, loose) = (row("skid_tarmac"), row("skid_loose"));
-    assert!((half.amp - (tarmac.amp + loose.amp) / 4.0).abs() < 1e-5);
+    assert!((half.amp / (tarmac.amp + loose.amp) - 0.25).abs() < 1e-5);
     assert!((half.hz - (tarmac.hz + loose.hz) / 2.0).abs() < 1e-3);
 }
 
@@ -144,7 +158,9 @@ fn distance_and_broken_numbers_reach_the_skids() {
 
 #[test]
 fn a_touch_of_loose_ground_under_a_tarmac_skid_does_not_break_it_into_clicks() {
-    let grains = |tarmac: f64| skid(WheelIn { tarmac, ..sliding() }).grain_hz;
+    let hiss = LayerFrame { hz: 950.0, q: 1.0, ..Default::default() };
+    let crackle = LayerFrame { grain_hz: 300.0, ..hiss };
+    let grains = |tarmac: f32| blend(&[(hiss, tarmac), (crackle, 1.0 - tarmac)]).grain_hz;
     assert!((grains(0.999) - grains(1.0)).abs() <= grains(1.0) * 0.01, "{} {}", grains(0.999), grains(1.0));
 }
 

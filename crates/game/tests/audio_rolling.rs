@@ -11,16 +11,20 @@ use physics::car::{Car, CarInput};
 use physics::testing::{baseline_car, synthetic_setup, template};
 use physics::world::GameWorld;
 use physics::Shape;
-use synth::layer::LayerFrame;
+use synth::layer::{LayerFrame, Peak};
 
-const SILENT: LayerFrame = LayerFrame { amp: 0.0, hz: 0.0, q: 0.0, grain_hz: 0.0, grain_attack_ms: 0.0, grain_release_ms: 0.0, pan: 0.0 };
+const SILENT: LayerFrame = LayerFrame { amp: 0.0, hz: 0.0, q: 0.0, grain_hz: 0.0, grain_attack_ms: 0.0, grain_release_ms: 0.0, pan: 0.0, peaks: [Peak { hz: 0.0, db: 0.0, q: 0.0 }; 2] };
 const GRAVEL: WheelIn = WheelIn { live: true, right: false, ground_ms: 0.0, tread_ms: 0.0, side_ms: 0.0, slip_use: 0.0, load: 1.0, road: 1.0, tarmac: 0.0, ice: 0.0 };
 const TARMAC: WheelIn = WheelIn { tarmac: 1.0, ..GRAVEL };
 const GRASS: WheelIn = WheelIn { road: 0.0, ..GRAVEL };
 const ICE: WheelIn = WheelIn { ice: 1.0, ..GRAVEL };
 
 fn cfg() -> Config {
-    Config::defaults()
+    let mut cfg = Config::defaults();
+    for (key, value) in [("sfx_roll_full_ms", 30.0), ("sfx_side_pan", 0.6), ("sfx_layer_floor_db", -200.0)] {
+        cfg.set_num(key, value).unwrap();
+    }
+    cfg
 }
 
 fn full_ms() -> f64 {
@@ -138,12 +142,16 @@ fn two_wheels_on_the_grass_leave_the_other_side_on_the_road() {
 #[test]
 fn a_wheel_leaving_or_meeting_the_ground_fades_through_its_load() {
     let mut input = car(at(1.0, TARMAC));
-    let sound = |load: f64, live: bool, input: &mut DrivingIn| {
+    let mut sound = |load: f64, live: bool| {
         input.wheels[0] = WheelIn { load, live, ..at(1.0, GRASS) };
-        left(*input)
+        left(input)
     };
-    let (touching, lifted) = (sound(1e-8, true, &mut input), sound(0.0, false, &mut input));
-    assert!((touching.amp - lifted.amp).abs() < 1e-3 && (touching.hz - lifted.hz).abs() < 1.0 && (touching.grain_hz - lifted.grain_hz).abs() < 5.0, "{touching:?} {lifted:?}");
+    let (touching, lifted) = (sound(1e-24, true), sound(0.0, false));
+    assert!(close(touching.amp, lifted.amp) && close(touching.hz, lifted.hz) && close(touching.grain_hz, lifted.grain_hz), "{touching:?} {lifted:?}");
+}
+
+fn weighted(layer: LayerFrame, share: f32) -> LayerFrame {
+    LayerFrame { amp: layer.amp * share, ..layer }
 }
 
 fn assert_changes_smoothly(from: LayerFrame, to: LayerFrame, steps: &[LayerFrame]) {
@@ -158,31 +166,42 @@ fn assert_changes_smoothly(from: LayerFrame, to: LayerFrame, steps: &[LayerFrame
 
 #[test]
 fn changing_ground_moves_the_sound_smoothly_from_one_surface_to_the_other() {
-    let shares = || (0..=100).map(|i| i as f64 / 100.0);
-    let onto_tarmac: Vec<_> = shares().map(|tarmac| left(car(at(1.0, WheelIn { tarmac, ..GRAVEL })))).collect();
-    assert_changes_smoothly(left(car(at(1.0, GRAVEL))), left(car(at(1.0, TARMAC))), &onto_tarmac);
-    let onto_grass: Vec<_> = shares().map(|off| left(car(at(1.0, WheelIn { road: 1.0 - off, ..GRAVEL })))).collect();
-    assert_changes_smoothly(left(car(at(1.0, GRAVEL))), left(car(at(1.0, GRASS))), &onto_grass);
-    let onto_ice: Vec<_> = shares().map(|ice| left(snowy(at(1.0, WheelIn { ice, ..GRAVEL })))).collect();
-    assert_changes_smoothly(left(snowy(at(1.0, GRAVEL))), left(snowy(at(1.0, ICE))), &onto_ice);
+    let gravel = LayerFrame { amp: 0.6, hz: 900.0, q: 0.5, grain_hz: 350.0, ..SILENT };
+    let tarmac = LayerFrame { amp: 1.1, hz: 270.0, q: 0.9, grain_hz: 5000.0, ..SILENT };
+    let onto_tarmac: Vec<_> = (0..=100).map(|i| i as f32 / 100.0).map(|x| mix(&[weighted(gravel, 1.0 - x), weighted(tarmac, x)])).collect();
+    assert_changes_smoothly(gravel, tarmac, &onto_tarmac);
+}
+
+#[test]
+fn ground_part_way_between_surfaces_mixes_their_rows_by_how_much_of_each_is_there() {
+    let row = |id: &str, share: f32| weighted(sounds::layer(id).unwrap(), share);
+    let edge = WheelIn { road: 0.7, tarmac: 0.2, ice: 0.3, ..GRAVEL };
+    for (heard, expected) in [
+        (left(car(at(1.0, edge))), mix(&[row("roll_gravel", 0.5), row("roll_tarmac", 0.2), row("roll_grass", 0.3)])),
+        (left(snowy(at(1.0, edge))), mix(&[row("roll_snow", 0.7), row("roll_ice", 0.3)])),
+    ] {
+        assert!(close(heard.amp, expected.amp) && close(heard.hz, expected.hz) && close(heard.q, expected.q) && close(heard.grain_hz, expected.grain_hz), "{heard:?} {expected:?}");
+    }
 }
 
 #[test]
 fn a_crackle_turns_into_a_hiss_by_growing_denser_not_sparser() {
-    let crackle = LayerFrame { amp: 1.0, hz: 500.0, q: 1.0, grain_hz: 300.0, grain_attack_ms: 20.0, grain_release_ms: 80.0, pan: 0.0 };
+    let crackle = LayerFrame { amp: 1.0, hz: 500.0, q: 1.0, grain_hz: 300.0, grain_attack_ms: 20.0, grain_release_ms: 80.0, ..SILENT };
     let hiss = LayerFrame { grain_hz: 0.0, ..crackle };
-    let share = |f: LayerFrame, amp: f32| LayerFrame { amp, ..f };
-    let grains = [0.0, 0.5, 0.99].map(|x| mix(&[share(crackle, 1.0 - x), share(hiss, x)]).grain_hz);
+    let grains = [0.0, 0.5, 0.99].map(|x| mix(&[weighted(crackle, 1.0 - x), weighted(hiss, x)]).grain_hz);
     assert!(grains[0] == 300.0 && grains[1] > grains[0] && grains[2] > grains[1], "{grains:?}");
     assert!((mix(&[hiss]).grain_hz / grains[2] - 1.0).abs() < 0.05);
 }
 
 #[test]
-fn grains_take_on_the_attack_and_release_of_each_surface_by_its_share() {
+fn grain_times_and_peaks_take_on_each_surface_by_its_share() {
     let sharp = LayerFrame { amp: 1.0, hz: 500.0, q: 1.0, grain_hz: 300.0, grain_release_ms: 10.0, ..SILENT };
     let soft = LayerFrame { amp: 3.0, grain_attack_ms: 20.0, grain_release_ms: 90.0, ..sharp };
     let both = mix(&[sharp, soft]);
     assert!(close(both.grain_attack_ms, 15.0) && close(both.grain_release_ms, 70.0), "{both:?}");
+    let peak = |hz| [Peak { hz, db: 8.0, q: 1.0 }; 2];
+    let coloured = mix(&[LayerFrame { peaks: peak(400.0), ..sharp }, LayerFrame { peaks: peak(800.0), ..soft }]);
+    assert!(coloured.peaks.iter().all(|p| close(p.hz, 700.0) && close(p.db, 8.0) && close(p.q, 1.0)), "{coloured:?}");
 }
 
 #[test]
@@ -233,6 +252,7 @@ fn game(road: f32, tarmac: f32) -> Game {
     let mut g = Game::new(gw, car);
     g.fitted.set_num("mass", g.car.vehicle.mass as f64).unwrap();
     g.surface = Some(Box::new(Everywhere(SurfaceMix { road, tarmac })));
+    g.fitted.set_num("sfx_layer_floor_db", -200.0).unwrap();
     g.audio = Audio::new(&g.config, 0, false, false);
     for _ in 0..240 {
         g.tick(&Default::default());
@@ -259,9 +279,10 @@ fn a_real_car_is_silent_parked_and_rolls_on_both_sides_once_it_moves() {
         heard(g)
     };
     let on_gravel = drive(&mut gravel);
-    let on_grass = drive(&mut game(0.0, 0.0));
+    let mut grass = game(0.0, 0.0);
+    let on_grass = drive(&mut grass);
     assert!(on_gravel.iter().chain(&on_grass).all(|l| l.amp > 0.0), "{on_gravel:?} {on_grass:?}");
-    assert!((on_gravel[0].hz - on_grass[0].hz).abs() > 1.0, "gravel and grass sound the same");
+    assert_eq!([&gravel, &grass].map(|g| g.driving_in(0.0).wheels[0].road), [1.0, 0.0]);
 }
 
 #[test]

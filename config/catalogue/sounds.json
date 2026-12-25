@@ -50,9 +50,9 @@
   {"id":"roll_grass","amp":0.45,"hz":1100,"q":0.8,"grain_hz":120,"grain_attack_ms":40,"grain_release_ms":140},
   {"id":"roll_snow","amp":0.78,"hz":380,"q":0.9,"grain_hz":200,"grain_attack_ms":30,"grain_release_ms":120},
   {"id":"roll_ice","amp":0.3,"hz":3000,"q":1.5},
-  {"id":"skid_tarmac","amp":22.5,"hz":950,"q":120},
-  {"id":"skid_loose","amp":2.5,"hz":420,"q":0.8,"grain_hz":300,"grain_attack_ms":20,"grain_release_ms":80},
-  {"id":"skid_snow","amp":1.02,"hz":700,"q":0.7,"grain_hz":200,"grain_attack_ms":35,"grain_release_ms":140},
+  {"id":"skid_tarmac","amp":0.82,"hz":950,"q":0.7,"peak1_hz":850,"peak1_db":9,"peak1_q":1.5,"peak2_hz":2050,"peak2_db":5,"peak2_q":1.2},
+  {"id":"skid_loose","amp":1.69,"hz":420,"q":0.8,"grain_hz":300,"grain_attack_ms":20,"grain_release_ms":80,"peak1_hz":350,"peak1_db":5,"peak1_q":0.8,"peak2_hz":1300,"peak2_db":3,"peak2_q":0.7},
+  {"id":"skid_snow","amp":0.855,"hz":700,"q":0.7,"grain_hz":200,"grain_attack_ms":35,"grain_release_ms":140,"peak1_hz":250,"peak1_db":4,"peak1_q":0.7,"peak2_hz":900,"peak2_db":2,"peak2_q":0.7},
   {"id":"wind","amp":0.7,"hz":420,"q":0.35},
   {"id":"stone","gain":1.3,"vary":0.5,"parts":[
     {"delay_s":0.012,"length_s":0.03,"attack_s":0.001,"decay":160,"release_s":0.008,"noise_hz":1300,"noise_q":0.8,"noise_amp":1},

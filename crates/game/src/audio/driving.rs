@@ -53,13 +53,11 @@ pub fn layers(input: &DrivingIn, cfg: &Config) -> [LayerFrame; LAYERS_PER_CAR] {
 }
 
 pub fn heard(layer: LayerFrame, volume_db: f64, cfg: &Config) -> LayerFrame {
-    let amp = layer.amp * db_to_linear(volume_db) as f32;
-    let LayerFrame { hz, q, grain_hz, grain_attack_ms, grain_release_ms, pan, .. } = layer;
-    let finite = [amp, hz, q, grain_hz, grain_attack_ms, grain_release_ms, pan].iter().all(|x| x.is_finite());
+    let layer = LayerFrame { amp: layer.amp * db_to_linear(volume_db) as f32, ..layer };
     let near = volume_db > cfg.f64("engine_audio_max_attenuation_db");
-    let audible = amp >= db_to_linear(cfg.f64("sfx_layer_floor_db")) as f32;
-    if finite && near && audible && cfg.bool("sfx_enabled") {
-        LayerFrame { amp, ..layer }
+    let audible = layer.amp >= db_to_linear(cfg.f64("sfx_layer_floor_db")) as f32;
+    if layer.is_finite() && near && audible && cfg.bool("sfx_enabled") {
+        layer
     } else {
         LayerFrame::default()
     }

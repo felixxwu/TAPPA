@@ -15,7 +15,6 @@ use physics::testing::{baseline_car, synthetic_setup};
 use physics::car::Car;
 use physics::world::GameWorld;
 use physics::Shape;
-use synth::layer::LayerFrame;
 use synth::mix::{Command, Cue};
 use synth::shot::Shot;
 
@@ -443,7 +442,7 @@ fn a_sound_row_becomes_a_shot_under_its_id() {
 fn a_sound_row_with_an_amp_becomes_a_layer_that_needs_no_gain() {
     let got = sounds::read(&[row(serde_json::json!({"id": "hum", "amp": 0.5, "hz": 300, "q": 0.7}))]).unwrap();
     let [(id, Sound::Layer(layer))] = &got[..] else { panic!("one layer") };
-    assert_eq!((id.as_str(), *layer), ("hum", LayerFrame { amp: 0.5, hz: 300.0, q: 0.7, ..Default::default() }));
+    assert_eq!((id.as_str(), layer.amp, layer.hz, layer.q), ("hum", 0.5, 300.0, 0.7));
 }
 
 #[test]

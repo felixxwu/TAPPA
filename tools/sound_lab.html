@@ -97,7 +97,8 @@ const SHOT = [["gain", 0, 2, 0.001], ["vary", 0, 0.5, 0.005], ["pan", -1, 1, 0.0
 const PART = [["delay_s", 0, 1, 0.001], ["length_s", 0, 2, 0.001], ["attack_s", 0, 0.2, 0.0005], ["decay", 0, 1000, 1], ["release_s", 0, 0.5, 0.0005], ["slide_s", 0, 1, 0.001],
   ["tone_hz", 0, 8000, 5], ["tone_end_hz", 0, 8000, 5], ["tone_amp", 0, 1.5, 0.01], ["triangle", 0, 1, 0.05],
   ["noise_hz", 0, 8000, 10], ["noise_end_hz", 0, 8000, 10], ["noise_q", 0, 20, 0.1], ["noise_amp", 0, 1.5, 0.01], ["high_pass", 0, 1, 0.05]];
-const LAYER = [["amp", 0, 40, 0.005], ["hz", 20, 8000, 10], ["q", 0.1, 120, 0.1], ["grain_hz", 0, 8000, 1], ["grain_attack_ms", 0, 100, 1], ["grain_release_ms", 1, 300, 0.1, 9.2], ["pan", -1, 1, 0.05]];
+const LAYER = [["amp", 0, 40, 0.005], ["hz", 20, 8000, 10], ["q", 0.1, 120, 0.1], ["grain_hz", 0, 8000, 1], ["grain_attack_ms", 0, 100, 1], ["grain_release_ms", 1, 300, 0.1, 9.2], ["pan", -1, 1, 0.05],
+  ["peak1_hz", 20, 8000, 10, 1000], ["peak1_db", -24, 24, 0.5], ["peak1_q", 0.1, 10, 0.1, 1], ["peak2_hz", 20, 8000, 10, 2500], ["peak2_db", -24, 24, 0.5], ["peak2_q", 0.1, 10, 0.1, 1]];
 
 const copyOf = x => JSON.parse(JSON.stringify(x));
 const authored = JSON.parse(LABS.sound_rows());
@@ -209,8 +210,13 @@ function control(into, obj, [key, min, max, step, missing = 0]) {
   const [slider, box] = label.querySelectorAll("input");
   slider.value = box.value = obj[key] || missing;
   const set = from => {
-    obj[key] = +from.value;
-    (from === slider ? box : slider).value = from.value;
+    obj[key] = +from.value || missing;
+    if (key.endsWith("_db")) {
+      obj[key] = Math.min(max, Math.max(min, obj[key]));
+      const hz = LAYER.find(f => f[0] === key.replace("_db", "_hz"));
+      if (obj[key]) obj[hz[0]] ||= hz[4];
+    }
+    (from === slider ? box : slider).value = obj[key];
     if (isLayer(selected)) audition();
     changed(false);
   };
@@ -218,7 +224,7 @@ function control(into, obj, [key, min, max, step, missing = 0]) {
   slider.oninput = () => set(slider);
   box.oninput = () => set(box);
   slider.onchange = () => changed(true);
-  box.onchange = () => changed(true);
+  box.onchange = () => { slider.value = box.value = obj[key]; changed(true); };
   into.appendChild(label);
 }
 

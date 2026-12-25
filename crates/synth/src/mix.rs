@@ -1,6 +1,6 @@
 //! The audio thread's side of the game: a latest-value slot for engines and layers, a command ring, and the mixer that renders both into device samples.
 
-use crate::layer::{LayerFrame, LayerVoice};
+use crate::layer::{LayerFrame, LayerVoice, Peak};
 use crate::limiter::Limiter;
 use crate::noise::Noise;
 use crate::shot::{self, Part, Shot, ShotVoice};
@@ -53,7 +53,7 @@ pub struct EngineFrame {
 }
 
 const WORDS: usize = 7;
-const LAYER_WORDS: usize = 4;
+const LAYER_WORDS: usize = 7;
 
 impl PartialEq for Inputs {
     fn eq(&self, o: &Inputs) -> bool {
@@ -99,12 +99,22 @@ impl EngineFrame {
 impl LayerFrame {
     fn to_words(self) -> [u64; LAYER_WORDS] {
         let pair = |a: f32, b: f32| a.to_bits() as u64 | (b.to_bits() as u64) << 32;
-        [pair(self.amp, self.hz), pair(self.q, self.grain_hz), pair(self.grain_attack_ms, self.grain_release_ms), pair(self.pan, 0.0)]
+        let [one, two] = self.peaks;
+        [
+            pair(self.amp, self.hz),
+            pair(self.q, self.grain_hz),
+            pair(self.grain_attack_ms, self.grain_release_ms),
+            pair(self.pan, one.hz),
+            pair(one.db, one.q),
+            pair(two.hz, two.db),
+            pair(two.q, 0.0),
+        ]
     }
 
     fn from_words(w: [u64; LAYER_WORDS]) -> LayerFrame {
         let (low, high) = (|x: u64| f32::from_bits(x as u32), |x: u64| f32::from_bits((x >> 32) as u32));
-        LayerFrame { amp: low(w[0]), hz: high(w[0]), q: low(w[1]), grain_hz: high(w[1]), grain_attack_ms: low(w[2]), grain_release_ms: high(w[2]), pan: low(w[3]) }
+        let peaks = [Peak { hz: high(w[3]), db: low(w[4]), q: high(w[4]) }, Peak { hz: low(w[5]), db: high(w[5]), q: low(w[6]) }];
+        LayerFrame { amp: low(w[0]), hz: high(w[0]), q: low(w[1]), grain_hz: high(w[1]), grain_attack_ms: low(w[2]), grain_release_ms: high(w[2]), pan: low(w[3]), peaks }
     }
 }
 
@@ -535,7 +545,7 @@ mod tests {
         for (i, f) in frames.iter_mut().enumerate() {
             *f = EngineFrame { inputs: Inputs { rpm: 1000.0 + i as f64 * 500.0, nitrous_on: i % 2 == 0, limiting: i % 2 == 1, ..Default::default() }, volume_db: -12.0 + i as f64, silent: i % 3 == 0 };
         }
-        let layers = std::array::from_fn(|i| LayerFrame { amp: i as f32, hz: 100.0 + i as f32, q: 1.5, grain_hz: 7.0 * i as f32, grain_attack_ms: 12.0, grain_release_ms: 40.0 + i as f32, pan: -0.5 });
+        let layers = std::array::from_fn(|i| LayerFrame { amp: i as f32, hz: 100.0 + i as f32, q: 1.5, grain_hz: 7.0 * i as f32, grain_attack_ms: 12.0, grain_release_ms: 40.0 + i as f32, pan: -0.5, peaks: [Peak { hz: 700.0, db: i as f32, q: 1.0 }, Peak { hz: 1900.0, db: -6.0, q: 0.7 }] });
         s.write(&frames, &layers);
         assert_eq!(s.read(), Some((frames, layers)), "every engine and layer survives the hand-off");
     }

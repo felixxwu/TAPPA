@@ -63,13 +63,22 @@ impl Filter {
         (self.a1, self.a2, self.a3, self.k) = (a1 as f32, (g * a1) as f32, (g * g * a1) as f32, k as f32);
     }
 
+    pub fn width(&self) -> f32 {
+        self.k
+    }
+
     pub fn band_and_high(&mut self, x: f32) -> (f32, f32) {
+        let (band, low) = self.band_and_low(x);
+        (self.k * band, x - self.k * band - low)
+    }
+
+    pub fn band_and_low(&mut self, x: f32) -> (f32, f32) {
         let v3 = x - self.ic2;
         let v1 = self.a1 * self.ic1 + self.a2 * v3;
         let v2 = self.ic2 + self.a2 * self.ic1 + self.a3 * v3;
         self.ic1 = 2.0 * v1 - self.ic1;
         self.ic2 = 2.0 * v2 - self.ic2;
-        (self.k * v1, x - self.k * v1 - v2)
+        (v1, v2)
     }
 }
 

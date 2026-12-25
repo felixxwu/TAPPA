@@ -138,7 +138,7 @@ impl Shot { pub fn read(field: impl Fn(&str) -> f32) -> Shot; }
 
 // crates/synth/src/layer.rs
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LayerFrame { pub amp: f32, pub hz: f32, pub q: f32, pub grain_hz: f32, pub grain_attack_ms: f32, pub grain_release_ms: f32, pub pan: f32 }
+pub struct LayerFrame { pub amp: f32, pub hz: f32, pub q: f32, pub grain_hz: f32, pub grain_attack_ms: f32, pub grain_release_ms: f32, pub pan: f32, pub peaks: [Peak; 2] }
 impl LayerFrame { pub fn read(field: impl Fn(&str) -> f32) -> LayerFrame; }
 
 // crates/synth/src/mix.rs

@@ -43,7 +43,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/audio/rolling.rs`
 
-- `mix`: Pitch, width and grains are averaged by loudness, so a wheel or surface fading to nothing leaves no step.
+- `mix`: Pitch, width, grains and peaks are averaged by loudness, so a wheel or surface fading to nothing leaves no step.
 - `HISS_GRAINS_HZ`: The mixer reads 0 grains as a steady hiss, but on the way down to 0 they thin out into single clicks. This many already sound steady.
 - `tyre`: `level` is halved because a side adds two wheels.
 

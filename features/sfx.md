@@ -94,8 +94,14 @@ while every local player is in a menu. Pace ghosts and split-screen seats' own l
 **Skids** (`skids.rs`) are one layer a wheel, on its own side, and one sound covers sliding, wheelspin and locked
 wheels. A wheel on the ground is heard when both are true: `slip_use` is past `sfx_skid_start_use` (fully in at
 `sfx_skid_full_use`), and its tread and the ground differ (slip speed, faded in from `sfx_skid_fade_from_ms` to
-`sfx_skid_fade_to_ms`, reaching full level at `sfx_skid_full_ms`). Tarmac (a narrow band, so a tonal squeal), loose ground (gravel and grass) and snow have their own `skid_*` rows, blended by weight;
-ice is `skid_snow` at a third of the level. A hard gear change can chirp a driven wheel for a few hundredths of a second.
+`sfx_skid_fade_to_ms`, reaching full level at `sfx_skid_full_ms`). Tarmac, loose ground (gravel and grass) and snow have their own `skid_*`
+rows, blended by weight. They differ in brightness and body, never pitch: keep `q` near 1 or below, as a narrow band
+whistles. Ice is `skid_snow` at a third of the level. A hard gear change can chirp a driven wheel for a few hundredths of a second.
+
+**Peaks.** Any layer row can have two broad boosts or cuts after its band, `peak1_*` and `peak2_*`: `hz` is the centre,
+`db` how much (up to 24 either way; 0 or left out is off and costs nothing) and `q` how narrow (1 if left out). Where
+two rows blend, a peak's `db` follows each row's share, and its `hz` and `q` lean to the row with the stronger peak.
+Centres in a simple ratio, such as 2 or 1.5, sound like a chord.
 
 **Wind** follows the car's speed: its level rises with the square of it, reaching its row's `amp` at
 `sfx_wind_full_ms` and at most 1.5 times that beyond, and its pitch rises too. It goes on in the air and in a
