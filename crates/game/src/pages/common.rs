@@ -321,7 +321,7 @@ pub fn tagged_panel(tree: &mut Tree, parent: NodeId, heading: &str) -> NodeId {
     let panel = tree.add(Some(parent), Kind::Panel);
     tree.m(panel).style = Some(theme::panel_box(1.0, 0));
     let col = tree.add(Some(panel), Kind::VBox { sep: 0.0 });
-    let t = tree.add(Some(col), Kind::Tag { text: theme::caps(heading), tail: true });
+    let t = tree.add(Some(col), Kind::Tag { text: theme::caps(heading) });
     tree.m(t).h_align = Align::Begin;
     let pad = tree.add(Some(col), Kind::Margin([24.0, 20.0, 24.0, 20.0]));
     tree.m(pad).v_expand = true;
@@ -369,6 +369,8 @@ pub struct Entry {
     pub greyed: bool,
     pub icon: String,
     pub car: String,
+    pub pay: String,
+    pub icon_role: Option<Role>,
     pub row: Row,
     pub section: String,
     pub role: Option<Role>,
@@ -459,6 +461,7 @@ pub struct CardSpec {
     pub back_key: Option<String>,
     pub actions: Vec<Entry>,
     pub strip: Option<Strip>,
+    pub cards_centred: bool,
 }
 
 pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
@@ -481,11 +484,20 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
         tree.m(card).focus_style = Some(theme::mark_panel_focused(true, CARD_PAD));
         let col = tree.add(Some(card), Kind::VBox { sep: CARD_COL_SEP });
         tree.m(col).alpha = card_alpha(buttons.len() == spec.selected);
+        if spec.cards_centred {
+            tree.m(col).v_align = Align::Center;
+        }
         let art = tree.add(Some(col), Kind::Control);
-        tree.m(art).min = [0.0, art_h];
+        let inset = art_h * CARD_ICON_INSET * 0.8;
+        let top = if spec.cards_centred { 0.0 } else { inset };
+        tree.m(art).min = [0.0, art_h - inset + top];
         let kind = if e.car.is_empty() { Kind::Icon { name: if e.icon.is_empty() { "generic".into() } else { e.icon.clone() } } } else { Kind::CarPreview { id: e.car.clone() } };
         let icon = tree.add(Some(art), kind);
-        tree.m(icon).anchors = [CARD_ICON_INSET, CARD_ICON_INSET * 0.8, 1.0 - CARD_ICON_INSET, 1.0 - CARD_ICON_INSET * 0.8];
+        if let Some(r) = e.icon_role {
+            tree.m(icon).color = theme::role_color(r);
+        }
+        tree.m(icon).anchors = [CARD_ICON_INSET, 0.0, 1.0 - CARD_ICON_INSET, 1.0];
+        tree.m(icon).offsets = [0.0, top, 0.0, -inset];
         let b = tree.add(Some(col), Kind::Button { text: theme::caps(&e.title), disabled: false, mult: theme::TITLE });
         tree.m(b).wrap_text = true;
         tree.m(b).style = Some(BoxStyle::EMPTY);
@@ -493,7 +505,7 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
         if e.greyed {
             tree.m(b).color = theme::MUTED;
         }
-        for (t, role, wraps) in [(&e.desc, Role::Dim, true), (&e.subtitle, Role::Dim, true), (&e.perf, Role::Accent, false), (&e.extra, e.role.unwrap_or(if e.dim_extra { Role::Dim } else { Role::Money }), false), (&e.note, Role::Dim, true)] {
+        for (t, role, wraps) in [(&e.desc, Role::Dim, true), (&e.subtitle, Role::Dim, true), (&e.pay, Role::Money, true), (&e.perf, Role::Accent, false), (&e.extra, e.role.unwrap_or(if e.dim_extra { Role::Dim } else { Role::Money }), false), (&e.note, Role::Dim, true)] {
             if !t.is_empty() {
                 let l = tree.label(col, t, role);
                 if let Kind::Label { center, wrap, .. } = &mut tree.m(l).kind {
@@ -645,7 +657,7 @@ pub fn scroll_list(tree: &mut Tree, parent: NodeId) -> NodeId {
 }
 
 pub fn section_tag(tree: &mut Tree, parent: NodeId, text: &str) {
-    let t = tree.add(Some(parent), Kind::Tag { text: theme::caps(text), tail: false });
+    let t = tree.add(Some(parent), Kind::Tag { text: theme::caps(text) });
     tree.m(t).h_align = Align::Begin;
 }
 
@@ -765,8 +777,8 @@ pub fn centred_label(tree: &mut Tree, parent: NodeId, text: &str, role: Role, wr
 }
 
 pub fn sample_list() -> ListSpec {
-    let rows = (0..14).map(|i| Entry::new(&format!("row:{i}"), &format!("Part {}", i + 1)).value("£1,800", Role::Money).desc("Weight, engine drag").section(if i < 3 { "Fitted" } else { "For sale" }));
-    ListSpec { title: "Car parts".into(), header: vec![("Slots 2 of 3".into(), Role::Ink), ("£4,200".into(), Role::Money)], rows: rows.collect(), footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() }
+    let rows = (0..14).map(|i| Entry::new(&format!("row:{i}"), &format!("Part {}", i + 1)).value("£1.8K", Role::Money).desc("Weight, engine drag").section(if i < 3 { "Fitted" } else { "For sale" }));
+    ListSpec { title: "Car parts".into(), header: vec![("Slots 2 of 3".into(), Role::Ink), ("£4.2K".into(), Role::Money)], rows: rows.collect(), footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() }
 }
 
 pub fn list_default_build(tree: &mut Tree) -> NodeId {

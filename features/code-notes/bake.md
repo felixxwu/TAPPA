@@ -13,7 +13,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `main`: The average time of car `id` on stage `k` over random drafts.
 - `main`: A conversion counts only once taken.
 - `main`: The starter against the first opponent sets the lead every other rally is matched to.
-- `main`: What the player could own by then: the starter and every cheaper opponent, each already won.
+- `main`: What the player could own by then: the starter and every opponent before it in PI order, each already won.
 
 ## `crates/bake/examples/stage_check.rs`
 

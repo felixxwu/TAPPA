@@ -77,13 +77,12 @@ instrument: pure black panels, thin lines, light tags, pixel type, a soft glow. 
 
 - **Top and bottom bars stay plain:** black with one thin line at the edge. Their buttons and the money box have a plain
   outline; the main button is solid green, with a white underline when selected.
-- **Tag:** four fading bars trail off its right end. Section headings above a list have no trail.
 - **Panel:** a plain thin outline.
 - **Row:** a bar down its left edge, and a dotted line leading from the label to its value or arrow. When selected, the
   bar turns green, a dotted green fade runs in from it, and the arrow becomes three that light up in turn.
 - **Highlight:** a glint runs along the green underline.
 - **Slider:** a bar of 50 small blocks with a tick every 10%, and a gripped handle.
-- **Stage strip:** three short lines link the stages, ticks along the bottom of those to come, and a slow dotted
+- **Stage strip:** three short lines link the stages, and a slow dotted
   sweep through the current one.
 - **Label and value lines** (briefing, cleared, ready): a dotted rule with end stops between them.
 - **Part slots:** the part's icon when filled, diagonal hatching when empty.

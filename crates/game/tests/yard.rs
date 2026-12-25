@@ -13,7 +13,7 @@ fn shop(index: usize, yaw: f64) -> Building {
 }
 
 fn level(stock: &[&str]) -> serde_json::Value {
-    json!({"shops": [{"stock": stock.iter().map(|c| json!({"car": c, "price": 1})).chain([json!({"part": "turbo", "price": 1})]).collect::<Vec<_>>()}]})
+    json!({"shops": [{"stock": stock.iter().map(|c| json!({"car": c})).chain([json!({"part": "turbo"})]).collect::<Vec<_>>()}]})
 }
 
 #[test]

@@ -46,7 +46,7 @@ pub fn inside(r: Rect) -> Rect {
 
 pub fn panel(out: &mut DrawList, font: &FontMetrics, r: Rect, heading: &str) -> Rect {
     out.style_box(r, &theme::panel_box(1.0, 0));
-    out.tag(font, heading, r.x, r.y, theme::INK, true);
+    out.tag(font, heading, r.x, r.y, theme::INK);
     inside(r)
 }
 

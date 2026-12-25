@@ -1,7 +1,8 @@
 //! The stage-cleared screen: the time against the target beside the pay counting in.
 
 use super::common::PANEL_GAP;
-use super::panels::{columns, ease, fade, lines, panel, under_strip, Line};
+use super::panels::{columns, ease, fade, inside, line_step, lines, panel, under_strip, Line};
+use super::stage_graph::StageGraph;
 use crate::world_systems::run::game::time_text;
 use ui::theme;
 use ui::{DrawList, FontMetrics, Rect};
@@ -15,6 +16,7 @@ pub struct Results {
     pub target_s: f64,
     pub lines: Vec<(&'static str, i64)>,
     pub purse: i64,
+    pub graph: StageGraph,
 }
 
 impl Results {
@@ -47,6 +49,9 @@ const BURST_S: f32 = 1.1;
 const COINS: usize = 60;
 const BESIDE_MIN_W: f32 = 560.0;
 const BIG: u32 = theme::BODY * 4;
+const ROWS_BELOW: f32 = 16.0;
+const GRAPH_GAP: f32 = 20.0;
+const GRAPH_S: f32 = 0.5;
 
 fn line_start(i: usize) -> f32 {
     FIRST_S + i as f32 * LINE_GAP_S
@@ -74,6 +79,14 @@ pub fn layout(r: &Results, area: Rect) -> Layout {
     let time_h = (h * n_time / (n_time + n_pay)).round();
     let time = Rect::new(body.x, body.y, body.w, time_h);
     Layout { strip, time, pay: Rect::new(body.x, time.bottom() + PANEL_GAP, body.w, h - time_h), stacked: true }
+}
+
+pub fn graph_room(r: &Results, lay: &Layout, font: &FontMetrics) -> Option<Rect> {
+    let inner = inside(lay.time);
+    let (top, n) = (font.height(BIG) + ROWS_BELOW, time_rows(r).len());
+    let rows = Rect::new(inner.x, inner.y + top, inner.w, inner.h - top);
+    let y = rows.y + (n - 1) as f32 * line_step(font, rows, n) + font.height(theme::BODY) + GRAPH_GAP;
+    (!lay.stacked && y < inner.bottom()).then(|| Rect::new(inner.x, y, inner.w, inner.bottom() - y))
 }
 
 fn time_rows(r: &Results) -> Vec<Line> {
@@ -111,24 +124,27 @@ pub fn paint(r: &Results, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     };
     out.strip(font, lay.strip, filled, r.stages, None);
     let (time, color) = r.time_s.map_or(("DNF".into(), theme::RED), |s| (time_text(s), theme::INK));
-    column(out, font, lay.time, "Your time", &time, fade(color, ease(t, 0.0, 0.25)), 0.0, &time_rows(r), lay.stacked, t);
+    column(out, font, lay.time, "Your time", &time, &time, fade(color, ease(t, 0.0, 0.25)), 0.0, &time_rows(r), lay.stacked, t);
+    if let Some(room) = graph_room(r, &lay, font) {
+        r.graph.paint(out, font, room, ease(t, GRAPH_S, 0.4));
+    }
     let since = t - r.counted_at();
     let hop = if r.total() > 0 && (0.0..HOP_S).contains(&since) { (since / HOP_S * std::f32::consts::PI).sin() * HOP_PX } else { 0.0 };
     let total = format!("+{}", ui::number::money(counted(r.total(), ease(t, r.total_at(), TOTAL_COUNT_S))));
-    let at = column(out, font, lay.pay, "Earned", &total, fade(theme::MONEY, ease(t, r.total_at(), 0.2)), hop, &pay_rows(r, t), lay.stacked, t);
+    let at = column(out, font, lay.pay, "Earned", &total, "+\u{a3}8.88M", fade(theme::MONEY, ease(t, r.total_at(), 0.2)), hop, &pay_rows(r, t), lay.stacked, t);
     if r.total() > 0 && (0.0..BURST_S).contains(&since) {
         paint_burst(at, since, out);
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn column(out: &mut DrawList, font: &FontMetrics, r: Rect, heading: &str, value: &str, color: theme::Color, hop: f32, rows: &[Line], stacked: bool, t: f32) -> [f32; 2] {
+fn column(out: &mut DrawList, font: &FontMetrics, r: Rect, heading: &str, value: &str, widest: &str, color: theme::Color, hop: f32, rows: &[Line], stacked: bool, t: f32) -> [f32; 2] {
     let inner = panel(out, font, r, heading);
     let (x, y, mult, top) = if stacked {
         (inner.right() - font.width(value, theme::TITLE), r.y + 2.0, theme::TITLE, 6.0)
     } else {
-        let mult = (theme::TITLE..=BIG).rev().find(|m| font.width(value, *m) <= inner.w).unwrap_or(theme::TITLE);
-        (inner.x, inner.y, mult, font.height(BIG) + 16.0)
+        let mult = (theme::TITLE..=BIG).rev().find(|m| font.width(value, *m).max(font.width(widest, *m)) <= inner.w).unwrap_or(theme::TITLE);
+        (inner.x, inner.y, mult, font.height(BIG) + ROWS_BELOW)
     };
     out.text(font, value, x, (y - hop).round(), mult, color);
     lines(out, font, Rect::new(inner.x, inner.y + top, inner.w, inner.h - top), rows, t);

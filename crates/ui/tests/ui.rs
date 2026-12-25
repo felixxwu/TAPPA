@@ -286,16 +286,12 @@ fn text_is_centred_by_its_visible_letters() {
 }
 
 #[test]
-fn a_tag_is_dark_text_on_a_light_box_with_an_optional_fading_tail() {
+fn a_tag_is_dark_text_on_a_light_box_and_nothing_beside_it() {
     let mut d = DrawList::default();
-    let r = d.tag(&font(), "Route", 10.0, 20.0, theme::INK, false);
+    let r = d.tag(&font(), "Route", 10.0, 20.0, theme::INK);
     assert_eq!(d.quads[0].rect, [r.x, r.y, r.w, r.h]);
     assert_eq!(d.quads[0].color, theme::INK);
     assert!(d.quads[1..].iter().all(|q| q.color == theme::BLACK));
-    let plain = d.quads.len();
-    d.quads.clear();
-    assert_eq!(d.tag(&font(), "Route", 10.0, 20.0, theme::INK, true), r);
-    assert_eq!(d.quads.len(), plain + 4);
 }
 
 #[test]

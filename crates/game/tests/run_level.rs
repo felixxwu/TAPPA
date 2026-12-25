@@ -397,6 +397,22 @@ fn a_cars_score_is_the_same_whether_it_is_first_worked_out_in_snow_or_not() {
 }
 
 #[test]
+fn a_cars_performance_index_follows_the_parts_fitted_to_it_and_back() {
+    let Some(mut g) = load() else { return };
+    let car = g.catalogue_ids()[0].clone();
+    g.profile.cars = vec![serde_json::json!(car)];
+    g.profile.money = i64::MAX / 4;
+    let stock = g.perf_of_car(&car);
+    assert!(g.buy_part(&car, "turbo"));
+    let fitted = g.perf_of_car(&car);
+    assert!(fitted > stock);
+    assert!(g.toggle_part(&car, "turbo"));
+    assert_eq!(g.perf_of_car(&car), stock);
+    assert!(g.toggle_part(&car, "turbo"));
+    assert_eq!(g.perf_of_car(&car), fitted);
+}
+
+#[test]
 fn a_map_teleport_faces_along_the_road_it_lands_on() {
     let Some(mut game) = load() else { return };
     let bake = game.streamer.as_ref().unwrap().terrain.bake.clone();
@@ -526,6 +542,30 @@ fn measure_perf_extremes() {
     let scale = 899.0 * ref_s / (175.0 * (hi.0 - lo.0));
     let offset = 100.0 - scale * 175.0 * lo.0 / ref_s;
     eprintln!("MEASURE slowest stock {lo:?} fastest maxed {hi:?}; set perf_scale = {scale:.4}, perf_offset = {offset:.1} (perf_ref_time_s = 175)");
+}
+
+#[test]
+fn a_rally_card_shows_what_the_run_then_pays() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.config.set("run_money_pi_reference", config::Value::Float(0.0)).unwrap();
+    game.run_menu_boot();
+    game.run_key("start");
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    let shown = game.run_page().unwrap().entries.into_iter().find(|e| e.key == format!("opp:{opponent}")).unwrap().pay;
+    assert!(game.run_start(&car, &opponent));
+    let run = game.systems.run.as_ref().unwrap();
+    assert_eq!(shown, game::world_systems::run::game::stage_pay_text(&run.params, run.pay_mult));
+}
+
+#[test]
+fn a_part_priced_before_the_menu_boots_uses_the_real_benchmark_route() {
+    let Some(g) = load_car(0, false) else { return };
+    let id = g.catalogue_ids()[0].clone();
+    let part = game::fitting::shop_parts(&g.catalogue, &id)[0].clone();
+    g.part_price(&id, &part);
+    assert_ne!(g.perf_benchmark().line, game::world_systems::run::perf::fallback().line);
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! What each screen of a run shows: the title, rows and cards the menus draw.
 
-use super::{time_text, Entry, RunPage, Screen, FIT_PARTS, LEVEL_STALE_NOTICE, LIMPING_HP};
+use super::{stage_pay_text, time_text, Entry, RunPage, Screen, FIT_PARTS, LEVEL_STALE_NOTICE, LIMPING_HP};
 use crate::fitting;
 use crate::pages::common::{Row, Strip};
 use crate::pages::confirm::{Action, ConfirmSpec};
@@ -48,15 +48,16 @@ impl Game {
 
     fn main_page(&self, page: &mut RunPage) {
         page.title = "TAPPA".into();
+        page.cards_centred = true;
         page.entries = vec![
-            Entry::new("start", "Race").icon("race").desc("Pick an opponent, win their car"),
-            Entry::new("garage", "Garage").icon("garage").desc("Buy and fit parts"),
+            Entry::new("start", "Race").icon("race"),
+            Entry::new("garage", "Garage").icon("garage"),
         ];
         if self.systems.can_multiplayer {
-            page.entries.push(Entry::new("mp", "Multiplayer").icon("multiplayer").desc("Race a rally with friends"));
+            page.entries.push(Entry::new("mp", "Multiplayer").icon("multiplayer"));
         }
         page.entries.extend([
-            Entry::new("roam", "Free roam").icon("roam").desc("Drive anywhere in any car with any upgrade"),
+            Entry::new("roam", "Free roam").icon("roam"),
             Entry::new("stats", "Stats").icon("stats"),
             Entry::new("settings", "Settings").icon("settings"),
         ]);
@@ -70,18 +71,19 @@ impl Game {
     }
 
     fn opponents_page(&self, page: &mut RunPage) {
-        let owned = self.owned_ids();
         let params = Params::from_config(&self.config);
         page.title = "Pick a rally".into();
         page.header = vec![format!("Beat all {} stages to win their car", params.stages)];
-        let rallies = self.opponents();
+        let rallies = self.ranked_opponents();
         let best = self.best_owned_perf();
         page.entries = rallies
             .iter()
             .enumerate()
-            .map(|(n, id)| {
-                let min = self.entry_min(id);
-                let mut e = Entry::new(&format!("opp:{id}"), &format!("Rally {}", n + 1)).desc(&format!("Opponent: {}", self.car_name(id)));
+            .map(|(n, (pi, id))| {
+                let min = self.entry_min_at(*pi);
+                let won = self.owns(id);
+                let mut e = Entry::new(&format!("opp:{id}"), &format!("Rally {}", n + 1)).desc(&format!("Reward: {}", self.car_name(id)));
+                e.pay = stage_pay_text(&params, self.pay_mult(*pi));
                 e.extra = format!("MIN. PI {min}");
                 e.greyed = best.is_none_or(|b| b < min);
                 e.role = Some(if e.greyed { Role::Muted } else { Role::Green });
@@ -89,14 +91,15 @@ impl Game {
                     e.note = "Your cars are too slow".into();
                     e.icon = "lock".into();
                 } else {
-                    e.car = id.clone();
+                    e.icon = "trophy".into();
+                    e.icon_role = won.then_some(Role::Gold);
                 }
                 e
             })
             .collect();
         let open = |e: &Entry| !e.greyed;
-        let next = page.entries.iter().zip(&rallies).position(|(e, id)| open(e) && !owned.contains(id)).or_else(|| page.entries.iter().rposition(open));
-        page.selected = rallies.iter().position(|id| *id == self.systems.run_opponent).or(next).unwrap_or(0);
+        let next = page.entries.iter().zip(&rallies).position(|(e, (_, id))| open(e) && !self.owns(id)).or_else(|| page.entries.iter().rposition(open));
+        page.selected = rallies.iter().position(|(_, id)| *id == self.systems.run_opponent).or(next).unwrap_or(0);
         page.back_key = Some("back".into());
     }
 
@@ -136,7 +139,6 @@ impl Game {
     }
 
     fn stats_page(&self, page: &mut RunPage) {
-        let owned = self.owned_ids();
         let s = self.run_stats_live();
         page.title = "Stats".into();
         let n = |k: &str| ui::number::grouped(s.get(k).round() as i64);
@@ -152,7 +154,7 @@ impl Game {
             ink("Stages cleared", s.stages.to_string(), "Racing"),
             ink("Best run", format!("{} {}", s.best_stage, if s.best_stage == 1 { "stage" } else { "stages" }), "Racing"),
             ink("Biggest margin over the ghost", secs(s.get("best_margin_s")), "Racing"),
-            ink("Cars won", format!("{} of {}", owned.len(), self.catalogue.cars.len()), "Racing"),
+            ink("Cars won", format!("{} of {}", self.profile.models().count(), self.catalogue.cars.len()), "Racing"),
             ink("Coins collected", n("coins"), "Racing"),
             ink("Distance driven", metres(s.get("distance_m")), "Driving"),
             ink("Top speed", format!("{} mph", (s.get("top_speed_mps") / 0.44704).round() as i64), "Driving"),
@@ -230,6 +232,7 @@ impl Game {
             target_s: run.target_s,
             lines: vec![("Stage pay", run.pay.stage), ("Speed bonus", run.pay.fast), ("Coins", run.pay.coins), ("Stunts", run.pay.stunts)],
             purse: self.profile.money,
+            graph: crate::pages::stage_graph::StageGraph::of(run, self.systems.lobby.as_ref()),
         });
         page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
     }

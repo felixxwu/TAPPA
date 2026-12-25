@@ -86,11 +86,12 @@ fn main() {
     };
     let num = |s: &C, k: &str| s.get(k).and_then(C::as_i64).unwrap_or(0);
     let starter = cfg.get("level_car_id").and_then(C::as_str).unwrap().to_string();
-    let mut cars: Vec<(i64, i64, String)> = cat.cars.iter().map(|s| (num(s, "price"), num(s, "level"), s.get("id").and_then(C::as_str).unwrap().to_string())).collect();
-    cars.sort();
-    let opponents: Vec<&(i64, i64, String)> = cars.iter().filter(|c| c.2 != starter).collect();
+    let stock_s = |id: &str| (0..p.stages).map(|k| time(k, &stock_car(&cat, &cfg, &cfg, id, "").unwrap())).sum::<f64>();
+    let mut cars: Vec<(f64, String, i64)> = cat.cars.iter().map(|s| (s.get("id").and_then(C::as_str).unwrap().to_string(), num(s, "level"))).map(|(id, level)| (stock_s(&id), id, level)).collect();
+    cars.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let opponents: Vec<&(f64, String, i64)> = cars.iter().filter(|c| c.1 != starter).collect();
     println!("seconds one pick of each upgrade saves over a run, from stock");
-    for (_, _, id) in &cars {
+    for (_, id, _) in &cars {
         let time = |levels: &[(String, i64)]| (0..p.stages).map(|k| time(k, &sim_fielded(&cfg, &fitting::field(&cat, &cfg, &cfg, &fitting::record(id, levels)).unwrap().cfg))).sum::<f64>();
         let stock = time(&[]);
         let row: String = fitting::systems(&cat).iter().map(|s| format!(" {s} {:.1}", stock - time(&[(s.clone(), 2)]))).collect();
@@ -116,9 +117,9 @@ fn main() {
             levels.iter_mut().filter(|l| l.0 == best).for_each(|l| l.1 += 1);
         }
     }
-    println!("stock pace over a run, best picks (opponents should get quicker down the price order)");
-    for (price, level, id) in &cars {
-        println!("  level {level:>2}  £{price:>7}  {id:<12} {:7.1} s", (0..p.stages).map(|k| typical(id, k)).sum::<f64>());
+    println!("stock pace over a run, best picks (opponents should get quicker down the PI order)");
+    for (_, id, level) in &cars {
+        println!("  level {level:>2}  {id:<12} {:7.1} s", (0..p.stages).map(|k| typical(id, k)).sum::<f64>());
     }
     let fit: Vec<String> = (0..p.stages)
         .map(|k| {
@@ -128,7 +129,7 @@ fn main() {
             let (mut lo, mut hi) = (0.05, 3.0);
             for _ in 0..30 {
                 let e = (lo + hi) / 2.0;
-                if ghost(&opponents[0].2, k, e) / mine > want { lo = e } else { hi = e }
+                if ghost(&opponents[0].1, k, e) / mine > want { lo = e } else { hi = e }
             }
             format!("{:.3}", (lo + hi) / 2.0)
         })
@@ -136,10 +137,10 @@ fn main() {
     println!("run_effort = [{}]", fit.join(", "));
     let lead = |ghost_id: &str, car: &str, factor: f64| -> Vec<f64> { (0..p.stages).map(|k| (ghost(ghost_id, k, p.effort(k) * factor) / typical(car, k) - 1.0) * 100.0).collect() };
     let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
-    let want = mean(&lead(&opponents[0].2, &starter, 1.0));
+    let want = mean(&lead(&opponents[0].1, &starter, 1.0));
     println!("\nlead per stage over the ghost with the current table (+ ahead), best picks, no bought parts");
-    for (i, (_, level, id)) in opponents.iter().enumerate() {
-        let car = std::iter::once(&starter).chain(opponents[..i].iter().map(|c| &c.2)).min_by(|a, b| (0..p.stages).map(|k| typical(a, k)).sum::<f64>().total_cmp(&(0..p.stages).map(|k| typical(b, k)).sum::<f64>())).unwrap();
+    for (i, (_, id, level)) in opponents.iter().enumerate() {
+        let car = std::iter::once(&starter).chain(opponents[..i].iter().map(|c| &c.1)).min_by(|a, b| (0..p.stages).map(|k| typical(a, k)).sum::<f64>().total_cmp(&(0..p.stages).map(|k| typical(b, k)).sum::<f64>())).unwrap();
         let (mut lo, mut hi) = (0.2, 5.0);
         for _ in 0..30 {
             let f = (lo + hi) / 2.0;

@@ -14,6 +14,7 @@ pub const MONEY: Color = GOLD;
 pub const ACCENT: Color = [0.45, 0.78, 1.0, 1.0];
 pub const RED: Color = [0.8824, 0.2685, 0.2101, 1.0];
 pub const MUTED: Color = [0.6016, 0.6664, 0.5261, 0.9];
+pub const PLAYERS: [Color; 7] = [[0.08, 0.33, 1.0, 1.0], GOLD, [1.0, 0.16, 0.62, 1.0], INK, RED, [0.0, 0.72, 0.8, 1.0], [0.36, 0.14, 1.0, 1.0]];
 pub const SHADOW: Color = [0.0, 0.0, 0.0, 0.95];
 pub const LINE: Color = [0.2465, 0.2690, 0.2112, 1.0];
 

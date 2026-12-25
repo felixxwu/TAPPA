@@ -253,6 +253,7 @@ fn own_pose(game: &Game, me: &str) -> Pose {
         limiter_cuts: game.car.drivetrain.engine.limiter_cut_count,
         nitrous: game.car.drivetrain.engine.nitrous_delivering,
         engine_from: game::fitting::swap_donor(&game.profile.owned).unwrap_or_default().to_string(),
+        along_m: run.map(|r| r.along_m().round() as f32),
     }
 }
 
@@ -349,6 +350,19 @@ mod tests {
         assert_eq!(own_pose(&g, "h").engine_from, "");
         g.profile.owned = game::fitting::record("own", &[(game::fitting::swap_part("donor"), 1)]);
         assert_eq!(own_pose(&g, "h").engine_from, "donor");
+    }
+
+    #[test]
+    fn a_pose_says_how_far_along_the_stage_the_car_is() {
+        use game::world_systems::run::{stage::Stage, Params, Run};
+        let mut g = game();
+        assert_eq!(own_pose(&g, "h").along_m, None);
+        let mut run = Run::new("a", "b", 1.0, 1, Params::from_config(&g.config));
+        let line = (0..20).map(|i| [i as f32 * 10.0, 0.0]).collect();
+        run.begin_stage(Stage { ids: (0..20).collect(), length_m: 190.0, line, exits: vec![] }, vec![1.0; 21]);
+        run.progress = 5;
+        g.systems.run = Some(run);
+        assert_eq!(own_pose(&g, "h").along_m, Some(50.0));
     }
 
     fn crumple(g: &mut Game) {

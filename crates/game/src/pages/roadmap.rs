@@ -78,7 +78,7 @@ fn facts(m: &Roadmap, length: bool) -> Vec<(&'static str, String, Color)> {
         out.push(("Length", length_text(m), theme::INK));
     }
     if !m.weather.is_empty() {
-        out.push(("Weather", m.weather.clone(), theme::INK));
+        out.push(("Condition", m.weather.clone(), theme::INK));
     }
     out.push(("Pays", ui::number::money(m.pay), theme::MONEY));
     out.push(("Retries left", m.retries.to_string(), if m.retries > 0 { theme::GREEN } else { theme::RED }));
@@ -237,9 +237,9 @@ fn paint_cars(m: &Roadmap, t: f32, r: Rect, font: &FontMetrics, out: &mut DrawLi
         let room = Rect::new(x + CAR_MARGIN, r.y + CAR_MARGIN, half - 2.0 * CAR_MARGIN, r.h - 2.0 * CAR_MARGIN);
         paint_side(side, on_right, t, room, font, out);
     }
-    out.tag(font, "Your car", r.x, r.y, theme::GREEN, true);
+    out.tag(font, "Your car", r.x, r.y, theme::GREEN);
     let w = ui::draw::tag_size(font, &theme::caps("Opponent"))[0];
-    out.tag(font, "Opponent", r.right() - w, r.y, theme::RED, false);
+    out.tag(font, "Opponent", r.right() - w, r.y, theme::RED);
     let mult = if r.w < SMALL_VERSUS_BELOW { theme::TITLE } else { VERSUS };
     let (w, h) = (font.width("VS", mult) + 24.0, font.height(mult) + 8.0);
     let c = r.center();

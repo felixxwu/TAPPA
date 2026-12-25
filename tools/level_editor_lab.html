@@ -194,7 +194,7 @@ function pack(l) {
   if (!out.spectators?.length) delete out.spectators;
   if (out.fences?.length) out.fences = out.fences.map(f => ({ kind: f.kind, pts: f.pts.map(([x, z]) => [r1(x), r1(z)]) })); else delete out.fences;
   if (out.teleports?.length) out.teleports = out.teleports.map(q => ({ x: r1(q.x), z: r1(q.z), ...(q.name ? { name: q.name } : {}), ...("heading" in q ? { heading: Math.round(q.heading) } : {}), ...(q.deliveries?.length ? { deliveries: q.deliveries.map(m => ({ to: m.to, ...(m.cargo ? { cargo: m.cargo } : {}), ...(m.kg > 0 ? { kg: m.kg } : {}), ...(m.pay > 0 ? { pay: Math.round(m.pay) } : {}) })) } : {}) })); else delete out.teleports;
-  if (out.shops?.length) out.shops = out.shops.map(q => ({ x: r1(q.x), z: r1(q.z), ...(q.name ? { name: q.name } : {}), ...("heading" in q ? { heading: Math.round(q.heading) } : {}), stock: (q.stock ?? []).map(m => ({ ...("car" in m ? { car: m.car } : m.engine_swap ? { engine_swap: true } : { part: m.part }), price: Math.max(0, Math.round(m.price) || 0) })), ...(q.model ? { model: q.model } : {}) })); else delete out.shops;
+  if (out.shops?.length) out.shops = out.shops.map(q => ({ x: r1(q.x), z: r1(q.z), ...(q.name ? { name: q.name } : {}), ...("heading" in q ? { heading: Math.round(q.heading) } : {}), stock: (q.stock ?? []).map(m => ({ ...("car" in m ? { car: m.car } : m.engine_swap ? { engine_swap: true } : { part: m.part }) })), ...(q.model ? { model: q.model } : {}) })); else delete out.shops;
   if (out.gravelPatches?.length) out.gravelPatches = out.gravelPatches.map(p => p.map(q => ({ x: r1(q.x), z: r1(q.z) }))); else delete out.gravelPatches;
   if (out.size === 600) delete out.size;
   if (l.heightmap) {
@@ -996,7 +996,7 @@ function select(s) {
     : sel.type === "fnode"
     ? `<b>${level.fences[sel.f].kind === "hedge" ? "Hedge" : "Fence"} ${sel.f} point ${sel.i}</b><label>Kind <select data-k="kind"><option>fence</option><option>hedge</option></select></label><span>Drag points to move them</span><button data-act="del">Delete point</button><button data-act="delpatch">Delete whole line (shift+Delete)</button>`
     : sel.type === "shop"
-    ? `<b>Shop ${sel.i}</b><label>Name <input type="text" data-k="name"></label>${field("heading", "Car faces", 15, "° from north")}<span>Drag to move; a car bought here arrives exactly here, facing the arrow</span><b>Stock (car or part, price $)</b><div id="stock"></div><button data-act="addstock">Add item</button><button data-act="del">Delete shop</button>`
+    ? `<b>Shop ${sel.i}</b><label>Name <input type="text" data-k="name"></label>${field("heading", "Car faces", 15, "° from north")}<span>Drag to move; a car bought here arrives exactly here, facing the arrow</span><b>Stock (car or part)</b><div id="stock"></div><button data-act="addstock">Add item</button><button data-act="del">Delete shop</button>`
     : sel.type === "fcam"
     ? `<b>Farm camera ${sel.i}</b><label>Farm <select data-k="farm">${(level.farmSites ?? []).map(f => `<option value="${f.farm}">${f.name ?? "Farm " + f.farm}</option>`).join("")}</select></label>` + field("x", "X", 1, "m") + field("z", "Z", 1, "m") + field("h", "Height", 1, "m above ground") + field("yaw", "Yaw", 5, "° from north") + field("pitch", "Pitch", 5, "° down") + field("fov", "Field of view", 5, "°") + `<span>The 3D view shows exactly this camera while it is selected; drag to move</span><button data-act="del">Delete camera</button>`
     : sel.type === "plot"
@@ -1029,7 +1029,7 @@ function select(s) {
   if (margin) margin.oninput = () => coverMargin = +margin.value;
   for (const b of pop.querySelectorAll("[data-join]")) b.onclick = () => joinRoad(+b.dataset.join);
   for (const [name, fn] of [["split", splitRoad], ["delroad", removeRoad], ["clear", () => clearRoad()], ["clearcover", () => clearRoad(false)]]) { const b = pop.querySelector(`[data-act=${name}]`); if (b) b.onclick = fn; }
-  if (sel.type === "shop") { renderStock(); pop.querySelector("[data-act=addstock]").onclick = () => { (selObj().stock ??= []).push({ car: SHOP_IDS.car[0]?.[0] ?? "", price: 1000 }); renderStock(); changed(); save(); }; }
+  if (sel.type === "shop") { renderStock(); pop.querySelector("[data-act=addstock]").onclick = () => { (selObj().stock ??= []).push({ car: SHOP_IDS.car[0]?.[0] ?? "" }); renderStock(); changed(); save(); }; }
   if (sel.type === "tele") { renderDeliveries(); pop.querySelector("[data-act=adddelivery]").onclick = () => { (selObj().deliveries ??= []).push({ to: "" }); renderDeliveries(); changed(); save(); }; }
   syncPopup(); mapDirty = true;
   if (sel.type === "fcam") focusFarmCamera();
@@ -1046,10 +1046,9 @@ function renderStock() {
     const kind = "car" in m ? "car" : "part", row = document.createElement("div"), ids = SHOP_IDS[kind];
     row.innerHTML = `<select data-kind><option${kind === "car" ? " selected" : ""}>car</option><option${kind === "part" ? " selected" : ""}>part</option></select> `
       + (ids.length ? `<select data-id>${(ids.some(([i]) => i === m[kind]) ? ids : [...ids, [m[kind], m[kind]]]).map(([i, n]) => `<option value="${i}"${i === m[kind] ? " selected" : ""}>${n} (${i})</option>`).join("")}</select>` : `<input data-id type="text" size="10">`)
-      + ` $<input data-price type="number" min="0" step="50" style="width:5em"> <button>x</button>`;
-    row.querySelector("[data-id]").value = m[kind] ?? ""; row.querySelector("[data-price]").value = m.price ?? 0;
+      + ` <button>x</button>`;
+    row.querySelector("[data-id]").value = m[kind] ?? "";
     row.querySelector("[data-id]").oninput = e => { m[kind] = e.target.value.trim(); save(); };
-    row.querySelector("[data-price]").oninput = e => { m.price = Math.max(0, Math.round(+e.target.value) || 0); save(); };
     row.querySelector("[data-kind]").onchange = e => { const nk = e.target.value; delete m[kind]; m[nk] = SHOP_IDS[nk][0]?.[0] ?? ""; renderStock(); save(); };
     row.querySelector("button").onclick = () => { o.stock.splice(k, 1); renderStock(); changed(); save(); };
     box.appendChild(row);

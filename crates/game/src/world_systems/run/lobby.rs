@@ -1,6 +1,7 @@
 //! A multiplayer lobby's shared state: who is in it, the rally they race, and when each stage starts and ends.
 
 use super::Reason;
+use super::trace::Trace;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -76,6 +77,8 @@ pub struct Pose {
     pub nitrous: bool,
     #[serde(default)]
     pub engine_from: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub along_m: Option<f32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -123,6 +126,9 @@ pub struct Lobby {
     standings: Vec<Standing>,
     first_finish: Option<f64>,
     poses: BTreeMap<String, Pose>,
+    traces: BTreeMap<String, Trace>,
+    went_at: Option<f64>,
+    clock_s: f64,
     draft: Option<(usize, Vec<String>)>,
     draft_wait: Option<usize>,
     notice: Option<(String, f64)>,
@@ -207,9 +213,15 @@ impl Lobby {
     }
 
     pub fn receive(&mut self, from: &str, msg: Msg, now: f64) -> Vec<Out> {
+        self.keep_clock(now);
         if let Msg::Pose(Pose { id, .. }) | Msg::Dents(CarDents { id, .. }) = &msg {
             if !self.takes_car_update(from, id) {
                 return vec![];
+            }
+        }
+        if let Msg::Pose(Pose { id, stage, t, along_m: Some(m), .. }) = &msg {
+            if *stage == self.stage && *t <= self.latest_clock_s() {
+                self.traces.entry(id.clone()).or_default().add(*t, *m as f64);
             }
         }
         if self.is_host() {
@@ -350,7 +362,18 @@ impl Lobby {
         vec![Out::Event(event)]
     }
 
+    pub fn latest_clock_s(&self) -> f64 {
+        self.clock_s + WAIT_S
+    }
+
+    fn keep_clock(&mut self, now: f64) {
+        if self.driving {
+            self.clock_s = now - *self.went_at.get_or_insert(now);
+        }
+    }
+
     pub fn tick(&mut self, now: f64) -> Vec<Out> {
+        self.keep_clock(now);
         self.settle(now)
     }
 
@@ -459,6 +482,10 @@ impl Lobby {
         self.poses.values().collect()
     }
 
+    pub fn traces(&self) -> impl Iterator<Item = (&str, &Trace)> {
+        self.traces.iter().map(|(id, t)| (id.as_str(), t))
+    }
+
     pub fn standings(&self) -> &[Standing] {
         &self.standings
     }
@@ -544,6 +571,9 @@ impl Lobby {
     fn begin_stage(&mut self, stage: usize) {
         self.stage = stage;
         self.driving = true;
+        self.traces.clear();
+        self.went_at = None;
+        self.clock_s = 0.0;
         self.done.clear();
         self.times.clear();
         self.standings.clear();
@@ -580,8 +610,9 @@ impl Lobby {
         }
         self.done.insert(id.to_string(), beat);
         self.times.insert(id.to_string(), time);
-        if time.is_ok() {
+        if let Ok(time) = time {
             self.first_finish.get_or_insert(now);
+            self.traces.entry(id.to_string()).or_default().finish(time);
         }
     }
 
@@ -589,14 +620,10 @@ impl Lobby {
         if !self.driving || stage != self.stage || !self.racers.iter().any(|r| r == id) || self.done.contains_key(id) {
             return vec![];
         }
-        self.done.insert(id.to_string(), beat);
-        self.times.insert(id.to_string(), time);
+        self.mark_done(id, stage, beat, time, now);
         let id = id.to_string();
         let mut out = vec![match time {
-            Ok(time) => {
-                self.first_finish.get_or_insert(now);
-                send(None, Msg::Finished { id, stage, beat, time })
-            }
+            Ok(time) => send(None, Msg::Finished { id, stage, beat, time }),
             Err(_) => send(None, Msg::GaveUp { id, stage }),
         }];
         out.extend(self.settle(now));
@@ -739,6 +766,82 @@ mod tests {
     fn older_poses_without_effect_signals_read_as_off() {
         let p: Pose = serde_json::from_str(r#"{"id":"a","car":"c","stage":0,"t":0.0,"pos":[0,0,0],"rot":[0,0,0,1],"speed":0.0,"steer":0.0}"#).unwrap();
         assert_eq!((p.brake, p.misfires, p.limiter_cuts, p.nitrous), (0.0, 0, 0, false));
+    }
+
+    #[test]
+    fn a_pose_without_a_distance_and_one_with_unknown_fields_both_read() {
+        let old = r#"{"id":"a","car":"c","stage":0,"t":1.0,"pos":[0,0,0],"rot":[0,0,0,1],"speed":1.0,"steer":0.0}"#;
+        assert_eq!(serde_json::from_str::<Pose>(old).unwrap().along_m, None);
+        let newer = old.replace("\"t\"", "\"not_known_yet\":7,\"t\"");
+        assert_eq!(serde_json::from_str::<Pose>(&newer).unwrap(), serde_json::from_str::<Pose>(old).unwrap());
+        assert!(!serde_json::to_string(&Pose::default()).unwrap().contains("along_m"));
+        let sent = Pose { along_m: Some(12.0), ..pose("a") };
+        assert_eq!(serde_json::from_str::<Pose>(&serde_json::to_string(&sent).unwrap()).unwrap(), sent);
+    }
+
+    fn at(id: &str, stage: usize, t: f64) -> Msg {
+        Msg::Pose(Pose { stage, t, along_m: Some(t as f32 * 10.0), ..pose(id) })
+    }
+
+    fn traced(l: &Lobby, id: &str) -> Vec<[f64; 2]> {
+        l.traces().find(|(i, _)| *i == id).map_or(vec![], |(_, t)| t.over(100.0))
+    }
+
+    #[test]
+    fn the_other_players_distances_survive_lost_reordered_and_stale_messages() {
+        let mut room = Room::new(3);
+        room.race();
+        for (stage, t) in [(0, 0.0), (0, 1.5), (0, 1.0), (1, 2.0), (0, 4.0)] {
+            room.act("g1", |_| vec![send(None, at("g1", stage, t))]);
+            room.pump(t);
+        }
+        let want = [[0.0, 0.0], [1.0, 10.0], [1.5, 15.0], [4.0, 40.0]];
+        for who in ["h", "g2"] {
+            assert_eq!(traced(room.lobby(who), "g1"), want, "{who}");
+        }
+        assert!(traced(room.lobby("g1"), "g1").is_empty(), "your own line comes from your own run");
+    }
+
+    #[test]
+    fn a_pose_from_later_than_the_stage_has_run_is_left_out_but_a_slow_player_is_not() {
+        let mut room = Room::new(2);
+        room.race();
+        room.act("h", |l| l.tick(100.0));
+        for (now, t) in [(100.5, 1e12), (101.0, 1.0), (700.0, 597.0)] {
+            room.act("g1", |_| vec![send(None, Msg::Pose(Pose { t, along_m: Some(5.0), ..pose("g1") }))]);
+            room.pump(now);
+        }
+        assert_eq!(traced(room.lobby("h"), "g1"), [[1.0, 5.0], [597.0, 5.0]]);
+    }
+
+    #[test]
+    fn a_finisher_ends_at_their_official_time_and_a_wreck_or_a_leaver_keeps_their_line() {
+        let mut room = Room::new(4);
+        room.race();
+        for who in ["g1", "g2", "g3"] {
+            room.act(who, |_| vec![send(None, at(who, 0, 1.0)), send(None, at(who, 0, 2.0))]);
+        }
+        room.pump(2.0);
+        room.act("g1", |l| l.finished(0, true, 2.7, 2.7));
+        room.act("g2", |l| l.wrecked(0, 2.7));
+        room.pump(2.7);
+        room.drop_guest("g3", 2.8);
+        assert_eq!(traced(room.lobby("h"), "g1"), [[1.0, 10.0], [2.0, 20.0], [2.7, 100.0]]);
+        assert_eq!(traced(room.lobby("g2"), "g1"), [[1.0, 10.0], [2.0, 20.0], [2.7, 100.0]]);
+        for gone in ["g2", "g3"] {
+            assert_eq!(traced(room.lobby("h"), gone), [[1.0, 10.0], [2.0, 20.0]], "{gone}");
+        }
+    }
+
+    #[test]
+    fn a_stage_started_again_forgets_the_lines_of_the_last_try() {
+        let mut room = Room::new(2);
+        room.race();
+        room.act("g1", |_| vec![send(None, at("g1", 0, 1.0))]);
+        room.pump(1.0);
+        assert!(!traced(room.lobby("h"), "g1").is_empty());
+        room.lobby("h").begin_stage(0);
+        assert!(traced(room.lobby("h"), "g1").is_empty());
     }
 
     #[test]

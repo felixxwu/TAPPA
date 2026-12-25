@@ -15,7 +15,6 @@ pub const SAVED_KEY: &str = "run_saved";
 pub struct SavedRun {
     pub car: String,
     pub opponent: String,
-    pub pay_mult: f64,
     pub seed: u64,
     pub rng_state: u64,
     pub rally: usize,
@@ -45,7 +44,6 @@ impl SavedRun {
         SavedRun {
             car: run.car.clone(),
             opponent: run.opponent.clone(),
-            pay_mult: run.pay_mult,
             seed: run.seed,
             rng_state: run.rng.state(),
             rally: run.params.rally,
@@ -67,7 +65,7 @@ impl SavedRun {
 
     pub fn into_run(self, mut params: Params) -> Run {
         params.rally = self.rally;
-        let mut run = Run::new(&self.car, &self.opponent, self.pay_mult, self.seed, params);
+        let mut run = Run::new(&self.car, &self.opponent, 1.0, self.seed, params);
         run.rng = Rng::from_state(self.rng_state);
         run.k = self.k;
         run.earned = self.earned;
@@ -133,7 +131,9 @@ impl Game {
         d.damper_wear = saved.damper_wear;
         d.carry_hp(saved.hp);
         self.systems.run_confirm = None;
-        self.systems.run = Some(saved.into_run(Params::from_config(&self.config)));
+        let mut run = saved.into_run(Params::from_config(&self.config));
+        run.pay_mult = self.opponent_pay_mult(&run.opponent);
+        self.systems.run = Some(run);
         self.run_goto(Screen::Draft);
     }
 

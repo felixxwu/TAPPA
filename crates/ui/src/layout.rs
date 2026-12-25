@@ -80,7 +80,7 @@ pub enum Kind {
     Sides { top: f32, bottom: f32 },
     Flow { sep: f32, dots: bool, clear_corner: bool },
     Split { sep: f32, stack_below: f32 },
-    Tag { text: String, tail: bool },
+    Tag { text: String },
     Chevron,
     Strip { stages: usize, done: usize, current: Option<usize> },
     Slot { icon: String },

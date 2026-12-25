@@ -56,7 +56,6 @@ const GLINT_W: f32 = 80.0;
 const STRIP_GAP: f32 = 12.0;
 const SWEEP_W: f32 = 56.0;
 const TAG_PAD: [f32; 2] = [6.0, 5.0];
-const TAG_TAIL: [(f32, f32, f32); 4] = [(4.0, 6.0, 0.8), (14.0, 4.0, 0.55), (22.0, 2.0, 0.35), (28.0, 2.0, 0.2)];
 
 impl DrawList {
     pub fn checker(&mut self, r: Rect, color: Color, ends: [f32; 2]) {
@@ -100,11 +99,6 @@ impl DrawList {
             }
             self.solid(b, theme::BLACK);
             self.outline(b, theme::LINE_W, theme::LINE);
-            if fill < 1.0 {
-                for k in (1..10).filter(|k| *k != 5) {
-                    self.solid(Rect::new((b.x + b.w * k as f32 / 10.0).round(), b.bottom() - 6.0, 2.0, 6.0), theme::LINE);
-                }
-            }
             if fill > 0.0 {
                 let f = Rect::new(b.x, b.y, (b.w * fill).round(), b.h);
                 self.solid(f, [theme::GREEN[0], theme::GREEN[1], theme::GREEN[2], 0.35]);
@@ -215,15 +209,12 @@ impl DrawList {
         self.text(font, s, x.round(), font.centred_y(r, mult), mult, color);
     }
 
-    pub fn tag(&mut self, font: &FontMetrics, s: &str, x: f32, y: f32, color: Color, tail: bool) -> Rect {
+    pub fn tag(&mut self, font: &FontMetrics, s: &str, x: f32, y: f32, color: Color) -> Rect {
         let s = theme::caps(s);
         let [w, h] = tag_size(font, &s);
         let r = Rect::new(x.round(), y.round(), w, h);
         self.solid(r, color);
         self.text_in(font, &s, r, theme::BODY, theme::BLACK);
-        for (dx, w, a) in TAG_TAIL.into_iter().filter(|_| tail) {
-            self.solid(Rect::new(r.right() + dx, r.y, w, r.h), [color[0], color[1], color[2], color[3] * a]);
-        }
         r
     }
 
@@ -463,8 +454,8 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
         }
         Kind::Icon { name } => out.icon(font, name, r, n.color),
         Kind::CarPreview { id } => out.car_preview(font, id, r, n.color),
-        Kind::Tag { text, tail } => {
-            out.tag(font, text, r.x, r.y, n.color, *tail);
+        Kind::Tag { text } => {
+            out.tag(font, text, r.x, r.y, n.color);
         }
         Kind::Chevron => {
             let y = (r.y + (r.h - 14.0) * 0.5).round();

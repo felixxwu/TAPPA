@@ -58,7 +58,7 @@ pub fn paint_beside(screen: [f32; 2], mirror: Rect, delta_s: f64, font: &FontMet
     let (mid, top) = (r.center()[0], (r.y + (r.h - content_h) * 0.5).round());
     out.style_box(r, &theme::panel_box(1.0, 0));
     paint_number(&text, mid, top, color, font, out);
-    out.tag(font, word, mid - tag_w * 0.5, top + digit_h + BESIDE_GAP, color, false);
+    out.tag(font, word, mid - tag_w * 0.5, top + digit_h + BESIDE_GAP, color);
     true
 }
 

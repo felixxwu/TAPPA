@@ -660,6 +660,15 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `layout`: The block is centred between the top and the Continue button. When the columns get too narrow they stack, with the big figures at title size beside their labels.
 - `time_rows`: In a lobby a player can clear a stage behind the target, because someone else beat it.
 - `paint_burst`: Scattered but repeatable: a different multiple of an irrational step for each quality.
+- `graph_room`: What the rows leave free at the bottom of the time panel. Rows on a short screen spread over the whole panel, so there is none.
+
+## `crates/game/src/pages/stage_graph.rs`
+
+- `(module)`: Distance along the stage (up) against the stage clock (across), one curve per player and the target's.
+- `curves`: You first and the target last, which is the order of the key; painted in reverse, so your line lies on top.
+- `StageGraph::of`: Colours go by join order, so a player keeps theirs unless somebody leaves. A player who left the lobby has no number and is called Left.
+- `paint`: The key goes first when the height is short, then the whole graph.
+- `paint_curve`: Works in columns of 2 px, each filled from the lowest to the highest point the curve has in it, so a checkpoint reset shows as a drop and the line never breaks. Equal neighbouring columns become one quad.
 
 ## `crates/game/src/pages/ready.rs`
 
@@ -1119,9 +1128,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_driving`: A stage is being driven past the green light, so the replay records it.
 - `run_finishing`: Just past the finish: the car is braked to a stop on its own while the finish screen shows, or while a lobby waits for the others.
 - `run_held`: The car is held on the line (countdown, or a screen between stages).
-- `opponents`: Every car that can ever be raced, cheapest first: all but the one a new player starts with.
+- `opponents`: Every car that can ever be raced, lowest stock PI first and ties by id: all but the one a new player starts with.
 - `can_enter`: Whether a car may start a rally: its PI must reach the rally's minimum, except in a lobby, where a guest may own no car that does.
-- `owned_ids`: The player's cars, cheapest first, which puts the fastest last.
+- `perf_of`: A car's PI, worked out by driving a lap, so it is kept per car record (car and fitted parts) once the real route exists, never from the fallback route.
+- `owned_ids`: The player's cars, lowest PI with their fitted parts first and ties by id, which puts the fastest last.
 - `catalogue_ids`: Every catalogue car id, in catalogue order.
 - `car_figures`: A car's stock power, weight and layout in one line.
 - `run_points`: The level's rally start and finish points: where the menu's backdrop may park.
@@ -1161,7 +1171,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `dev_finish_stage`: Dev mode's F: puts the car on the finish line of the stage being driven, which the next tick clears.
 - `run_reset_to_checkpoint`: During a stage a reset goes back to the last checkpoint, facing along the route; false outside one.
 - `run_countdown`: The countdown's remaining whole seconds while it runs.
-- `stage_pay_text`: An opponent's pay line: "£2,000 a stage", or the first and last stage's pay when they differ.
+- `stage_pay_text`: An opponent's pay line: "£2K per stage", or the first and last stage's pay when they differ.
 
 ## `crates/game/src/world_systems/run/game/lobby_flow.rs`
 
@@ -1230,8 +1240,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `GARAGE_KEY`: Profile setting: `{car id: {"bought": [part ids], "fitted": [part ids]}}`.
 - `garage_model`: The model of an owned car as the garage keeps it, wearing its aero kit if one is fitted.
-- `price_scale`: How much a car's price scales its stage pay as an opponent.
-- `part_price`: To the nearest £100. Measured on the stock car, so it never depends on what is fitted or owned.
+- `money_scale`: How money follows a car's stock PI; part prices use it as it is, rally pay through `pay_mult`.
+- `pay_mult`: What a rally against a car of this PI pays against the base, never below it.
+- `stock_pi`: A car's PI without parts, kept per car because each one drives a simulated lap; not kept while the stand-in route is in use.
+- `part_price`: Rounded to the three digits `money` shows, so the shown price is the charge. Measured on the stock car, so it never depends on what is fitted or owned.
 - `stock_gain`: PI points a part adds to the stock car. An engine swap counts its best engine in the catalogue, because one purchase fits any of them.
 - `can_fit`: Whether bought part `part` can go on `car`: a slot is free and no part of its type is on (a conversion swaps for another).
 - `refund_off_sale_parts`: Runs at the end of `Persist::apply`, after `written` is noted, so the next frame sees the new money and saves it with the garage.
@@ -1269,6 +1281,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `drop_racer`: Host only: a player left the rally; the stage and later starts stop waiting for them.
 - `record`: Host only: notes a player done with the stage (with their time, or why they have none) and settles it once everyone is in.
 - `standings`: The last settled stage's ordered rows: finishers by time, then DNFs, as broadcast in `Msg::Result`.
+- `latest_clock_s`: The latest stage clock another player can honestly be at: how long the stage has run here, plus `WAIT_S` of slack in case Go reached this side late.
+- `traces`: The other players' distances this stage, for the results graph; kept after a player leaves, cleared when a stage starts. Your own is `Run::trace`.
 - `record`: Tells the guests who is done, so their wait timer and still-driving list match the host's.
 - `Room`: A host and its guests wired together in memory, with every event each side got.
 - `pump`: Delivers every queued message: a guest only reaches the host, the host reaches whoever `to` names.
@@ -1283,7 +1297,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `(top level)`: Picking one of the offered cards.
 - `Params`: The tuning (`run_*` in the config) a run reads.
 - `growth`: Each stage of a rally is this many times as long as the one before.
-- `rally`: Which rally this is (opponents cheapest first, from 0); each one's first stage is `rally_step_m` longer than the last one's.
+- `rally`: Which rally this is (opponents lowest PI first, from 0); each one's first stage is `rally_step_m` longer than the last one's.
 - `efforts`: The ghost's effort per stage.
 - `checkpoint_m`: Route metres between checkpoints, where a reset puts the car back.
 - `coin_gap_m`: The least route metres between coins, what each pays (before the opponent's multiplier) and how near the car must pass to take one.
@@ -1304,7 +1318,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `REPAIR`: The old Repair card key, still accepted by `Run::pick` for old saves; repair is chosen on the damage report now.
 - `PACE_SPAN`: Route samples either side of the car's progress the ghost's line is searched over.
 - `opponent`: The car raced against, which a win hands over.
-- `pay_mult`: What this opponent pays against the cheapest.
+- `pay_mult`: What this opponent pays against the base.
 - `k`: The stage being driven, from 0.
 - `penalty_s`: Seconds added to the clock for cutting off the road; the stage is judged on `elapsed_s + penalty_s`.
 - `left_route`: While the car is off the route: the sample it left at and the clock then.
@@ -1416,6 +1430,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `stat`: Changes the saved stats with `f` and saves them.
 - `run_stats_live`: The stats with the distance and top speed not yet written included, for the page.
 - `note_driving`: Counts a tick's driving; writes it out once enough has built up.
+
+## `crates/game/src/world_systems/run/trace.rs`
+
+- `add`: Samples may come late, twice or not at all, as other players' arrive on an unordered channel; one is kept per half second.
+- `MAX_POINTS`: Past this many, the spacing doubles and the points thin out, so a long stage is kept whole.
+- `over_with_finish_by`: A finish later than anyone could honestly have is ignored and the line ends at its last sample.
+- `finish`: The official time, cut penalty included. The line then ends there at the finish, whatever samples come later.
 
 ## `crates/game/src/world_systems/run/target.rs`
 

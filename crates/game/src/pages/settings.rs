@@ -303,7 +303,7 @@ fn bindings(r: &mut Rows, m: &SettingsModel) {
     third(r.tree, head);
     for caption in ["Keyboard", "Controller"] {
         let cell = third(r.tree, head);
-        let t = r.tree.add(Some(cell), Kind::Tag { text: theme::caps(caption), tail: false });
+        let t = r.tree.add(Some(cell), Kind::Tag { text: theme::caps(caption) });
         r.tree.m(t).h_align = Align::Begin;
     }
     for (i, (action, name, binds)) in BINDINGS.into_iter().enumerate() {

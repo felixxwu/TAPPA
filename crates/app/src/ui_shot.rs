@@ -22,11 +22,11 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 pub const FRAME: (u32, u32) = (1280, 720);
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 55] = [
+const PAGES: [&str; 56] = [
     "map", "touch_buttons", "touch_slider",
     "pause_car", "tune", "loading", "finish_behind", "finish_dnf", "replay",
     "stats", "leaderboard", "damage",
-    "settings_controls", "settings_dev", "confirm", "results", "results_settled", "results_dnf", "finish", "draft", "draft_confirm", "roadmap", "ready", "gift", "opponents", "list",
+    "settings_controls", "settings_dev", "confirm", "results", "results_settled", "results_dnf", "results_multiplayer", "finish", "draft", "draft_confirm", "roadmap", "ready", "gift", "opponents", "list",
     "settings_account", "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_roam", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
     "multiplayer", "join_code", "main_in_lobby", "parts", "parts_group", "engines",
     "settings_bindings", "settings_wheel", "settings_devices",
@@ -171,25 +171,27 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "pause_settings" => pause(tree, "Settings"),
         "settings_list" => settings::build(tree, SettingsPage::List, &SettingsModel::default()),
         "opponents" => {
-            let entry = |n: u32, id: &str, name: &str, min: i64, open: bool| {
-                let mut e = game::pages::common::Entry::new(&format!("opp:{id}"), &format!("Rally {n}")).desc(&format!("Opponent: {name}"));
+            let entry = |n: u32, id: &str, name: &str, pay: i64, min: i64, open: bool, won: bool| {
+                let mut e = game::pages::common::Entry::new(&format!("opp:{id}"), &format!("Rally {n}")).desc(&format!("Reward: {name}"));
+                e.pay = format!("{} per stage", ui::number::money(pay));
                 e.extra = format!("MIN. PI {min}");
                 e.greyed = !open;
                 e.role = Some(if open { ui::theme::Role::Green } else { ui::theme::Role::Muted });
                 if open {
-                    e.car = id.into();
+                    e.icon = "trophy".into();
+                    e.icon_role = won.then_some(ui::theme::Role::Gold);
                 } else {
                     e.note = "Your cars are too slow".into();
                     e.icon = "lock".into();
                 }
                 e
             };
-            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick a rally".into(), header: vec!["Beat all 6 stages to win their car".into()], entries: vec![entry(1, "beast", "The Beast", 100, true), entry(2, "twingo", "Rondel Twist", 230, true), entry(3, "viper", "Serpent RT/10", 350, false)], back_key: Some("back".into()), ..Default::default() })
+            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick a rally".into(), header: vec!["Beat all 6 stages to win their car".into()], entries: vec![entry(1, "miata", "Miot Roadster", 1_000, 100, true, true), entry(2, "twingo", "Rondel Twist", 8_500, 230, true, false), entry(3, "viper", "Serpent RT/10", 23_500, 350, false, false)], selected: 1, back_key: Some("back".into()), ..Default::default() })
         }
         "stats" => {
             use game::pages::common::{Entry, Row};
             use ui::theme::Role;
-            let rows = [("Racing", "Rallies won", "4", Role::Ink), ("Racing", "Coins collected", "312", Role::Ink), ("Driving", "Top speed", "131 mph", Role::Ink), ("Drifting", "Drifts", "86", Role::Ink), ("Drifting", "Longest drift", "412 m, 9.8 s", Role::Ink), ("Drifting", "Best drift", "\u{a3}98", Role::Money), ("Jumping", "Jumps", "23", Role::Ink), ("Jumping", "Longest jump", "64 m, 2.1 s", Role::Ink), ("Money", "Earned from stunts", "\u{a3}5,120", Role::Money)];
+            let rows = [("Racing", "Rallies won", "4", Role::Ink), ("Racing", "Coins collected", "312", Role::Ink), ("Driving", "Top speed", "131 mph", Role::Ink), ("Drifting", "Drifts", "86", Role::Ink), ("Drifting", "Longest drift", "412 m, 9.8 s", Role::Ink), ("Drifting", "Best drift", "\u{a3}98", Role::Money), ("Jumping", "Jumps", "23", Role::Ink), ("Jumping", "Longest jump", "64 m, 2.1 s", Role::Ink), ("Money", "Earned from stunts", "\u{a3}5.12K", Role::Money)];
             let entries = rows.iter().map(|(sec, name, v, role)| Entry::new("", name).value(v, *role).section(sec).kind(Row::Press)).collect();
             game::pages::run::build(tree, &game::pages::run::RunPage { title: "Stats".into(), list: true, entries, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() })
         }
@@ -258,8 +260,8 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "join_code" => game::pages::run::build(tree, &game::pages::join_code::page("QWS ", 3)),
         "main_in_lobby" => {
             use game::pages::common::Entry;
-            let entries = vec![Entry::new("start", "Race").icon("race").desc("Pick an opponent, win their car"), Entry::new("garage", "Garage").icon("garage").desc("Buy and fit parts"), Entry::new("mp", "Multiplayer").icon("multiplayer").desc("Race a rally with friends"), Entry::new("settings", "Settings").icon("settings")];
-            game::pages::run::build(tree, &game::pages::run::RunPage { title: "TAPPA".into(), entries, selected: 2, ..Default::default() })
+            let entries = vec![Entry::new("start", "Race").icon("race"), Entry::new("garage", "Garage").icon("garage"), Entry::new("mp", "Multiplayer").icon("multiplayer"), Entry::new("settings", "Settings").icon("settings")];
+            game::pages::run::build(tree, &game::pages::run::RunPage { title: "TAPPA".into(), entries, cards_centred: true, selected: 2, ..Default::default() })
         }
         _ => return None,
     })
@@ -369,7 +371,6 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
         let cars: Vec<String> = match name {
             "gift" => vec![sample_gift().car],
             "roadmap" => vec![sample_roadmap().you.car, sample_roadmap().opponent.car],
-            "opponents" => ["beast", "twingo", "viper"].map(String::from).to_vec(),
             _ => vec![],
         };
         if !cars.is_empty() {
@@ -504,6 +505,7 @@ fn painted_sample(name: &str) -> Option<(game::pages::run::RunPage, f32)> {
         "results" => (done(sample_results()), 2.95),
         "results_settled" => (done(sample_results()), 5.2),
         "results_dnf" => (done(results(None)), 5.2),
+        "results_multiplayer" => (done(game::pages::results::Results { graph: sample_graph(7), ..sample_results() }), 5.2),
         "roadmap" => (RunPage { roadmap: Some(sample_roadmap()), entries: vec![Entry::new("go", "Continue"), Entry::new("quit", "Quit run")], ..Default::default() }, 2.0),
         "ready" => (ready_page(), 2.0),
         "gift" => (RunPage { gift: Some(sample_gift()), entries: ["Garage", "Main menu"].map(|l| Entry::new(l, l)).into(), ..Default::default() }, 2.0),
@@ -527,7 +529,19 @@ fn sample_standings() -> Vec<game::pages::common::Entry> {
 }
 
 fn sample_results() -> game::pages::results::Results {
-    game::pages::results::Results { stage: 3, stages: 6, time_s: Some(112.4), penalty_s: 2.5, target_s: 118.0, lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200 }
+    game::pages::results::Results { stage: 3, stages: 6, time_s: Some(112.4), penalty_s: 2.5, target_s: 118.0, lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200, graph: sample_graph(0) }
+}
+
+fn sample_graph(others: usize) -> game::pages::stage_graph::StageGraph {
+    use game::pages::stage_graph::{Curve, StageGraph};
+    use ui::theme;
+    let stage_m = 2600.0;
+    let along = |k: f64| k + 0.035 * (k * 19.0).sin() + 0.02 * (k * 41.0).sin() * (1.0 - k);
+    let curve = |name: &str, color, end_s: f64, last: usize| Curve { name: name.into(), color, points: (0..=last).map(|i| i as f64 / 220.0).map(|k| [k * end_s, along(k).clamp(0.0, 1.0) * stage_m]).collect() };
+    let ends = [(113.1, 220), (113.9, 220), (111.2, 120), (115.0, 220), (116.4, 220), (117.2, 220), (110.8, 220)];
+    let rivals = ends.iter().zip(theme::PLAYERS).take(others).enumerate().map(|(i, (&(end_s, last), color))| curve(&format!("P{}", i + 2), color, end_s, last));
+    let dim = { let m = theme::MUTED; [m[0], m[1], m[2], 0.6] };
+    StageGraph { stage_m, curves: std::iter::once(curve("You", theme::GREEN, 112.4, 220)).chain(rivals).chain([curve("Target", dim, 118.0, 220)]).collect() }
 }
 
 fn sample_ready() -> game::pages::ready::Ready {
@@ -542,5 +556,5 @@ fn sample_roadmap() -> game::pages::roadmap::Roadmap {
 }
 
 fn sample_gift() -> game::pages::gift::Gift {
-    game::pages::gift::Gift { car: "mx5".into(), name: "Miot Roadster".into(), beat: "You beat the Miot Roadster".into(), lines: vec![("Stages cleared".into(), "6 of 6".into(), ui::theme::INK), ("Earned".into(), "£292,512".into(), ui::theme::GOLD), ("Money".into(), "£831,657".into(), ui::theme::GOLD)] }
+    game::pages::gift::Gift { car: "mx5".into(), name: "Miot Roadster".into(), beat: "You beat the Miot Roadster".into(), lines: vec![("Stages cleared".into(), "6 of 6".into(), ui::theme::INK), ("Earned".into(), "£292K".into(), ui::theme::GOLD), ("Money".into(), "£831K".into(), ui::theme::GOLD)] }
 }

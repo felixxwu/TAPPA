@@ -32,7 +32,7 @@ impl Game {
     }
 
     pub(crate) fn refund_off_sale_parts(&mut self) {
-        for car in self.owned_ids() {
+        for car in self.profile.models().map(String::from).collect::<Vec<_>>() {
             let (gone, kept): (Vec<_>, Vec<_>) = self.bought_parts(&car).into_iter().partition(|p| fitting::off_sale(&self.catalogue, p));
             if gone.is_empty() {
                 continue;
@@ -47,15 +47,28 @@ impl Game {
         self.config.f64("run_part_slots") as usize
     }
 
-    pub fn price_scale(&self, car: &str) -> f64 {
-        let floor = self.config.f64("run_price_floor").max(1.0);
-        ((self.car_price(car) as f64).max(floor) / floor).powf(self.config.f64("run_pay_price_exponent"))
+    fn money_scale(&self, pi: Option<i64>) -> f64 {
+        let (reference, doubling) = (self.config.f64("run_money_pi_reference"), self.config.f64("run_money_pi_doubling"));
+        ((pi.unwrap_or(super::perf::MIN_SCORE) as f64 - reference) / doubling).exp2()
+    }
+
+    pub fn pay_mult(&self, pi: Option<i64>) -> f64 {
+        self.money_scale(pi).max(1.0)
+    }
+
+    pub fn opponent_pay_mult(&self, opponent: &str) -> f64 {
+        self.pay_mult(self.stock_pi(opponent))
+    }
+
+    pub(crate) fn stock_pi(&self, car: &str) -> Option<i64> {
+        self.perf_of(&fitting::record(car, &[]))
     }
 
     pub fn part_price(&self, car: &str, part: &str) -> i64 {
-        let value = (self.car_price(car) as f64).max(self.config.f64("run_price_floor"));
         let points = fitting::price_pi(&self.catalogue, part).unwrap_or_else(|| self.stock_gain(car, part) as f64).max(self.config.f64("run_part_min_pi"));
-        (points * self.config.f64("run_part_price_per_pi") * value / 100.0).round() as i64 * 100
+        let price = (points * self.config.f64("run_part_price_per_pi") * self.money_scale(self.stock_pi(car))).round().max(1.0) as i64;
+        let step = 10i64.pow(price.ilog10().saturating_sub(2));
+        (price + step / 2) / step * step
     }
 
     fn stock_gain(&self, car: &str, part: &str) -> i64 {
@@ -66,7 +79,7 @@ impl Game {
         } else {
             with(part.to_string())
         };
-        best.zip(score(&[])).map_or(0, |(new, stock)| new - stock)
+        best.zip(self.stock_pi(car)).map_or(0, |(new, stock)| new - stock)
     }
 
     pub fn has_free_slot(&self, car: &str, part: &str) -> bool {
@@ -113,7 +126,7 @@ impl Game {
 
     pub fn swap_donors(&self, car: &str) -> Vec<String> {
         let engine = |id: &str| fitting::engine_of(&self.catalogue, id).and_then(|e| e.get("id")).and_then(config::Value::as_str);
-        self.owned_ids().into_iter().filter(|id| engine(id).is_some() && engine(id) != engine(car)).collect()
+        self.profile.models().map(String::from).filter(|id| engine(id).is_some() && engine(id) != engine(car)).collect()
     }
 
     pub fn fit_engine(&mut self, car: &str, donor: &str) -> bool {
@@ -143,9 +156,17 @@ impl Game {
     }
 
     pub fn perf_of(&self, owned: &Value) -> Option<i64> {
+        let key = owned.to_string();
+        if let Some(pi) = self.systems.pi_cache.lock().unwrap().get(&key) {
+            return Some(*pi);
+        }
         let f = fitting::field(&self.catalogue, &self.authored, &self.config, owned)?;
         let car = super::game::sim_fielded(&self.config, &f.cfg);
-        Some(super::perf::score(&car, self.perf_benchmark(), super::perf::Scale::from_config(&self.config)))
+        let pi = super::perf::score(&car, self.perf_benchmark(), super::perf::Scale::from_config(&self.config));
+        if self.systems.perf_route.get().is_some() {
+            self.systems.pi_cache.lock().unwrap().insert(key, pi);
+        }
+        Some(pi)
     }
 
     pub fn perf_benchmark(&self) -> &super::perf::Benchmark {

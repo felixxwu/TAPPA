@@ -252,7 +252,7 @@ impl Game {
                 page.title = "Change car".into();
                 page.header = vec!["Any car, for free roam only".into()];
                 let mut cars = self.catalogue_ids();
-                cars.sort_by_key(|id| self.car_price(id));
+                cars.sort_by_cached_key(|id| (self.stock_pi(id), id.clone()));
                 let now = fitting::car_id(self);
                 page.entries = cars
                     .iter()

@@ -5,6 +5,7 @@ use game::cloud::net::{Poller, Req, Transport};
 use game::fitting;
 use game::persist::Persist;
 use game::save::MemStore;
+use game::world_systems::run::game::Screen;
 use game::Game;
 use physics::testing::{baseline_car, synthetic_setup};
 use physics::world::GameWorld;
@@ -27,6 +28,7 @@ fn game() -> Option<Game> {
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
     let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
     let mut g = Game::new(gw, car);
+    g.config.set("run_money_pi_doubling", config::Value::Float(1e9)).unwrap();
     let parts = json!({
         "boosts": [
             {"id": "t", "label": "T", "enable": "turbo_enabled", "levelled": {"turbo_boost_gain": "run_boost_turbo_boost_gain"}},
@@ -914,30 +916,47 @@ fn the_swap_card_is_shut_without_a_donor_or_a_free_slot() {
 }
 
 #[test]
-fn a_part_costs_its_gain_over_the_stock_car_times_the_car_price() {
+fn a_part_costs_its_gain_over_the_stock_car_scaled_by_the_cars_stock_pi() {
     let mut g = game().unwrap();
     with_rows(&mut g, json!([
         {"id": "eng", "label": "Engine", "system": "power", "step": "run_engine_level_step"},
         {"id": "armour", "label": "Armour", "system": "hp"},
         {"id": "valued", "label": "Valued", "system": "hp", "price_pi": 40}
     ]));
-    for (k, v) in [("run_part_price_per_pi", 0.5), ("run_part_min_pi", 1.0), ("run_price_floor", 1000.0), ("run_engine_level_step", 0.5), ("perf_ref_time_s", 40.0), ("perf_scale", 0.5), ("perf_offset", 0.0)] {
+    for (k, v) in [("run_part_price_per_pi", 5000.0), ("run_part_min_pi", 1.0), ("run_money_pi_reference", 1000.0), ("run_money_pi_doubling", 500.0), ("run_engine_level_step", 0.5), ("perf_ref_time_s", 40.0), ("perf_scale", 0.5), ("perf_offset", 0.0)] {
         g.config.set(k, config::Value::Float(v)).unwrap();
     }
     let id = fitting::car_id(&g);
-    let value = g.car_price(&id).max(1000) as f64;
     let pi = |parts: &[(String, i64)]| g.perf_of(&fitting::record(&id, parts)).unwrap();
     let gain = pi(&[("eng".into(), 2)]) - pi(&[]);
     assert!(gain > 1, "the engine upgrade is worth something");
-    let near = |part: &str, points: f64| (g.part_price(&id, part) as f64 - points * 0.5 * value).abs() <= 50.0;
+    let per_point = 5000.0 * ((pi(&[]) as f64 - 1000.0) / 500.0).exp2();
+    assert!(per_point < 5000.0, "a car below the reference pays less than the base");
+    let near = |part: &str, points: f64| {
+        let price = g.part_price(&id, part);
+        price.to_string().chars().skip(3).all(|c| c == '0') && (price as f64 - points * per_point).abs() <= points * per_point * 0.005 + 0.5
+    };
     assert!(near("eng", gain as f64));
     assert!(near("armour", 1.0), "a part the score can't see still costs the least gain");
     assert!(near("valued", 40.0), "a part can name the points it is priced at");
-    let before = g.part_price(&id, "eng");
+    let others = |g: &Game| [g.part_price(&id, "armour"), g.part_price(&id, "valued"), g.part_price(&id, "eng")];
+    let before = others(&g);
     g.profile.cars = vec![json!(id)];
     g.profile.money = i64::MAX / 4;
-    assert!(g.buy_part(&id, "eng"));
-    assert_eq!(g.part_price(&id, "eng"), before, "what is fitted doesn't move the price");
+    g.systems.parts_car = id.clone();
+    g.systems.run_screen = Screen::Parts;
+    let group = fitting::groups(&g.catalogue, &fitting::shop_items(&g.catalogue, &id)).into_iter().find(|group| group.parts.iter().any(|p| p == "eng")).unwrap().name;
+    g.run_key(&format!("group:{group}"));
+    let shown = g.run_page().unwrap().entries.into_iter().find(|e| e.key == "part:eng").unwrap().extra;
+    let money = g.profile.money;
+    g.run_key("part:eng");
+    g.run_key("run:buy");
+    assert_eq!(shown, ui::number::money(money - g.profile.money), "the charge is the shown price");
+    assert_eq!(others(&g), before, "what is fitted doesn't move a price");
+    for (per_pi, price) in [(5000.0 * 777.0 / per_point, 777), (0.0, 1)] {
+        g.config.set("run_part_price_per_pi", config::Value::Float(per_pi)).unwrap();
+        assert_eq!(g.part_price(&id, "armour"), price);
+    }
 }
 
 #[test]
@@ -950,9 +969,10 @@ fn an_engine_swap_is_priced_on_the_best_engine_there_is_whoever_owns_it() {
     let best = SWAP_CARS.iter().map(|d| pi(d)).max().unwrap() - g.perf_of(&fitting::record("own", &[])).unwrap();
     assert!(best as f64 > g.config.f64("run_part_min_pi"), "some engine beats the car's own: {best}");
     let points = (best as f64).max(g.config.f64("run_part_min_pi"));
-    let value = (g.car_price("own") as f64).max(g.config.f64("run_price_floor"));
+    let stock = g.perf_of(&fitting::record("own", &[])).unwrap() as f64;
+    let per_point = g.config.f64("run_part_price_per_pi") * ((stock - g.config.f64("run_money_pi_reference")) / g.config.f64("run_money_pi_doubling")).exp2();
     let price = g.part_price("own", "swap");
-    assert!((price as f64 - points * g.config.f64("run_part_price_per_pi") * value).abs() <= 50.0);
+    assert!((price as f64 - points * per_point).abs() <= points * per_point * 0.005 + 0.5);
     g.profile.cars = vec![json!("own")];
     assert_eq!(g.part_price("own", "swap"), price);
 }

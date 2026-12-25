@@ -331,23 +331,27 @@ impl Game {
         self.systems.run.as_ref().is_some_and(|r| r.phase == Phase::Countdown)
     }
 
-    pub fn car_price(&self, id: &str) -> i64 {
-        config::Catalogue::by_id(&self.catalogue.cars, id).and_then(|c| c.get("price")).and_then(Cv::as_i64).unwrap_or(0)
-    }
-
     fn is_starter(&self, id: &str) -> bool {
         self.authored.get("level_car_id").and_then(Cv::as_str) == Some(id)
     }
 
     pub fn opponents(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self.catalogue_ids().into_iter().filter(|id| !self.is_starter(id)).collect();
-        ids.sort_by_cached_key(|id| (self.perf_of(&fitting::record(id, &[])), self.car_price(id)));
-        ids
+        self.ranked_opponents().into_iter().map(|(_, id)| id).collect()
+    }
+
+    pub(crate) fn ranked_opponents(&self) -> Vec<(Option<i64>, String)> {
+        let ids = self.catalogue_ids().into_iter().filter(|id| !self.is_starter(id));
+        let mut ranked: Vec<(Option<i64>, String)> = ids.map(|id| (self.stock_pi(&id), id)).collect();
+        ranked.sort();
+        ranked
     }
 
     pub fn entry_min(&self, id: &str) -> i64 {
-        let score = self.perf_of(&fitting::record(id, &[])).unwrap_or(super::perf::MIN_SCORE);
-        let min = score - self.config.f64("run_entry_below").round() as i64;
+        self.entry_min_at(self.stock_pi(id))
+    }
+
+    pub(crate) fn entry_min_at(&self, pi: Option<i64>) -> i64 {
+        let min = pi.unwrap_or(super::perf::MIN_SCORE) - self.config.f64("run_entry_below").round() as i64;
         (min.div_euclid(10) * 10).max(super::perf::MIN_SCORE)
     }
 
@@ -356,7 +360,7 @@ impl Game {
     }
 
     pub(crate) fn best_owned_perf(&self) -> Option<i64> {
-        self.owned_ids().iter().filter_map(|car| self.perf_of_car(car)).max()
+        self.profile.models().filter_map(|car| self.perf_of_car(car)).max()
     }
 
     fn is_opponent(&self, id: &str) -> bool {
@@ -381,7 +385,7 @@ impl Game {
 
     pub(crate) fn owned_ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.profile.models().map(String::from).collect();
-        ids.sort_by_key(|id| self.car_price(id));
+        ids.sort_by_cached_key(|id| (self.perf_of_car(id), id.clone()));
         ids
     }
 
@@ -463,13 +467,15 @@ impl Game {
             return false;
         }
         let mut params = Params::from_config(&self.config);
-        params.rally = self.opponents().iter().position(|o| o == opponent).unwrap_or(0);
+        let ranked = self.ranked_opponents();
+        params.rally = ranked.iter().position(|(_, o)| o == opponent).unwrap_or(0);
+        let pay_mult = self.pay_mult(ranked.get(params.rally).and_then(|r| r.0));
         self.systems.run_confirm = None;
         self.systems.repair_confirm = false;
         fitting::switch_to(self, id);
         fitting::drive(self, self.run_record(id));
         self.respawn_mend();
-        let mut run = Run::new(id, opponent, self.price_scale(opponent), self.run_seed(), params);
+        let mut run = Run::new(id, opponent, pay_mult, self.run_seed(), params);
         run.taken = fitting::starting_taken(&self.catalogue, &self.profile.owned);
         self.systems.run = Some(run);
         if !self.run_build_stage() {
@@ -914,7 +920,9 @@ impl Game {
         let car = &self.systems.parts_car;
         let now = self.run_record(car);
         let fitted = fitting::swap_donor(&now).unwrap_or(car).to_string();
-        let cars: Vec<String> = std::iter::once(car.clone()).chain(self.swap_donors(car)).collect();
+        let mut donors = self.swap_donors(car);
+        donors.sort_by_cached_key(|id| (self.perf_of_car(id), id.clone()));
+        let cars: Vec<String> = std::iter::once(car.clone()).chain(donors).collect();
         page.title = format!("{} engine", self.car_name(car));
         page.header = vec!["Engines from your cars, which keep theirs".into()];
         page.selected = cars.iter().position(|id| *id == fitted).unwrap_or(0);
@@ -1261,5 +1269,5 @@ fn ghost_start(run: &Run) -> Option<([f32; 2], [f32; 2])> {
 
 pub fn stage_pay_text(p: &Params, mult: f64) -> String {
     let (first, last) = (p.stage_pay(mult, 0), p.stage_pay(mult, p.stages.saturating_sub(1)));
-    if first == last { format!("{} a stage", money(first)) } else { format!("{} to {} a stage", money(first), money(last)) }
+    if first == last { format!("{} per stage", money(first)) } else { format!("{} to {} per stage", money(first), money(last)) }
 }

@@ -705,7 +705,7 @@ terrain_near_lead_s = 2.5
 run_stages = 6
 run_stage_first_m = 750.0
 run_stage_length_growth = 1.2
-# Each rally (opponents cheapest first) starts this much longer than the one before.
+# Each rally (opponents lowest PI first) starts this much longer than the one before.
 run_rally_first_step_m = 150.0
 run_route_clear_m = 14.0
 run_route_tail_m = 80.0
@@ -786,11 +786,11 @@ run_boost_lightweight_hp_mult = 0.8
 run_boost_aero_drag_mult = 1.08
 # Bought parts a car can have fitted at once.
 run_part_slots = 3
-# A car's price (never below the floor) over the floor, to this power, scales its stage pay as an opponent.
-run_price_floor = 3000.0
-run_pay_price_exponent = 0.7
-# A part costs this share of the car's price (never below the floor) for each PI point it adds to the stock car, counting at least `run_part_min_pi` points.
-run_part_price_per_pi = 0.04
+# Money follows a car's stock PI, doubling for every `run_money_pi_doubling` PI above the reference: a rally's pay (never below the base) by its opponent's, a part's price (below the base too) by the car's.
+run_money_pi_reference = 198.9
+run_money_pi_doubling = 68.5
+# A part costs this, scaled as above, for each PI point it adds to the stock car, counting at least `run_part_min_pi` points.
+run_part_price_per_pi = 300.0
 run_part_min_pi = 10.0
 # A rally's minimum PI is its opponent's stock PI minus this; any owned car at or above it can enter.
 run_entry_below = 135.0

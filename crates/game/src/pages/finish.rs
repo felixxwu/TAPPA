@@ -62,7 +62,7 @@ pub fn paint(m: &Finish, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawL
     let home = layout(m, area, font);
     let r = Rect { x: (home.x - (1.0 - ease(t, 0.2, 0.4)) * (home.right() + 20.0)).round(), ..home };
     out.style_box(r, &theme::panel_box(1.0, 0));
-    out.tag(font, &format!("Stage {} finished", m.stage), r.x, r.y, theme::INK, true);
+    out.tag(font, &format!("Stage {} finished", m.stage), r.x, r.y, theme::INK);
     let mut y = r.y + TOP;
     let text = |out: &mut DrawList, s: &str, y: f32, h: f32, mult: u32, right: bool, c: Color| {
         let s = theme::caps(s);

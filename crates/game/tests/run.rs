@@ -69,6 +69,18 @@ fn the_main_screen_leads_to_the_opponents_garage_and_stats_and_back() {
 }
 
 #[test]
+fn the_main_screen_cards_are_centred_with_nothing_under_their_titles() {
+    let Some(mut g) = game() else { return };
+    (g.systems.can_multiplayer, g.systems.can_quit) = (true, true);
+    g.run_menu_boot();
+    let page = g.run_page().unwrap();
+    assert!(page.cards_centred);
+    for e in &page.entries {
+        assert_eq!([&e.desc, &e.subtitle, &e.perf, &e.extra, &e.note], [""; 5], "{}", e.key);
+    }
+}
+
+#[test]
 fn a_rally_opens_when_a_car_you_own_scores_its_minimum_or_more() {
     let Some(mut g) = game() else { return };
     let starter = new_player(&mut g);
@@ -99,7 +111,7 @@ fn a_car_far_better_than_the_opponent_can_still_enter() {
 }
 
 #[test]
-fn a_closed_rally_shows_a_lock_where_an_open_one_shows_its_car() {
+fn a_closed_rally_shows_a_lock_where_an_open_one_shows_a_trophy_and_neither_shows_a_car() {
     let Some(mut g) = game() else { return };
     new_player(&mut g);
     g.run_menu_boot();
@@ -109,8 +121,7 @@ fn a_closed_rally_shows_a_lock_where_an_open_one_shows_its_car() {
         for e in g.run_page().unwrap().entries {
             let id = e.key.trim_start_matches("opp:");
             assert_eq!(g.opponent_open(id), open, "{id}");
-            let art = if open { (id, "") } else { ("", "lock") };
-            assert_eq!((e.car.as_str(), e.icon.as_str()), art);
+            assert_eq!((e.car.as_str(), e.icon.as_str()), ("", if open { "trophy" } else { "lock" }), "{id}");
         }
     }
 }
@@ -119,6 +130,7 @@ fn a_closed_rally_shows_a_lock_where_an_open_one_shows_its_car() {
 fn a_rally_card_shows_its_opponent_and_its_minimum_and_nothing_else() {
     let Some(mut g) = game() else { return };
     let starter = new_player(&mut g);
+    g.config.set("run_stage_pay_growth", config::Value::Float(1.0)).unwrap();
     g.run_menu_boot();
     g.run_key("start");
     let page = g.run_page().unwrap();
@@ -127,7 +139,10 @@ fn a_rally_card_shows_its_opponent_and_its_minimum_and_nothing_else() {
     for e in &page.entries {
         let id = e.key.trim_start_matches("opp:");
         assert!(e.title.starts_with("Rally "));
-        assert!(e.desc.starts_with("Opponent: "), "the car on a card is never taken for the player's");
+        let name = config::Catalogue::by_id(&g.catalogue.cars, id).and_then(|c| c.get("name")).and_then(config::Value::as_str).unwrap();
+        assert_eq!(e.desc, format!("Reward: {name}"), "the card names the car to win");
+        let pay = Params::from_config(&g.config).stage_pay(g.opponent_pay_mult(id), 0);
+        assert_eq!(e.pay, format!("{} per stage", ui::number::money(pay)), "{id}");
         assert!(e.perf.is_empty() && e.subtitle.is_empty(), "{id}");
         assert_eq!(e.note, if g.opponent_open(id) { "" } else { "Your cars are too slow" }, "{id}");
         assert_eq!(e.extra, format!("MIN. PI {}", g.entry_min(id)), "{id}");
@@ -206,6 +221,23 @@ fn a_lobby_lets_every_player_bring_any_car() {
 }
 
 #[test]
+fn a_won_rally_has_a_gold_trophy_and_still_names_its_reward() {
+    let Some(mut g) = game() else { return };
+    new_player(&mut g);
+    let prize = g.opponents()[0].clone();
+    g.profile.cars.push(json!({"model_id": prize}));
+    g.config.set("run_entry_below", config::Value::Float(10_000.0)).unwrap();
+    g.run_menu_boot();
+    g.run_key("start");
+    for e in g.run_page().unwrap().entries {
+        let id = e.key.trim_start_matches("opp:");
+        let won = id == prize;
+        assert_eq!(e.icon_role, won.then_some(ui::theme::Role::Gold), "{id}");
+        assert!(e.desc.starts_with("Reward: "), "{id}: {}", e.desc);
+    }
+}
+
+#[test]
 fn winning_a_run_hands_over_the_opponents_car_once_and_losing_doesnt() {
     let Some(mut g) = game() else { return };
     let car = new_player(&mut g);
@@ -234,12 +266,73 @@ fn the_garage_shows_the_owned_cars_the_money_and_how_many_are_left_to_win() {
     g.profile.money = 1234;
     g.run_key("garage");
     let page = g.run_page().unwrap();
-    assert_eq!(page.header, ["£1,234"]);
+    assert_eq!(page.header, ["£1.23K"]);
     assert_eq!(page.entries[page.selected].key, format!("car:{car}"));
     let left = g.catalogue.cars.len() - g.profile.cars.len();
     let last = page.entries.last().unwrap();
     assert_eq!((last.title.as_str(), last.greyed), (format!("{left} to win").as_str(), true));
     assert_eq!(page.back_key.as_deref(), Some("back"));
+}
+
+fn car_like(template: &config::Value, id: &str, mass: f64) -> config::Value {
+    let config::Value::Map(mut car) = template.clone() else { panic!("a car is a map") };
+    car.retain(|(k, _)| k != "id" && k != "mass");
+    car.extend([("id".into(), config::Value::Str(id.into())), ("mass".into(), config::Value::Float(mass))]);
+    config::Value::Map(car)
+}
+
+fn spread_scores(g: &mut Game) {
+    for (k, v) in [("perf_ref_time_s", 40.0), ("perf_scale", 0.5), ("perf_offset", 0.0)] {
+        g.config.set(k, config::Value::Float(v)).unwrap();
+    }
+}
+
+fn fastest_car(g: &Game) -> (config::Value, f64) {
+    let fastest = g.catalogue_ids().into_iter().max_by_key(|id| g.perf_of_car(id)).unwrap();
+    let template = config::Catalogue::by_id(&g.catalogue.cars, &fastest).unwrap().clone();
+    let mass = template.get("mass").and_then(config::Value::as_f64).unwrap();
+    (template, mass)
+}
+
+fn listed(g: &Game, prefix: &str) -> (Vec<String>, String) {
+    let page = g.run_page().unwrap();
+    let cars: Vec<String> = page.entries.iter().filter_map(|e| e.key.strip_prefix(prefix).map(String::from)).collect();
+    (cars, page.entries[page.selected].key.clone())
+}
+
+#[test]
+fn the_garage_lists_cars_by_performance_index_then_id_and_stays_on_the_picked_car() {
+    let Some(mut g) = game() else { return };
+    spread_scores(&mut g);
+    let (template, mass) = fastest_car(&g);
+    g.catalogue.cars = vec![car_like(&template, "beta", mass), car_like(&template, "alpha", mass), car_like(&template, "zeta", 100_000.0)];
+    g.profile.cars = vec![json!("beta"), json!("alpha"), json!("zeta")];
+    assert!(g.perf_of_car("zeta") < g.perf_of_car("alpha"));
+    g.run_menu_boot();
+    g.run_key("garage");
+    assert_eq!(listed(&g, "car:").0, ["zeta", "alpha", "beta"]);
+    g.run_key("car:zeta");
+    g.catalogue.cars[2] = car_like(&template, "zeta", mass / 2.0);
+    g.run_key("back");
+    assert_eq!(listed(&g, "car:"), (vec!["alpha".to_string(), "beta".into(), "zeta".into()], "car:zeta".into()));
+}
+
+#[test]
+fn rally_free_roam_and_car_lists_go_by_performance_index_and_the_fastest_car_is_picked_first() {
+    let Some(mut g) = game() else { return };
+    spread_scores(&mut g);
+    let (template, mass) = fastest_car(&g);
+    g.catalogue.cars = [("a", mass), ("d", mass * 1.5), ("b", mass * 1.5), ("c", mass * 3.0)].map(|(id, m)| car_like(&template, id, m)).into();
+    g.profile.cars = vec![json!("a"), json!("d"), json!("b"), json!("c")];
+    assert!(g.perf_of_car("c") < g.perf_of_car("b") && g.perf_of_car("b") < g.perf_of_car("a"), "{:?}", ["a", "b", "c"].map(|id| g.perf_of_car(id)));
+    let order = ["c", "b", "d", "a"];
+    assert_eq!(g.opponents(), order);
+    g.systems.run_screen = Screen::RoamCars;
+    assert_eq!(listed(&g, "car:").0, order);
+    g.run_menu_boot();
+    g.run_key("start");
+    g.run_key("opp:c");
+    assert_eq!(listed(&g, "car:"), (order.map(String::from).to_vec(), "car:a".into()));
 }
 
 #[test]
@@ -308,18 +401,46 @@ fn the_buy_confirmation_shows_how_the_part_changes_the_performance_index() {
     assert!(pi.before.starts_with("PI ") && pi.after.starts_with("PI "));
 }
 
+fn pay_curve(g: &mut Game, reference: f64, doubling: f64) {
+    g.config.set("run_money_pi_reference", config::Value::Float(reference)).unwrap();
+    g.config.set("run_money_pi_doubling", config::Value::Float(doubling)).unwrap();
+}
+
 #[test]
-fn a_dearer_car_pays_more_to_beat_and_charges_more_for_parts() {
+fn a_faster_car_pays_more_to_beat_and_for_the_same_part() {
     let Some(mut g) = game() else { return };
-    g.catalogue.cars = ["cheap", "dear"].iter().zip([5_000, 500_000]).map(|(id, price)| {
-        let config::Value::Map(mut car) = g.catalogue.cars[0].clone() else { panic!("a car is a map") };
-        car.retain(|(k, _)| k != "id" && k != "price");
-        car.extend([("id".into(), config::Value::Str(id.to_string())), ("price".into(), config::Value::Int(price))]);
-        config::Value::Map(car)
-    }).collect();
-    let part = game::fitting::shop_parts(&g.catalogue, "cheap")[0].clone();
-    assert!(g.price_scale("dear") > g.price_scale("cheap"));
-    assert!(g.part_price("dear", &part) > g.part_price("cheap", &part));
+    for (k, v) in [("perf_ref_time_s", 40.0), ("perf_scale", 0.5), ("perf_offset", 0.0), ("run_part_min_pi", 10_000.0)] {
+        g.config.set(k, config::Value::Float(v)).unwrap();
+    }
+    let ids = g.opponents();
+    let (slow, fast) = (ids[0].clone(), ids[ids.len() - 1].clone());
+    let score = |g: &Game, id: &str| g.perf_of(&game::fitting::record(id, &[])).unwrap();
+    assert!(score(&g, &fast) > score(&g, &slow));
+    pay_curve(&mut g, 0.0, 50.0);
+    assert!(g.opponent_pay_mult(&fast) > g.opponent_pay_mult(&slow));
+    let part = game::fitting::shop_parts(&g.catalogue, &slow)[0].clone();
+    assert!(g.part_price(&fast, &part) > g.part_price(&slow, &part));
+}
+
+#[test]
+fn the_pay_multiplier_doubles_over_its_doubling_distance_and_never_drops_below_one() {
+    let Some(mut g) = game() else { return };
+    pay_curve(&mut g, 200.0, 50.0);
+    let got = [Some(100), Some(200), Some(250), Some(300), None].map(|pi| g.pay_mult(pi));
+    assert_eq!(got, [1.0, 1.0, 2.0, 4.0, 1.0]);
+}
+
+#[test]
+fn a_resumed_run_pays_what_its_rally_card_says() {
+    let Some(mut g) = game() else { return };
+    pay_curve(&mut g, 0.0, 100.0);
+    drafting(&mut g);
+    let opponent = g.systems.run.as_ref().unwrap().opponent.clone();
+    g.run_key("save_quit");
+    g.run_key("start");
+    g.run_key("continue");
+    assert!(g.opponent_pay_mult(&opponent) > 1.0);
+    assert_eq!(g.systems.run.as_ref().unwrap().pay_mult, g.opponent_pay_mult(&opponent));
 }
 
 #[test]
@@ -1568,8 +1689,8 @@ fn the_opponent_screen_says_what_a_stage_pays() {
     let mut cfg = config::Config::defaults();
     let _ = cfg.set("run_stage_pay_growth", config::Value::Float(1.0));
     let flat = Params::from_config(&cfg);
-    assert!(stage_pay_text(&flat, 2.0).ends_with(" a stage") && !stage_pay_text(&flat, 2.0).contains(" to "));
-    assert!(stage_pay_text(&flat, 2.0).replace(',', "").contains(&flat.stage_pay(2.0, 0).to_string()));
+    assert!(stage_pay_text(&flat, 2.0).ends_with(" per stage") && !stage_pay_text(&flat, 2.0).contains(" to "));
+    assert!(stage_pay_text(&flat, 2.0).starts_with(&ui::number::money(flat.stage_pay(2.0, 0))));
     let _ = cfg.set("run_stage_pay_growth", config::Value::Float(1.5));
     assert!(stage_pay_text(&Params::from_config(&cfg), 1.0).contains(" to "));
 }
@@ -1723,8 +1844,11 @@ fn a_rally_is_open_when_any_owned_car_reaches_its_minimum() {
 fn the_pickers_open_on_the_next_rally_and_the_best_car() {
     let Some(mut g) = game() else { return };
     let starter = new_player(&mut g);
+    spread_scores(&mut g);
     let prize = g.opponents()[0].clone();
     g.profile.cars.push(json!({"model_id": prize}));
+    assert_ne!(g.perf_of_car(&prize), g.perf_of_car(&starter));
+    let fastest = [&starter, &prize].into_iter().max_by_key(|id| g.perf_of_car(id)).unwrap().clone();
     let _ = g.config.set("run_entry_below", config::Value::Float(10_000.0));
     g.run_menu_boot();
     g.run_key("start");
@@ -1732,8 +1856,7 @@ fn the_pickers_open_on_the_next_rally_and_the_best_car() {
     assert_eq!(page.entries[page.selected].key, format!("opp:{}", g.opponents()[1]), "the first rally not won yet");
     g.run_key(&page.entries[page.selected].key);
     let cars = g.run_page().unwrap();
-    assert_eq!(cars.entries[cars.selected].key, format!("car:{prize}"), "the dearer car, on the right");
-    assert_ne!(prize, starter);
+    assert_eq!((cars.selected, &cars.entries[cars.selected].key), (1, &format!("car:{fastest}")), "the fastest car, on the right");
 }
 
 #[test]

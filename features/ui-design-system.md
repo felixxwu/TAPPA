@@ -18,7 +18,7 @@ Every menu looks like part of one measuring instrument:
 - **Pixel-grid font** (Jersey 10), so it stays sharp on the game's low-res frame.
 - **Pure-black, sharp-cornered boxes with a thin outline** (`LINE`, `LINE_W`) and no corner marks.
   No rounded corners, gradients or drop shadows. The glow comes from the bloom ([rendering.md](rendering.md)).
-- **Light tags** (`Kind::Tag`): a panel's name in black on a light strip, with fading bars after it.
+- **Light tags** (`Kind::Tag`): a panel's name in black on a light strip.
 - **Patterns, not solid slabs**: checkers, hatches and dotted lines. Each is a mode of `ui.wgsl`, so a pattern
   costs one quad however many dots it has, and the whole UI stays one draw call.
 - A **tight accent palette**: **green** = active / selected / positive, **gold** = money / reward,

@@ -2344,6 +2344,51 @@ fn the_selected_card_sits_mid_screen_in_any_window_width() {
     }
 }
 
+#[test]
+fn a_centred_card_page_puts_icon_and_title_mid_card_and_the_others_stay_at_the_top() {
+    use game::pages::common::Entry;
+    let Some(font) = font() else { return };
+    let gaps = |cards_centred: bool| {
+        let mut tree = Tree::default();
+        let entries = vec![Entry::new("a", "Race").icon("race"), Entry::new("b", "Multiplayer").icon("multiplayer")];
+        let page = game::pages::run::build(&mut tree, &game::pages::run::RunPage { title: "T".into(), entries, cards_centred, ..Default::default() });
+        for _ in 0..3 {
+            tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+        }
+        tree.n(page.carousel.unwrap()).children.iter().map(|&card| {
+            let col = tree.n(card).children[0];
+            let (art, title) = (tree.n(col).children[0], tree.n(col).children[1]);
+            let icon = tree.n(art).children[0];
+            let (card, art, title) = (tree.n(card).rect, tree.n(icon).rect, tree.n(title).rect);
+            assert!((title.center()[0] - card.center()[0]).abs() <= 1.0 && (art.center()[0] - card.center()[0]).abs() <= 1.0);
+            (art.y - card.y, card.bottom() - title.bottom())
+        }).collect::<Vec<_>>()
+    };
+    for (above, below) in gaps(true) {
+        assert!((above - below).abs() <= 1.0, "{above} above, {below} below");
+    }
+    for (above, below) in gaps(false) {
+        assert!(below > above + 40.0, "{above} above, {below} below");
+    }
+}
+
+#[test]
+fn a_card_paints_its_icon_in_the_asked_colour_and_its_pay_in_money_gold() {
+    use game::pages::common::{card_page, CardSpec, Entry};
+    use ui::layout::Kind;
+    use ui::theme;
+    let mut tree = Tree::default();
+    let mut won = Entry::new("a", "A").icon("trophy");
+    (won.icon_role, won.pay) = (Some(theme::Role::Gold), "\u{a3}100 per stage".into());
+    let page = card_page(&mut tree, &CardSpec { title: "T".into(), entries: vec![won, Entry::new("b", "B").icon("trophy")], ..Default::default() });
+    let nodes = tree.descendants(page.root);
+    let icons: Vec<_> = nodes.iter().filter(|&&i| matches!(tree.n(i).kind, Kind::Icon { .. })).map(|&i| tree.n(i).color).collect();
+    assert_eq!(icons[0], theme::GOLD);
+    assert_ne!(icons[1], theme::GOLD);
+    let pay = nodes.iter().find(|&&i| matches!(&tree.n(i).kind, Kind::Label { text, .. } if text.contains("PER STAGE"))).unwrap();
+    assert_eq!(tree.n(*pay).color, theme::MONEY);
+}
+
 fn sample_roadmap(opponent: &str) -> game::pages::roadmap::Roadmap {
     game::pages::roadmap::Roadmap { stages: 6, done: 0, retries: 3, you: game::pages::roadmap::Side { car: "mine".into(), name: "Mine".into(), perf: "PI 205".into() }, opponent: game::pages::roadmap::Side { car: "rival".into(), name: opponent.into(), perf: "PI 210".into() }, route: vec![[0.0, 0.0], [300.0, 40.0], [420.0, 500.0]], target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }
 }
@@ -2531,7 +2576,7 @@ fn painted_pages() -> Vec<(String, game::pages::run::RunPage)> {
     let one = || vec![Entry::new("continue", "Continue")];
     let mut out = vec![("damage".to_string(), damage_run_page())];
     for (time_s, penalty_s, pay) in [(Some(612.4), 0.0, 40), (Some(612.4), 12.5, 1_250_000), (None, 12.5, 40)] {
-        let r = Results { stage: 6, stages: 6, time_s, penalty_s, target_s: 618.0, lines: vec![("Stage pay", pay), ("Speed bonus", pay), ("Coins", pay), ("Stunts", 0)], purse: 9 * pay };
+        let r = Results { stage: 6, stages: 6, time_s, penalty_s, target_s: 618.0, lines: vec![("Stage pay", pay), ("Speed bonus", pay), ("Coins", pay), ("Stunts", 0)], purse: 9 * pay, graph: sample_graph(8) };
         out.push((format!("cleared {time_s:?} {pay}"), RunPage { results: Some(r), entries: one(), ..Default::default() }));
         let f = Finish { stage: 6, time_s, opponent: "A Rival With A Long Name".into(), target_s: 618.0, penalty_s, stopped: time_s.is_none().then(|| "Out of time".into()) };
         out.push((format!("finish {time_s:?}"), RunPage { finish: Some(f), replay: true, entries: one(), ..Default::default() }));
@@ -2542,7 +2587,7 @@ fn painted_pages() -> Vec<(String, game::pages::run::RunPage)> {
     for n in 0..=5 {
         out.push((format!("ready {n}"), ready_page(&sample_ready(n))));
     }
-    let lines = ["Stages cleared", "Earned", "Money"].map(|l| (l.to_string(), "£1,201,435".to_string(), ui::theme::INK)).to_vec();
+    let lines = ["Stages cleared", "Earned", "Money"].map(|l| (l.to_string(), "£8.88M".to_string(), ui::theme::INK)).to_vec();
     let gift = Gift { car: "rival".into(), name: "A Rival With A Long Name".into(), beat: "You beat the rival".into(), lines };
     out.push(("victory".into(), RunPage { gift: Some(gift), entries: vec![Entry::new("garage", "Garage"), Entry::new("menu", "Main menu")], ..Default::default() }));
     out
@@ -2658,9 +2703,42 @@ fn the_route_is_turned_to_fill_its_panel_and_starts_on_the_left() {
     }
 }
 
+fn sample_graph(players: usize) -> game::pages::stage_graph::StageGraph {
+    use game::pages::stage_graph::{Curve, StageGraph};
+    let curve = |i: usize| Curve { name: format!("P{i}"), color: ui::theme::PLAYERS[i % 7], points: (0..=20).map(|k| [k as f64 * (30.0 + i as f64), k as f64 * 250.0]).collect() };
+    StageGraph { stage_m: 5000.0, curves: (0..players).map(curve).collect() }
+}
+
+#[test]
+fn the_graph_fills_the_room_under_the_times_and_hides_when_there_is_none() {
+    use game::pages::results::{graph_room, layout, paint, Results};
+    let Some(font) = font() else { return };
+    let page = |penalty_s, players| Results { stage: 1, stages: 3, time_s: Some(50.0), penalty_s, target_s: 55.0, lines: vec![("a", 100), ("b", 50)], purse: 400, graph: sample_graph(players) };
+    let quads = |r: &Results, area: Rect| {
+        let mut out = ui::DrawList::default();
+        paint(r, 10.0, area, &font, &mut out);
+        out.quads
+    };
+    let tall = Rect::new(48.0, 100.0, 1184.0, 500.0);
+    for (penalty_s, players) in [(0.0, 2), (2.5, 9)] {
+        let (with, without) = (quads(&page(penalty_s, players), tall), quads(&page(penalty_s, 0), tall));
+        let extra: Vec<_> = with.iter().filter(|q| !without.contains(q)).collect();
+        assert_eq!(with.len(), without.len() + extra.len(), "the rest of the page stays where it was");
+        let room = graph_room(&page(penalty_s, players), &layout(&page(penalty_s, players), tall), &font).unwrap();
+        assert!(extra.len() > 20);
+        for q in extra {
+            let [x, y, w, h] = q.rect;
+            assert!(x >= room.x - 1.0 && y >= room.y - 0.5 && x + w <= room.right() + 1.0 && y + h <= room.bottom() + 0.5, "{:?} outside {room:?}", q.rect);
+        }
+    }
+    for small in [Rect::new(20.0, 80.0, 500.0, 500.0), Rect::new(48.0, 80.0, 800.0, 250.0)] {
+        assert_eq!(quads(&page(2.5, 9), small), quads(&page(2.5, 0), small), "{small:?}");
+    }
+}
+
 #[test]
 fn the_stage_pay_counts_in_and_the_money_ends_on_the_purse() {
-    let r = game::pages::results::Results { stage: 1, stages: 3, time_s: Some(50.0), penalty_s: 0.0, target_s: 55.0, lines: vec![("a", 100), ("b", 50)], purse: 400 };
+    let r = game::pages::results::Results { stage: 1, stages: 3, time_s: Some(50.0), penalty_s: 0.0, target_s: 55.0, lines: vec![("a", 100), ("b", 50)], purse: 400, graph: Default::default() };
     assert_eq!((r.purse_at(0.0), r.purse_at(20.0)), (250, 400), "the money must not give the total away early");
     let Some(font) = font() else { return };
     let visible = |t| {

@@ -17,6 +17,7 @@ pub mod ready;
 pub mod roadmap;
 pub mod run;
 pub mod settings;
+pub mod stage_graph;
 pub mod tune;
 pub mod wreck;
 

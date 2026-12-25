@@ -11,11 +11,13 @@ pub mod rng;
 pub mod stage;
 pub mod stats;
 pub mod target;
+pub mod trace;
 
 use config::Config;
 use rng::Rng;
 use serde::{Deserialize, Serialize};
 use stage::Stage;
+use trace::Trace;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Reason {
@@ -231,6 +233,7 @@ pub struct Run {
     pub retries_left: i64,
     pub spent: std::collections::HashSet<usize>,
     cum: Vec<f32>,
+    pub trace: Trace,
     stats_counted: bool,
     rng: Rng,
     seed: u64,
@@ -239,7 +242,7 @@ pub struct Run {
 impl Run {
     pub fn new(car: &str, opponent: &str, pay_mult: f64, seed: u64, mut params: Params) -> Run {
         params.weather = draw_weather(&params, &mut Rng::new(seed ^ WEATHER_SEED));
-        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, stopped_by: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, offer: Vec::new(), hp_history: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), stats_counted: false, rng: Rng::new(seed), seed, params }
+        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, stopped_by: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, offer: Vec::new(), hp_history: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), trace: Trace::default(), stats_counted: false, rng: Rng::new(seed), seed, params }
     }
 
     pub fn rng(&mut self) -> &mut Rng {
@@ -305,6 +308,7 @@ impl Run {
         self.countdown_s = self.params.countdown_s;
         self.pay = Payout::default();
         self.hp_history.clear();
+        self.trace = Trace::default();
         self.phase = Phase::Countdown;
     }
 
@@ -397,8 +401,20 @@ impl Run {
     }
 
     pub fn left_m(&self) -> f64 {
-        let total = self.cum.last().copied().unwrap_or(0.0);
-        (total - self.cum.get(self.progress).copied().unwrap_or(0.0)).max(0.0) as f64
+        (self.stage_m() - self.along_m()).max(0.0)
+    }
+
+    pub fn stage_m(&self) -> f64 {
+        self.cum.last().copied().unwrap_or(0.0) as f64
+    }
+
+    pub fn along_m(&self) -> f64 {
+        self.cum.get(self.progress).copied().unwrap_or(0.0) as f64
+    }
+
+    pub fn pace_points(&self) -> Vec<[f64; 2]> {
+        let route = self.pace.iter().skip(1).zip(&self.cum).map(|(t, m)| [*t, *m as f64]);
+        std::iter::once([0.0, 0.0]).chain(route).collect()
     }
 
     pub fn tick(&mut self, dt: f64, p: [f32; 2], wrecked: bool, final_stunts: impl FnOnce() -> i64) -> bool {
@@ -436,6 +452,7 @@ impl Run {
                         }
                         _ => {}
                     }
+                    self.trace.add(self.elapsed_s, self.along_m());
                     if done {
                         return self.finish(final_stunts);
                     }
@@ -473,6 +490,7 @@ impl Run {
     }
 
     fn finish(&mut self, final_stunts: impl FnOnce() -> i64) -> bool {
+        self.trace.finish(self.total_s());
         let mult = self.pay_mult;
         let spare = self.target_s - self.total_s();
         if spare < 0.0 {
@@ -670,6 +688,65 @@ mod tests {
         assert_eq!(r.pick(&k), Some(1));
         assert_eq!(r.level(&k), 2, "that item, one level up");
         assert_eq!(r.k, 1);
+    }
+
+    #[test]
+    fn the_stage_is_traced_from_the_start_to_the_official_time_at_the_finish() {
+        let mut r = Run::new("x", "o", 1.0, 1, params());
+        r.begin_stage(straight(11), steady(12));
+        drive(&mut r, 30.0);
+        let points = r.trace.over(r.stage_m());
+        assert!(points.len() > 5 && points[0][0] < 0.2, "{points:?}");
+        assert!(points.windows(2).all(|w| w[1][0] > w[0][0] && w[1][1] >= w[0][1]), "{points:?}");
+        assert_eq!(points.last(), Some(&[r.total_s(), 100.0]));
+    }
+
+    #[test]
+    fn a_stage_driven_again_is_traced_afresh() {
+        let started = || {
+            let mut r = Run::new("x", "o", 1.0, 1, Params { retries: 2, ..params() });
+            r.begin_stage(straight(31), steady(32));
+            drive_through(&mut r, &[[20.0, 0.0], [40.0, 0.0], [60.0, 0.0]]);
+            assert!(!r.trace.over(r.stage_m()).is_empty());
+            r
+        };
+        let mut again = started();
+        assert!(again.restart_stage(0));
+        assert!(again.trace.over(300.0).is_empty());
+        let mut retried = started();
+        retried.tick(0.1, [60.0, 0.0], true, || 0);
+        assert!(!retried.trace.over(300.0).is_empty(), "a wreck keeps the line it had");
+        assert!(retried.retry());
+        assert!(retried.trace.over(300.0).is_empty());
+        let mut next = started();
+        next.begin_stage(straight(11), steady(12));
+        assert!(next.trace.over(300.0).is_empty());
+    }
+
+    #[test]
+    fn a_checkpoint_reset_shows_as_a_drop_in_the_trace() {
+        let mut r = Run::new("x", "o", 1.0, 1, params());
+        r.begin_stage(straight(31), steady(32));
+        let up: Vec<[f32; 2]> = (0..12).map(|i| [i as f32 * 7.0, 0.0]).collect();
+        drive_through(&mut r, &up);
+        let before = r.along_m();
+        r.back_to_checkpoint();
+        let at = [r.along_m() as f32, 0.0];
+        assert!(r.along_m() < before);
+        for _ in 0..10 {
+            r.tick(0.1, at, false, || 0);
+        }
+        let points = r.trace.over(r.stage_m());
+        assert!(points.windows(2).any(|w| w[1][1] < w[0][1]), "{points:?}");
+    }
+
+    #[test]
+    fn the_targets_pace_is_a_line_from_the_start_to_the_target_time_at_the_finish() {
+        let mut r = Run::new("x", "o", 1.0, 1, params());
+        r.begin_stage(straight(11), steady(12));
+        let points = r.pace_points();
+        assert_eq!((points[0], points[1], points[2]), ([0.0, 0.0], [1.5, 0.0], [3.0, 10.0]));
+        assert_eq!(points.last(), Some(&[r.target_s, 100.0]));
     }
 
     #[test]

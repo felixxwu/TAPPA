@@ -34,10 +34,12 @@ more room; the row's anchored height feeds the page column through `Kind::Contro
 
 - **Art:** the icon named by `Entry::icon` (`CARD_ICONS` lists them; `generic` when empty), or, when
   `Entry::car` is set, a spinning 3D preview of that car (`Kind::CarPreview`, with taller art,
-  `CAR_ART_H`).
+  `CAR_ART_H`). `Entry::icon_role` recolours the icon (the rally picker's gold trophy).
 - **Title:** the card's button, in capitals at the title font size, wrapping if needed.
-- **Lines:** `desc` and `subtitle` (dim, wrapped) and `extra` (money colour by default, or
+- **Lines:** `desc` and `subtitle` (dim, wrapped), `pay` (money colour, wrapped) and `extra` (money colour by default, or
   `Entry::value`'s role).
+- With `CardSpec::cards_centred` (the main menu, whose cards have no lines) the icon and title sit in
+  the middle of the card as a group; other card pages start at the top.
 - `greyed` mutes the title.
 
 A card's width is only a minimum: a long unwrapped word makes it wider, so `carousel_x` reads each
