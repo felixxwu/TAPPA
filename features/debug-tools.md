@@ -107,3 +107,24 @@ Reproduces one frame (`crates/app/src/state.rs`): car, wheels, camera, spectator
 ## Controller inspector
 
 `viewer --pads[=seconds]` lists connected controllers and their raw axes/buttons; see [wheel-input.md](wheel-input.md).
+
+## Drive to WAV
+
+Driving sounds as files, without a window, sound card or graphics (`crates/app/examples/drive_wav.rs`):
+
+`cargo run --release -p app --example drive_wav -- <out dir> [--car id] [--scene name] [--mute engine,rolling,skids,wind,stones] [--master 0..1] [--no-abs]`
+
+Each scene (`scenes`) drives the real car (the MX-5 unless `--car` says otherwise) on flat ground from a script, through
+`Game::tick`, `EngineMix::frame` and the real `Mixer`, and writes a 16-bit stereo WAV at 48 kHz. The scenes are
+`accelerate_lift`, `gravel_tarmac_gravel`, `hard_slide`, `wheelspin_start`, `locked_wheel_stop`, `jump_landing` and
+`mixed_drive`. The clips are at the game's level with default volumes; `--master` moves the Master slider.
+
+For each it prints what the car did (top speed, most tyre slip, time with all wheels off the ground or locked, when the
+ground changes), then each group rendered alone against the engine over the moments it is due: rolling while moving on the
+ground, skids in the scene's own slide, spin or lock (elsewhere while a tyre slips fast), wind above 20 m/s, stones while
+moving on gravel. It ends with the engine and mix over the whole clip, how far the limiter turned the mix down, and any
+full-scale or broken samples, ending in an error if there are any. The same build and arguments write the same files.
+`--no-abs` turns off the anti-lock brakes, which the game has no setting for.
+
+It differs from the game in that the ground is a flat box (a wedge in `jump_landing` and `mixed_drive`), there are no trees, level or music,
+and the camera is taken to be at the car.

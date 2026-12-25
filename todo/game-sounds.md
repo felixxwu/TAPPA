@@ -621,6 +621,10 @@ silent.
 **F. Drive to WAV: the check without ears.** `cargo run --release -p app --example drive_wav -- <out dir>`, run by the
 parent. It needs no window, sound card or graphics.
 
+**Done** (`features/debug-tools.md`, "Drive to WAV"), with named scenes on flat ground and one car (`--car` picks
+another). The surface and car matrix in step 1 and the pass or fail thresholds in step 4 and below are left out:
+levels are being tuned by ear.
+
 1. Build a `Game` on a flat box, as the tests in `link.rs` do but 10 km wide, with a real car from the catalogue and a
    fixed surface. Drive it with scripted `TickInput`s: parked, launch, full throttle for 12 s, coast, corner,
    handbrake, brake to a stop, a drop from 3 m, a reset, then a menu. Repeat for gravel, tarmac, grass, snow and ice,
