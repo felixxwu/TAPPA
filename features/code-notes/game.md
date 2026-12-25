@@ -6,6 +6,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `slider_to_amplitude`: Raises a slider position to the 1.66 power so that each +10 dB doubles perceived loudness and the slider tracks it.
 - `Buses`: `None` is a bus that does not exist yet; Master always does.
+- `DEFAULT_ENGINE_VOLUME`: Lives here, not in `mod.rs`, because the sound page compiles this file in to play its engine at the same level.
 - `set_slider`: Sets a slider position on an existing bus and returns the dB written, or `None` when the bus is missing; `top_db` is the dB at full position.
 
 ## `crates/game/src/audio/engine_feed.rs`
@@ -42,8 +43,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/audio/car_feed.rs`
 
 - `hear_car`: Runs once a tick, not once a frame, because several ticks can fall in one frame and a gear change or touchdown between them would be lost. It always empties `Car.impacts`.
+- `car_now`: The handbrake is the player's input, not the car's brake, which the game holds by itself after the finish.
+- `hear_tree`: Called once a tick with the largest tree felled, however many fall.
 - `into_stop`: Goes below 0 while the spring is out of its bump stop, so a rule can tell how far back out it came.
 - `material`: The rules have their own `Material`, because the sound page compiles them without the physics.
+
+## `crates/game/src/audio/car_noises.rs`
+
+- `settle`: Takes in the car's state after it was put somewhere. The landing that follows is the drop onto its wheels, so it stays silent.
 
 ## `crates/game/src/audio/driving.rs`
 
@@ -1004,10 +1011,15 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `ActHost`: What a scripted step calls into; the game implements it with the same functions the matching menu buttons call.
 - `act`: Runs one scripted step `{tick, do, args}`; an unknown action is an error.
 
-## `crates/game/src/trees.rs`
+## `crates/game/src/fall_curve.rs`
 
+- Apart from `trees.rs` so that `crates/labs` can compile it in. It uses nothing else from the game.
 - `FLAT_ANGLE`: Tilt a felled tree settles at: just past flat, so it reads as lying down.
 - `fall_angle`: Eased tilt `elapsed` seconds into a fall of `duration`: quick topple, gentle settle, never past `FLAT_ANGLE`.
+- `landing_s`: When the falling tree passes level, which is when it is heard to land.
+
+## `crates/game/src/trees.rs`
+
 - `topple_axis`: Level axis to topple about so the tree falls along `dir`.
 - `rev`: Changes whenever any felled tree's pose does, so a renderer knows when to redraw them.
 - `knock_down`: Starts a tree's fall from its standing pose; a tree already down is left alone. Returns whether it was newly felled.

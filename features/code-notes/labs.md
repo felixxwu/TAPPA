@@ -55,7 +55,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/labs/src/sound.rs`
 
 - `SoundLab::drive`: `rows` is a JSON list of catalogue rows as edited on the page; the driving sounds use these and a row left out is silent. Every wheel gets the same input, and below 1 m/s a slide is the tread spinning on the spot.
-- `SoundLab::render`: Stones are thrown here, since the game throws them as time passes.
+- `SoundLab::render`: Stones, hits, falling trees and scraping step here, since the game steps them as time passes.
+- `SoundLab::hit`, `scrape`, `fell`, `car_noise`: What the Crash panel's buttons call. They go through the game's rules, so the page can't sound different from the game. `scrape` goes on until `scrape_end`.
+- `car_noises`: Walks a still car through the moment that makes each noise, because the rules hear changes, not events.
+- `take_rows`: The first call also lowers Master to `master_slider_top_db`, so the limiter works as it does in the game.
 - `SoundLab::hold`: A held row uses the second car's first layer, so it sounds over the driving mix.
 - `SoundLab::play`: `gain_db` scales the row's `gain`, as `Audio::play` does.
 - `SoundLab::measure`: `[peak, average, seconds]` of a row on its own: a shot over its audible length, a layer (a row with `amp`) once it has settled. A layer ignores `gain_db`.

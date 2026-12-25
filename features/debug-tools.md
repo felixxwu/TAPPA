@@ -112,19 +112,20 @@ Reproduces one frame (`crates/app/src/state.rs`): car, wheels, camera, spectator
 
 Driving sounds as files, without a window, sound card or graphics (`crates/app/examples/drive_wav.rs`):
 
-`cargo run --release -p app --example drive_wav -- <out dir> [--car id] [--scene name] [--mute engine,rolling,skids,wind,stones] [--master 0..1] [--no-abs]`
+`cargo run --release -p app --example drive_wav -- <out dir> [--car id] [--scene name] [--mute engine,rolling,skids,wind,stones,impacts,scrape,car] [--master 0..1] [--no-abs]`
 
 Each scene (`scenes`) drives the real car (the MX-5 unless `--car` says otherwise) on flat ground from a script, through
 `Game::tick`, `EngineMix::frame` and the real `Mixer`, and writes a 16-bit stereo WAV at 48 kHz. The scenes are
-`accelerate_lift`, `gravel_tarmac_gravel`, `hard_slide`, `wheelspin_start`, `locked_wheel_stop`, `jump_landing` and
-`mixed_drive`. The clips are at the game's level with default volumes; `--master` moves the Master slider.
+`accelerate_lift`, `gravel_tarmac_gravel`, `hard_slide`, `wheelspin_start`, `locked_wheel_stop`, `jump_landing`,
+`mixed_drive`, and for crashes `wall_hits` (stone on the left, wood on the right, then stone head-on, each faster), `wall_slide`,
+`tree_fall` (three trees, each larger and hit faster), `drop` (from three heights) and `gears_and_handbrake`. The clips are at the game's level with default volumes; `--master` moves the Master slider.
 
 For each it prints what the car did (top speed, most tyre slip, time with all wheels off the ground or locked, when the
 ground changes), then each group rendered alone against the engine over the moments it is due: rolling while moving on the
 ground, skids in the scene's own slide, spin or lock (elsewhere while a tyre slips fast), wind above 20 m/s, stones while
-moving on gravel. It ends with the engine and mix over the whole clip, how far the limiter turned the mix down, and any
+moving on gravel, scraping while its layer is on, and impacts (hits, trees, the wreck) and the car's own noises for half a second after each. It ends with the engine and mix over the whole clip, how far the limiter turned the mix down, and any
 full-scale or broken samples, ending in an error if there are any. The same build and arguments write the same files.
 `--no-abs` turns off the anti-lock brakes, which the game has no setting for.
 
-It differs from the game in that the ground is a flat box (a wedge in `jump_landing` and `mixed_drive`), there are no trees, level or music,
-and the camera is taken to be at the car.
+It differs from the game in that the ground is a flat box (a wedge in `jump_landing` and `mixed_drive`), walls are plain boxes, there is no level or music,
+the crash scenes put the repaired car down at speed instead of driving it there, and the camera is taken to be at the car.

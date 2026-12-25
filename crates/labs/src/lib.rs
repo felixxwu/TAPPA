@@ -1,24 +1,26 @@
 //! The game's algorithms for the browser labs in `tools/`, compiled to WASM by `tools/build_labs.sh`.
 
 pub mod aero;
-#[path = "../../game/src/audio/car_noises.rs"]
+#[path = "../../game/src/audio/buses.rs"]
 #[allow(dead_code)]
+mod buses;
+#[path = "../../game/src/audio/car_noises.rs"]
 mod car_noises;
 #[path = "../../game/src/audio/driving.rs"]
 mod driving;
+#[path = "../../game/src/fall_curve.rs"]
+mod fall_curve;
 #[path = "../../game/src/audio/falls.rs"]
 #[allow(dead_code)]
 mod falls;
 pub mod ground;
 #[path = "../../game/src/audio/impacts.rs"]
-#[allow(dead_code)]
 mod impacts;
 #[path = "../../game/src/audio/lobby_hits.rs"]
 #[allow(dead_code)]
 mod lobby_hits;
 pub mod models;
 #[path = "../../game/src/audio/noise.rs"]
-#[allow(dead_code)]
 mod noise;
 pub mod props;
 #[path = "../../game/src/audio/rolling.rs"]

@@ -54,7 +54,7 @@
   <label>Gain dB <input type="range" id="gain_db" min="-30" max="12" step="0.5" value="0"><span id="gain_db_v"></span></label>
   <div class="hint">Volume changes only what you hear; the levels in the table ignore it.<br><br>
   Gain dB is what the game gives <code>Audio::play</code>, and is counted in the levels. It starts at the menu and countdown gain, <code>sfx_gearbox_volume_db</code>.<br><br>
-  Targets against the engine at full throttle: big crash level with it, all tyre and wind layers together about 10 dB below, small hits 6 to 12 dB below. Menu sounds sit about 6 dB below the music, which this page doesn't play.<br><br>
+  Targets against the engine at full throttle, with the Engine slider at the game's default of 70%: a big crash level with it, small hits, landings and bottoming out 6 to 10 dB below, gear shift and handbrake about 12 dB below, scraping level with the skids, all tyre and wind layers together about 10 dB below. Menu sounds sit about 6 dB below the music, which this page doesn't play.<br><br>
   Edits are kept in this browser. Copy a row into <code>config/catalogue/sounds.json</code> to ship it, then rebuild with <code>tools/build_labs.sh</code>. Under <code>web_start.sh</code>, saving that file rebuilds and reloads this page.</div>
 </div>
 <div id="main">
@@ -77,6 +77,28 @@
   <div id="levels"></div>
   <div style="margin-top:8px"><button id="copy_changes">Copy changed rows</button> <span id="changes_count"></span></div>
   <textarea id="changes" readonly></textarea>
+  <div id="crash">
+  <h3>Crash</h3>
+  <div class="hint" style="margin-top:0">Each button plays what the game plays for that moment, over the driving mix if it is on. Strength is the speed lost in the hit.</div>
+  <label>Strength m/s <input type="range" id="dv" min="0" max="15" step="0.1" value="4"><span id="dv_v"></span></label>
+  <label>Side <input type="range" id="side_at" min="-1" max="1" step="0.1" value="0"><span id="side_at_v"></span></label>
+  <label>Struck <select id="struck"><option value="stone">Stone or building</option><option value="wood">Wood</option><option value="metal">Metal or car</option><option value="tree">Tree that stays up</option><option value="fence">Fence</option><option value="ground">Ground</option></select></label>
+  <div class="presets"><button id="hit">Hit</button><button data-hit="1">Light hit</button><button data-hit="4">Medium hit</button><button data-hit="12">Heavy hit</button></div>
+  <label>Scrape m/s <input type="range" id="scrape_ms" min="0" max="25" step="0.5" value="12"><span id="scrape_ms_v"></span></label>
+  <div class="presets"><button id="scrape">Start scraping</button></div>
+  <label>Tree size <input type="range" id="tree_size" min="0.1" max="1" step="0.05" value="0.6"><span id="tree_size_v"></span></label>
+  <label>Tree hit m/s <input type="range" id="tree_ms" min="1" max="30" step="1" value="15"><span id="tree_ms_v"></span></label>
+  <div class="presets"><button id="fell">Fell tree</button></div>
+  <label>Fall m/s <input type="range" id="fall_ms" min="0" max="10" step="0.1" value="3"><span id="fall_ms_v"></span></label>
+  <div class="presets"><button id="land">Land</button></div>
+  <label>Depth <input type="range" id="depth" min="0" max="1" step="0.05" value="0.5"><span id="depth_v"></span></label>
+  <div class="presets"><button id="bottom_out">Bottom out</button></div>
+  <div class="presets"><button data-noise="gear_shift">Gear shift</button><button data-noise="handbrake">Handbrake</button><button data-noise="wreck">Wreck</button><button data-noise="knock_person">Knock a person down</button></div>
+  <div class="hint">Side moves hits, scraping and which wheels bottom out. Hits quicker than the game allows are left out, as there: after one, only a hit twice as hard is heard for a moment. A felled tree lands about a second after its crack, here always in the middle and close by. A landing slower than 0.8 m/s is silent.</div>
+  <h3>Crash levels</h3>
+  <div class="hint" style="margin-top:0">These work like the driving levels, and "Copy changed rows" above copies them too.</div>
+  <div id="crash_levels"></div>
+  </div>
   <h3>Every sound</h3>
   <div style="margin-bottom:8px"><button id="reset_all">Reset all rows</button></div>
   <table><thead><tr><th>Sound</th><th></th><th>Peak dB</th><th>Average dB</th><th>Average vs engine</th><th>Length s</th></tr></thead><tbody id="list"></tbody></table>
@@ -93,7 +115,7 @@ const $ = id => document.getElementById(id);
 const DRAFT = "sound_lab_draft";
 
 // [key, min, max, step]
-const SHOT = [["gain", 0, 5, 0.001], ["vary", 0, 0.5, 0.005], ["pan", -1, 1, 0.05], ["priority", 0, 3, 1]];
+const SHOT = [["gain", 0, 12, 0.001], ["vary", 0, 0.5, 0.005], ["pan", -1, 1, 0.05], ["priority", 0, 3, 1]];
 const PART = [["delay_s", 0, 1, 0.001], ["length_s", 0, 2, 0.001], ["attack_s", 0, 0.2, 0.0005], ["decay", 0, 1000, 1], ["release_s", 0, 0.5, 0.0005], ["slide_s", 0, 1, 0.001],
   ["tone_hz", 0, 8000, 5], ["tone_end_hz", 0, 8000, 5], ["tone_amp", 0, 1.5, 0.01], ["triangle", 0, 1, 0.05],
   ["noise_hz", 0, 8000, 10], ["noise_end_hz", 0, 8000, 10], ["noise_q", 0, 20, 0.1], ["noise_amp", 0, 1.5, 0.01], ["high_pass", 0, 1, 0.05]];
@@ -115,10 +137,12 @@ store();
 const rows = authored.map(r => copyOf(drafts[r.id]?.row || r));
 const LEVELS = [["roll_gravel", "Rolling on gravel"], ["roll_tarmac", "Rolling on tarmac"], ["roll_grass", "Rolling on grass"], ["roll_snow", "Rolling on snow"], ["roll_ice", "Rolling on ice"],
   ["skid_tarmac", "Skid on tarmac"], ["skid_loose", "Skid on gravel or grass"], ["skid_snow", "Skid on snow or ice"], ["wind", "Wind"], ["stone", "Stones (gravel)"]];
+const CRASH_LEVELS = [["hit_small", "Light hit"], ["hit_medium", "Medium hit"], ["hit_big", "Heavy hit"], ["struck_stone", "Struck stone"], ["struck_wood", "Struck wood"], ["struck_metal", "Struck metal"], ["struck_tree", "Struck tree"], ["struck_fence", "Struck fence"], ["struck_ground", "Struck ground"],
+  ["scrape_hard", "Scraping on stone or metal"], ["scrape_soft", "Scraping on the rest"], ["tree_crack", "Tree cracks"], ["tree_land", "Tree lands"], ["wreck", "Wreck"], ["land", "Landing"], ["bottom_out", "Bottoming out"], ["gear_shift", "Gear shift"], ["handbrake", "Handbrake"], ["knock_person", "Person knocked down"]];
 // [name, speed km/h, slide m/s, grip use, rpm share of redline, throttle]
 const PRESETS = [["Cruise", 60, 0, 0.3, 0.55, 0.4], ["Flat out", 130, 0, 0.4, 0.85, 1], ["Corner slide", 80, 7, 1.8, 0.7, 0.8], ["Handbrake", 60, 12, 3, 0.4, 0], ["Wheelspin", 0, 10, 3, 0.9, 1]];
 const muted = new Set();
-let driving = false;
+let driving = false, scraping = false;
 let selected = rows[0], held = false, preview = false, dragging = false, previewTimer = 0;
 
 $("gain_db").value = LABS.sound_gain_db();
@@ -282,15 +306,31 @@ function panel() {
   $("json").value = clean(selected);
 }
 
+const heard = () => JSON.stringify(rows.map(r => muted.has(r.id) ? { ...r, [levelKey(r)]: 0 } : r));
+
 function drive() {
   for (const id of ["speed", "slip", "use", "load"]) $(id + "_v").textContent = $(id).value;
+  scrape();
   if (!driving) return;
-  const heard = rows.map(r => muted.has(r.id) ? { ...r, [levelKey(r)]: 0 } : r);
-  lab.drive(JSON.stringify(heard), $("surface").value, $("speed").value / 3.6, +$("slip").value, +$("use").value, +$("load").value);
+  lab.drive(heard(), $("surface").value, $("speed").value / 3.6, +$("slip").value, +$("use").value, +$("load").value);
+}
+
+function scrape() {
+  if (scraping) lab.scrape(heard(), +$("scrape_ms").value, +$("side_at").value, $("struck").value);
+}
+
+function hit(strength) {
+  start();
+  lab.hit(heard(), strength, +$("side_at").value, $("struck").value);
+}
+
+function carNoise(id, strength) {
+  start();
+  lab.car_noise(heard(), id, strength, +$("side_at").value);
 }
 
 function levels() {
-  for (const [id] of LEVELS) {
+  for (const [id] of [...LEVELS, ...CRASH_LEVELS]) {
     const i = rows.findIndex(r => r.id === id), div = $("level_" + id);
     if (i < 0) continue;
     const key = levelKey(rows[i]), change = db(rows[i][key] / authored[i][key]);
@@ -304,8 +344,8 @@ function levels() {
   $("changes").value = edited.map(r => "  " + clean(r) + (r.id === authored.at(-1).id ? "" : ",")).join("\n");
 }
 
-function makeLevels() {
-  for (const [id, name] of LEVELS) {
+function makeLevels(list, into) {
+  for (const [id, name] of list) {
     const i = rows.findIndex(r => r.id === id);
     if (i < 0) continue;
     const div = document.createElement("div");
@@ -323,7 +363,7 @@ function makeLevels() {
       if (selected === rows[i]) panel();
     };
     slider.onchange = table;
-    $("levels").appendChild(div);
+    into.appendChild(div);
   }
 }
 
@@ -372,6 +412,25 @@ for (const [name, speed, slip, use, rpm, throttle] of PRESETS) {
   };
   $("presets").appendChild(button);
 }
+for (const id of ["dv", "side_at", "scrape_ms", "tree_size", "tree_ms", "fall_ms", "depth"]) {
+  $(id).oninput = () => { $(id + "_v").textContent = $(id).value; scrape(); };
+  $(id).oninput();
+}
+$("struck").onchange = scrape;
+$("hit").onclick = () => hit(+$("dv").value);
+for (const button of document.querySelectorAll("[data-hit]")) button.onclick = () => { $("dv").value = button.dataset.hit; $("dv").oninput(); hit(+button.dataset.hit); };
+$("scrape").onclick = () => {
+  start();
+  scraping = !scraping;
+  $("scrape").textContent = scraping ? "Stop scraping" : "Start scraping";
+  $("scrape").classList.toggle("on", scraping);
+  if (scraping) scrape(); else lab.scrape_end();
+};
+$("fell").onclick = () => { start(); lab.fell(heard(), +$("tree_size").value, +$("tree_ms").value); };
+$("land").onclick = () => carNoise("land", +$("fall_ms").value);
+$("bottom_out").onclick = () => carNoise("bottom_out", +$("depth").value);
+for (const button of document.querySelectorAll("[data-noise]")) button.onclick = () => carNoise(button.dataset.noise, 1);
+$("crash").hidden = !LABS.SoundLab.prototype.hit;
 $("copy_changes").onclick = () => copy($("changes"));
 $("car").onchange = loadCar;
 $("rpm").oninput = $("throttle").oninput = engineSet;
@@ -391,7 +450,8 @@ if (location.protocol !== "file:") setInterval(() => fetch("../build/labs/stamp.
   if (stamp && stamp !== LABS.stamp) location.reload();
 }).catch(() => {}), 1000);
 
-makeLevels();
+makeLevels(LEVELS, $("levels"));
+makeLevels(CRASH_LEVELS, $("crash_levels"));
 levels();
 drive();
 panel();

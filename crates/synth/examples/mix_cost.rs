@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 use std::time::Instant;
-use synth::layer::LayerFrame;
+use synth::layer::{LayerFrame, Peak};
 use synth::mix::{ring, silent_frames, silent_layers, slot, Command, EngineFrame, Mixer, Sender, SlotWriter, ENGINES, LAYERS};
 use synth::shot::{Part, Shot};
 use synth::{Inputs, Synth, SynthConfig};
@@ -26,13 +26,14 @@ struct Case {
     shots: usize,
     layers: usize,
     driving: bool,
+    crash: bool,
 }
 
 const fn case(name: &'static str, engines: usize, beeps: usize, shots: usize, layers: usize) -> Case {
-    Case { name, engines, beeps, shots, layers, driving: false }
+    Case { name, engines, beeps, shots, layers, driving: false, crash: false }
 }
 
-const CASES: [Case; 10] = [
+const CASES: [Case; 11] = [
     case("nothing", 0, 0, 0, 0),
     case("1 engine", 1, 0, 0, 0),
     case("1 engine, 8 beeps", 1, BEEPS, 0, 0),
@@ -43,6 +44,7 @@ const CASES: [Case; 10] = [
     case("8 engines, 17 layers", ENGINES, 0, 0, LOBBY),
     case("8 engines, 16 shots, 96 layers", ENGINES, 0, SHOTS, LAYERS),
     Case { driving: true, ..case("driving: 1 engine, rolling, two skids, wind", 1, 0, 0, 0) },
+    Case { driving: true, crash: true, ..case("driving through a big crash: and a scrape, three 3-part noises", 1, 0, 0, 0) },
 ];
 
 fn driving() -> [(usize, LayerFrame); 5] {
@@ -54,6 +56,15 @@ fn driving() -> [(usize, LayerFrame); 5] {
         (5, layer(2.5, 950.0, 6.0, 8000.0, 0.6)),
         (6, layer(0.31, 600.0, 0.35, 0.0, 0.0)),
     ]
+}
+
+fn scraping() -> LayerFrame {
+    let peak = |hz, db| Peak { hz, db, q: 0.75 };
+    LayerFrame { amp: 0.3, hz: 700.0, q: 0.6, grain_hz: 350.0, grain_attack_ms: 15.0, grain_release_ms: 60.0, peaks: [peak(420.0, 5.0), peak(1500.0, 4.0)], ..LayerFrame::read(|_| 0.0) }
+}
+
+fn crash_part() -> Part {
+    Part { slide_s: 1.0, noise_hz: 600.0, noise_end_hz: 300.0, noise_q: 0.8, noise_amp: 0.2, length_s: SECONDS as f32, ..Default::default() }
 }
 
 fn setup(case: Case) -> (Mixer, Sender<Command>, SlotWriter) {
@@ -73,6 +84,14 @@ fn setup(case: Case) -> (Mixer, Sender<Command>, SlotWriter) {
     if case.driving {
         for (i, layer) in driving() {
             layer_frames[i] = layer;
+        }
+    }
+    if case.crash {
+        layer_frames[7] = scraping();
+        let mut noise = Shot { gain: 0.3, ..Default::default() };
+        noise.parts[..3].fill(crash_part());
+        for _ in 0..3 {
+            tx.push(Command::Shot(noise)).ok();
         }
     }
     writer.write(&frames, &layer_frames);

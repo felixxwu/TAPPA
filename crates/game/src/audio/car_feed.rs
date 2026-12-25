@@ -65,7 +65,7 @@ impl Game {
             size: (height(fell) as f64 / self.fitted.f64("level_tree_full_height_m")).clamp(0.0, 1.0),
             speed_ms: v.x.hypot(v.z) as f64,
             at: arr(fell.standing.origin),
-            lands_in_s: crate::trees::landing_s(fell.duration),
+            lands_in_s: crate::fall_curve::landing_s(fell.duration),
         };
         let crack = self.audio.falls.start(tree, &self.fitted);
         self.audio.note(crack);

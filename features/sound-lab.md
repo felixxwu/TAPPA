@@ -20,6 +20,13 @@ leaves the last good build served.
 - **Driving levels** has a slider for each `roll_*`, `skid_*`, `wind` and `stone` row, in dB from the catalogue's
   level, and a tick to leave a sound out of what is heard. "Copy changed rows" copies every edited row, each
   line ready to paste over its row in the catalogue (all but the last row there end in a comma).
+- **Crash** plays hits, scraping, a felled tree, landing, bottoming out, gear shift, handbrake, wreck and a person knocked down as the
+  game puts them together, over the driving mix if that is on. It runs the game's `impacts.rs`, `scrape.rs`, `falls.rs` and
+  `car_noises.rs`: a hit has a strength (speed lost), a side and a struck material, and hits pressed too quickly are dropped as in the game. A
+  tree always lands in the middle, close by; in the game it lands where it stood. Lobby cars' crashes aren't here: they
+  use the same `hit_*` and `wreck` rows, quieter with distance.
+- **Crash levels** are the same sliders and ticks for the crash rows. A hit is two rows, so untick both to silence it.
+- The engine plays at the Engine slider's default (`buses::DEFAULT_ENGINE_VOLUME`, 70%), here and in the table.
 - It lists every row of `config/catalogue/sounds.json`, read when the lab is built. A row with `amp` is a layer
   (`LayerFrame`), any other a shot (`Shot`).
 - Each field has a slider and a box. Edits stay in the browser, and an edited row is marked in the table, until
@@ -31,7 +38,7 @@ leaves the last good build served.
 - A layer sounds while one of its sliders is dragged, or for a second after a key moves one. "Hold / release"
   keeps it sounding until pressed again.
 - "Start engine" plays the engine alone, with the same rpm and throttle sliders.
-- The table shows each sound's peak and average level and the average against that engine at full throttle and
+- The table shows each sound's peak and average level and the average against that engine at full throttle (at 70%) and
   the chosen rpm, for the loudness targets in `todo/game-sounds.md`. The music isn't played, so the menu sounds'
   target against it has to be judged in the game.
 - "Gain dB" is added to the menu and countdown shots only, as the gain given to `Audio::play`

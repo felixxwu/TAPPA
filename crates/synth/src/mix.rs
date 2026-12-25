@@ -1009,6 +1009,17 @@ mod tests {
     }
 
     #[test]
+    fn a_shot_that_matters_is_heard_through_a_full_set_of_unimportant_ones() {
+        let (mut tx, _slot, mut m) = mixer();
+        for _ in 0..SHOTS {
+            tx.push(Command::Shot(Shot { priority: 0, ..beep(300.0, 1.0, 0.001, 0.0) })).ok();
+        }
+        assert!(peak(&render(&mut m, 256)) < 0.1);
+        tx.push(Command::Shot(Shot { priority: 1, ..beep(700.0, 1.0, 0.5, 0.0) })).ok();
+        assert!(peak(&render(&mut m, 4096)) > 0.4);
+    }
+
+    #[test]
     fn layers_sound_on_the_effects_bus_and_stop_with_it() {
         let (mut tx, slot, mut m) = mixer();
         let mut layers = silent_layers();

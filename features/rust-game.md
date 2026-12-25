@@ -133,7 +133,7 @@ Physics side: `physics/src/statics.rs` builds `StaticBody`s (`building`, `shop`,
 `Car::snapshot`'s `last_contacts` when `record_contacts` is on. Game side:
 `world.rs` `scenery(bake, level, buildings)` collects everything solid except trees,
 fences and bushes; `log_piles.rs` reads the level's `logPiles`; `trees.rs` is the felling
-animation (`Felled::knock_down` / `step`, `fall_angle`, `topple_axis`; the collision box is
+animation (`Felled::knock_down` / `step`, `topple_axis`, tilted by `fall_curve.rs`'s `fall_angle`; the collision box is
 removed by `physics::Trees::fell`); `crowd.rs` is a spectator group's steering
 (`Group::step`, force functions, `knock_launch`).
 

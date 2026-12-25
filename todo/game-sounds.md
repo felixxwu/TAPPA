@@ -2,7 +2,7 @@
 
 **Status:** 2026-12-25. Phase 1 is built (tasks A to E); the "How the user checks it" steps are still to be done by ear.
 The user approved the four phases and their order. Phase 2 is split into tasks; all of A to G are built, and its levels are still to be balanced by ear.
-Phase 3 is split into tasks A to H: A is built, B to H are not; phase 4 gets split the same way when it starts.
+Phase 3 is split into tasks A to H: A to G are built, its levels are still to be balanced by ear, and H waits for the user; phase 4 gets split the same way when it starts.
 
 **Depends on:** nothing. Later phases depend on phase 1 (see each phase).
 
@@ -719,7 +719,7 @@ tick in m/s. It only has to be passed on.
 | What was hit | the body contact with the largest impulse. A tree if `Trees::hit` knows it, else by `GameWorld::name_of`, see below | |
 | Scraping | a body contact this tick, and the car's speed along it: `v + ω × (point − centre)` less the part along the contact normal | m/s |
 | Tree falls | `Fell` (`crates/game/src/stage_replay.rs`), made in `Game::after_car` and replayed by `tick_playback`; size is `standing.basis.rows[1][1]` ÷ `level_tree_full_height_m`, as in `Trees::hit` | 0 to 1 |
-| Tree lands | `trees::landing_s`: when the drawn fall (`fall_angle`) over `tree_fell_duration_s` (2 s) first lies level, about 1.1 s; the rest only tips it on into the ground | s |
+| Tree lands | `fall_curve::landing_s`: when the drawn fall (`fall_angle`) over `tree_fell_duration_s` (2 s) first lies level, about 1.1 s; the rest only tips it on into the ground | s |
 | Speed into the tree | `Car.approach_velocity`, flat | m/s |
 | Wreck | where `Game::after_car` sets `systems.wrecked`; overheating wrecks too, with no impact | |
 | Landing | `Vehicle::wheels_in_contact()` rising from 0; hardness is `−approach_velocity · contact_normal` of a touching wheel | m/s |
@@ -902,8 +902,8 @@ Parts are `delay ms / length ms / attack ms / decay / release ms / noise Hz → 
 
 | Row | gain | vary | Parts |
 |---|---|---|---|
-| `hit_small` | 3.4 | 0.12 | 0/90/2/45/20/320→200/1.0/1 · 0/50/1.5/80/15/900/0.8/0.4 |
-| `hit_medium` | 2.8 | 0.1 | 0/180/2.5/24/40/220→120/0.9/1.2 · 0/120/2/38/30/700→450/0.8/0.7 |
+| `hit_small` | 5 | 0.12 | 0/90/2/45/20/320→200/1.0/1 · 0/50/1.5/80/15/900/0.8/0.4 |
+| `hit_medium` | 3.2 | 0.1 | 0/180/2.5/24/40/220→120/0.9/1.2 · 0/120/2/38/30/700→450/0.8/0.7 |
 | `hit_big` | 1.5 | 0.08 | 0/420/3/10/120/150→70/0.8/1.5 · 0/300/3/15/80/600→300/0.7/1 · 60/350/15/12/120/1100→600/0.6/0.35 |
 | `struck_ground` | 2.2 | 0.15 | 0/140/4/30/40/260→160/0.8/1 |
 | `struck_stone` | 1.25 | 0.12 | 0/80/1.5/55/20/1200→800/0.8/0.8 · 20/160/8/25/50/500/0.7/0.5 |
@@ -915,9 +915,9 @@ Parts are `delay ms / length ms / attack ms / decay / release ms / noise Hz → 
 | `tree_land` | 2 | 0.1 | 0/350/8/11/120/140→80/0.8/1.4 · 0/600/30/6/250/1500→900/0.5/0.3 |
 | `wreck` | 1.6 | 0.05 | 0/600/3/7/200/130→60/0.8/1.5 · 80/500/10/9/150/700→350/0.7/0.9 · 250/900/60/4/400/1300→500/0.5/0.35 |
 | `land` | 2.9 | 0.1 | 0/160/4/26/50/200→110/0.9/1.3 · 0/90/3/45/30/650→450/0.8/0.4 |
-| `bottom_out` | 2.1 | 0.12 | 0/80/2/50/20/280→190/1.2/1.1 · 0/40/1.5/90/12/800/0.9/0.4 |
-| `gear_shift` | 0.95 | 0.06 | 0/30/1.5/130/12/700/1.3/0.8 · 35/45/2/90/15/420/1.3/1 |
-| `handbrake` | 0.9 | 0.08 | 0/25/1.5/150/12/1100/1.2/0.6 · 30/25/1.5/150/12/1000/1.2/0.6 · 60/50/2/85/15/480/1.2/0.9 |
+| `bottom_out` | 2.7 | 0.12 | 0/80/2/50/20/280→190/1.2/1.1 · 0/40/1.5/90/12/800/0.9/0.4 |
+| `gear_shift` | 1.3 | 0.06 | 0/30/1.5/130/12/700/1.3/0.8 · 35/45/2/90/15/420/1.3/1 |
+| `handbrake` | 1.2 | 0.08 | 0/25/1.5/150/12/1100/1.2/0.6 · 30/25/1.5/150/12/1000/1.2/0.6 · 60/50/2/85/15/480/1.2/0.9 |
 | `knock_person` | 2 | 0.15 | 0/110/5/38/35/230→150/0.9/1.1 |
 
 | Layer row | amp | hz | q | grain hz | grain attack / release ms | peaks |
@@ -941,6 +941,37 @@ the Engine slider at its default of 70%. The formulas then turn most hits down: 
 they only play below `sfx_impact_big_ms`. Task G checks them as played. Aim for: a big
 crash level with that engine at full throttle, small hits, landings and bottoming out 6 to 10 dB below, gear shift and handbrake about
 12 dB below, scraping level with the skids.
+
+G raised `hit_small`, `hit_medium`, `bottom_out`, `gear_shift` and `handbrake`. As played now, in dB against that engine:
+
+| Sound | Level |
+|---|---|
+| hit losing 0.5 / 1.9 / 4 / 9 / 12 m/s, on stone | −15 / −11 / −7 / −2 / +1 |
+| landing at 1 / 3 / 6 m/s | −13 / −8 / −3 |
+| bottoming out at 10 / 50 / 100% depth | −15 / −10 / −7 |
+| gear shift, handbrake | −12, −12 |
+| tree cracks, small to full size | −12 to −2 |
+| tree lands, small to full size | −11 to −1 |
+| wreck, person knocked down | +1, −10 |
+| scraping at 15 m/s, stone / wood (average) | −6 / −8 |
+| skids for comparison: tarmac / gravel / snow (average) | −7 / −8 / −2 |
+
+In a full gravel slide with stones and wind, a big crash or wreck stands clear of everything. A medium hit is about level with the rest, and
+light hits, gentle landings and bottoming out are mostly covered. The limiter never worked in any scene, even with Master at full.
+
+### Cost
+
+Milliseconds of work per second of audio, from `mix_cost`, measured as in phase 2 but on a quieter machine, so
+compare within this table only. The mixer didn't change; only what is playing did.
+
+| Playing | Native | Web |
+|---|---|---|
+| driving, before phase 3 | 1.8 | 2.2 |
+| driving through a big crash: a scrape and three three-part shots | 4.7 | 5.2 |
+| 8 engines, 17 layers | 8.0 | 10.2 |
+| 16 three-part shots | 16.3 | 28.6 |
+
+A crash stays well under the 12 ms limit and lasts under a second.
 
 ### On the sound page
 
@@ -1027,7 +1058,7 @@ the test is wrong.
 *Tests:* a sudden drop sounds once, even spread over several frames; a slow loss and a rise don't; the first value
 doesn't; a bigger drop picks a bigger row; reaching 0 is a wreck; under every player's menu nothing plays.
 
-**G. WAV scenes, crash panel, levels, cost, docs.** *Opus. Depends on B to F.*
+**G. WAV scenes, crash panel, levels, cost, docs.** **Done.** *Opus. Depends on B to F.*
 Owns `crates/app/examples/drive_wav.rs`, `crates/labs/src/sound.rs`, `tools/sound_lab.html`, `crates/labs/tests/sound.rs`,
 `crates/synth/examples/mix_cost.rs`, `features/{sfx,sound-lab,debug-tools}.md`, `features/code-notes/{physics,game,labs}.md`.
 

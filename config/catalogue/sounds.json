@@ -58,11 +58,11 @@
     {"delay_s":0.012,"length_s":0.03,"attack_s":0.001,"decay":160,"release_s":0.008,"noise_hz":1300,"noise_q":0.8,"noise_amp":1},
     {"delay_s":0.012,"length_s":0.07,"attack_s":0.002,"decay":70,"release_s":0.02,"noise_hz":320,"noise_q":1,"noise_amp":1.6}
   ]},
-  {"id":"hit_small","gain":3.4,"vary":0.12,"priority":1,"parts":[
+  {"id":"hit_small","gain":5,"vary":0.12,"priority":1,"parts":[
     {"length_s":0.09,"attack_s":0.002,"decay":45,"release_s":0.02,"slide_s":0.09,"noise_hz":320,"noise_end_hz":200,"noise_q":1,"noise_amp":1},
     {"length_s":0.05,"attack_s":0.0015,"decay":80,"release_s":0.015,"noise_hz":900,"noise_q":0.8,"noise_amp":0.4}
   ]},
-  {"id":"hit_medium","gain":2.8,"vary":0.1,"priority":2,"parts":[
+  {"id":"hit_medium","gain":3.2,"vary":0.1,"priority":2,"parts":[
     {"length_s":0.18,"attack_s":0.0025,"decay":24,"release_s":0.04,"slide_s":0.18,"noise_hz":220,"noise_end_hz":120,"noise_q":0.9,"noise_amp":1.2},
     {"length_s":0.12,"attack_s":0.002,"decay":38,"release_s":0.03,"slide_s":0.12,"noise_hz":700,"noise_end_hz":450,"noise_q":0.8,"noise_amp":0.7}
   ]},
@@ -113,15 +113,15 @@
     {"length_s":0.16,"attack_s":0.004,"decay":26,"release_s":0.05,"slide_s":0.16,"noise_hz":200,"noise_end_hz":110,"noise_q":0.9,"noise_amp":1.3},
     {"length_s":0.09,"attack_s":0.003,"decay":45,"release_s":0.03,"slide_s":0.09,"noise_hz":650,"noise_end_hz":450,"noise_q":0.8,"noise_amp":0.4}
   ]},
-  {"id":"bottom_out","gain":2.1,"vary":0.12,"priority":1,"parts":[
+  {"id":"bottom_out","gain":2.7,"vary":0.12,"priority":1,"parts":[
     {"length_s":0.08,"attack_s":0.002,"decay":50,"release_s":0.02,"slide_s":0.08,"noise_hz":280,"noise_end_hz":190,"noise_q":1.2,"noise_amp":1.1},
     {"length_s":0.04,"attack_s":0.0015,"decay":90,"release_s":0.012,"noise_hz":800,"noise_q":0.9,"noise_amp":0.4}
   ]},
-  {"id":"gear_shift","gain":0.95,"vary":0.06,"priority":1,"parts":[
+  {"id":"gear_shift","gain":1.3,"vary":0.06,"priority":1,"parts":[
     {"length_s":0.03,"attack_s":0.0015,"decay":130,"release_s":0.012,"noise_hz":700,"noise_q":1.3,"noise_amp":0.8},
     {"delay_s":0.035,"length_s":0.045,"attack_s":0.002,"decay":90,"release_s":0.015,"noise_hz":420,"noise_q":1.3,"noise_amp":1}
   ]},
-  {"id":"handbrake","gain":0.9,"vary":0.08,"priority":1,"parts":[
+  {"id":"handbrake","gain":1.2,"vary":0.08,"priority":1,"parts":[
     {"length_s":0.025,"attack_s":0.0015,"decay":150,"release_s":0.012,"noise_hz":1100,"noise_q":1.2,"noise_amp":0.6},
     {"delay_s":0.03,"length_s":0.025,"attack_s":0.0015,"decay":150,"release_s":0.012,"noise_hz":1000,"noise_q":1.2,"noise_amp":0.6},
     {"delay_s":0.06,"length_s":0.05,"attack_s":0.002,"decay":85,"release_s":0.015,"noise_hz":480,"noise_q":1.2,"noise_amp":0.9}

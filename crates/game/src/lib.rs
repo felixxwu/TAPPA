@@ -6,6 +6,7 @@ pub mod car_visual;
 pub mod cover;
 pub mod debug_draw;
 pub mod crowd;
+pub mod fall_curve;
 pub mod fitting;
 pub mod flyover;
 pub mod hud;

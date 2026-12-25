@@ -65,7 +65,7 @@ Wind, rolling, skids, stones and lobby cars' rolling are built. Their levels are
 page ([sound-lab.md](sound-lab.md)), and `crates/synth/examples/mix_cost.rs` measures what they cost.
 
 1. Once a drawn frame `Game::update_engine_audio` reads the car into a `DrivingIn` and turns it into the car's 12 layers
-   (`driving::layers`). They stay in `Audio` until taken, and a headless game keeps none.
+   (`driving::layers`), with scraping in slot `scrape::SCRAPE`. They stay in `Audio` until taken, and a headless game keeps none.
 2. `EngineMix::frame` copies them into that car's block (`layers_of`), or leaves the block silent while that player's
    menu, photo mode, live page or a loading screen is up. A dead engine doesn't silence them.
 3. `Sound::frame` publishes all the blocks with the engine frames. The mixer fades each change over 5 ms, so stopping
@@ -85,7 +85,7 @@ or spinning on the spot, doesn't roll. A row with `grain_hz` 0 plays as very den
 smoothly. `grain_attack_ms` and `grain_release_ms` are how long each grain swells and dies away: long, overlapping grains
 make a soft rush, short ones a crackle. `remote_rolling` is the same sound for a whole lobby car, in one layer.
 
-**Lobby cars** (`lobby_tyres` in `crates/app/src/link.rs`) have rolling only, from the speed in their `Pose` and the
+**Lobby cars** (`lobby_tyres` in `crates/app/src/link.rs`) have one driving layer, rolling, from the speed in their `Pose` and the
 ground under its position in the host's level. They are as loud as that car's engine sound, and panned by where they
 are from the nearest local camera. A car in the air, too far to hear or no longer sending is silent, and all of them are
 while every local player is in a menu. Pace ghosts and split-screen seats' own lobby copies add nothing. Tests:
@@ -109,12 +109,12 @@ stage replay. Lobby cars have none.
 
 ## Hits and the car's own noises
 
-**Source:** `crates/game/src/audio/car_feed.rs` (`hear_car`, `hear_tree`), `noise.rs` and `Audio::note`; what the car hit is
-`crates/physics/src/impact.rs`. **Tests:** `crates/game/tests/audio_car.rs`, `crates/physics/tests/car_behaviour.rs`.
+**Source:** `crates/game/src/audio/car_feed.rs` (`hear_car`, `hear_tree`), the rules in `impacts.rs`, `falls.rs`, `scrape.rs`,
+`car_noises.rs` and `lobby_hits.rs`, `noise.rs` and `Audio::note`; what the car hit is `crates/physics/src/impact.rs`.
+**Tests:** `crates/game/tests/audio_car.rs`, `audio_impacts.rs`, `audio_falls.rs`, `audio_scrape.rs`, `audio_car_noises.rs`,
+`audio_lobby_hits.rs`, `crates/physics/tests/car_behaviour.rs`.
 
-The wreck and a person knocked down (one thud a tick, however many fall) are heard. The signals and `sounds.json` rows for
-crashes, falling trees, scraping, landing, bottoming out, gear shifts, the handbrake and lobby cars' crashes are in, but the
-rules that play them are still stubs: see phase 3 in `todo/game-sounds.md`.
+Hear them on the sound page's Crash panel ([sound-lab.md](sound-lab.md)), or as files from `drive_wav` ([debug-tools.md](debug-tools.md)).
 
 1. `Car::after_step` reports what the body struck (`Car.impacts`: where, how hard, what) and slides along (`Car.scrape`).
    It only reports; the physics never reads them.
@@ -125,6 +125,36 @@ rules that play them are still stubs: see phase 3 in `todo/game-sounds.md`.
    frame: at the car's distance, or from their own place if they have one. Under that player's menu, or too far away, they are
    dropped, not kept for later.
 4. Scraping is a layer, in slot `scrape::SCRAPE` of the car's block.
+
+**Hits** (`impacts.rs`) play two rows together: `hit_small`, `hit_medium` or `hit_big` by the speed lost, and the `struck_*` row of
+what was hit. Harder is louder, up to `sfx_impact_full_ms`. Only the hardest hit of a tick counts, and for `sfx_impact_gap_s`
+after one, only a hit at least twice as hard is heard. The sound comes from the side of the car that was hit, left or right of the
+car itself, so it stays there when the camera looks from elsewhere.
+
+**Falling trees** (`falls.rs`) crack at once in the middle, louder for a larger tree hit faster, and thud from where the tree
+stood, louder for a larger one. The thud is timed from the drawn fall (`fall_curve::landing_s`): it plays as the drawn tree passes
+level, about half way through `tree_fell_duration_s`, not when the animation ends. Closing a replay forgets trees still falling.
+
+**Scraping** (`scrape.rs`) plays while the body slides along something, louder with speed and silent below 0.5 m/s.
+Stone and metal use `scrape_hard`, the rest `scrape_soft`. It gets louder at once. When contact ends it fades over
+`sfx_scrape_hold_s`, and a change of side or surface eases over the same time, so flickering contact is one steady rasp.
+
+**The car's own noises** (`car_noises.rs`):
+
+- Landing: after `sfx_land_air_s` with every wheel off the ground, louder the faster it comes down. Below 0.8 m/s it is silent.
+- Bottoming out: when a wheel enters its bump stop, louder the deeper it goes, from the side of the wheels that did. That wheel has to
+  come back out before it counts again, and two thuds are at least `sfx_bottom_gap_s` apart.
+- Gear shift: each change of gear, automatic ones too, at least 0.1 s apart.
+- Handbrake: when the player pulls it, not while it is held. It follows the player's input, so the brake the game holds
+  after the finish is silent.
+- The short drop after a reset is silent: no landing, and no bottoming out for `sfx_bottom_gap_s`.
+
+**Lobby cars' crashes** (`lobby_hits.rs`, played by `EngineMix::frame` in `crates/app/src/link.rs`) come from their falling health, the
+only sign of a hit that is sent. A fall of `sfx_lobby_min_fall` within `sfx_lobby_compare_s` is a hit, with its row and level by how much
+was lost; reaching zero is a wreck. It plays at that car's volume and side. First sight of a car, a change of car, repairs and slow loss from overheating are silent.
+
+**Known gaps.** In a stage replay a tree that stays standing sounds like a fence, and a wreck plays only its hit. Opening a lobby menu
+mid-stage can click the handbrake in the replay.
 
 All these shots have a `priority` of 1 to 3, so they take a voice from the stones, which have none.
 
@@ -158,6 +188,9 @@ headless too (only playback is skipped), so the bus layout holds in tests.
 | `sfx_scrape_full_ms`, `sfx_scrape_hold_s` | Speed at which scraping reaches its row's level, and how long it takes to fade |
 | `sfx_land_air_s`, `sfx_land_full_ms` | Shortest time in the air that makes a landing sound, and the fall speed of the loudest |
 | `sfx_bottom_gap_s` | Least time between two bottoming-out thuds |
+| `sfx_tree_quietest_db`, `sfx_tree_full_ms` | Level of the smallest tree's sounds, and the speed for the loudest crack |
+| `sfx_lobby_compare_s`, `sfx_lobby_min_fall` | How far back a lobby car's health is compared, and the smallest fall that is a hit |
+| `sfx_lobby_medium_fall`, `sfx_lobby_big_fall` | Health lost where a lobby car's hit becomes medium, and big |
 | `sfx_beep_decay` | Exponential tail decay rate; higher = more percussive |
 
 Tests must not pin these values (see `CLAUDE.md` → Testing).

@@ -2,6 +2,7 @@
 
 pub use synth::mix::Bus;
 
+pub const DEFAULT_ENGINE_VOLUME: f64 = 0.7;
 pub const ALL: [Bus; 4] = [Bus::Master, Bus::Music, Bus::Engine, Bus::Sfx];
 
 pub fn name(b: Bus) -> &'static str {

@@ -2,10 +2,12 @@
 use app::link::{EngineMix, EngineUpdate};
 use engine_sim::surface::Surface;
 use game::audio::driving::{ROLL_LEFT, SKID, WIND};
+use game::audio::scrape::SCRAPE;
 use game::audio::{sounds, Audio};
 use game::{Game, TickInput};
 use level::SurfaceMix;
 use physics::car::Car;
+use physics::static_world::{TreeParams, Trees};
 use physics::world::GameWorld;
 use physics::Shape;
 use std::path::{Path, PathBuf};
@@ -17,7 +19,11 @@ const RATE: u32 = 48_000;
 const PER_TICK: usize = RATE as usize / 60;
 const SETTLE_S: f64 = 2.0;
 const UNLIMITED_DB: f32 = -24.0;
-const GROUPS: [&str; 5] = ["engine", "rolling", "skids", "wind", "stones"];
+const RINGING_S: f64 = 0.5;
+const GROUPS: [&str; 8] = ["engine", "rolling", "skids", "wind", "stones", "impacts", "scrape", "car"];
+const CAR_ROWS: [&str; 4] = ["land", "bottom_out", "gear_shift", "handbrake"];
+const IMPACT_ROWS: [&str; 13] =
+    ["hit_small", "hit_medium", "hit_big", "struck_ground", "struck_stone", "struck_wood", "struck_metal", "struck_tree", "struck_fence", "tree_crack", "tree_land", "wreck", "knock_person"];
 const GRAVEL: SurfaceMix = SurfaceMix { road: 1.0, tarmac: 0.0 };
 const TARMAC: SurfaceMix = SurfaceMix { road: 1.0, tarmac: 1.0 };
 
@@ -42,25 +48,85 @@ const COAST: Pedals = Pedals { gas: 0.0, brake: 0.0, steer: 0.0, handbrake: fals
 const LOCK: Pedals = Pedals { gas: 0.0, brake: 1.0, steer: 0.0, handbrake: true };
 const HOLD_REVVING: Pedals = Pedals { gas: 1.0, brake: 0.0, steer: 0.0, handbrake: true };
 
+struct Block {
+    name: &'static str,
+    at: [f32; 3],
+    half: [f32; 3],
+}
+
+#[derive(Clone, Copy)]
+struct Launch {
+    at_s: f64,
+    from: [f32; 3],
+    ahead_ms: f32,
+}
+
+#[derive(Default)]
 struct Scene {
     name: &'static str,
     bands: Vec<(f64, SurfaceMix)>,
     ramp_at: Option<f32>,
     script: Vec<(f64, Pedals)>,
     skid_moment: Option<(f64, f64)>,
+    blocks: Vec<Block>,
+    trees: Vec<([f32; 2], f32)>,
+    launches: Vec<Launch>,
+}
+
+const ON_WHEELS_M: f32 = 0.5;
+const LANE_M: f32 = 60.0;
+
+fn launch(at_s: f64, lane: usize, height: f32, ahead_ms: f32) -> Launch {
+    Launch { at_s, from: [lane as f32 * LANE_M, ON_WHEELS_M + height, 0.0], ahead_ms }
+}
+
+fn crash_scenes() -> Vec<Scene> {
+    let gravel = |name| Scene { name, bands: vec![(f64::MIN, GRAVEL)], ..Default::default() };
+    let steer = |gas, steer| Pedals { steer, ..Pedals { gas, ..COAST } };
+    let pull = Pedals { handbrake: true, ..COAST };
+    let wall = |name, lane: usize, x: f32| Block { name, at: [lane as f32 * LANE_M + x, 1.5, -14.0], half: [2.0, 1.5, 0.5] };
+    vec![
+        Scene {
+            blocks: vec![wall("Building", 0, -2.6), wall("LogPile", 1, 2.6), wall("Building", 2, 0.0)],
+            launches: vec![launch(1.0, 0, 0.0, 4.0), launch(5.0, 1, 0.0, 9.0), launch(8.5, 2, 0.0, 18.0)],
+            script: vec![(1.0, COAST), (3.5, steer(0.2, 0.0)), (0.5, COAST), (1.2, steer(0.6, 0.0)), (2.3, COAST), (0.6, GAS), (2.9, COAST)],
+            ..gravel("wall_hits")
+        },
+        Scene {
+            blocks: vec![Block { name: "Building", at: [2.2, 1.5, -100.0], half: [1.0, 1.5, 100.0] }],
+            launches: vec![launch(1.0, 0, 0.0, 18.0)],
+            script: vec![(1.0, COAST), (4.0, steer(0.7, 0.12)), (1.0, steer(0.5, -0.4)), (2.0, COAST)],
+            ..gravel("wall_slide")
+        },
+        Scene {
+            trees: vec![([0.0, -25.0], 8.0), ([LANE_M, -25.0], 14.0), ([2.0 * LANE_M, -25.0], 22.0)],
+            launches: vec![launch(1.0, 0, 0.0, 14.0), launch(5.5, 1, 0.0, 17.0), launch(10.0, 2, 0.0, 22.0)],
+            script: vec![(1.0, COAST), (2.0, steer(0.5, 0.0)), (2.5, COAST), (2.0, steer(0.5, 0.0)), (2.5, COAST), (2.0, GAS), (3.0, COAST)],
+            ..gravel("tree_fall")
+        },
+        Scene {
+            launches: vec![launch(1.0, 0, 0.5, 12.0), launch(4.0, 1, 1.5, 15.0), launch(7.5, 2, 4.0, 15.0)],
+            script: vec![(1.0, COAST), (11.0, steer(0.5, 0.0))],
+            ..gravel("drop")
+        },
+        Scene {
+            script: vec![(1.0, COAST), (9.0, GAS), (1.5, COAST), (0.4, pull), (1.2, COAST), (0.4, pull), (1.2, COAST), (1.0, pull), (1.0, COAST)],
+            ..gravel("gears_and_handbrake")
+        },
+    ]
 }
 
 fn scenes() -> Vec<Scene> {
-    let flat = |name, surface, script| Scene { name, bands: vec![(f64::MIN, surface)], ramp_at: None, script, skid_moment: None };
+    let flat = |name, surface, script| Scene { name, bands: vec![(f64::MIN, surface)], script, ..Default::default() };
     let turn = |gas, steer, handbrake| Pedals { gas, brake: 0.0, steer, handbrake };
     let sliding = |scene, from, to| Scene { skid_moment: Some((from, to)), ..scene };
-    vec![
+    let mut scenes = vec![
         flat("accelerate_lift", GRAVEL, vec![(1.5, COAST), (10.0, GAS), (7.0, COAST)]),
-        Scene { name: "gravel_tarmac_gravel", bands: vec![(f64::MIN, GRAVEL), (120.0, TARMAC), (260.0, GRAVEL)], ramp_at: None, script: vec![(1.0, COAST), (7.0, GAS), (10.0, turn(0.45, 0.0, false))], skid_moment: None },
+        Scene { name: "gravel_tarmac_gravel", bands: vec![(f64::MIN, GRAVEL), (120.0, TARMAC), (260.0, GRAVEL)], script: vec![(1.0, COAST), (7.0, GAS), (10.0, turn(0.45, 0.0, false))], ..Default::default() },
         sliding(flat("hard_slide", GRAVEL, vec![(0.5, COAST), (6.0, GAS), (1.2, turn(0.0, 1.0, true)), (1.5, turn(1.0, -0.6, false)), (1.0, turn(1.0, 0.8, false)), (1.5, turn(1.0, -0.4, false)), (2.0, COAST)]), 6.5, 9.2),
         sliding(flat("wheelspin_start", GRAVEL, vec![(1.0, COAST), (2.0, HOLD_REVVING), (6.0, GAS), (2.0, COAST)]), 3.0, 5.0),
         sliding(flat("locked_wheel_stop", TARMAC, vec![(0.5, COAST), (7.0, GAS), (4.0, LOCK), (1.5, COAST)]), 7.5, 11.5),
-        Scene { name: "jump_landing", bands: vec![(f64::MIN, GRAVEL)], ramp_at: Some(90.0), script: vec![(0.5, COAST), (8.5, GAS), (3.0, COAST)], skid_moment: None },
+        Scene { name: "jump_landing", bands: vec![(f64::MIN, GRAVEL)], ramp_at: Some(90.0), script: vec![(0.5, COAST), (8.5, GAS), (3.0, COAST)], ..Default::default() },
         Scene {
             name: "mixed_drive",
             bands: vec![(f64::MIN, GRAVEL), (230.0, TARMAC), (380.0, GRAVEL)],
@@ -80,9 +146,11 @@ fn scenes() -> Vec<Scene> {
                 (3.5, LOCK),
                 (3.0, COAST),
             ],
-            skid_moment: None,
+            ..Default::default()
         },
-    ]
+    ];
+    scenes.extend(crash_scenes());
+    scenes
 }
 
 fn pedals_at(script: &[(f64, Pedals)], t: f64) -> Pedals {
@@ -120,15 +188,31 @@ fn car_game(scene: &Scene, car_id: &str, abs: bool) -> Game {
         let wedge = [[-half, 0.0, 0.0], [half, 0.0, 0.0], [-half, 0.0, -length], [half, 0.0, -length], [-half, rise, -length], [half, rise, -length]];
         world.add_static(&Shape::convex_hull(&wedge, 0.0), [0.0, 0.0, -at], 1, 1);
     }
+    for block in &scene.blocks {
+        let id = world.add_static(&Shape::boxed(block.half), block.at, 1, 1);
+        world.set_name(id, block.name);
+    }
     let car = Car::spawn_from(&mut world, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
     let mut game = Game::new(world, car);
     game.authored = authored;
     cfg.set("level_car_id", config::Value::Str(car_id.into())).unwrap();
     game.config = cfg;
     game.swap_car(&setup);
+    if !scene.trees.is_empty() {
+        let standing: Vec<f32> = scene.trees.iter().flat_map(|&([x, z], height)| [1.0, 0.0, 0.0, x, 0.0, height, 0.0, 0.0, 0.0, 0.0, 1.0, z]).collect();
+        let mut trees = Trees::new(standing, vec![0, scene.trees.len() as i32], 1, 100.0, TreeParams::from_config(&game.config.to_json()));
+        trees.update(&mut game.world, &[[0.0, 0.0]]);
+        game.trees = Some(trees);
+    }
     game.surface = Some(Box::new(Bands(scene.bands.clone())));
     game.audio = Audio::new(&game.config, 1, false, false);
     game
+}
+
+fn place(game: &mut Game, launch: &Launch) {
+    game.world.world.set_body_state(game.car.id, launch.from, [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, -launch.ahead_ms], [0.0; 3]);
+    game.car.vehicle.sync(&mut game.world);
+    game.car.damage.repair();
 }
 
 struct Tick {
@@ -144,7 +228,7 @@ struct Drive {
     air_s: f64,
     broken_inputs: usize,
     heard_when: Vec<[bool; GROUPS.len()]>,
-    stone_ticks: Vec<usize>,
+    shot_ticks: [Vec<usize>; GROUPS.len()],
     locked_s: [f64; 4],
     surface_changes: Vec<(f64, bool)>,
 }
@@ -160,6 +244,9 @@ fn drive(scene: &Scene, car_id: &str, abs: bool, master: Option<f64>) -> Drive {
     for i in 0..(seconds * 60.0).round() as usize {
         let t = i as f64 / 60.0 - SETTLE_S;
         let p = if t < 0.0 { COAST } else { pedals_at(&scene.script, t) };
+        if let Some(launch) = scene.launches.iter().find(|l| (l.at_s - t).abs() < 1e-6) {
+            place(&mut game, launch);
+        }
         let pedals = [p.gas, p.brake, (-p.steer).max(0.0), p.steer.max(0.0), p.handbrake as u8 as f32, 0.0, 0.0, 0.0, 0.0, 0.0];
         game.tick(&TickInput::pack(&pedals, &[]));
         let update = mix.frame(&mut [&mut game], &[], false, i as f64 / 60.0);
@@ -187,16 +274,24 @@ fn drive(scene: &Scene, car_id: &str, abs: bool, master: Option<f64>) -> Drive {
                 Some((from, to)) => t >= from && t < to && (car.speed_ms > 1.0 || p.gas > 0.0),
                 None => car.wheels.iter().any(|w| w.live && w.slip_ms() > 3.0),
             };
+            let now = out.heard_when.len();
+            for c in &commands {
+                if let Command::Shot(s) = c {
+                    if let Some(g) = group_of_shot(s) {
+                        out.shot_ticks[g].push(now);
+                    }
+                }
+            }
+            let ringing = |g: &str| out.shot_ticks[group(g)].last().is_some_and(|&hit| ((now - hit) as f64) < RINGING_S * 60.0);
             out.heard_when.push(std::array::from_fn(|g| match GROUPS[g] {
                 "rolling" => car.speed_ms > 3.0 && car.wheels.iter().any(|w| w.live),
                 "skids" => sliding,
                 "wind" => car.speed_ms > 20.0,
                 "stones" => car.speed_ms > 5.0 && car.wheels.iter().any(|w| w.live && w.road - w.tarmac > 0.5),
+                "scrape" => update.layers[SCRAPE].amp > 0.0,
+                "impacts" | "car" => ringing(GROUPS[g]),
                 _ => true,
             }));
-            if commands.iter().any(|c| matches!(c, Command::Shot(s) if group_of_shot(s).is_some())) {
-                out.stone_ticks.push(out.heard_when.len() - 1);
-            }
         }
         let numbers = update.layers.iter().flat_map(|l| [l.amp, l.hz, l.q, l.grain_hz, l.grain_attack_ms, l.grain_release_ms, l.pan].into_iter().chain(l.peaks.iter().flat_map(|p| [p.hz, p.db, p.q])).map(f64::from));
         let engines = update.frames.iter().flat_map(|f| [f.volume_db, f.inputs.rpm, f.inputs.throttle, f.inputs.boost, f.inputs.wheel_speed]);
@@ -207,7 +302,9 @@ fn drive(scene: &Scene, car_id: &str, abs: bool, master: Option<f64>) -> Drive {
 }
 
 fn group_of_shot(shot: &Shot) -> Option<usize> {
-    sounds::shot("stone").filter(|s| s.parts == shot.parts).map(|_| group("stones"))
+    let is = |id: &&str| sounds::shot(id).is_some_and(|s| s.parts == shot.parts);
+    let named = [("stones", &["stone"][..]), ("impacts", &IMPACT_ROWS), ("car", &CAR_ROWS)];
+    named.iter().find(|(_, rows)| rows.iter().any(|id| is(id))).map(|(name, _)| group(name))
 }
 
 fn group_of_layer(index: usize) -> Option<usize> {
@@ -215,6 +312,7 @@ fn group_of_layer(index: usize) -> Option<usize> {
         ROLL_LEFT..SKID => "rolling",
         SKID..WIND => "skids",
         WIND => "wind",
+        SCRAPE => "scrape",
         _ => return None,
     };
     Some(group(name))
@@ -293,7 +391,8 @@ fn print_beside_engine(driven: &Drive, g: usize, solo: &[[f32; 2]], engine: &[[f
         return;
     }
     let apart = |a: f64, b: f64| if a > 0.0 && b > 0.0 { format!("{:6.1}", 20.0 * (a / b).log10()) } else { "     -".into() };
-    let hits = if g == group("stones") { format!("  {} hits", driven.stone_ticks.iter().filter(|&&i| driven.heard_when[i][g]).count()) } else { String::new() };
+    let shots = &driven.shot_ticks[g];
+    let hits = if shots.is_empty() { String::new() } else { format!("  {} hits", shots.iter().filter(|&&i| driven.heard_when[i][g]).count()) };
     println!(
         "  {:<8} due {:4.1} s  average {} peak {}  engine average {} peak {}  apart average {} peak {}{hits}",
         GROUPS[g],
