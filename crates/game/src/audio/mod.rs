@@ -5,11 +5,15 @@ pub mod engine_feed;
 pub mod library;
 pub mod music_director;
 pub mod schedule;
+pub mod sounds;
+mod synth_config;
 
 use crate::Game;
 
 pub const MASTER_VOLUME_KEY: &str = "master_volume";
 pub const MUSIC_VOLUME_KEY: &str = "music_volume";
+pub const EFFECTS_VOLUME_KEY: &str = "effects_volume";
+pub const DEFAULT_EFFECTS_VOLUME: f64 = 1.0;
 use buses::Buses;
 use config::Config;
 use gdcompat::streams::make_stream;
@@ -29,10 +33,12 @@ pub struct BeepSpec {
 pub struct Audio {
     pub music: MusicDirector,
     pub buses: Buses,
+    pub seat: bool,
     headless: bool,
     sfx_enabled: bool,
     beep_defaults: BeepSpec,
     master_slider_top_db: f64,
+    shared_db: f64,
     commands: Vec<Command>,
     engine_frame: Option<EngineFrame>,
     engine_cues: Vec<synth::mix::Cue>,
@@ -46,10 +52,12 @@ impl Audio {
         let mut a = Audio {
             music,
             buses: Buses::default(),
+            seat: false,
             headless,
             sfx_enabled: cfg.bool("sfx_enabled"),
             beep_defaults: BeepSpec { hz: cfg.f64("sfx_beep_frequency_hz"), sec: cfg.f64("sfx_beep_duration_sec"), db: cfg.f64("sfx_beep_volume_db"), decay: cfg.f64("sfx_beep_decay") },
             master_slider_top_db: cfg.f64("master_slider_top_db"),
+            shared_db: cfg.f64("sfx_gearbox_volume_db"),
             commands: Vec::new(),
             engine_frame: None,
             engine_cues: Vec::new(),
@@ -80,6 +88,25 @@ impl Audio {
         let Some(s) = self.beep_spec(hz, sec, db) else { return false };
         self.commands.push(Command::Beep { hz: s.hz as f32, sec: s.sec as f32, amp: db_to_linear(s.db) as f32, decay: s.decay as f32 });
         true
+    }
+
+    pub fn play(&mut self, id: &str, gain_db: f64, pan: f32) -> bool {
+        if self.headless || !self.sfx_enabled {
+            return false;
+        }
+        let Some(mut shot) = sounds::shot(id) else { return false };
+        shot.gain *= db_to_linear(gain_db) as f32;
+        shot.pan = pan;
+        self.commands.push(Command::Shot(shot));
+        true
+    }
+
+    pub fn play_shared(&mut self, id: &str) -> bool {
+        !self.seat && self.play(id, self.shared_db, 0.0)
+    }
+
+    pub fn set_effects_volume(&mut self, linear: f64) -> f64 {
+        self.set_bus(Bus::Sfx, linear, 0.0)
     }
 
     pub fn set_music_volume(&mut self, linear: f64) -> f64 {

@@ -5,6 +5,10 @@ pub mod ground;
 pub mod models;
 pub mod props;
 pub mod shops;
+pub mod sound;
 pub mod stage;
 pub mod trees;
 pub mod tufts;
+
+#[path = "../../game/src/audio/synth_config.rs"]
+mod synth_config;

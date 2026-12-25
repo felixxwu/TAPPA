@@ -1,14 +1,29 @@
-# SFX — one-shot sound effects (beeps)
+# SFX — one-shot sound effects
 
-**Source:** `crates/game/src/audio/mod.rs` → `Audio::play_beep`, `Audio::beep_spec`;
-the voice that plays it is `crates/synth/src/mix.rs` (`Command::Beep`, `BeepVoice`).
+**Source:** `crates/game/src/audio/mod.rs` → `Audio::play`, `play_shared`, `play_beep`; the rows in
+`config/catalogue/sounds.json`, read by `crates/game/src/audio/sounds.rs`;
+the voice that plays it is `crates/synth/src/shot.rs` (`ShotVoice`); a `Command::Beep` becomes a one-part `Shot`
+in `Mixer::apply` (`crates/synth/src/mix.rs`).
 **Tests:** `crates/game/tests/audio.rs` (`a_beep_is_logged_…`, `a_beep_with_defaults_…`,
 `a_disabled_sfx_config_…`, `a_headless_game_has_only_master_and_sfx_buses`) and
-`crates/synth/src/mix.rs` → `a_beep_sounds_then_ends_and_the_sfx_bus_scales_it`; split screen in
+`crates/synth/src/mix.rs` → `a_beep_sounds_then_ends_and_the_sfx_bus_scales_it`,
+`a_beep_is_the_decaying_sine_it_asks_for`; `crates/synth/src/shot.rs` for voices, stealing and pan; split screen in
 `crates/app/src/link.rs` → `a_seats_coin_and_stunt_beeps_are_heard_but_its_volumes_leave_the_mix_alone`.
 
 **If you want to play a sound when something happens, this is the whole page you
-need.** The answer is one line at the call site, inside `Game`:
+need.** A designed sound is a row in `config/catalogue/sounds.json` (an `id` plus the fields of
+`synth::shot::Shot`), played with one line:
+
+```rust
+self.audio.play("menu_move", level_db, pan);  // pan -1 left, 0 centre, 1 right
+self.audio.play_shared("countdown");          // once for everyone: silent on a split-screen seat
+```
+
+A row without a `gain` or an `id` stops the game at the first sound. `level_db` sets the sound against the rest of
+the mix; the menu and countdown rows share `sfx_gearbox_volume_db`, which `play_shared` applies itself. Both return
+`false` when headless, when `sfx_enabled` is off, or for an unknown id. `Audio::set_effects_volume` moves the SFX bus.
+
+A plain beep needs no row:
 
 ```rust
 self.audio.play_beep(0.0, 0.0, 0.0);       // the standard cue, tuned in game.toml
@@ -26,11 +41,18 @@ in `crates/platform/src/audio.rs` mixes them, so the game and its tests need no 
 2. Otherwise `beep_spec` fills in defaults and adds the per-call dB offset to
    `sfx_beep_volume_db`; with `sfx_enabled = false` it returns `None` and nothing plays.
 3. It queues `Command::Beep { hz, sec, amp, decay }`; the mixer plays it as a decaying
-   sine on the **SFX** bus (`BeepVoice`; when all `BEEPS` slots are busy the first is overwritten).
+   sine with a 2 ms fade at its end, on the **SFX** bus. When all 16 voices (`SHOTS`) are busy it replaces the
+   lowest-priority sound, and among those the quietest, then the oldest; if every sound outranks it, it is dropped.
 
 In split screen every local player's beeps are heard. `attach_seat` (`crates/app/src/link.rs`) gives
-a joining player's game audible audio, and `EngineMix::frame` passes on only its `Command::Beep`s: the
+a joining player's game audible audio, and `EngineMix::frame` passes on only its `Command::Beep`s and `Command::Shot`s: the
 music and the bus volumes stay the host's.
+
+## Shots and layers in the mixer
+
+`Command::Shot(Shot)`, what `play` queues, plays a richer sound: up to six parts of sliding tone and filtered noise, with pan and priority.
+A sound that goes on (tyres, wind) is a `LayerFrame` in the slot, next to the engine frames
+(`AudioHandle::publish`). Both use the SFX bus. The game sends no layers yet: `todo/game-sounds.md` has the plan.
 
 ## Buses
 
@@ -46,16 +68,37 @@ headless too (only playback is skipped), so the bus layout holds in tests.
 | `sfx_beep_frequency_hz` | Default cue pitch |
 | `sfx_beep_duration_sec` | Default cue length |
 | `sfx_beep_volume_db` | Default cue level (per-call dB offsets this) |
+| `sfx_gearbox_volume_db` | Level of the menu, countdown and go rows against the music |
+| `menu_sound_gap_s`, `menu_sound_blocked_gap_s` | Shortest time before a menu sound, or the blocked one, plays again |
 | `sfx_beep_decay` | Exponential tail decay rate; higher = more percussive |
 
 Tests must not pin these values (see `CLAUDE.md` → Testing).
 
 ## Wired cues
 
+- **Menus** — `Menus` records a `MenuSound` (`crates/game/src/pages/menu_sound.rs`) for what each key, pad or
+  pointer press does, one sound a press. No page plays its own.
+
+  | Sound | When |
+  |---|---|
+  | move | the cursor moves, a tap only selects a row or card, a join-code letter is typed or deleted |
+  | confirm | accept, typing starts or stops, a key binding is captured, the menu opens |
+  | back | Back or Esc, and any button that goes back (`common::is_way_back`) |
+  | slider | a slider or step row changes value |
+  | blocked | Accept on nothing (step rows included), or a slider pushed past its end |
+
+  The upgrade reels add their tick and clunk. `Shell::play_menu_sounds`, called from `run_step`, drains them through a
+  `Gate`: each kind once a frame, and not again within `menu_sound_gap_s` (`menu_sound_blocked_gap_s` for blocked).
+  The reels have no gap and stay plain beeps. Disabled buttons can't be focused, so they are silent, as are Up and
+  Down at the end of a list, scrolling and the world map. The pointer has no hover focus, so moving it is silent.
+  Tests: `crates/game/tests/pages.rs` (`menus`, `upgrade_spin`).
+
 - **Stunt payout** — each paid stunt beeps at `stunt_sfx_freq_hz` / `stunt_sfx_duration_s`
   (`crates/game/src/world_systems/mod.rs`, the stunt step).
 - **Coin pickup** — taking a rally-run coin plays the same beep in `Game::tick_run`
   (`crates/game/src/world_systems/run/game.rs`).
 
-The countdown, impact/wreck sounds and UI clicks have no cue yet. Recorded clips would add a
-second `Command` kind next to `Beep`, on the same SFX bus.
+- **Countdown and go** — `Game::tick_run` asks `sounds::countdown_sound` for a beep on each new second of the
+  countdown, the first moment included, and `go` when it runs out.
+
+Impact and wreck sounds have no cue yet. Recorded clips would add another `Command` kind, on the same SFX bus.

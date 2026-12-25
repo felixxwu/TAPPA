@@ -11,7 +11,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/audio/engine_feed.rs`
 
 - `local_frame`: Reads and clears the engine's one-shot flags. `dist_sq` is camera to car, `None` when there is no camera.
-- `synth_config`: The `config::Config` fields the engine synth (`synth::SynthConfig`) reads.
+
+## `crates/game/src/audio/synth_config.rs`
+
+- `synth_config`: The `config::Config` fields the engine synth (`synth::SynthConfig`) reads. `engine_feed` re-exports it, and `crates/labs` compiles this file in, so it may use only `config` and `synth`.
 
 ## `crates/game/src/audio/library.rs`
 
@@ -24,11 +27,18 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `BeepSpec`: A beep request with the configured defaults filled in.
 - `new`: `headless` games keep the music state moving but queue no commands.
 - `play_beep`: Zeros mean "the default"; queued to the audio thread unless headless.
+- `play`: `gain_db` sets the row's own level against the rest of the mix, and `pan` replaces the row's.
+- `play_shared`: For a sound that means the same to every split-screen player, so only the host's game plays it.
 - `set_music_volume`: Applies a slider value; returns the clamped value for the caller to save.
 - `update`: One frame of music: the director's decisions become commands, and the engine bus mutes while a loading screen is up.
 - `publish_engine`: Hands the engine state to the audio side: the frame replaces the slot's value, the cues each play once.
 - `row`: The tick's `audio` row for the replay trace.
 - `update_engine_audio`: Frame side: reads the engine's audio state and queues it. `camera` is where the player listens from.
+
+## `crates/game/src/audio/sounds.rs`
+
+- `read`: A row without `gain` would play silently, so it is refused.
+- `countdown_sound`: One beep for each second shown, the first included (the clock starts at `full_s`), then `go`.
 
 ## `crates/game/src/audio/music_director.rs`
 
@@ -579,6 +589,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_title`: A pinned title ignores later `set_title` calls; a trailing ellipsis is dropped because the dots animate it.
 - `sync`: Pushes the state onto the labels.
 
+## `crates/game/src/pages/menu_sound.rs`
+
+- `code_typed`: The join code is typed straight into the game, past the menus, so the shell says when it changed.
+- `of`: A press the page ignored is only heard for Accept and for a slider pushed past its end; Up at the top of a list stays silent, or a held key would buzz.
+- `Gate`: One per screen (each split-screen seat has its own), fed wall-clock seconds.
+
 ## `crates/game/src/pages/menus.rs`
 
 - `offer_spin`: `spun` remembers the last offer revealed, so only a new `RunPage::deal` spins; a popup or another page drops the spin, which leaves the cards landed.
@@ -600,9 +616,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `show`: Rebuilds the tree for the current view; the cursor lands on `focus` (a page key) when it still exists.
 - `refresh`: Rebuilds the page that is already up after a value on it changed, keeping its scroll; `show` starts a page at the top.
 - `rebuild_in_place`: Rebuilds what is up when something the player didn't press changed it (cloud status, window width), keeping the cursor (also a popup's), typing and scroll.
+- `take_sounds`: What the presses since the last frame should sound like; the shell drains it even in photo mode, or the press that opened it would play on leaving.
 - `toggle`: Esc or Start: opens the menu from the drive screen, else steps back like Back does.
 - `press`: One direction, accept or back press.
-- `step_press`: Left and right on a list's step row change its value, and Accept does nothing there (a code row also takes up, down and Accept); `None` for any other press.
+- `step_press`: Left and right on a list's step row change its value, and Accept does nothing there but sound blocked (a code row also takes up, down and Accept); `None` for any other press.
 - `show_conflict`: Puts the cloud's two diverged saves in front of the player, opening the menu if it is closed.
 - `set_account`: Takes the cloud's current state for the account page, rebuilding it only when something shown changed.
 - `type_if_editing`: Types `text` if a field is being edited; false means nothing was listening.

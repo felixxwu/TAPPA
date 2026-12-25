@@ -12,7 +12,7 @@ use platform::audio::{decode_ogg, AudioHandle, AudioOut};
 use platform::{Job, Workers};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use synth::mix::{silent_frames, Command, Cue, EngineFrame, Track, ENGINES};
+use synth::mix::{silent_frames, silent_layers, Command, Cue, EngineFrame, Track, ENGINES};
 use synth::SynthConfig;
 
 pub struct HttpTransport;
@@ -48,7 +48,11 @@ pub struct EngineUpdate {
     pub voices: Vec<(usize, SynthConfig)>,
     pub cues: Vec<(usize, Cue)>,
     pub frames: [EngineFrame; ENGINES],
-    pub seat_beeps: Vec<Command>,
+    pub seat_shots: Vec<Command>,
+}
+
+fn is_heard_from_a_seat(c: &Command) -> bool {
+    matches!(c, Command::Beep { .. } | Command::Shot(_))
 }
 
 struct RemoteCar {
@@ -78,7 +82,7 @@ impl EngineMix {
     }
 
     pub fn frame(&mut self, games: &mut [&mut Game], seat_ids: &[String], host_menu_open: bool, now_s: f64) -> EngineUpdate {
-        let mut update = EngineUpdate { voices: Vec::new(), cues: Vec::new(), frames: silent_frames(), seat_beeps: Vec::new() };
+        let mut update = EngineUpdate { voices: Vec::new(), cues: Vec::new(), frames: silent_frames(), seat_shots: Vec::new() };
         let mut cameras = Vec::new();
         for (i, game) in games.iter_mut().enumerate() {
             let camera = game.view().map(|v| [v.transform.origin.x, v.transform.origin.y, v.transform.origin.z]);
@@ -96,7 +100,7 @@ impl EngineMix {
                 update.cues.push((i, cue));
             }
             if i > 0 {
-                update.seat_beeps.extend(game.audio.take_commands().into_iter().filter(|c| matches!(c, Command::Beep { .. })));
+                update.seat_shots.extend(game.audio.take_commands().into_iter().filter(is_heard_from_a_seat));
             }
         }
         let host: &Game = games[0];
@@ -130,6 +134,7 @@ impl EngineMix {
 
 pub fn attach_seat(game: &mut Game) {
     game.audio = game::audio::Audio::new(&game.config, 0, false, false);
+    game.audio.seat = true;
 }
 
 #[derive(Default)]
@@ -210,16 +215,17 @@ impl Sound {
         game.audio.update(now_s, ctx);
         let mut games: Vec<&mut Game> = std::iter::once(&mut *game).chain(seat_games.iter_mut().map(|g| &mut **g)).collect();
         let update = self.mix.frame(&mut games, seat_ids, ctx.menu_open, now_s);
+        platform::audio::report_driving(game.run_driving() && !update.frames[0].silent);
         for (voice, cfg) in update.voices {
             self.handle.send(Command::Engine { voice, synth: Box::new(synth::Synth::new(&cfg, self.handle.rate)) });
         }
         for (voice, cue) in update.cues {
             self.handle.send(Command::Cue { voice, cue });
         }
-        for c in game.audio.take_commands().into_iter().chain(update.seat_beeps) {
+        for c in game.audio.take_commands().into_iter().chain(update.seat_shots) {
             self.handle.send(c);
         }
-        self.handle.publish(&update.frames);
+        self.handle.publish(&update.frames, &silent_layers());
     }
 }
 
@@ -321,13 +327,15 @@ mod tests {
     fn a_seats_coin_and_stunt_beeps_are_heard_but_its_volumes_leave_the_mix_alone() {
         let (mut host, mut seat) = (game(), game());
         attach_seat(&mut seat);
+        assert!(seat.audio.seat && !host.audio.seat, "a sound meant for everyone plays from the host alone");
         seat.audio.set_master_volume(0.0);
         seat.audio.play_beep(1600.0, 0.1, 0.0);
         let mut mix = EngineMix::default();
         let mut games = vec![&mut host, &mut seat];
         let up = mix.frame(&mut games, &[], false, 1.0);
-        assert!(matches!(up.seat_beeps[..], [Command::Beep { hz: 1600.0, .. }]), "only the beep, once");
-        assert!(mix.frame(&mut games, &[], false, 1.0).seat_beeps.is_empty());
+        assert!(matches!(up.seat_shots[..], [Command::Beep { hz: 1600.0, .. }]), "only the beep, once");
+        assert!(mix.frame(&mut games, &[], false, 1.0).seat_shots.is_empty());
+        assert!(is_heard_from_a_seat(&Command::Shot(Default::default())));
     }
 
     #[test]

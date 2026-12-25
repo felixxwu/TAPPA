@@ -494,10 +494,12 @@ fn saved_volumes_and_camera_come_back_after_a_restart() {
     let Some(mut g) = game() else { return };
     g.cameras = Some(CameraManager::new(&g.config, None));
     let store = Rc::new(MemStore::default());
-    let settings = json!({game::audio::MASTER_VOLUME_KEY: 0.2, game::audio::MUSIC_VOLUME_KEY: 0.7, CAMERA_KEY: Mode::Bonnet as i64});
+    let settings = json!({game::audio::MASTER_VOLUME_KEY: 0.2, game::audio::MUSIC_VOLUME_KEY: 0.7, game::audio::EFFECTS_VOLUME_KEY: 0.3, CAMERA_KEY: Mode::Bonnet as i64});
     store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": settings}).to_string()).unwrap();
     persist(&store).start(&mut g, "");
-    assert_eq!(game::persist::saved_volumes(&g), (0.2, 0.7));
+    assert_eq!(game::persist::saved_volumes(&g), (0.2, 0.7, 0.3));
+    let effects_db = g.audio.buses.db(synth::mix::Bus::Sfx).unwrap();
+    assert!((effects_db - 20.0 * game::audio::buses::slider_to_amplitude(0.3).log10()).abs() < 1e-6, "{effects_db}");
     assert_eq!(g.cameras.as_ref().unwrap().mode(), Mode::Bonnet);
 }
 
@@ -505,10 +507,17 @@ fn saved_volumes_and_camera_come_back_after_a_restart() {
 fn saved_volumes_are_clamped_to_the_slider_range() {
     let Some(mut g) = game() else { return };
     let store = Rc::new(MemStore::default());
-    let settings = json!({game::audio::MASTER_VOLUME_KEY: 1.5, game::audio::MUSIC_VOLUME_KEY: -0.3});
+    let settings = json!({game::audio::MASTER_VOLUME_KEY: 1.5, game::audio::MUSIC_VOLUME_KEY: -0.3, game::audio::EFFECTS_VOLUME_KEY: 2.0});
     store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": settings}).to_string()).unwrap();
     persist(&store).start(&mut g, "");
-    assert_eq!(game::persist::saved_volumes(&g), (1.0, 0.0));
+    assert_eq!(game::persist::saved_volumes(&g), (1.0, 0.0, 1.0));
+}
+
+#[test]
+fn an_effects_volume_never_saved_is_full() {
+    let Some(mut g) = game() else { return };
+    persist(&Rc::new(MemStore::default())).start(&mut g, "");
+    assert_eq!(game::persist::saved_volumes(&g).2, game::audio::DEFAULT_EFFECTS_VOLUME);
 }
 
 #[test]

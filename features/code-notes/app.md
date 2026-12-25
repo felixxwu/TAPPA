@@ -33,7 +33,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `MusicLoad`: The music still decoding on workers. A segment that fails is replaced by another of its song, which has the same tempo, so the beat carries on instead of dropping out for a whole loop.
 - `Sound`: The open audio device, the music being loaded, and the game's side of the command ring.
 - `attach_seat`: Gives a split-screen player's game non-headless audio so its beeps are queued; its music director is never ticked.
-- `EngineUpdate::seat_beeps`: The beeps from split-screen players' games. Their other commands (bus volumes) are dropped, because there is one mix and the host owns it.
+- `EngineUpdate::seat_shots`: The beeps and shots from split-screen players' games. Their other commands (bus volumes) are dropped, because there is one mix and the host owns it.
 - `load_music`: Reads every song segment under `assets` and decodes it on a worker; tracks reach the mixer as they finish.
 - `attach`: Gives `game` real (non-headless) audio; the engine's voice follows with the next `frame`.
 - `attach`: A restart (e.g. after wiping progress) gets a fresh director that knows nothing of the song still playing.

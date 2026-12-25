@@ -1,5 +1,9 @@
-//! The audio thread's side of the game: a latest-value slot for the engine, a command ring, and the mixer that renders both into device samples.
+//! The audio thread's side of the game: a latest-value slot for engines and layers, a command ring, and the mixer that renders both into device samples.
 
+use crate::layer::{LayerFrame, LayerVoice};
+use crate::limiter::Limiter;
+use crate::noise::Noise;
+use crate::shot::{self, Part, Shot, ShotVoice};
 use crate::{db_to_linear, Inputs, Synth};
 use std::cell::UnsafeCell;
 use std::sync::atomic::{fence, AtomicU64, AtomicUsize, Ordering};
@@ -24,8 +28,10 @@ pub struct Track {
     pub frames: Vec<[i16; 2]>,
 }
 
+#[allow(clippy::large_enum_variant)]
 pub enum Command {
     Beep { hz: f32, sec: f32, amp: f32, decay: f32 },
+    Shot(Shot),
     Track { id: u16, track: Arc<Track> },
     PlayTrack { id: u16, from_sec: f32, lead_in_sec: f32, body_sec: f32 },
     StopMusic,
@@ -36,6 +42,8 @@ pub enum Command {
 }
 
 pub const ENGINES: usize = 8;
+pub const LAYERS_PER_CAR: usize = 12;
+pub const LAYERS: usize = ENGINES * LAYERS_PER_CAR;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EngineFrame {
@@ -45,6 +53,7 @@ pub struct EngineFrame {
 }
 
 const WORDS: usize = 7;
+const LAYER_WORDS: usize = 3;
 
 impl PartialEq for Inputs {
     fn eq(&self, o: &Inputs) -> bool {
@@ -87,28 +96,54 @@ impl EngineFrame {
     }
 }
 
+impl LayerFrame {
+    fn to_words(self) -> [u64; LAYER_WORDS] {
+        let pair = |a: f32, b: f32| a.to_bits() as u64 | (b.to_bits() as u64) << 32;
+        [pair(self.amp, self.hz), pair(self.q, self.grain_hz), pair(self.pan, 0.0)]
+    }
+
+    fn from_words(w: [u64; LAYER_WORDS]) -> LayerFrame {
+        let (low, high) = (|x: u64| f32::from_bits(x as u32), |x: u64| f32::from_bits((x >> 32) as u32));
+        LayerFrame { amp: low(w[0]), hz: high(w[0]), q: low(w[1]), grain_hz: high(w[1]), pan: low(w[2]) }
+    }
+}
+
 pub struct Slot {
     seq: AtomicU64,
-    words: [AtomicU64; WORDS * ENGINES],
+    engines: [[AtomicU64; WORDS]; ENGINES],
+    layers: [[AtomicU64; LAYER_WORDS]; LAYERS],
+}
+
+fn store<const N: usize>(to: &[AtomicU64; N], words: [u64; N]) {
+    for (a, w) in to.iter().zip(words) {
+        a.store(w, Ordering::Relaxed);
+    }
+}
+
+fn load<const N: usize>(from: &[AtomicU64; N]) -> [u64; N] {
+    std::array::from_fn(|i| from[i].load(Ordering::Relaxed))
 }
 
 impl Slot {
     pub fn new() -> Slot {
-        Slot { seq: AtomicU64::new(0), words: std::array::from_fn(|_| AtomicU64::new(0)) }
+        let zero = |_| AtomicU64::new(0);
+        Slot { seq: AtomicU64::new(0), engines: std::array::from_fn(|_| std::array::from_fn(zero)), layers: std::array::from_fn(|_| std::array::from_fn(zero)) }
     }
 
-    fn write(&self, frames: &[EngineFrame; ENGINES]) {
+    fn write(&self, engines: &[EngineFrame; ENGINES], layers: &[LayerFrame; LAYERS]) {
         let s = self.seq.load(Ordering::Relaxed);
         self.seq.store(s + 1, Ordering::Relaxed);
         fence(Ordering::Release);
-        let words: Vec<[u64; WORDS]> = frames.iter().map(|f| f.to_words()).collect();
-        for (i, a) in self.words.iter().enumerate() {
-            a.store(words[i / WORDS][i % WORDS], Ordering::Relaxed);
+        for (to, f) in self.engines.iter().zip(engines) {
+            store(to, f.to_words());
+        }
+        for (to, f) in self.layers.iter().zip(layers) {
+            store(to, f.to_words());
         }
         self.seq.store(s + 2, Ordering::Release);
     }
 
-    pub fn read(&self) -> Option<[EngineFrame; ENGINES]> {
+    pub fn read(&self) -> Option<([EngineFrame; ENGINES], [LayerFrame; LAYERS])> {
         for _ in 0..4 {
             let s1 = self.seq.load(Ordering::Acquire);
             if s1 == 0 {
@@ -117,19 +152,11 @@ impl Slot {
             if s1 & 1 == 1 {
                 continue;
             }
-            let mut w = [0u64; WORDS * ENGINES];
-            for (o, a) in w.iter_mut().zip(&self.words) {
-                *o = a.load(Ordering::Relaxed);
-            }
+            let engines = std::array::from_fn(|i| EngineFrame::from_words(load(&self.engines[i])));
+            let layers = std::array::from_fn(|i| LayerFrame::from_words(load(&self.layers[i])));
             fence(Ordering::Acquire);
             if self.seq.load(Ordering::Relaxed) == s1 {
-                let mut frames = [EngineFrame { silent: true, ..Default::default() }; ENGINES];
-                for (i, f) in frames.iter_mut().enumerate() {
-                    let mut words = [0u64; WORDS];
-                    words.copy_from_slice(&w[i * WORDS..(i + 1) * WORDS]);
-                    *f = EngineFrame::from_words(words);
-                }
-                return Some(frames);
+                return Some((engines, layers));
             }
         }
         None
@@ -139,13 +166,17 @@ impl Slot {
 pub struct SlotWriter(Arc<Slot>);
 
 impl SlotWriter {
-    pub fn write(&mut self, frames: &[EngineFrame; ENGINES]) {
-        self.0.write(frames);
+    pub fn write(&mut self, engines: &[EngineFrame; ENGINES], layers: &[LayerFrame; LAYERS]) {
+        self.0.write(engines, layers);
     }
 }
 
 pub fn silent_frames() -> [EngineFrame; ENGINES] {
     [EngineFrame { silent: true, ..Default::default() }; ENGINES]
+}
+
+pub fn silent_layers() -> [LayerFrame; LAYERS] {
+    [LayerFrame::default(); LAYERS]
 }
 
 pub fn slot() -> (SlotWriter, Arc<Slot>) {
@@ -205,20 +236,18 @@ impl<T> Receiver<T> {
     }
 }
 
-const BEEPS: usize = 8;
+const SHOTS: usize = 16;
+const BEEP_PRIORITY: u8 = 2;
 const VOICES: usize = 3;
 const FADE_FRAMES: usize = 256;
 const TRACKS: usize = 64;
 const BLOCK: usize = 512;
 const I16_TO_UNIT: f32 = 1.0 / 32768.0;
 
-#[derive(Clone, Copy, Default)]
-struct BeepVoice {
-    step: f64,
-    amp: f64,
-    decay: f64,
-    left: usize,
-    i: usize,
+fn beep(hz: f32, sec: f32, amp: f32, decay: f32) -> Shot {
+    let mut shot = Shot { gain: 1.0, priority: BEEP_PRIORITY, ..Default::default() };
+    shot.parts[0] = Part { tone_hz: hz, length_s: sec, tone_amp: amp, decay, ..Default::default() };
+    shot
 }
 
 #[derive(Clone, Default)]
@@ -260,27 +289,27 @@ impl MusicVoice {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Fader {
+pub(crate) struct Fader {
     now: f32,
     target: f32,
     step: f32,
 }
 
 impl Fader {
-    fn aim(&mut self, target: f32) {
+    pub(crate) fn aim(&mut self, target: f32) {
         if target != self.target {
             self.target = target;
             self.step = (target - self.now) / FADE_FRAMES as f32;
         }
     }
 
-    fn next(&mut self) -> f32 {
+    pub(crate) fn next(&mut self) -> f32 {
         let left = self.target - self.now;
         self.now = if left.abs() <= self.step.abs() * 1.5 { self.target } else { self.now + self.step };
         self.now
     }
 
-    fn is_silent(&self) -> bool {
+    pub(crate) fn is_silent(&self) -> bool {
         self.now == 0.0 && self.target == 0.0
     }
 }
@@ -291,12 +320,18 @@ pub struct Mixer {
     frames: [EngineFrame; ENGINES],
     engine_faders: [Fader; ENGINES],
     cues: [[bool; 3]; ENGINES],
-    beeps: [BeepVoice; BEEPS],
+    shots: [ShotVoice; SHOTS],
+    shots_started: u64,
+    noise: Noise,
+    layers: [LayerVoice; LAYERS],
+    layer_frames: [LayerFrame; LAYERS],
+    limiter: Limiter,
     voices: [MusicVoice; VOICES],
     tracks: Vec<Option<Arc<Track>>>,
     db: [f32; 4],
     mute: [bool; 4],
     scratch: [[f32; 2]; BLOCK],
+    mono: [f32; BLOCK],
     commands: Receiver<Command>,
     slot: Arc<Slot>,
 }
@@ -313,12 +348,18 @@ impl Mixer {
             frames: silent_frames(),
             engine_faders: [Fader::default(); ENGINES],
             cues: [[false; 3]; ENGINES],
-            beeps: [BeepVoice::default(); BEEPS],
+            shots: [ShotVoice::default(); SHOTS],
+            shots_started: 0,
+            noise: Noise::new(LAYERS as u32 + 1),
+            layers: std::array::from_fn(|i| LayerVoice::new(i as u32 + 1)),
+            layer_frames: silent_layers(),
+            limiter: Limiter::new(rate),
             voices: Default::default(),
             tracks: vec![None; TRACKS],
             db: [0.0; 4],
             mute: [false; 4],
             scratch: [[0.0; 2]; BLOCK],
+            mono: [0.0; BLOCK],
             commands,
             slot,
         }
@@ -330,11 +371,8 @@ impl Mixer {
 
     fn apply(&mut self, c: Command) {
         match c {
-            Command::Beep { hz, sec, amp, decay } => {
-                let v = BeepVoice { step: std::f64::consts::TAU * hz as f64 / self.rate, amp: amp as f64, decay: decay as f64, left: (sec as f64 * self.rate) as usize, i: 0 };
-                let slot = self.beeps.iter().position(|b| b.left == 0).unwrap_or(0);
-                self.beeps[slot] = v;
-            }
+            Command::Beep { hz, sec, amp, decay } => self.start(&beep(hz, sec, amp, decay)),
+            Command::Shot(shot) => self.start(&shot),
             Command::Track { id, track } => {
                 if let Some(t) = self.tracks.get_mut(id as usize) {
                     *t = Some(track);
@@ -367,6 +405,11 @@ impl Mixer {
         }
     }
 
+    fn start(&mut self, shot: &Shot) {
+        self.shots_started += 1;
+        shot::start(&mut self.shots, shot, self.shots_started, self.rate, &mut self.noise);
+    }
+
     fn gain(&self, b: Bus) -> f32 {
         let i = bus_index(b);
         if self.mute[i] {
@@ -380,12 +423,17 @@ impl Mixer {
         while let Some(c) = self.commands.pop() {
             self.apply(c);
         }
-        if let Some(f) = self.slot.read() {
-            self.frames = f;
+        if let Some((engines, layers)) = self.slot.read() {
+            (self.frames, self.layer_frames) = (engines, layers);
         }
         for chunk in out.chunks_mut(BLOCK) {
             self.block(chunk);
         }
+    }
+
+    pub fn wait(&mut self, seconds: f64) {
+        self.shots.iter_mut().for_each(|shot| shot.wait(seconds));
+        self.render(&mut []);
     }
 
     fn block(&mut self, out: &mut [[f32; 2]]) {
@@ -412,16 +460,11 @@ impl Mixer {
                 o[1] += s[1] * g;
             }
         }
-        for b in self.beeps.iter_mut().filter(|b| b.left > 0) {
-            let take = b.left.min(n);
-            for o in out.iter_mut().take(take) {
-                let t = b.i as f64 / self.rate;
-                let s = (libm::sin(b.step * b.i as f64) * b.amp * libm::exp(-b.decay * t)) as f32 * sfx;
-                o[0] += s;
-                o[1] += s;
-                b.i += 1;
-            }
-            b.left -= take;
+        for (layer, frame) in self.layers.iter_mut().zip(&self.layer_frames) {
+            layer.add_to(frame, out, sfx, self.rate);
+        }
+        for shot in self.shots.iter_mut() {
+            shot.add_to(out, &mut self.mono, sfx);
         }
         for v in self.voices.iter_mut() {
             let Some(t) = &v.track else { continue };
@@ -444,8 +487,7 @@ impl Mixer {
             }
         }
         for o in out.iter_mut() {
-            o[0] = to_sample(o[0] * master);
-            o[1] = to_sample(o[1] * master);
+            *o = self.limiter.limit([o[0] * master, o[1] * master]).map(to_sample);
         }
     }
 }
@@ -493,8 +535,9 @@ mod tests {
         for (i, f) in frames.iter_mut().enumerate() {
             *f = EngineFrame { inputs: Inputs { rpm: 1000.0 + i as f64 * 500.0, nitrous_on: i % 2 == 0, limiting: i % 2 == 1, ..Default::default() }, volume_db: -12.0 + i as f64, silent: i % 3 == 0 };
         }
-        s.write(&frames);
-        assert_eq!(s.read(), Some(frames), "every engine voice slot survives the hand-off");
+        let layers = std::array::from_fn(|i| LayerFrame { amp: i as f32, hz: 100.0 + i as f32, q: 1.5, grain_hz: 7.0 * i as f32, pan: -0.5 });
+        s.write(&frames, &layers);
+        assert_eq!(s.read(), Some((frames, layers)), "every engine and layer survives the hand-off");
     }
 
     #[test]
@@ -505,7 +548,7 @@ mod tests {
         tx.push(Command::Engine { voice, synth: Box::new(Synth::new(&cfg, 22050.0)) }).ok();
         let mut frames = silent_frames();
         frames[voice] = EngineFrame { inputs: Inputs { rpm: 3000.0, throttle: 1.0, ..Default::default() }, volume_db: 0.0, silent: false };
-        slot.write(&frames);
+        slot.write(&frames, &silent_layers());
         let mut out = vec![[0.0; 2]; 2048];
         m.render(&mut out);
         assert!(peak(&out) > 0.0, "the highest engine voice index is rendered");
@@ -705,14 +748,14 @@ mod tests {
         let mut frames = silent_frames();
         let frame = EngineFrame { inputs: Inputs { rpm: 3000.0, throttle: 1.0, ..Default::default() }, volume_db: 0.0, silent: false };
         frames[0] = frame;
-        slot.write(&frames);
+        slot.write(&frames, &silent_layers());
         m.render(&mut out);
         assert_eq!(peak(&out), 0.0);
         tx.push(Command::Engine { voice: 0, synth: Box::new(Synth::new(&SynthConfig::default(), 22050.0)) }).ok();
         m.render(&mut out);
         assert!(peak(&out) > 0.0);
         frames[0] = EngineFrame { silent: true, ..frame };
-        slot.write(&frames);
+        slot.write(&frames, &silent_layers());
         m.render(&mut out);
         assert_eq!(peak(&out[FADE_FRAMES..]), 0.0);
     }
@@ -727,7 +770,7 @@ mod tests {
             for &silent in silences {
                 let mut frames = silent_frames();
                 frames[0] = EngineFrame { silent, ..frame };
-                slot.write(&frames);
+                slot.write(&frames, &silent_layers());
                 m.render(&mut out);
             }
             out
@@ -751,7 +794,7 @@ mod tests {
         for volume_db in [f64::NAN, -20.0] {
             let mut frames = silent_frames();
             frames[0] = EngineFrame { inputs: Inputs { rpm: 3000.0, throttle: 1.0, ..Default::default() }, volume_db, silent: false };
-            slot.write(&frames);
+            slot.write(&frames, &silent_layers());
             m.render(&mut out);
         }
         assert!(peak(&out) > 0.0);
@@ -768,7 +811,7 @@ mod tests {
             }
             let mut frames = silent_frames();
             frames[0] = EngineFrame { inputs: Inputs { rpm: 3000.0, boost: 1.0, ..Default::default() }, ..Default::default() };
-            slot.write(&frames);
+            slot.write(&frames, &silent_layers());
             let (mut a, mut b) = (vec![[0.0; 2]; 512], vec![[0.0; 2]; 512]);
             m.render(&mut a);
             m.render(&mut b);
@@ -791,7 +834,7 @@ mod tests {
                 tx.push(Command::Engine { voice: v, synth: Box::new(Synth::new(&cfg, 22050.0)) }).ok();
                 frames[v] = frame(rpm);
             }
-            slot.write(&frames);
+            slot.write(&frames, &silent_layers());
             let mut out = vec![[0.0; 2]; 2048];
             m.render(&mut out);
             out
@@ -809,7 +852,7 @@ mod tests {
                 frames[v] = frame(rpm);
             }
             frames[silent].silent = true;
-            slot.write(&frames);
+            slot.write(&frames, &silent_layers());
             let mut out = vec![[0.0; 2]; 2048];
             m.render(&mut out);
             out
@@ -831,7 +874,7 @@ mod tests {
             for v in 0..2 {
                 frames[v] = EngineFrame { inputs: Inputs { rpm: 2500.0 + 1500.0 * v as f64, boost: 1.0, ..Default::default() }, volume_db: -30.0, ..Default::default() };
             }
-            slot.write(&frames);
+            slot.write(&frames, &silent_layers());
             let mut out = vec![[0.0; 2]; 512];
             m.render(&mut out);
             out
@@ -846,7 +889,7 @@ mod tests {
         let render_live_after_silence = |cue: bool| {
             let (mut tx, slot, mut m) = mixer();
             tx.push(Command::Engine { voice: 0, synth: Box::new(Synth::new(&cfg, 22050.0)) }).ok();
-            slot.write(&silent_frames());
+            slot.write(&silent_frames(), &silent_layers());
             if cue {
                 tx.push(Command::Cue { voice: 0, cue: Cue::BlowOff }).ok();
             }
@@ -855,10 +898,98 @@ mod tests {
             assert_eq!(peak(&out), 0.0);
             let mut frames = silent_frames();
             frames[0] = EngineFrame { inputs: Inputs { rpm: 3000.0, boost: 1.0, ..Default::default() }, ..Default::default() };
-            slot.write(&frames);
+            slot.write(&frames, &silent_layers());
             m.render(&mut out);
             out
         };
         assert_eq!(render_live_after_silence(true), render_live_after_silence(false), "a blow-off raised while silent does not fire when the engine comes back");
+    }
+
+    fn tone(hz: f32) -> Shot {
+        beep(hz, 0.5, 0.05, 0.0)
+    }
+
+    fn render(m: &mut Mixer, frames: usize) -> Vec<[f32; 2]> {
+        let mut out = vec![[0.0; 2]; frames];
+        m.render(&mut out);
+        out
+    }
+
+    #[test]
+    fn sounds_held_back_too_long_are_dropped_but_the_latest_press_and_everything_else_still_plays() {
+        let (mut tx, slot, mut m) = mixer();
+        let hold = |m: &mut Mixer, seconds: f64| (0..(seconds / 0.002) as usize).for_each(|_| m.wait(0.002));
+        tx.push(Command::BusDb { bus: Bus::Sfx, db: -20.0 }).ok();
+        for i in 0..10 {
+            tx.push(Command::Shot(tone(300.0 + 50.0 * i as f32))).ok();
+            tx.push(Command::Beep { hz: 700.0, sec: 0.5, amp: 0.5, decay: 0.0 }).ok();
+            hold(&mut m, 0.1);
+        }
+        hold(&mut m, 1.0);
+        assert_eq!(peak(&render(&mut m, 2048)), 0.0, "the backlog is gone");
+        tx.push(Command::Beep { hz: 700.0, sec: 0.5, amp: 0.5, decay: 0.0 }).ok();
+        hold(&mut m, 0.1);
+        let press = peak(&render(&mut m, 2048));
+        assert!((0.045..0.055).contains(&press), "{press}: one beep, at the level set while waiting");
+        hold(&mut m, 1.0);
+        assert!(peak(&render(&mut m, 2048)) > 0.045, "a sound already playing goes on");
+        let mut layers = silent_layers();
+        layers[0] = LayerFrame { amp: 0.5, hz: 1500.0, q: 1.0, ..Default::default() };
+        slot.write(&silent_frames(), &layers);
+        hold(&mut m, 1.0);
+        render(&mut m, 22050);
+        assert!(peak(&render(&mut m, 2048)) > 0.005);
+    }
+
+    #[test]
+    fn a_beep_is_the_decaying_sine_it_asks_for() {
+        let (mut tx, _slot, mut m) = mixer();
+        tx.push(Command::Beep { hz: 880.0, sec: 0.1, amp: 0.5, decay: 12.0 }).ok();
+        for (i, f) in render(&mut m, 2000).iter().enumerate() {
+            let t = i as f64 / 22050.0;
+            let want = (std::f64::consts::TAU * 880.0 * t).sin() * 0.5 * (-12.0 * t).exp();
+            assert!((f[0] as f64 - want).abs() < 1e-6 && f[0] == f[1], "sample {i}");
+        }
+    }
+
+    #[test]
+    fn sixteen_shots_sound_together_and_a_ninth_does_not_cut_the_first() {
+        let alone = |hz: f32| {
+            let (mut tx, _slot, mut m) = mixer();
+            tx.push(Command::Shot(tone(hz))).ok();
+            render(&mut m, 4096)
+        };
+        let (mut tx, _slot, mut m) = mixer();
+        let mut sum = vec![[0.0f32; 2]; 4096];
+        for i in 0..SHOTS {
+            let hz = 300.0 + 90.0 * i as f32;
+            tx.push(Command::Shot(tone(hz))).ok();
+            sum.iter_mut().zip(alone(hz)).for_each(|(s, f)| *s = [s[0] + f[0], s[1] + f[1]]);
+        }
+        let together = render(&mut m, 4096);
+        assert!(together.iter().zip(&sum).all(|(a, b)| (a[0] - b[0]).abs() < 1e-5));
+    }
+
+    #[test]
+    fn layers_sound_on_the_effects_bus_and_stop_with_it() {
+        let (mut tx, slot, mut m) = mixer();
+        let mut layers = silent_layers();
+        layers[LAYERS - 1] = LayerFrame { amp: 0.5, hz: 1500.0, q: 1.0, ..Default::default() };
+        slot.write(&silent_frames(), &layers);
+        assert!(peak(&render(&mut m, 4096)) > 0.05);
+        tx.push(Command::BusMute { bus: Bus::Sfx, mute: true }).ok();
+        assert_eq!(peak(&render(&mut m, 512)), 0.0);
+    }
+
+    #[test]
+    fn an_overloaded_mix_is_limited_not_clipped() {
+        let (mut tx, _slot, mut m) = mixer();
+        for i in 0..SHOTS {
+            tx.push(Command::Shot(beep(100.0 + 7.0 * i as f32, 1.0, 0.8, 0.0))).ok();
+        }
+        let out = render(&mut m, 22050);
+        assert!(out.iter().flatten().all(|x| x.abs() <= 1.0));
+        let flat = out[2205..].windows(2).filter(|w| w[0][0].abs() > 0.999 && w[1][0].abs() > 0.999).count();
+        assert!(flat * 20 < out.len(), "{flat} samples stuck at the ceiling");
     }
 }

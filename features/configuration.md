@@ -43,7 +43,7 @@ Fitting always starts again from `config`, so nothing compounds between fittings
 
 ## Catalogue and cars
 
-`Catalogue::authored()` loads `config/catalogue/*.json`. `Catalogue::apply_car`
+`Catalogue::authored()` loads `config/catalogue/*.json` (`sounds.json`: the one-shot sounds, [sfx.md](sfx.md)). `Catalogue::apply_car`
 (`crates/config/src/car.rs`) writes a car's mass, drag, wheels, tyres, downforce, brakes,
 suspension and geometry (`GEOMETRY_KEYS`, per axle) onto a config, and `apply_engine` the
 engine's torque curve, firing order (from `tables.json` `firing`), gear ratios, forced

@@ -49,7 +49,8 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | [suspension-visuals.md](suspension-visuals.md) | The visible arms, springs, axles and driveshafts: seven generated types, how they follow the wheels |
 | [engine-and-transmission.md](engine-and-transmission.md) | Torque curve, gearbox, clutch, rev limiter, auto-shift (`crates/engine_sim`); the engine catalogue cars reference by id |
 | [engine-audio.md](engine-audio.md) | Procedural engine sound synthesis |
-| [sfx.md](sfx.md) | **One-shot sound effects — `Audio::play_beep(...)` and the SFX bus. Read this before playing ANY sound; never open an audio stream at a call site.** |
+| [sfx.md](sfx.md) | **One-shot sound effects — `Audio::play(...)`, `play_beep(...)` and the SFX bus. Read this before playing ANY sound; never open an audio stream at a call site.** |
+| [sound-lab.md](sound-lab.md) | `tools/sound_lab.html` + `crates/labs/src/sound.rs` — hear and tune every catalogue sound through the game's own mixer |
 | [music.md](music.md) | Interactive looping background music — `crates/game/src/audio/` (song table, timing maths, `MusicDirector`), the Music bus |
 | [forced-induction.md](forced-induction.md) | Turbocharger (inertia-based shaft sim, boost, lag/anti-lag) + supercharger (rpm-linear belt drive, rpm-scaled drag) — stock or fitted as parts |
 | [nitrous.md](nitrous.md) | Held-button torque multiplier with a per-stage tank — engine delivery/drain, the violet HUD gauge, the NOS input on keys, pad and touch, and the hiss synth layer |
@@ -113,7 +114,7 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | `config` | Tunables (`config/game.toml`), catalogues, and `Catalogue::apply_car` (a car's config and its physics geometry) |
 | `physics` | Jolt wrapper, the car (`car.rs`), damage, tree falls, ragdolls; synthetic test cars in `testing.rs` |
 | `engine_sim` | Engine, gearbox, clutch, forced induction, the tyre model (`drivetrain.rs`) |
-| `synth` | Engine audio synthesis |
+| `synth` | Engine synthesis, one-shot sounds, layers, and the mixer |
 | `level`, `terrain`, `bake` | The level's terrain queries, ground-chunk building, and the offline level bake |
 | `models`, `props` | Seeded model generators (buildings, shops, start lines, spectators, trees) and hand-built props |
 | `render` | The wgpu renderer (`features/renderer.md`) |
@@ -123,7 +124,7 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | `labs` | The game's code compiled to WASM for the browser labs in `tools/` |
 | `gdcompat` | Godot-exact maths and RNG the port kept so saves and replays stay compatible |
 
-**Code notes** ([code-notes/](code-notes/)): one page per crate holding what code comments used to say — what a value means, why something is done a certain way, outside constraints — listed by source file and symbol. The code has no comments (CLAUDE.md, "Comments"), so search here for a file's name before changing it: [app](code-notes/app.md), [assets](code-notes/assets.md), [bake](code-notes/bake.md), [engine_sim](code-notes/engine_sim.md), [game](code-notes/game.md), [labs](code-notes/labs.md), [models](code-notes/models.md), [physics](code-notes/physics.md), [platform](code-notes/platform.md), [render](code-notes/render.md), [terrain](code-notes/terrain.md), [ui](code-notes/ui.md).
+**Code notes** ([code-notes/](code-notes/)): one page per crate holding what code comments used to say — what a value means, why something is done a certain way, outside constraints — listed by source file and symbol. The code has no comments (CLAUDE.md, "Comments"), so search here for a file's name before changing it: [app](code-notes/app.md), [assets](code-notes/assets.md), [bake](code-notes/bake.md), [engine_sim](code-notes/engine_sim.md), [game](code-notes/game.md), [labs](code-notes/labs.md), [models](code-notes/models.md), [physics](code-notes/physics.md), [platform](code-notes/platform.md), [render](code-notes/render.md), [synth](code-notes/synth.md), [terrain](code-notes/terrain.md), [ui](code-notes/ui.md).
 
 Release / CI: `.github/workflows/deploy.yml`, `tools/build_viewer_web.sh`, `tools/build_rust_*.sh`,
 `tools/build_viewer_ios.sh`, `tools/deploy_pages.sh`, `cloudflare/` ([release-pipeline.md](release-pipeline.md)).

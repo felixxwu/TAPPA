@@ -87,8 +87,9 @@ state but launches nothing (`MusicDirector::audible`).
 ## Volume
 
 Four buses (`buses.rs`: Master, Music, Engine, SFX; a headless game has only Master and SFX).
-Settings → Audio has Master and Music sliders (`pages/settings.rs`, `Menus::set` →
-`Effect::Master` / `Effect::Music` → `Audio::set_master_volume` / `set_music_volume`). Values are
+Settings → Audio has Master, Music and Effects sliders (`pages/settings.rs`, `Menus::set` →
+`Effect::Master` / `Music` / `Effects` → `Audio::set_master_volume` / `set_music_volume` /
+`set_effects_volume`; Effects is the SFX bus and leaves the engine alone). Values are
 slider positions 0..1: `buses::slider_to_amplitude` raises them to a power before converting to
 dB, so perceived loudness is proportional to the position. The Master slider's full position is
 `master_slider_top_db` (`config/game.toml`, -6 dB), and every Master level sits that far below the

@@ -7,6 +7,7 @@ pub mod conflict;
 pub mod damage;
 pub mod finish;
 pub mod loading;
+pub mod menu_sound;
 pub mod menus;
 pub mod panels;
 pub mod pause;

@@ -8,13 +8,14 @@ use game::audio::engine_feed::{local_frame, remote_frame};
 use game::world_systems::run::lobby::Pose;
 use game::audio::library::{Library, Song};
 use game::audio::music_director::{Context, Fire, MusicAction, MusicDirector};
-use game::audio::{schedule, Audio};
+use game::audio::{schedule, sounds, Audio};
 use gdcompat::streams::make_stream;
 use physics::testing::{baseline_car, synthetic_setup};
 use physics::car::Car;
 use physics::world::GameWorld;
 use physics::Shape;
 use synth::mix::{Command, Cue};
+use synth::shot::Shot;
 
 fn library() -> Library {
     let song = |id: &str, bpm: f64| Song { id: id.into(), bpm, segments: 4, title: id.into() };
@@ -410,4 +411,118 @@ fn a_car_model_gives_its_catalogue_engine_for_remote_audio() {
     let sc = game::audio::engine_feed::synth_config(&cfg);
     assert!(!sc.firing_phases().is_empty() && sc.engine_cylinders > 0);
     assert!(g.engine_config_for_model("no such car").is_none());
+}
+
+fn shots(a: &mut Audio) -> Vec<Shot> {
+    a.take_commands().into_iter().filter_map(|c| match c {
+        Command::Shot(s) => Some(s),
+        _ => None,
+    }).collect()
+}
+
+fn a_sound_id() -> String {
+    let rows = config::Catalogue::authored().sounds;
+    rows[0].get("id").and_then(config::Value::as_str).unwrap().to_string()
+}
+
+fn row(json: serde_json::Value) -> config::Value {
+    config::Value::from_json(&json)
+}
+
+#[test]
+fn a_sound_row_becomes_a_shot_under_its_id() {
+    let got = sounds::read(&[row(serde_json::json!({"id": "tap", "gain": 0.5, "parts": [{"tone_hz": 440, "tone_amp": 1.0}]}))]).unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!((got[0].0.as_str(), got[0].1.gain, got[0].1.parts[0].tone_hz), ("tap", 0.5, 440.0));
+}
+
+#[test]
+fn a_sound_row_that_could_never_be_heard_or_found_is_refused() {
+    let part = serde_json::json!([{"tone_hz": 440, "tone_amp": 1.0, "length_s": 0.1}]);
+    let no_gain = sounds::read(&[row(serde_json::json!({"id": "tap", "parts": part}))]);
+    assert!(no_gain.unwrap_err().contains("tap"));
+    assert!(sounds::read(&[row(serde_json::json!({"gain": 1.0, "parts": part}))]).is_err());
+}
+
+#[test]
+fn the_authored_sounds_can_all_be_loaded() {
+    sounds::read(&config::Catalogue::authored().sounds).unwrap();
+}
+
+#[test]
+fn a_played_sound_is_queued_at_the_asked_level_and_side() {
+    let id = a_sound_id();
+    let mut a = audio(false);
+    a.take_commands();
+    assert!(a.play(&id, 0.0, 0.0));
+    assert!(a.play(&id, -20.0, -1.0));
+    let got = shots(&mut a);
+    assert_eq!(got.len(), 2);
+    assert!((got[1].gain / got[0].gain - 0.1).abs() < 1e-6);
+    assert_eq!(got[1].pan, -1.0);
+}
+
+#[test]
+fn unknown_headless_and_switched_off_sounds_play_nothing() {
+    let id = a_sound_id();
+    let mut cfg = Config::defaults();
+    cfg.set("sfx_enabled", config::Value::Bool(false)).unwrap();
+    for (mut a, id) in [(audio(false), "no such sound"), (audio(true), id.as_str()), (Audio::new(&cfg, 1, false, false), id.as_str())] {
+        a.take_commands();
+        assert!(!a.play(id, 0.0, 0.0));
+        assert!(!a.play_shared(id));
+        assert!(shots(&mut a).is_empty());
+    }
+}
+
+#[test]
+fn a_sound_meant_for_everyone_is_queued_by_the_host_and_not_a_split_screen_seat() {
+    let id = a_sound_id();
+    let mut a = audio(false);
+    a.take_commands();
+    assert!(a.play_shared(&id));
+    assert_eq!(shots(&mut a).len(), 1);
+    a.seat = true;
+    assert!(!a.play_shared(&id));
+    assert!(shots(&mut a).is_empty());
+    assert!(a.play(&id, 0.0, 0.0), "a seat's own sounds still play");
+}
+
+#[test]
+fn the_effects_volume_moves_only_the_sfx_bus() {
+    let mut a = audio(false);
+    a.take_commands();
+    let before = [Bus::Master, Bus::Music, Bus::Engine].map(|b| a.buses.db(b));
+    assert_eq!(a.set_effects_volume(2.0), 1.0);
+    assert!(a.buses.db(Bus::Sfx).unwrap().abs() < 1e-9);
+    assert_eq!(a.set_effects_volume(0.0), 0.0);
+    assert!(a.buses.db(Bus::Sfx).unwrap() < -60.0);
+    assert_eq!(before, [Bus::Master, Bus::Music, Bus::Engine].map(|b| a.buses.db(b)));
+    let cmds = a.take_commands();
+    assert!(!cmds.is_empty() && cmds.iter().all(|c| matches!(c, Command::BusDb { bus: synth::mix::Bus::Sfx, .. })));
+}
+
+fn countdown(full_s: f64) -> Vec<(f64, &'static str)> {
+    let (mut left, dt) = (full_s, 1.0 / 60.0);
+    let mut heard = Vec::new();
+    for _ in 0..600 {
+        let before = left;
+        left -= dt;
+        if let Some(id) = sounds::countdown_sound(before, left, full_s) {
+            heard.push((before, id));
+        }
+    }
+    heard
+}
+
+#[test]
+fn the_countdown_beeps_once_a_second_from_its_first_moment_then_says_go_once() {
+    for full in [3.0, 2.5, 1.0] {
+        let heard = countdown(full);
+        let ids: Vec<&str> = heard.iter().map(|h| h.1).collect();
+        let beeps = full.ceil() as usize;
+        assert_eq!(ids, [vec!["countdown"; beeps], vec!["go"]].concat(), "{full}");
+        assert_eq!(heard[0].0, full);
+        assert!(heard[1..beeps].iter().all(|h| (h.0 - h.0.round()).abs() < 0.02), "{heard:?}");
+    }
 }

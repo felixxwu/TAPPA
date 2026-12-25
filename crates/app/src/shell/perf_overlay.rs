@@ -30,6 +30,7 @@ struct PerfFeed {
     cover_tiles: usize,
     low_fps: f32,
     workers: ([f32; platform::worker_load::MAX], usize),
+    audio: Option<(u32, f32)>,
 }
 
 impl Perf {
@@ -82,6 +83,7 @@ impl Perf {
 
     pub(super) fn tick(&mut self, period_s: f32) {
         self.sample_memory(period_s);
+        platform::audio::report_drawn_frame();
         Self::push(&mut self.frame, period_s * 1000.0);
         let (ms, count) = platform::worker_load::take();
         for i in 0..count {
@@ -100,6 +102,7 @@ impl Perf {
             let frame = (self.accum / self.count as f32, self.worst);
             self.feed.low_fps = Self::low_fps(&self.frame);
             self.feed.workers.0 = std::mem::take(&mut self.worker_ms).map(|ms| ms / (self.accum * 1000.0));
+            self.feed.audio = platform::audio::dropouts();
             self.text = perf_text(frame, &self.feed);
             self.accum = 0.0;
             self.count = 0;
@@ -121,7 +124,7 @@ impl Perf {
 
     pub(super) fn feed(&mut self, gpu: Option<FrameStats>, building: Option<usize>, (trees_packed, cover_tiles): (usize, usize)) {
         let gpu = gpu.or(self.feed.gpu.take());
-        self.feed = PerfFeed { gpu, building, trees_packed, cover_tiles, low_fps: self.feed.low_fps, workers: self.feed.workers };
+        self.feed = PerfFeed { gpu, building, trees_packed, cover_tiles, low_fps: self.feed.low_fps, workers: self.feed.workers, audio: self.feed.audio };
     }
 
     pub(super) fn paint(&self, screen_w: f32, soft: bool, font: &FontMetrics, list: &mut DrawList) {
@@ -203,6 +206,9 @@ fn perf_text((avg, worst): (f32, f32), f: &PerfFeed) -> String {
     if count > 0 {
         let each: Vec<String> = busy[..count].iter().map(|b| format!("{:>3.0}%", b * 100.0)).collect();
         lines.push(format!("workers busy {}", each.join("  ")));
+    }
+    if let Some((dropouts, silent_s)) = f.audio {
+        lines.push(format!("audio dropouts {dropouts} ({:.0} ms of silence)", silent_s * 1000.0));
     }
     if let Some(g) = &f.gpu {
         lines.push(format!("trees {:>6} drawn ({:>6} packed)  tris {:>6}", g.trees[0], f.trees_packed, kilo(g.trees[1])));
@@ -314,8 +320,17 @@ mod tests {
     }
 
     #[test]
+    fn audio_dropouts_show_once_there_is_a_sound_ring_to_count_them() {
+        let squash = |s: String| s.split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+        let mut f = PerfFeed::default();
+        assert!(!perf_text((0.016, 0.03), &f).contains("audio"));
+        f.audio = Some((3, 0.0427));
+        assert!(squash(perf_text((0.016, 0.03), &f)).contains("audio dropouts 3 (43 ms of silence)"));
+    }
+
+    #[test]
     fn perf_page_shows_draws_threads_and_scenery_once_the_read_back_lands() {
-        let mut f = PerfFeed { gpu: None, building: None, trees_packed: 40, cover_tiles: 6, low_fps: 0.0, workers: Default::default() };
+        let mut f = PerfFeed { gpu: None, building: None, trees_packed: 40, cover_tiles: 6, low_fps: 0.0, workers: Default::default(), audio: None };
         let squash = |s: String| s.split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
         let before = squash(perf_text((0.01, 0.02), &f));
         assert_eq!(before, "100 fps avg 10.0 ms worst 20.0 ms\nthreads off");

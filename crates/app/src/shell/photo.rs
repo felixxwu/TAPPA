@@ -280,6 +280,16 @@ mod tests {
     }
 
     #[test]
+    fn photo_mode_does_not_hold_back_the_menu_sounds_already_asked_for() {
+        let Some((_gpu, mut shell)) = shell() else { return };
+        let mut game = game();
+        shell.menus.toggle();
+        shell.photo = Some(photo());
+        shell.run_step(&mut game);
+        assert!(shell.menus.take_sounds().is_empty());
+    }
+
+    #[test]
     fn the_car_stays_frozen_every_frame_of_photo_mode() {
         let Some((_gpu, mut shell)) = shell() else { return };
         let mut game = game();
@@ -309,8 +319,10 @@ mod tests {
             shell.prepare(&gpu, Some(&game), (640, 360), 0.0, 0.0);
             assert!(shell.take_photo_shot());
             assert!(!shell.take_photo_shot(), "one press is one picture");
+            shell.menus.take_sounds();
             shell.input(&leave, &mut game);
             assert!(shell.photo.is_none() && shell.menu_open());
+            assert_eq!(shell.menus.take_sounds(), [game::pages::menu_sound::MenuSound::Back]);
         }
     }
 

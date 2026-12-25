@@ -112,6 +112,9 @@ fullscreen button left of it is pointer-only, and keyboard / pad reach fullscree
 F11 (`play/controls.rs`) and Settings → Display. While driving, left click is gas and right click
 brake (`Player::mouse_pedal`, `Shell::pedal_click`).
 
+Menu sounds come from `Menus` itself (`press`, `pointer_down`, `pointer_up`, `slide_to`, `capture`), so a new page gets them
+without any code; see [sfx.md](sfx.md).
+
 ## Pages and the controller
 
 `Menus` holds which view is up (`View::Pause`, `Settings`, `Wreck`, `Run`) plus one popup

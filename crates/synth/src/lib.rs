@@ -1,6 +1,10 @@
 //! The engine sound generator: turns the engine state into samples, one call per audio block.
 
+pub mod layer;
+mod limiter;
 pub mod mix;
+mod noise;
+pub mod shot;
 
 use gdcompat::{fposmod, lerpf};
 use std::f64::consts::{PI, TAU};

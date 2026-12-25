@@ -112,6 +112,18 @@ impl Feed {
 }
 
 #[cfg(not(target_os = "android"))]
+fn to_channels([left, right]: [f32; 2], frame: &mut [f32]) {
+    match frame {
+        [only] => *only = (left + right) * 0.5,
+        [l, r, others @ ..] => {
+            (*l, *r) = (left, right);
+            others.fill(0.0);
+        }
+        [] => {}
+    }
+}
+
+#[cfg(not(target_os = "android"))]
 struct Device {
     device: cpal::Device,
     config: cpal::SupportedStreamConfig,
@@ -147,9 +159,7 @@ impl Device {
                         let n = out.len() / channels;
                         feed.fill(&mut block[..n]);
                         for (frame, s) in out.chunks_mut(channels).zip(&block) {
-                            for (c, v) in frame.iter_mut().enumerate() {
-                                *v = if channels == 1 { (s[0] + s[1]) * 0.5 } else if c < 2 { s[c] } else { 0.0 };
-                            }
+                            to_channels(*s, frame);
                         }
                     }
                 },
@@ -216,6 +226,18 @@ mod tests {
 
     fn beep(sec: f32) -> Command {
         Command::Beep { hz: 500.0, sec, amp: 0.5, decay: 0.0 }
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn a_mono_device_hears_both_sides_and_a_surround_one_only_the_front_pair() {
+        let (mut mono, mut stereo, mut surround) = ([9.0], [9.0; 2], [9.0; 6]);
+        to_channels([0.2, 0.6], &mut mono);
+        to_channels([0.2, 0.6], &mut stereo);
+        to_channels([0.2, 0.6], &mut surround);
+        assert_eq!(mono, [0.4]);
+        assert_eq!(stereo, [0.2, 0.6]);
+        assert_eq!(surround, [0.2, 0.6, 0.0, 0.0, 0.0, 0.0]);
     }
 
     #[test]

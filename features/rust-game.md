@@ -220,7 +220,7 @@ pause the game. See [damage.md](damage.md).
 
 `crates/game/src/audio/`: `Audio` (beeps, bus volumes, queued commands, the trace `audio`
 row), `music_director.rs`, `schedule.rs`, `library.rs` (song table), `buses.rs`,
-`engine_feed.rs` (`local_frame`, `synth_config`: the app's
+`engine_feed.rs` (`local_frame`), `synth_config.rs` (`synth_config`: the app's
 `Sound::frame` sends a fresh `Synth` whenever the car, engine or parts change the sound
 settings, read from `Game::fitted`). Pure state: no threads, no device. The app calls `Audio::update(now,
 Context)` and `Game::update_engine_audio(camera)` per frame, then sends `take_commands()`
@@ -437,7 +437,7 @@ through `ui::DrawList`. The whole map shows from the start.
 `Shell` (`shell/perf_overlay.rs`, `Perf`): P (`TOGGLE_PERF_OVERLAY`) turns it on and off.
 It shows, refreshed every 0.25 s: fps, average and worst frame, and `1% low` fps (the rate of the slow tail of the last 240 frames, `Perf::low_fps`: an average of 60 fps made of alternating 2 ms and 31 ms frames still reads about 32 low); two bar graphs: `frame time` (the real period between frames, waits included, so a vsync or swap-chain stall shows at its full length; `Shell::feed_period`) and `cpu busy` (the work without the swap-chain wait); tris, draws (drew),
 objects; the threads line (terrain `Workers` jobs in flight); trees and cover counts;
-per-worker load (`platform::worker_load`; a job still running counts in every frame it spans). The draw numbers come from
+per-worker load (`platform::worker_load`; a job still running counts in every frame it spans). On web, an `audio dropouts` line counts the times the sound ran out and the silence that made, since the page loaded (`platform::audio::dropouts`; see benchmark.md, "Web audio dropouts"). The draw numbers come from
 `Renderer::poll_stats` (`render/src/stats.rs`): while `Renderer::stats_on` is set,
 `Renderer::frame` copies the indirect draw arguments into a staging buffer read back a few
 frames later, so it never waits on the GPU; `tally` turns them into `FrameStats`. `draws`

@@ -1291,6 +1291,28 @@ fn the_roadmap_holds_the_countdown_until_the_stage_is_started() {
 }
 
 #[test]
+fn a_stage_start_sounds_the_countdown_then_go_and_a_split_screen_seat_adds_nothing() {
+    for seat in [false, true] {
+        let Some(mut g) = game() else { return };
+        g.audio = game::audio::Audio::new(&g.config, 0, false, false);
+        g.audio.seat = seat;
+        let car = first_car(&g);
+        let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
+        run.begin_stage(straight(), (0..12).map(f64::from).collect());
+        let beeps = run.countdown_s.ceil() as usize;
+        g.systems.run = Some(run);
+        g.systems.run_screen = Screen::Stage;
+        g.audio.take_commands();
+        let mut heard = Vec::new();
+        for _ in 0..(beeps + 1) * 60 {
+            g.tick(&TickInput::default());
+            heard.extend(g.audio.take_commands().into_iter().filter(|c| matches!(c, synth::mix::Command::Shot(_))));
+        }
+        assert_eq!(heard.len(), if seat { 0 } else { beeps + 1 });
+    }
+}
+
+#[test]
 fn the_ready_screen_lists_the_garage_slots_and_only_what_this_run_added() {
     let Some(mut g) = game() else { return };
     let car = first_car(&g);

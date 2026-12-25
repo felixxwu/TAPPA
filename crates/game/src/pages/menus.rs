@@ -15,6 +15,7 @@ use super::settings::{self, AccountModel, DeviceReport, Settings, SettingsModel,
 use super::tune;
 use crate::fitting::TUNE_AXES;
 use super::wreck;
+use super::menu_sound::MenuSound;
 use super::spin::{Cue, Spin};
 use ui::layout::{Kind, NodeId, Rect};
 use ui::nav::{self, Action, Nav};
@@ -26,6 +27,7 @@ pub enum Effect {
     Respawn,
     Master(f32),
     Music(f32),
+    Effects(f32),
     FfbScale(f32),
     FfbRetry,
     FfbWheelOff,
@@ -125,14 +127,14 @@ pub struct Menus {
     last_card: usize,
     spin: Option<Spin>,
     spun: u64,
-    cues: Vec<Cue>,
+    sounds: Vec<MenuSound>,
 }
 
 impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), popup: None, under_popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0, spin: None, spun: 0, cues: vec![] };
+        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), popup: None, under_popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0, spin: None, spun: 0, sounds: vec![] };
         m.refresh_binds();
         m
     }
@@ -251,7 +253,7 @@ impl Menus {
     fn land(&mut self) -> bool {
         let Some(spin) = self.spin.take() else { return false };
         if !spin.done() {
-            self.cues.push(Cue::Clunk);
+            self.sounds.push(MenuSound::Reel(Cue::Clunk));
         }
         self.rebuild_in_place();
         true
@@ -259,7 +261,7 @@ impl Menus {
 
     pub fn spin_tick(&mut self, dt: f32) {
         let Some(spin) = &mut self.spin else { return };
-        self.cues.extend(spin.step(dt.min(0.1)));
+        self.sounds.extend(spin.step(dt.min(0.1)).into_iter().map(MenuSound::Reel));
         if spin.done() {
             self.land();
         } else {
@@ -271,8 +273,16 @@ impl Menus {
         self.spin.as_ref().map(Spin::landed)
     }
 
-    pub fn take_spin_cues(&mut self) -> Vec<Cue> {
-        std::mem::take(&mut self.cues)
+    pub fn code_typed(&mut self) {
+        self.sounds.push(MenuSound::Move);
+    }
+
+    pub fn went_back(&mut self) {
+        self.sounds.push(MenuSound::Back);
+    }
+
+    pub fn take_sounds(&mut self) -> Vec<MenuSound> {
+        std::mem::take(&mut self.sounds)
     }
 
     fn refresh(&mut self, key: &str) {
@@ -298,6 +308,7 @@ impl Menus {
             self.press(Action::Back)
         } else {
             self.open();
+            self.sounds.push(MenuSound::Confirm);
             vec![]
         }
     }
@@ -305,6 +316,7 @@ impl Menus {
     pub fn press(&mut self, a: Action) -> Vec<Effect> {
         if a == Action::Accept && self.is_typing() {
             self.tree.editing = false;
+            self.sounds.push(MenuSound::Confirm);
             return vec![];
         }
         if self.land() {
@@ -318,6 +330,8 @@ impl Menus {
         let Some(n) = Nav::of(&self.tree, root) else { return vec![] };
         let was_on_card = self.on_card();
         let out = Nav::handle(&mut self.tree, n, a);
+        let sound = self.top().and_then(|p| MenuSound::of(&self.tree, p, a, out));
+        self.sounds.extend(sound);
         if let Some(page) = self.page.as_ref().filter(|_| !was_on_card && self.on_card()) {
             page.select_card(&mut self.tree, self.last_card);
         }
@@ -335,13 +349,18 @@ impl Menus {
     fn step_press(&mut self, a: Action) -> Option<Vec<Effect>> {
         let page = self.top()?;
         let f = self.tree.focus.filter(|f| page.steps.contains(f))?;
+        let key_of_row = page.keys.iter().find(|(n, _)| *n == f).map(|(_, k)| k.clone());
         let way = match a {
             Action::Left => "-",
             Action::Right => "+",
-            Action::Accept => return Some(vec![]),
+            Action::Accept => {
+                self.sounds.push(MenuSound::Blocked);
+                return Some(vec![]);
+            }
             _ => return None,
         };
-        let key = page.keys.iter().find(|(n, _)| *n == f).map(|(_, k)| format!("{k}:{way}"))?;
+        let key = format!("{}:{way}", key_of_row?);
+        self.sounds.push(MenuSound::Slider);
         Some(self.page_key(&key))
     }
 
@@ -847,6 +866,7 @@ impl Menus {
         }
         self.capture = None;
         self.model.capturing = None;
+        self.sounds.push(MenuSound::Confirm);
         self.refresh_binds();
         self.refresh(&format!("{slot}:{}", settings::BINDINGS[i].0));
         vec![Effect::Bindings(bindings_to_json(&self.remap.bindings))]
@@ -1089,6 +1109,10 @@ impl Menus {
                 self.model.master = v;
                 Effect::Master(v)
             }
+            (View::Settings, "effects") => {
+                self.model.effects = v;
+                Effect::Effects(v)
+            }
             (View::Settings, "ffb_rumble") => {
                 self.model.ffb_rumble = v;
                 Effect::FfbRumble(v)
@@ -1156,7 +1180,12 @@ impl Menus {
         self.tree.editing = false;
         if on_slider {
             self.slider = self.focused_key().map(|key| SliderDrag { key, track: self.tree.n(n).rect });
-            return self.slide_to(p);
+            let heard = self.sounds.len();
+            let fx = self.slide_to(p);
+            if self.sounds.len() == heard {
+                self.sounds.push(MenuSound::Move);
+            }
+            return fx;
         }
         self.pressed = Some(n);
         vec![]
@@ -1192,7 +1221,12 @@ impl Menus {
         let Kind::Slider { value, min, max, step, editable: true } = self.tree.n(n).kind else { return vec![] };
         let t = ((p[0] - track.x) / track.w.max(1.0)).clamp(0.0, 1.0);
         let v = nav::slider_stop(min + (max - min) * t, min, max, step);
-        let fx = if v == value { vec![] } else { self.set(&key, v) };
+        let fx = if v == value {
+            vec![]
+        } else {
+            self.sounds.push(MenuSound::Slider);
+            self.set(&key, v)
+        };
         self.slider = Some(SliderDrag { key, track });
         fx
     }
@@ -1226,6 +1260,9 @@ impl Menus {
                 let x = page.row_x(&self.tree);
                 page.end_drag(&mut self.tree, selected, x);
                 self.glide = page.glide_from(&self.tree);
+                if page.selected_card(&self.tree) != selected {
+                    self.sounds.push(MenuSound::Move);
+                }
                 return vec![];
             }
             let Some(i) = page.card_at(&self.tree, p) else { return vec![] };
@@ -1234,6 +1271,7 @@ impl Menus {
             }
             page.select_card(&mut self.tree, i);
             self.glide = page.glide_from(&self.tree);
+            self.sounds.push(MenuSound::Move);
             return vec![];
         }
         self.scroll = None;
@@ -1242,6 +1280,7 @@ impl Menus {
         if self.hit(p) == Some(n) && matches!(self.tree.n(n).kind, Kind::Button { .. } | Kind::TextField { .. }) {
             let page = self.top();
             if page.is_some_and(|pg| pg.rows.contains(&n)) && !self.pressed_again {
+                self.sounds.push(MenuSound::Move);
                 return vec![];
             }
             if page.is_some_and(|pg| pg.steps.contains(&n)) {

@@ -2,6 +2,7 @@
 
 use super::stage::{self, Graph};
 use super::{Params, Phase, Run, WrongWay, REPAIR};
+use crate::audio::sounds::countdown_sound;
 use crate::fitting;
 use crate::pages::common::{Entry, Row};
 use crate::pages::confirm::{Action, ConfirmSpec};
@@ -658,7 +659,11 @@ impl Game {
         let wrecked = self.driverless();
         let t = self.car.vehicle.transform.origin;
         let had = run.coins_got;
+        let counting = (run.phase == Phase::Countdown).then_some(run.countdown_s);
         let changed = run.tick(DT, [t.x, t.z], wrecked, || self.settle_stunts());
+        if let Some(id) = counting.and_then(|before| countdown_sound(before, run.countdown_s, run.params.countdown_s)) {
+            self.audio.play_shared(id);
+        }
         if run.coins_got > had {
             let n = run.coins_got - had;
             self.stat(|s| s.add("coins", n as f64));

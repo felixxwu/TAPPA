@@ -9,7 +9,7 @@ throttle, shift, fuel cut, boost and nitrous state.
   `Inputs` (one frame of engine state), `Synth::new(&SynthConfig, mix_rate)` and
   `Synth::fill(buffer, n_frames, &Inputs)`, `attenuation_db`.
 - **`crates/game/src/audio/engine_feed.rs`** (`local_frame`, `remote_frame`): the game side.
-  `synth_config(&Config)` builds a `SynthConfig` from the fitted config;
+  `synth_config(&Config)` (in `synth_config.rs`, which the sound lab also compiles in) builds a `SynthConfig` from the fitted config;
   `local_frame(engine, cfg, wheel_speed, dist_sq)` turns the engine
   state into an `EngineFrame` (the `Inputs` plus a volume and a silent flag) and one-shot
   `Cue`s. `Game::update_engine_audio(camera)` calls it with the camera distance and the
@@ -31,12 +31,12 @@ throttle, shift, fuel cut, boost and nitrous state.
   `SynthConfig` each slot last got and sends a new one only when it differs: after a car,
   engine or part change, or when a slot passes to another player. A network peer keeps its slot
   while others join and leave (`EngineMix::slot_for`) and moves only when a local player needs it.
-- **`crates/synth/src/mix.rs`**: the audio thread. The engine frames reach it through a
+- **`crates/synth/src/mix.rs`**: the audio thread. The engine frames, and the layers beside them, reach it through a
   seqlock (`Slot`, written only by the single `SlotWriter`): the reader gets all slots or
   nothing and never waits. Cues and other commands come through the SPSC `ring`.
   `Mixer::render` (the only thing the device callback calls) renders every voice with its
-  own `Synth` at the frame's `volume_db` on the Engine bus and sums them, then beeps and
-  music. The final output stage clamps each sample to ±1 and turns NaN into silence, so a bad bus level cannot reach the device (`a_nan_bus_level_never_reaches_the_device_as_nan`). Nothing in the mixer blocks or locks. A voice's pending cues are taken on every block, silent or not, so a blow-off raised while the engine is silent is dropped rather than firing when it comes back (`a_cue_raised_while_the_engine_is_silent_is_dropped_not_held`).
+  own `Synth` at the frame's `volume_db` on the Engine bus and sums them, then layers, shots (beeps included) and
+  music. A limiter (`crates/synth/src/limiter.rs`) turns the mix down only where it would pass ±1, and leaves it untouched below that. The final output stage clamps each sample to ±1 and turns NaN into silence, so a bad bus level cannot reach the device (`a_nan_bus_level_never_reaches_the_device_as_nan`). Nothing in the mixer blocks or locks. A voice's pending cues are taken on every block, silent or not, so a blow-off raised while the engine is silent is dropped rather than firing when it comes back (`a_cue_raised_while_the_engine_is_silent_is_dropped_not_held`).
 - The mix rate is that of the output device the game started on (`platform::audio::open`; a later device is resampled to; `Synth::new` gets
   `AudioHandle::rate`).
 

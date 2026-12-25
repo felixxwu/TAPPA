@@ -267,6 +267,7 @@ fn the_display_toggles_are_reachable_by_nav() {
 
 mod menus {
     use super::*;
+    use game::pages::menu_sound::MenuSound;
     use game::pages::menus::{Effect, Menus};
     use game::pages::settings::AccountModel;
 
@@ -677,6 +678,231 @@ mod menus {
         laid_out(&mut m, &font);
         m.press(Nav::Accept);
         assert!(m.wheel_setup_active(), "Next with nothing reported asks again instead of closing");
+    }
+
+    fn heard(m: &mut Menus, a: Nav) -> Vec<MenuSound> {
+        m.press(a);
+        m.take_sounds()
+    }
+
+    fn in_audio_settings() -> Option<(Menus, FontMetrics)> {
+        let font = font()?;
+        let mut m = Menus::default();
+        open_settings(&mut m, &font);
+        focus(&mut m, "audio");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        m.take_sounds();
+        Some((m, font))
+    }
+
+    #[test]
+    fn moving_confirming_and_going_back_each_have_a_sound_and_the_ends_of_a_list_are_silent() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.toggle();
+        laid_out(&mut m, &font);
+        assert_eq!(m.take_sounds(), [MenuSound::Confirm], "opening");
+        assert_eq!(heard(&mut m, Nav::Up), [MenuSound::Move]);
+        focus(&mut m, "Settings");
+        assert_eq!(heard(&mut m, Nav::Accept), [MenuSound::Confirm]);
+        laid_out(&mut m, &font);
+        assert_eq!(heard(&mut m, Nav::Up), [], "a held key at the top would buzz");
+        assert_eq!(heard(&mut m, Nav::Back), [MenuSound::Back]);
+        laid_out(&mut m, &font);
+        m.toggle();
+        assert!(!m.is_open());
+        assert_eq!(m.take_sounds(), [MenuSound::Back], "closing");
+        assert_eq!(heard(&mut m, Nav::Accept), [], "no menu, no sound");
+    }
+
+    #[test]
+    fn the_effects_slider_is_reached_and_moved_by_key_or_pad_and_is_blocked_at_its_end() {
+        let Some((mut m, font)) = in_audio_settings() else { return };
+        let effects = m.page.as_ref().unwrap().node("effects").unwrap();
+        for _ in 0..5 {
+            if m.tree.focus == Some(effects) {
+                break;
+            }
+            m.press(Nav::Down);
+        }
+        assert_eq!(m.tree.focus, Some(effects));
+        m.take_sounds();
+        assert_eq!(heard(&mut m, Nav::Right), [MenuSound::Blocked]);
+        let fx = m.press(Nav::Left);
+        assert!(matches!(fx[..], [Effect::Effects(v)] if v < 1.0), "{fx:?}");
+        assert_eq!(m.take_sounds(), [MenuSound::Slider]);
+        laid_out(&mut m, &font);
+        assert_eq!(heard(&mut m, Nav::Accept), [MenuSound::Blocked], "a slider has nothing to accept");
+    }
+
+    #[test]
+    fn a_pointer_moves_slides_and_confirms_with_the_same_sounds() {
+        let Some((mut m, font)) = in_audio_settings() else { return };
+        let track = m.tree.n(m.page.as_ref().unwrap().node("music").unwrap()).rect;
+        let at = |part: f32| [track.x + track.w * part, track.center()[1]];
+        m.pointer_down(at(0.25));
+        assert_eq!(m.take_sounds(), [MenuSound::Slider], "one press, one sound");
+        laid_out(&mut m, &font);
+        m.pointer_move(at(0.75));
+        assert_eq!(m.take_sounds(), [MenuSound::Slider]);
+        laid_out(&mut m, &font);
+        m.pointer_move(at(0.75));
+        assert_eq!(m.take_sounds(), [], "holding still");
+        m.pointer_up(at(0.75));
+
+        let held = m.tree.n(m.page.as_ref().unwrap().node("effects").unwrap()).rect;
+        m.pointer_down([held.right() - 1.0, held.center()[1]]);
+        m.pointer_up([held.right() - 1.0, held.center()[1]]);
+        assert_eq!(m.take_sounds(), [MenuSound::Move], "a slider already there only takes the focus");
+        laid_out(&mut m, &font);
+        m.pointer_down([held.right() - 1.0, held.center()[1]]);
+        m.pointer_up([held.right() - 1.0, held.center()[1]]);
+        assert_eq!(m.take_sounds(), [MenuSound::Move], "pressing the focused slider where it already is");
+
+        m.press(Nav::Back);
+        laid_out(&mut m, &font);
+        focus(&mut m, "audio");
+        m.take_sounds();
+        let display = m.tree.n(m.page.as_ref().unwrap().node("display").unwrap()).rect.center();
+        m.pointer_down(display);
+        m.pointer_up(display);
+        assert_eq!(m.take_sounds(), [MenuSound::Confirm], "one tap, one sound");
+    }
+
+    #[test]
+    fn a_tap_that_only_selects_a_list_row_moves_once_and_the_next_tap_is_heard_as_its_action() {
+        let font = ui::text::test_font(8.0);
+        let mut m = Menus::default();
+        m.open_run(list(rows(3)));
+        laid_out(&mut m, &font);
+        m.take_sounds();
+        let at = m.tree.n(m.page.as_ref().unwrap().node("r1").unwrap()).rect.center();
+        m.pointer_down(at);
+        assert_eq!(m.take_sounds(), [], "nothing until it is let go");
+        m.pointer_up(at);
+        assert_eq!(m.take_sounds(), [MenuSound::Move]);
+        m.pointer_down(at);
+        m.pointer_up(at);
+        assert_eq!(m.take_sounds(), [MenuSound::Confirm]);
+    }
+
+    #[test]
+    fn every_button_that_goes_back_sounds_like_back() {
+        let Some((mut m, font)) = in_audio_settings() else { return };
+        focus(&mut m, "back");
+        assert_eq!(heard(&mut m, Nav::Accept), [MenuSound::Back], "a settings page");
+        laid_out(&mut m, &font);
+
+        let mut m = Menus::default();
+        m.pause_model = PauseModel { extras: vec!["Upgrades".into()], ..Default::default() };
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, pause::CAR_MENU);
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, pause::CAR_MENU);
+        m.take_sounds();
+        assert_eq!(heard(&mut m, Nav::Accept), [MenuSound::Back], "the car menu");
+
+        let mut m = Menus::default();
+        open_settings(&mut m, &font);
+        focus(&mut m, "account");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "reset");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "wipe");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        assert!(m.popup_up());
+        m.take_sounds();
+        assert_eq!(heard(&mut m, Nav::Accept), [MenuSound::Back], "a popup's cancel");
+    }
+
+    #[test]
+    fn a_new_key_binding_confirms() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        open_controls(&mut m, &font);
+        focus(&mut m, "keyboard:handbrake");
+        m.press(Nav::Accept);
+        assert!(m.is_capturing());
+        m.take_sounds();
+        m.capture(game::input::actions::Ev::Key(76));
+        assert_eq!(m.take_sounds(), [MenuSound::Confirm]);
+    }
+
+    #[test]
+    fn a_join_code_letter_on_the_keypad_moves() {
+        let font = ui::text::test_font(8.0);
+        let mut m = Menus::default();
+        m.open_run(game::pages::join_code::page("", 0));
+        laid_out(&mut m, &font);
+        for key in ["type:q", "type:back"] {
+            focus(&mut m, key);
+            m.take_sounds();
+            assert_eq!(heard(&mut m, Nav::Accept), [MenuSound::Move], "{key}");
+        }
+    }
+
+    #[test]
+    fn picking_another_card_moves_and_picking_it_again_confirms() {
+        let font = ui::text::test_font(8.0);
+        let mut m = Menus::default();
+        let cards = ["a", "b"].map(|k| game::pages::common::Entry::new(k, k).icon("generic")).to_vec();
+        m.open_run(game::pages::run::RunPage { id: "Draft".into(), entries: cards, ..Default::default() });
+        laid_out(&mut m, &font);
+        let second = m.page.as_ref().unwrap().node("b").unwrap();
+        let at = m.tree.n(second).rect.center();
+        m.pointer_down(at);
+        m.pointer_up(at);
+        assert_eq!(m.take_sounds(), [MenuSound::Move]);
+        for _ in 0..100 {
+            m.glide_tick(0.01);
+            laid_out(&mut m, &font);
+        }
+        let at = m.tree.n(second).rect.center();
+        m.pointer_down(at);
+        m.pointer_up(at);
+        assert_eq!(m.take_sounds(), [MenuSound::Confirm]);
+    }
+
+    #[test]
+    fn text_entry_confirms_and_a_step_row_slides_sideways_and_refuses_accept() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        open_settings(&mut m, &font);
+        focus(&mut m, "account");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "email");
+        m.take_sounds();
+        assert_eq!(heard(&mut m, Nav::Accept), [MenuSound::Confirm]);
+        assert_eq!(heard(&mut m, Nav::Accept), [MenuSound::Confirm]);
+
+        let mut m = Menus::default();
+        m.open_run(list(vec![game::pages::common::Entry::new("part:x", "X").value("Off", ui::theme::Role::Dim).kind(game::pages::common::Row::Step)]));
+        laid_out(&mut m, &font);
+        focus(&mut m, "part:x");
+        assert_eq!(heard(&mut m, Nav::Left), [MenuSound::Slider]);
+        assert_eq!(heard(&mut m, Nav::Accept), [MenuSound::Blocked]);
+    }
+
+    #[test]
+    fn a_repeated_sound_waits_its_gap_and_each_kind_plays_once_a_frame() {
+        use game::pages::menu_sound::{Gate, GAPS};
+        use game::pages::spin::Cue;
+        let mut gate = Gate::default();
+        let (mov, blocked, tick) = (MenuSound::Move, MenuSound::Blocked, MenuSound::Reel(Cue::Tick));
+        assert_eq!(gate.pass(vec![mov, mov, blocked, tick, tick], 10.0), [mov, blocked, tick]);
+        let soon = 10.0 + GAPS.repeat_s * 0.5;
+        assert_eq!(gate.pass(vec![mov, blocked, tick, MenuSound::Back], soon), [tick, MenuSound::Back]);
+        let later = 10.0 + GAPS.repeat_s * 1.01;
+        assert!(later < 10.0 + GAPS.blocked_s);
+        assert_eq!(gate.pass(vec![mov, blocked], later), [mov]);
+        assert_eq!(gate.pass(vec![blocked], 10.0 + GAPS.blocked_s * 1.01), [blocked]);
     }
 
     fn open_tune(m: &mut Menus, font: &FontMetrics) {
@@ -2915,6 +3141,28 @@ mod upgrade_spin {
         (m, font)
     }
 
+    fn reel_cues(m: &mut Menus) -> Vec<Cue> {
+        m.take_sounds().into_iter().filter_map(|s| if let game::pages::menu_sound::MenuSound::Reel(c) = s { Some(c) } else { None }).collect()
+    }
+
+    #[test]
+    fn a_press_that_lands_the_spin_clunks_and_makes_no_other_sound() {
+        use game::pages::menu_sound::MenuSound;
+        for a in [Action::Accept, Action::Back, Action::Right, Action::Down] {
+            let (mut m, font) = open(draft(1));
+            run_for(&mut m, &font, 0.2);
+            m.take_sounds();
+            m.press(a);
+            assert_eq!(m.take_sounds(), [MenuSound::Reel(Cue::Clunk)], "{a:?}");
+        }
+        let (mut m, font) = open(draft(1));
+        run_for(&mut m, &font, 0.2);
+        m.take_sounds();
+        m.pointer_down([5.0, 5.0]);
+        m.pointer_up([5.0, 5.0]);
+        assert_eq!(m.take_sounds(), [MenuSound::Reel(Cue::Clunk)]);
+    }
+
     fn run_for(m: &mut Menus, font: &FontMetrics, secs: f32) {
         for _ in 0..(secs * 100.0).round() as u32 {
             m.glide_tick(0.01);
@@ -2953,10 +3201,10 @@ mod upgrade_spin {
     fn a_spin_ticks_while_it_turns_and_clunks_once_for_each_card() {
         let (mut m, font) = open(draft(1));
         run_for(&mut m, &font, SPIN.spin_s + 3.0 * SPIN.gap_s);
-        let cues = m.take_spin_cues();
+        let cues = reel_cues(&mut m);
         assert_eq!(cues.iter().filter(|c| **c == Cue::Clunk).count(), 3);
         assert!(cues.iter().filter(|c| **c == Cue::Tick).count() > 3);
-        assert!(m.take_spin_cues().is_empty());
+        assert!(m.take_sounds().is_empty());
     }
 
     #[test]

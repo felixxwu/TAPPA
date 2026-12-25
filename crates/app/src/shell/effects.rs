@@ -53,6 +53,10 @@ impl Shell {
                     game.audio.set_music_volume(v as f64);
                     save(game, game::audio::MUSIC_VOLUME_KEY, (v as f64).into());
                 }
+                Effect::Effects(v) => {
+                    game.audio.set_effects_volume(v as f64);
+                    save(game, game::audio::EFFECTS_VOLUME_KEY, (v as f64).into());
+                }
                 Effect::Camera(m) => {
                     if game.cameras.as_mut().is_some_and(|c| c.set_mode(m)) {
                         save(game, game::camera::manager::SETTING_KEY, m.into());
@@ -83,9 +87,10 @@ impl Shell {
         m.mirror = game::hud::live::mirror_on(game);
         m.steer_assist = game::tick::steer_assist_on(game);
         m.manual_gearbox = game::tick::manual_gearbox_on(game);
-        let (master, music) = game::persist::saved_volumes(game);
+        let (master, music, effects) = game::persist::saved_volumes(game);
         m.master = master as f32;
         m.music = music as f32;
+        m.effects = effects as f32;
         m.ffb = game::persist::saved_ffb_slider(game) as f32;
         m.ffb_damper = game::persist::saved_ffb_damper(game) as f32;
         m.ffb_rumble = game::persist::saved_ffb_rumble(game) as f32;
@@ -118,9 +123,10 @@ mod tests {
         let mut game = game();
         type Slider = (fn(f32) -> Effect, fn(&Shell) -> f32);
         type Switch = (fn(bool) -> Effect, fn(&Shell) -> bool);
-        let sliders: [Slider; 8] = [
+        let sliders: [Slider; 9] = [
             (Effect::Master, |s| s.menus.model.master),
             (Effect::Music, |s| s.menus.model.music),
+            (Effect::Effects, |s| s.menus.model.effects),
             (Effect::FfbScale, |s| s.menus.model.ffb),
             (Effect::FfbDamper, |s| s.menus.model.ffb_damper),
             (Effect::FfbRumble, |s| s.menus.model.ffb_rumble),
@@ -142,6 +148,58 @@ mod tests {
             shell.prepare(&gpu, Some(&game), (640, 360), 0.0, 0.0);
             assert_eq!(sliders.map(|(_, shown)| shown(&shell)).to_vec(), values);
             assert_eq!(switches.map(|(_, shown)| shown(&shell)), [on; 5]);
+        }
+    }
+
+    #[test]
+    fn typing_or_deleting_a_join_code_letter_is_heard() {
+        use game::pages::menu_sound::MenuSound;
+        use platform::input::DeviceEvent;
+        let Some((_, mut shell)) = shell() else { return };
+        let mut game = game();
+        shell.loading = None;
+        game.systems.run_screen = game::world_systems::run::game::Screen::JoinCode;
+        for ev in [DeviceEvent::Text("q".into()), DeviceEvent::Key { code: "Backspace".into(), pressed: true }] {
+            shell.input(&ev, &mut game);
+            assert_eq!(shell.menus.take_sounds(), [MenuSound::Move], "{ev:?}");
+        }
+        shell.input(&DeviceEvent::Key { code: "Backspace".into(), pressed: true }, &mut game);
+        assert!(shell.menus.take_sounds().is_empty(), "nothing left to delete");
+    }
+
+    #[test]
+    fn a_menu_sound_asked_for_is_sent_to_the_audio_device() {
+        let Some((_, mut shell)) = shell() else { return };
+        let mut game = game();
+        game.audio = game::audio::Audio::new(&game.config, 0, false, false);
+        game.audio.take_commands();
+        shell.menus.code_typed();
+        shell.run_step(&mut game);
+        assert!(game.audio.take_commands().iter().any(|c| matches!(c, synth::mix::Command::Shot(_))));
+    }
+
+    #[test]
+    fn cancelling_a_key_capture_from_the_keyboard_or_pad_sounds_like_back() {
+        use game::pages::{common::Entry, menu_sound::MenuSound, run::RunPage};
+        use platform::input::{DeviceEvent, PadButton};
+        use ui::nav::Action;
+        let Some((_, mut shell)) = shell() else { return };
+        let mut game = game();
+        shell.loading = None;
+        let pad = |button| DeviceEvent::PadButton { pad: 0, button, pressed: true };
+        shell.menus.open_run(RunPage { id: "main".into(), entries: vec![Entry::new("settings", "Settings")], ..Default::default() });
+        for key in ["settings", "controls", "bindings"] {
+            shell.menus.tree.focus = shell.menus.page.as_ref().unwrap().node(key);
+            shell.menus.press(Action::Accept);
+        }
+        for ev in [DeviceEvent::Key { code: "Escape".into(), pressed: true }, pad(PadButton::East), pad(PadButton::Start)] {
+            shell.menus.tree.focus = shell.menus.page.as_ref().unwrap().node("keyboard:handbrake");
+            shell.menus.press(Action::Accept);
+            assert!(shell.menus.is_capturing());
+            shell.menus.take_sounds();
+            shell.input(&ev, &mut game);
+            assert!(!shell.menus.is_capturing());
+            assert_eq!(shell.menus.take_sounds(), [MenuSound::Back], "{ev:?}");
         }
     }
 

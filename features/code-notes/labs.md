@@ -48,6 +48,16 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `shop`: A shop from `seed`. `opts_json` is `{pal, size, sign, bunting, style, noPad}`, every key optional.
 - `start_line`: A start line from `seed`. `opts_json` is `{width, len, arch, event}`; `info.ads` has each sponsor's colours, font, emblem and tag so the page can paint adverts.
 
+## `crates/labs/src/lib.rs`
+
+- `synth_config`: The engine underneath the sound lab's sounds is built by the game's own function, compiled in from its source.
+
+## `crates/labs/src/sound.rs`
+
+- `SoundLab::play`: `gain_db` scales the row's `gain`, as `Audio::play` does.
+- `SoundLab::measure`: `[peak, average, seconds]` of a row on its own: a shot over its audible length, a layer (a row with `amp`) once it has settled. A layer ignores `gain_db`.
+- `SoundLab::measure_engine`: The same three numbers for the car's engine alone at full throttle, the level the other sounds are judged against.
+
 ## `crates/labs/src/stage.rs`
 
 - `roads`: The game's own road graph, stage builder and racing line, compiled in from its sources: the `game` crate itself can't build for the browser (its physics is C++).

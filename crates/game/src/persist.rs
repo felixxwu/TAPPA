@@ -68,10 +68,10 @@ fn progress(g: &Game) -> Progress {
     (g.profile.money, g.profile.cars.clone(), car_value(g))
 }
 
-pub fn saved_volumes(game: &Game) -> (f64, f64) {
-    use crate::audio::{music_director, MASTER_VOLUME_KEY, MUSIC_VOLUME_KEY};
+pub fn saved_volumes(game: &Game) -> (f64, f64, f64) {
+    use crate::audio::{music_director, DEFAULT_EFFECTS_VOLUME, EFFECTS_VOLUME_KEY, MASTER_VOLUME_KEY, MUSIC_VOLUME_KEY};
     let get = |k: &str, d: f64| game.profile.get_setting(k).and_then(Value::as_f64).unwrap_or(d).clamp(0.0, 1.0);
-    (get(MASTER_VOLUME_KEY, music_director::DEFAULT_MASTER_VOLUME), get(MUSIC_VOLUME_KEY, music_director::DEFAULT_VOLUME))
+    (get(MASTER_VOLUME_KEY, music_director::DEFAULT_MASTER_VOLUME), get(MUSIC_VOLUME_KEY, music_director::DEFAULT_VOLUME), get(EFFECTS_VOLUME_KEY, DEFAULT_EFFECTS_VOLUME))
 }
 
 pub const FFB_SCALE_KEY: &str = "ffb_scale";
@@ -122,9 +122,10 @@ pub fn apply_wheel_feel(game: &Game, wheel: &mut crate::input::wheel::WheelConfi
 }
 
 fn restore_device_settings(game: &mut Game) {
-    let (master, music) = saved_volumes(game);
+    let (master, music, effects) = saved_volumes(game);
     game.audio.set_master_volume(master);
     game.audio.set_music_volume(music);
+    game.audio.set_effects_volume(effects);
     let camera = game.profile.get_setting(crate::camera::manager::SETTING_KEY).and_then(Value::as_i64);
     if let Some(c) = game.cameras.as_mut() {
         c.activate_current(camera);

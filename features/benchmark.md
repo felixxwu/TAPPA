@@ -80,7 +80,7 @@ edit code → ./web_start.sh → open http://localhost:8080/?replay=1&full=1 →
   failed", and reloads it once a new build is ready.
 
 Web autoplay policy suspends audio until a user gesture, so a replay that boots straight
-from the URL never starts audio.
+from the URL never starts audio. Audio is measured by `web_check.mjs sound` below.
 
 ## Device targets
 
@@ -96,6 +96,36 @@ here after measuring on a new device.
 |---|---|---|---|---|---|---|
 
 No reports from the Rust game have been tabled yet.
+
+## Web audio dropouts
+
+`node tools/web_check.mjs sound [--seconds=60] [--runs=3] [--busy=n]` on a build from
+`tools/build_viewer_web.sh`. Each run starts a stage in a fresh headless Chromium, holds the
+throttle, taps the steering and resets to the road now and then, until it has `--seconds` of
+driving; only time on a live stage with the engine sounding counts, and a stage that ends is
+started again. It does this once without and once with
+`n` extra Workers spinning (default twice the CPU threads). It prints a table and writes
+`build/web-check/sound.json`:
+
+- `dropoutsPerMin`, `silentMsPerMin`: how often the worklet ran out of rendered sound, and
+  how much was silent (`window.__audioStats()`, also a line in the P overlay).
+- `dropoutsBefore`: dropouts counted between the first fill and the start of the window.
+- `audioClockLagMs`: how far the audio clock fell behind the page clock over the driving time. A
+  few ms is measurement noise; more means the browser's audio thread itself ran late, which
+  the counter cannot see.
+- `drivenS`, `restarts`: the driving time measured, and how often a stage had to be restarted.
+- `fps`: frames the game drew a second, which its frame cap holds below the browser's refresh rate.
+
+It ends by killing the game's workers and fails unless the counter then counts the silence.
+Headless Chromium runs muted, so no real sound device is involved. Compare settings on the
+same machine with nothing else running.
+
+Baseline on a 15-thread Mac, three 60 s runs each, with a 2048-frame lead and a pool of four:
+
+| busy Workers | run | dropouts/min | silent ms/min | fps |
+|---|---|---|---|---|
+| 0 | 1, 2, 3 | 0, 0, 0 | 0, 0, 0 | 59, 60, 60 |
+| 150 | 1, 2, 3 | 0, 0, 0.99 | 0, 0, 80.3 | 60, 60, 60 |
 
 ## Draw calls
 

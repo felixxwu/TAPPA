@@ -13,6 +13,7 @@ use game::hud::arrival::Arrival;
 use game::hud::map_page::MapInput;
 use game::hud::hud::Hud;
 use game::pages::loading::{self, Loading, LoadingPage};
+use game::pages::menu_sound::{Gate, MenuSound};
 use game::pages::menus::{caret_visible, Menus};
 use game::pages::ready::Leaving;
 use game::shell::orbit::{FlyIn, IdleOrbit, Orbit};
@@ -85,6 +86,7 @@ pub struct Shell {
     tree: Tree,
     loading: Option<(Loading, LoadingPage)>,
     menus: Menus,
+    menu_gate: Gate,
     shown_bindings: Option<serde_json::Value>,
     pub touch: game::touch::Controls,
     stick: [i8; 2],
@@ -139,7 +141,7 @@ impl Shell {
     pub fn with_font(gpu: &Gpu, font: FontMetrics) -> Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, shown_bindings: None, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], command: false, alt: false, banner: Banner::default(), wrong_way: None, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, painted: String::new(), painted_t: 0.0, ready_quads: None, leaving: None, arrivals: Arrivals::default(), map_touch: Default::default() }
+        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, menu_gate: Gate::default(), shown_bindings: None, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], command: false, alt: false, banner: Banner::default(), wrong_way: None, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, painted: String::new(), painted_t: 0.0, ready_quads: None, leaving: None, arrivals: Arrivals::default(), map_touch: Default::default() }
     }
 
     pub fn missing_previews(&self) -> Vec<String> {
@@ -263,7 +265,9 @@ impl Shell {
         self.offer_dev(game);
         self.menus.pause_model = game.pause_model();
         self.load_tuning(game);
-        self.menus.open();
+        if !self.menus.is_open() {
+            self.menus.toggle();
+        }
         self.hold(game);
     }
 
@@ -312,6 +316,7 @@ impl Shell {
             if self.photo_input(ev) {
                 self.photo = None;
                 self.menus.open_at("Photo Mode");
+                self.menus.went_back();
                 self.hold(game);
             }
             return;
@@ -320,6 +325,7 @@ impl Shell {
             if let DeviceEvent::Key { code, pressed: true } = ev {
                 if code == "Escape" {
                     self.menus.cancel_capture();
+                    self.menus.went_back();
                     return;
                 }
             }
@@ -328,6 +334,7 @@ impl Shell {
                 let for_the_other_device = self.menus.is_capturing();
                 if for_the_other_device && (is_toggle(ev) || action(ev) == Some(Action::Back)) {
                     self.menus.cancel_capture();
+                    self.menus.went_back();
                 }
                 self.apply(fx, game);
                 return;
@@ -347,15 +354,16 @@ impl Shell {
             }
         }
         if let (DeviceEvent::Text(t), game::world_systems::run::game::Screen::JoinCode) = (ev, game.systems.run_screen) {
-            for c in t.chars().filter(|c| c.is_ascii_alphabetic() && !self.shortcut()) {
-                game.run_key(&format!("type:{}", c.to_ascii_lowercase()));
+            let shortcut = self.shortcut();
+            for c in t.chars().filter(|c| c.is_ascii_alphabetic() && !shortcut) {
+                self.type_code(game, &format!("type:{}", c.to_ascii_lowercase()));
             }
             return;
         }
         if let DeviceEvent::Key { code, pressed: true } = ev {
             if game.systems.run_screen == game::world_systems::run::game::Screen::JoinCode {
                 if code == "Backspace" {
-                    game.run_key("type:back");
+                    self.type_code(game, "type:back");
                     return;
                 }
                 if code.starts_with("Key") || code == "Space" {
@@ -463,6 +471,14 @@ impl Shell {
         self.apply(fx, game);
     }
 
+    fn type_code(&mut self, game: &mut Game, key: &str) {
+        let before = game.systems.join_code.clone();
+        game.run_key(key);
+        if game.systems.join_code != before {
+            self.menus.code_typed();
+        }
+    }
+
     fn track_held(&mut self, ev: &DeviceEvent) -> Option<Action> {
         match ev {
             DeviceEvent::MouseMove { x, y } => self.mouse = [*x, *y],
@@ -520,13 +536,22 @@ impl Shell {
         self.menus.is_open()
     }
 
+    fn play_menu_sounds(&mut self, game: &mut Game) {
+        let level_db = game.config.f64("sfx_gearbox_volume_db");
+        for sound in self.menu_gate.pass(self.menus.take_sounds(), platform::now_ms() / 1000.0) {
+            if let MenuSound::Reel(cue) = sound {
+                let (hz, sec, db) = cue.beep();
+                game.audio.play_beep(hz, sec, db);
+            } else if let Some(row) = sound.row() {
+                game.audio.play(row, level_db, 0.0);
+            }
+        }
+    }
+
     pub fn run_step(&mut self, game: &mut Game) {
+        self.play_menu_sounds(game);
         if self.photo.is_some() {
             return;
-        }
-        for cue in self.menus.take_spin_cues() {
-            let (hz, sec, db) = cue.beep();
-            game.audio.play_beep(hz, sec, db);
         }
         game.run_menu_boot();
         if self.run_rev == game.systems.run_rev {

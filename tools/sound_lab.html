@@ -1,0 +1,276 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound Lab</title>
+<style>
+  body { margin: 0; display: flex; font: 13px system-ui, sans-serif; background: #1d2024; color: #ddd; height: 100vh; }
+  #side { width: 300px; padding: 12px; overflow-y: auto; box-sizing: border-box; flex-shrink: 0; }
+  #main { flex: 1; padding: 12px; overflow-y: auto; min-width: 0; }
+  h3 { margin: 16px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #9ab; }
+  label { display: grid; grid-template-columns: 82px 1fr 72px; gap: 6px; align-items: center; margin: 3px 0; }
+  label > select { grid-column: 2 / 4; }
+  input[type=number], select, button, textarea { background: #2a2e34; color: #eee; border: 1px solid #555; padding: 3px 6px; box-sizing: border-box; }
+  input[type=number], select { width: 100%; }
+  input[type=range] { width: 100%; }
+  button { cursor: pointer; } button:hover, button.on { background: #3a5068; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { text-align: right; padding: 3px 8px; border-bottom: 1px solid #333; white-space: nowrap; }
+  td:first-child, th:first-child { text-align: left; }
+  tr.row { cursor: pointer; } tr.row.selected { background: #2f3b48; }
+  .bad { color: #f77; }
+  .edited { color: #fc6; margin-left: 8px; }
+  td button + button { margin-left: 4px; }
+  .part { display: inline-block; vertical-align: top; width: 290px; margin: 0 12px 12px 0; padding: 8px; border: 1px solid #444; }
+  .hint { color: #889; font-size: 12px; line-height: 1.5; margin-top: 12px; }
+  textarea { width: 100%; height: 90px; font: 11px ui-monospace, monospace; margin-top: 8px; }
+  @media (max-width: 700px) {
+    body { flex-direction: column; height: auto; }
+    #side { width: auto; }
+    #main { overflow: visible; order: -1; }
+    .part { display: block; width: auto; margin-right: 0; }
+    button, input[type=number], select { min-height: 40px; min-width: 48px; }
+    input[type=range] { min-height: 32px; touch-action: pan-y; }
+    label { grid-template-columns: 82px minmax(0, 1fr) 68px; }
+    td, th { padding: 3px 4px; white-space: normal; }
+    th:nth-child(3), td:nth-child(3), th:nth-child(4), td:nth-child(4), th:nth-child(6), td:nth-child(6) { display: none; }
+    .edited { display: block; margin: 0; }
+  }
+</style>
+</head>
+<body>
+<div id="side">
+  <h3>Engine underneath</h3>
+  <label>Car <select id="car"></select></label>
+  <label>RPM <input type="range" id="rpm" min="600" step="50"><span id="rpm_v"></span></label>
+  <label>Throttle <input type="range" id="throttle" min="0" max="1" step="0.05" value="1"><span id="throttle_v"></span></label>
+  <button id="engine">Start engine</button>
+  <h3>Playback</h3>
+  <label>Gain dB <input type="range" id="gain_db" min="-30" max="12" step="0.5" value="0"><span id="gain_db_v"></span></label>
+  <label>Volume <input type="range" id="volume" min="0" max="1" step="0.05" value="0.5"><span id="volume_v"></span></label>
+  <div class="hint">Volume changes only what you hear; the levels in the table ignore it.<br><br>
+  Gain dB is what the game gives <code>Audio::play</code>, and is counted in the levels. It starts at the menu and countdown gain, <code>sfx_gearbox_volume_db</code>.<br><br>
+  Targets against the engine at full throttle: big crash level with it, all tyre and wind layers together about 6 dB below, small hits 6 to 12 dB below. Menu sounds sit about 6 dB below the music, which this page doesn't play.<br><br>
+  Edits are kept in this browser. Copy a row into <code>config/catalogue/sounds.json</code> to ship it, then rebuild with <code>tools/build_labs.sh</code>.</div>
+</div>
+<div id="main">
+  <div style="margin-bottom:8px"><button id="reset_all">Reset all rows</button></div>
+  <table><thead><tr><th>Sound</th><th></th><th>Peak dB</th><th>Average dB</th><th>Average vs engine</th><th>Length s</th></tr></thead><tbody id="list"></tbody></table>
+  <h3 id="title"></h3>
+  <div><button id="play">Play</button> <button id="copy">Copy row as JSON</button> <button id="revert">Revert row</button> <button id="add">Add part</button></div>
+  <div id="fields" style="margin-top:8px"></div>
+  <textarea id="json" readonly></textarea>
+</div>
+
+<script src="../build/labs/labs.js"></script>
+<script>
+// Controls only: every sample comes from the game's mixer (LABS.SoundLab).
+const $ = id => document.getElementById(id);
+const DRAFT = "sound_lab_draft";
+
+// [key, min, max, step]
+const SHOT = [["gain", 0, 2, 0.001], ["vary", 0, 0.5, 0.005], ["pan", -1, 1, 0.05], ["priority", 0, 3, 1]];
+const PART = [["delay_s", 0, 1, 0.001], ["length_s", 0, 2, 0.001], ["attack_s", 0, 0.2, 0.0005], ["decay", 0, 1000, 1], ["release_s", 0, 0.5, 0.0005], ["slide_s", 0, 1, 0.001],
+  ["tone_hz", 0, 8000, 5], ["tone_end_hz", 0, 8000, 5], ["tone_amp", 0, 1.5, 0.01], ["triangle", 0, 1, 0.05],
+  ["noise_hz", 0, 8000, 10], ["noise_end_hz", 0, 8000, 10], ["noise_q", 0, 20, 0.1], ["noise_amp", 0, 1.5, 0.01], ["high_pass", 0, 1, 0.05]];
+const LAYER = [["amp", 0, 2, 0.005], ["hz", 20, 8000, 10], ["q", 0.1, 20, 0.1], ["grain_hz", 0, 500, 1], ["pan", -1, 1, 0.05]];
+const SCRATCH_LAYER = { id: "layer (scratch)", amp: 0.3, hz: 1200, q: 1, grain_hz: 0, pan: 0 };
+
+const copyOf = x => JSON.parse(JSON.stringify(x));
+const authored = JSON.parse(LABS.sound_rows());
+if (!authored.some(r => "amp" in r)) authored.push(SCRATCH_LAYER);
+let drafts = {};
+try { drafts = JSON.parse(localStorage.getItem(DRAFT)) || {}; } catch (e) {}
+// Zero is what the game assumes for a missing field, so a copied row leaves it out.
+const clean = ({ id, ...r }) => JSON.stringify({ id, ...r }, (k, v) => v === 0 && k !== "gain" && k !== "amp" ? undefined : v);
+// A draft is only kept while the catalogue row it was edited from is unchanged.
+drafts = Object.fromEntries(authored.filter(r => drafts[r.id]?.base === clean(r)).map(r => [r.id, drafts[r.id]]));
+const rows = authored.map(r => copyOf(drafts[r.id]?.row || r));
+let selected = rows[0], held = false, preview = false, dragging = false, previewTimer = 0;
+
+$("gain_db").value = LABS.sound_gain_db();
+const cars = JSON.parse(LABS.sound_cars());
+for (const [i, c] of cars.entries()) $("car").add(new Option(c.name, i));
+const car = () => +$("car").value;
+const meter = new LABS.SoundLab(48000);
+
+let audio = null, lab = null, engineOn = false;
+function start() {
+  if (!audio) {
+    audio = new AudioContext();
+    lab = new LABS.SoundLab(audio.sampleRate);
+    const node = audio.createScriptProcessor(1024, 0, 2);
+    node.onaudioprocess = e => {
+      const out = lab.render(e.outputBuffer.length), v = +$("volume").value;
+      for (let c = 0; c < 2; c++) {
+        const ch = e.outputBuffer.getChannelData(c);
+        for (let i = 0; i < ch.length; i++) ch[i] = out[2 * i + c] * v;
+      }
+    };
+    node.connect(audio.destination);
+    window.soundNode = node;
+  }
+  audio.resume();
+}
+
+const isLayer = r => "amp" in r;
+const isEdited = i => clean(rows[i]) !== clean(authored[i]);
+const db = x => x > 0 ? 20 * Math.log10(x) : -Infinity;
+const fmt = x => Number.isFinite(x) ? x.toFixed(1) : "silent";
+
+function measure(row) {
+  const [peak, average, seconds] = meter.measure(clean(row), +$("gain_db").value);
+  return { peak, average, seconds };
+}
+
+function table() {
+  const [ep, ea] = meter.measure_engine(car(), +$("rpm").value), engineAverage = db(ea);
+  const engine = `<tr><td>engine, full throttle</td><td></td><td>${fmt(db(ep))}</td><td>${fmt(engineAverage)}</td><td>0.0</td><td></td></tr>`;
+  const focused = document.activeElement?.closest("#list tr.row") && document.activeElement.dataset;
+  const focus = focused && { id: document.activeElement.closest("tr").dataset.id, act: focused.act };
+  $("list").innerHTML = engine;
+  for (const [i, row] of rows.entries()) {
+    const m = measure(row), tr = $("list").insertRow();
+    tr.className = "row" + (row === selected ? " selected" : "");
+    tr.dataset.id = row.id;
+    const clipped = m.peak >= 0.999;
+    tr.innerHTML = `<td>${row.id}${isEdited(i) ? '<span class="edited">● edited</span>' : ""}</td><td><button data-act="play">${isLayer(row) ? "Hold" : "Play"}</button>${isEdited(i) ? '<button data-act="reset">Reset</button>' : ""}</td><td class="${clipped ? "bad" : ""}">${fmt(db(m.peak))}</td><td>${fmt(db(m.average))}</td><td>${fmt(db(m.average) - engineAverage)}</td><td>${isLayer(row) ? "" : m.seconds.toFixed(3)}</td>`;
+    tr.onclick = e => {
+      const act = e.target.dataset.act;
+      if (act === "reset") return reset([i]);
+      if (row !== selected) { release(); selected = row; table(); panel(); }
+      if (act === "play") play();
+    };
+    if (focus && focus.id === row.id) (tr.querySelector(`[data-act="${focus.act}"]`) || tr.querySelector("button")).focus();
+  }
+}
+
+function hold() { start(); held = true; preview = false; lab.hold(clean(selected)); $("play").classList.add("on"); }
+function release() { clearTimeout(previewTimer); held = preview = false; if (lab) lab.release(); $("play").classList.remove("on"); }
+// Sounds a layer while a control moves it; a key press has no release to wait for, so it plays on for a second.
+function audition() {
+  if (!held) { hold(); preview = true; } else lab.hold(clean(selected));
+  clearTimeout(previewTimer);
+  if (preview && !dragging) previewTimer = setTimeout(release, 1000);
+}
+addEventListener("pointerup", () => { if (!dragging) return; dragging = false; if (preview) release(); });
+addEventListener("pointercancel", () => { dragging = false; if (preview) release(); });
+function play() {
+  if (isLayer(selected)) {
+    if (!held) return hold();
+    if (!preview) return release();
+    clearTimeout(previewTimer);
+    preview = false;
+    return;
+  }
+  start();
+  lab.play(clean(selected), +$("gain_db").value);
+}
+
+function control(into, obj, [key, min, max, step]) {
+  const label = document.createElement("label");
+  label.innerHTML = `${key} <input type="range" min="${min}" max="${max}" step="${step}"><input type="number" step="${step}">`;
+  const [slider, box] = label.querySelectorAll("input");
+  slider.value = box.value = obj[key] || 0;
+  const set = from => {
+    obj[key] = +from.value;
+    (from === slider ? box : slider).value = from.value;
+    if (isLayer(selected)) audition();
+    changed(false);
+  };
+  slider.onpointerdown = () => { dragging = true; clearTimeout(previewTimer); };
+  slider.oninput = () => set(slider);
+  box.oninput = () => set(box);
+  slider.onchange = () => changed(true);
+  box.onchange = () => changed(true);
+  into.appendChild(label);
+}
+
+function save(i) {
+  const id = authored[i].id;
+  if (isEdited(i)) drafts[id] = { base: clean(authored[i]), row: rows[i] };
+  else delete drafts[id];
+  try { localStorage.setItem(DRAFT, JSON.stringify(drafts)); } catch (e) {}
+}
+
+function reset(indices) {
+  for (const i of indices) {
+    const was = rows[i];
+    rows[i] = copyOf(authored[i]);
+    save(i);
+    if (was === selected) selected = rows[i];
+  }
+  if (held) lab.hold(clean(selected));
+  panel();
+  table();
+}
+
+function changed(remeasure) {
+  save(rows.indexOf(selected));
+  $("json").value = clean(selected);
+  if (remeasure) table();
+}
+
+function panel() {
+  const layer = isLayer(selected);
+  $("title").textContent = selected.id;
+  $("play").textContent = layer ? "Hold / release" : "Play";
+  $("add").hidden = layer || selected.parts.length >= 6;
+  $("fields").innerHTML = "";
+  const box = title => {
+    const div = document.createElement("div");
+    div.className = "part";
+    div.innerHTML = `<b>${title}</b>`;
+    $("fields").appendChild(div);
+    return div;
+  };
+  const whole = box(layer ? "Layer" : "Whole sound");
+  for (const f of layer ? LAYER : SHOT) control(whole, selected, f);
+  for (const [i, part] of (layer ? [] : selected.parts).entries()) {
+    const div = box(`Part ${i + 1} `), drop = document.createElement("button");
+    drop.textContent = "Remove";
+    drop.onclick = () => { selected.parts.splice(i, 1); panel(); changed(true); };
+    div.appendChild(drop);
+    for (const f of PART) control(div, part, f);
+  }
+  $("json").value = clean(selected);
+}
+
+function engineSet() {
+  $("rpm_v").textContent = $("rpm").value;
+  $("throttle_v").textContent = $("throttle").value;
+  if (engineOn) lab.engine(car(), +$("rpm").value, +$("throttle").value);
+}
+function loadCar() {
+  const redline = cars[car()].redline;
+  $("rpm").max = redline;
+  $("rpm").value = Math.round(redline * 0.75 / 50) * 50;
+  engineSet();
+  table();
+}
+
+$("engine").onclick = () => {
+  start();
+  engineOn = !engineOn;
+  $("engine").textContent = engineOn ? "Stop engine" : "Start engine";
+  $("engine").classList.toggle("on", engineOn);
+  if (engineOn) engineSet(); else lab.engine_off();
+};
+$("car").onchange = loadCar;
+$("rpm").oninput = $("throttle").oninput = engineSet;
+$("rpm").onchange = table;
+for (const id of ["gain_db", "volume"]) $(id).oninput = () => $(id + "_v").textContent = (+$(id).value).toFixed(id === "volume" ? 2 : 1);
+$("gain_db").onchange = table;
+for (const id of ["gain_db", "volume"]) $(id).oninput();
+$("play").onclick = play;
+$("copy").onclick = () => { $("json").select(); const fallback = () => document.execCommand("copy"); navigator.clipboard ? navigator.clipboard.writeText($("json").value).catch(fallback) : fallback(); };
+$("revert").onclick = () => reset([rows.indexOf(selected)]);
+$("reset_all").onclick = () => reset(rows.map((r, i) => i));
+$("add").onclick = () => { selected.parts.push({ length_s: 0.05, tone_hz: 800, tone_amp: 0.5 }); panel(); changed(true); };
+
+panel();
+loadCar();
+</script>
+</body>
+</html>

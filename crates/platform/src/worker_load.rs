@@ -82,7 +82,7 @@ fn count() -> usize {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn clock_ms() -> f64 {
+pub(crate) fn clock_ms() -> f64 {
     #[wasm_bindgen::prelude::wasm_bindgen]
     extern "C" {
         #[wasm_bindgen(js_namespace = performance, js_name = now)]
