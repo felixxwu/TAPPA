@@ -30,7 +30,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `play`: `gain_db` sets the row's own level against the rest of the mix, and `pan` replaces the row's.
 - `play_shared`: For a sound that means the same to every split-screen player, so only the host's game plays it.
 - `set_music_volume`: Applies a slider value; returns the clamped value for the caller to save.
-- `update`: One frame of music: the director's decisions become commands, and the engine bus mutes while a loading screen is up.
+- `set_engine_volume`: A slider at 0 is still a tiny gain in dB, so `update` mutes the engine bus for it.
+- `update`: One frame of music: the director's decisions become commands, and the engine bus mutes while a loading screen is up or the engine volume is 0.
 - `publish_engine`: Hands the engine state to the audio side: the frame replaces the slot's value, the cues each play once.
 - `row`: The tick's `audio` row for the replay trace.
 - `update_engine_audio`: Frame side: reads the engine's audio state and queues it. `camera` is where the player listens from.

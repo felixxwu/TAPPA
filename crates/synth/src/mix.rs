@@ -445,7 +445,7 @@ impl Mixer {
             let bov = std::mem::take(&mut self.cues[v][Cue::BlowOff as usize]);
             let nitrous_trigger = std::mem::take(&mut self.cues[v][Cue::NitrousTrigger as usize]);
             let nitrous_empty = std::mem::take(&mut self.cues[v][Cue::NitrousEmpty as usize]);
-            let volume = db_to_linear(frame.volume_db) as f32;
+            let volume = db_to_linear(frame.volume_db) as f32 * engine;
             let fader = &mut self.engine_faders[v];
             fader.aim(if frame.silent || !volume.is_finite() { 0.0 } else { volume });
             let Some(synth) = self.synths[v].as_mut() else { continue };
@@ -455,7 +455,7 @@ impl Mixer {
             let inp = if frame.silent { frame.inputs } else { Inputs { bov, nitrous_trigger, nitrous_empty, ..frame.inputs } };
             synth.fill(&mut self.scratch, n, &inp);
             for (o, s) in out.iter_mut().zip(&self.scratch) {
-                let g = fader.next() * engine;
+                let g = fader.next();
                 o[0] += s[0] * g;
                 o[1] += s[1] * g;
             }
@@ -784,6 +784,34 @@ mod tests {
         }
         assert_eq!(peak(&stopping[FADE_FRAMES..]), 0.0);
         assert!(peak(&back[FADE_FRAMES..]) > loud * 0.5);
+    }
+
+    #[test]
+    fn the_engine_bus_fades_to_a_new_level_or_mute_instead_of_stepping() {
+        let frame = EngineFrame { inputs: Inputs { rpm: 3000.0, throttle: 1.0, ..Default::default() }, volume_db: -20.0, silent: false };
+        let play = |change: Option<Command>| {
+            let (mut tx, slot, mut m) = mixer();
+            tx.push(Command::Engine { voice: 0, synth: Box::new(Synth::new(&SynthConfig::default(), 22050.0)) }).ok();
+            let mut frames = silent_frames();
+            frames[0] = frame;
+            slot.write(&frames, &silent_layers());
+            let mut out = vec![[0.0; 2]; 2048];
+            m.render(&mut out);
+            change.map(|c| tx.push(c).ok());
+            m.render(&mut out);
+            out
+        };
+        let steady = play(None);
+        let loud = peak(&steady);
+        let quieter = [(Command::BusDb { bus: Bus::Engine, db: -20.0 }, 0.1), (Command::BusMute { bus: Bus::Engine, mute: true }, 0.0)];
+        for (change, left) in quieter {
+            let out = play(Some(change));
+            for i in 0..FADE_FRAMES {
+                let g = 1.0 + (left - 1.0) * (i + 1) as f32 / FADE_FRAMES as f32;
+                assert!((out[i][0] - steady[i][0] * g).abs() < loud * 0.01, "sample {i}");
+            }
+            assert!((peak(&out[FADE_FRAMES..]) - peak(&steady[FADE_FRAMES..]) * left).abs() < loud * 0.01);
+        }
     }
 
     #[test]

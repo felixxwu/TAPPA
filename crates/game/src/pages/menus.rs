@@ -28,6 +28,7 @@ pub enum Effect {
     Master(f32),
     Music(f32),
     Effects(f32),
+    Engine(f32),
     FfbScale(f32),
     FfbRetry,
     FfbWheelOff,
@@ -1108,6 +1109,10 @@ impl Menus {
             (View::Settings, "master") => {
                 self.model.master = v;
                 Effect::Master(v)
+            }
+            (View::Settings, "engine") => {
+                self.model.engine = v;
+                Effect::Engine(v)
             }
             (View::Settings, "effects") => {
                 self.model.effects = v;

@@ -737,6 +737,31 @@ mod menus {
     }
 
     #[test]
+    fn the_engine_slider_is_reached_and_moved_by_key_or_pad_between_music_and_effects() {
+        let Some((mut m, font)) = in_audio_settings() else { return };
+        let node = |m: &Menus, key: &str| m.page.as_ref().unwrap().node(key);
+        let engine = node(&m, "engine");
+        focus(&mut m, "music");
+        m.press(Nav::Down);
+        assert_eq!(m.tree.focus, engine);
+        let fx = m.press(Nav::Left);
+        assert!(matches!(fx[..], [Effect::Engine(v)] if v < 1.0), "{fx:?}");
+        laid_out(&mut m, &font);
+        let fx = m.press(Nav::Right);
+        assert!(matches!(fx[..], [Effect::Engine(v)] if v == 1.0), "{fx:?}");
+        laid_out(&mut m, &font);
+        m.press(Nav::Down);
+        assert_eq!(m.tree.focus, node(&m, "effects"));
+        m.press(Nav::Up);
+        assert_eq!(m.tree.focus, node(&m, "engine"));
+        let track = m.tree.n(node(&m, "engine").unwrap()).rect;
+        let fx = m.pointer_down([track.x + track.w * 0.25, track.center()[1]]);
+        assert!(matches!(fx[..], [Effect::Engine(v)] if v < 0.5), "{fx:?}");
+        m.press(Nav::Back);
+        assert!(node(&m, "audio").is_some());
+    }
+
+    #[test]
     fn a_pointer_moves_slides_and_confirms_with_the_same_sounds() {
         let Some((mut m, font)) = in_audio_settings() else { return };
         let track = m.tree.n(m.page.as_ref().unwrap().node("music").unwrap()).rect;

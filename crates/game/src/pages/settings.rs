@@ -133,6 +133,7 @@ pub struct SettingsModel {
     pub wheel_linearity: f32,
     pub music: f32,
     pub effects: f32,
+    pub engine: f32,
     pub fps: i64,
     pub fullscreen: bool,
     pub can_fullscreen: bool,
@@ -177,7 +178,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { ffb: 0.3464, ffb_damper: 0.35, ffb_rumble: 1.0, ffb_invert: true, wheel_lock: 1.0, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, effects: crate::audio::DEFAULT_EFFECTS_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, mirror: false, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, dev_teleport_anywhere: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
+        SettingsModel { ffb: 0.3464, ffb_damper: 0.35, ffb_rumble: 1.0, ffb_invert: true, wheel_lock: 1.0, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, effects: crate::audio::DEFAULT_EFFECTS_VOLUME as f32, engine: crate::audio::DEFAULT_ENGINE_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, mirror: false, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, dev_teleport_anywhere: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
     }
 }
 
@@ -226,7 +227,7 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             }
         }
         SettingsPage::Audio => {
-            for (key, name, v) in [("master", "Master", m.master), ("music", "Music", m.music), ("effects", "Effects", m.effects)] {
+            for (key, name, v) in [("master", "Master", m.master), ("music", "Music", m.music), ("engine", "Engine", m.engine), ("effects", "Effects", m.effects)] {
                 r.slider(key, name, v, (0.0, 1.0), 0.05, &percent(v), ("", ""));
             }
         }

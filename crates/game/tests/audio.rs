@@ -533,6 +533,37 @@ fn the_effects_volume_moves_only_the_sfx_bus() {
     assert!(!cmds.is_empty() && cmds.iter().all(|c| matches!(c, Command::BusDb { bus: synth::mix::Bus::Sfx, .. })));
 }
 
+fn engine_muted(a: &mut Audio, loading: bool) -> bool {
+    a.take_commands();
+    a.update(0.0, game::audio::Context { loading, ..Default::default() });
+    a.take_commands().iter().any(|c| matches!(c, Command::BusMute { bus: synth::mix::Bus::Engine, mute: true }))
+}
+
+#[test]
+fn the_engine_volume_moves_only_the_engine_bus_and_full_leaves_it_as_it_was() {
+    let mut a = audio(false);
+    a.take_commands();
+    let before = [Bus::Master, Bus::Music, Bus::Sfx].map(|b| a.buses.db(b));
+    assert_eq!(a.set_engine_volume(2.0), 1.0);
+    assert!(a.buses.db(Bus::Engine).unwrap().abs() < 1e-9);
+    assert!(a.set_engine_volume(0.5) == 0.5 && a.buses.db(Bus::Engine).unwrap() < 0.0);
+    assert_eq!(before, [Bus::Master, Bus::Music, Bus::Sfx].map(|b| a.buses.db(b)));
+    let cmds = a.take_commands();
+    assert!(!cmds.is_empty() && cmds.iter().all(|c| matches!(c, Command::BusDb { bus: synth::mix::Bus::Engine, .. })));
+}
+
+#[test]
+fn a_zero_engine_volume_mutes_the_engine_and_loading_still_does() {
+    let mut a = audio(false);
+    assert!(!engine_muted(&mut a, false));
+    assert!(engine_muted(&mut a, true));
+    a.set_engine_volume(0.0);
+    assert!(engine_muted(&mut a, false));
+    a.set_engine_volume(0.2);
+    assert!(!engine_muted(&mut a, false));
+    assert!(engine_muted(&mut a, true));
+}
+
 fn countdown(full_s: f64) -> Vec<(f64, &'static str)> {
     let (mut left, dt) = (full_s, 1.0 / 60.0);
     let mut heard = Vec::new();

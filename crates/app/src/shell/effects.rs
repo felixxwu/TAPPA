@@ -57,6 +57,10 @@ impl Shell {
                     game.audio.set_effects_volume(v as f64);
                     save(game, game::audio::EFFECTS_VOLUME_KEY, (v as f64).into());
                 }
+                Effect::Engine(v) => {
+                    game.audio.set_engine_volume(v as f64);
+                    save(game, game::audio::ENGINE_VOLUME_KEY, (v as f64).into());
+                }
                 Effect::Camera(m) => {
                     if game.cameras.as_mut().is_some_and(|c| c.set_mode(m)) {
                         save(game, game::camera::manager::SETTING_KEY, m.into());
@@ -87,10 +91,11 @@ impl Shell {
         m.mirror = game::hud::live::mirror_on(game);
         m.steer_assist = game::tick::steer_assist_on(game);
         m.manual_gearbox = game::tick::manual_gearbox_on(game);
-        let (master, music, effects) = game::persist::saved_volumes(game);
+        let (master, music, effects, engine) = game::persist::saved_volumes(game);
         m.master = master as f32;
         m.music = music as f32;
         m.effects = effects as f32;
+        m.engine = engine as f32;
         m.ffb = game::persist::saved_ffb_slider(game) as f32;
         m.ffb_damper = game::persist::saved_ffb_damper(game) as f32;
         m.ffb_rumble = game::persist::saved_ffb_rumble(game) as f32;
@@ -123,10 +128,11 @@ mod tests {
         let mut game = game();
         type Slider = (fn(f32) -> Effect, fn(&Shell) -> f32);
         type Switch = (fn(bool) -> Effect, fn(&Shell) -> bool);
-        let sliders: [Slider; 9] = [
+        let sliders: [Slider; 10] = [
             (Effect::Master, |s| s.menus.model.master),
             (Effect::Music, |s| s.menus.model.music),
             (Effect::Effects, |s| s.menus.model.effects),
+            (Effect::Engine, |s| s.menus.model.engine),
             (Effect::FfbScale, |s| s.menus.model.ffb),
             (Effect::FfbDamper, |s| s.menus.model.ffb_damper),
             (Effect::FfbRumble, |s| s.menus.model.ffb_rumble),

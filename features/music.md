@@ -87,17 +87,19 @@ state but launches nothing (`MusicDirector::audible`).
 ## Volume
 
 Four buses (`buses.rs`: Master, Music, Engine, SFX; a headless game has only Master and SFX).
-Settings → Audio has Master, Music and Effects sliders (`pages/settings.rs`, `Menus::set` →
-`Effect::Master` / `Music` / `Effects` → `Audio::set_master_volume` / `set_music_volume` /
-`set_effects_volume`; Effects is the SFX bus and leaves the engine alone). Values are
+Settings → Audio has Master, Music, Engine and Effects sliders (`pages/settings.rs`, `Menus::set` →
+`Effect::Master` / `Music` / `Engine` / `Effects` → `Audio::set_master_volume` / `set_music_volume` /
+`set_engine_volume` / `set_effects_volume`; Engine is every engine voice, lobby cars' included, and
+Effects is the SFX bus and leaves the engine alone). Values are
 slider positions 0..1: `buses::slider_to_amplitude` raises them to a power before converting to
 dB, so perceived loudness is proportional to the position. The Master slider's full position is
 `master_slider_top_db` (`config/game.toml`, -6 dB), and every Master level sits that far below the
 pure curve (50% is near -16 dB). Master at 0 mutes outright (`Command::BusMute`). Master scales
-music, engine and effects; Music is a trim on top, and its full position adds 0 dB.
+music, engine and effects; Music, Engine and Effects are trims on top, and their full position adds 0 dB.
+Engine at 0 mutes the Engine bus from `Audio::update`, which also mutes it while loading.
 
-The volumes are saved (`master_volume`, `music_volume`) and restored at start; a fresh save uses
-`DEFAULT_MASTER_VOLUME` / `DEFAULT_VOLUME` (`music_director.rs`), which the sliders start from too.
+The volumes are saved (`master_volume`, `music_volume`, `engine_volume`, `effects_volume`) and restored at start. A fresh save uses
+`DEFAULT_MASTER_VOLUME` / `DEFAULT_VOLUME` (`music_director.rs`) and full for Engine and Effects, which the sliders start from too.
 
 ## Song title
 

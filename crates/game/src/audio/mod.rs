@@ -19,6 +19,8 @@ pub const MASTER_VOLUME_KEY: &str = "master_volume";
 pub const MUSIC_VOLUME_KEY: &str = "music_volume";
 pub const EFFECTS_VOLUME_KEY: &str = "effects_volume";
 pub const DEFAULT_EFFECTS_VOLUME: f64 = 1.0;
+pub const ENGINE_VOLUME_KEY: &str = "engine_volume";
+pub const DEFAULT_ENGINE_VOLUME: f64 = 1.0;
 use buses::Buses;
 use config::Config;
 use gdcompat::streams::make_stream;
@@ -44,6 +46,7 @@ pub struct Audio {
     sfx_enabled: bool,
     beep_defaults: BeepSpec,
     master_slider_top_db: f64,
+    engine_off: bool,
     shared_db: f64,
     commands: Vec<Command>,
     engine_frame: Option<EngineFrame>,
@@ -66,6 +69,7 @@ impl Audio {
             sfx_enabled: cfg.bool("sfx_enabled"),
             beep_defaults: BeepSpec { hz: cfg.f64("sfx_beep_frequency_hz"), sec: cfg.f64("sfx_beep_duration_sec"), db: cfg.f64("sfx_beep_volume_db"), decay: cfg.f64("sfx_beep_decay") },
             master_slider_top_db: cfg.f64("master_slider_top_db"),
+            engine_off: false,
             shared_db: cfg.f64("sfx_gearbox_volume_db"),
             commands: Vec::new(),
             engine_frame: None,
@@ -121,6 +125,12 @@ impl Audio {
         self.set_bus(Bus::Sfx, linear, 0.0)
     }
 
+    pub fn set_engine_volume(&mut self, linear: f64) -> f64 {
+        let lin = self.set_bus(Bus::Engine, linear, 0.0);
+        self.engine_off = lin <= 0.0;
+        lin
+    }
+
     pub fn set_music_volume(&mut self, linear: f64) -> f64 {
         self.set_bus(Bus::Music, linear, 0.0)
     }
@@ -142,7 +152,7 @@ impl Audio {
     pub fn update(&mut self, now: f64, ctx: Context) {
         self.music.tick(now, ctx);
         if self.buses.exists(Bus::Engine) {
-            self.commands.push(Command::BusMute { bus: Bus::Engine, mute: ctx.loading });
+            self.commands.push(Command::BusMute { bus: Bus::Engine, mute: ctx.loading || self.engine_off });
         }
         for a in std::mem::take(&mut self.music.actions) {
             match a {

@@ -29,6 +29,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `Command`: `Shot` is much bigger than the rest and stays unboxed, because the audio thread would have to free the box.
 - `LAYERS_PER_CAR`: Car slot `i` owns the layers from `i * LAYERS_PER_CAR`, matching its engine slot.
+- `Mixer::block`: The engine bus is part of each voice's fader target, so moving the slider or muting fades instead of clicking.
 - `Slot`: The reader gives up after a few tries and keeps the last frames, so the audio thread never waits for the game.
 
 ## `crates/synth/examples/mix_cost.rs`

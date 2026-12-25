@@ -142,7 +142,8 @@ The sound is not positional: only loudness changes.
 `local_frame` returns a silent frame (and still consumes the latched cue flags) when
 the engine is killed or the attenuation sits at its floor; `Sound::frame` marks it silent
 while a menu is open; and `Audio::update` mutes the Engine bus while the loading page is up
-(`Context::loading`). The mixer moves each voice to a new volume over
+(`Context::loading`) or the Engine volume slider is at 0. The slider sets the Engine bus, which the
+mixer multiplies into each voice's volume. The mixer moves each voice to a new volume over
 `FADE_FRAMES` (`Fader`), so an engine that falls silent (pause menu, stall) or comes back does not click
 (`an_engine_fades_out_and_back_in_instead_of_clicking`). Once a silent voice has faded out, `fill` is skipped.
 
