@@ -6,7 +6,8 @@
 #   ./web_start.sh 9000         custom port
 #   ./web_start.sh --no-build   serve the existing build/viewer
 #   ./web_start.sh --no-watch   don't rebuild when the code changes
-# While serving, a code change rebuilds in the background and the open tab's title shows "Rebuilding" (then the tab reloads itself) or "Build failed".
+# While serving, a change rebuilds in the background, labs first, and the game tab's title shows "Rebuilding" or "Build failed".
+# Open labs reload themselves; the game tab does too, unless only config/game.toml or config/catalogue/sounds.json changed.
 # Labs (tools/<name>_lab.html) are served too: http://localhost:8080/labs lists them all; /buildings, /trees, /shop, ... open one
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -28,24 +29,43 @@ done
 OUT=build/viewer
 tools/fetch_viewer_data.sh
 
-# A hash of every watched file's path, size and mtime (python, so it reads the same on every OS).
+# Two hashes of the watched files' paths, sizes and mtimes: without the tuning files, then with them.
 source_stamp() {
   "$PY" - crates third_party config web/game fonts Cargo.toml Cargo.lock tools/build_viewer_web.sh tools/levels <<'PY'
 import hashlib, os, sys
-h = hashlib.md5()
+tuning = {os.path.normpath(p) for p in ("config/game.toml", "config/catalogue/sounds.json")}
+code, every = hashlib.md5(), hashlib.md5()
 for root in sys.argv[1:]:
     paths = [root] if os.path.isfile(root) else sorted(os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs)
     for p in paths:
         try: st = os.stat(p)
         except OSError: continue
-        h.update(f"{p} {st.st_size} {st.st_mtime_ns}\n".encode())
-print(h.hexdigest())
+        line = f"{p} {st.st_size} {st.st_mtime_ns}\n".encode()
+        every.update(line)
+        if os.path.normpath(p) not in tuning: code.update(line)
+print(code.hexdigest(), every.hexdigest())
 PY
+}
+
+# A bad sound catalogue still compiles, then panics when the game or a lab reads it.
+check_sounds() {
+  "$PY" - config/catalogue/sounds.json <<'PY'
+import json, sys
+try: json.load(open(sys.argv[1], encoding="utf-8"))
+except ValueError as e: sys.exit(f"{sys.argv[1]}: {e}")
+PY
+  [ $? = 0 ] && cargo run -q -p synth --example check_sounds
+}
+
+run() {
+  local log
+  log="$("$@" 2>&1)" || { printf '%s\n' "$log" | grep -v '^ *Compiling ' >&2; return 1; }
 }
 
 # Taken before each build, so an edit saved while one runs starts another.
 BUILT="$(source_stamp)"
 if [ "$BUILD" = 1 ]; then
+  check_sounds
   tools/wasm_bindgen.sh
   tools/build_viewer_web.sh
   tools/build_labs.sh
@@ -73,28 +93,51 @@ js = ("<script>(function(){var b=null;setInterval(function(){fetch('/build-id',{
 h = open(p, encoding="utf-8").read()
 open(p, "w", encoding="utf-8").write(h.replace("</head>", js + "</head>", 1))
 PY
-  echo "$(date +%s)-$RANDOM" > "$ID"
+  [ "${1:-}" = same-id ] || BUILD_ID="$(date +%s)-$RANDOM"
+  echo "$BUILD_ID" > "$ID"
 }
 stage
 
 if [ "$WATCH" = 1 ]; then
+  SHIPPED="${BUILT%% *}"
+  # Job control gives the watcher its own process group, so quitting can stop a build in progress too.
+  set -m
   (
     while sleep 2; do
       [ "$(source_stamp)" = "$BUILT" ] && continue
       sleep 1
       BUILT="$(source_stamp)"
-      echo "[watch] code changed, rebuilding..."
+      echo "[watch] change saved, rebuilding..."
       echo building > "$ID"
-      if tools/build_viewer_web.sh >/dev/null 2>&1 && tools/build_labs.sh >/dev/null 2>&1; then stage; echo "[watch] rebuilt."; else echo failed > "$ID"; echo "[watch] rebuild FAILED (run tools/build_viewer_web.sh or tools/build_labs.sh to see why)."; fi
+      start=$SECONDS
+      if run check_sounds && run tools/build_labs.sh; then
+        echo "[watch] labs rebuilt in $((SECONDS - start))s; rebuilding the game..."
+        start=$SECONDS
+        if run tools/build_viewer_web.sh; then
+          if [ "${BUILT%% *}" = "$SHIPPED" ]; then
+            stage same-id
+            echo "[watch] game rebuilt in $((SECONDS - start))s; reload its tab when you're ready."
+          else
+            stage
+            SHIPPED="${BUILT%% *}"
+            echo "[watch] game rebuilt in $((SECONDS - start))s."
+          fi
+          continue
+        fi
+      fi
+      echo failed > "$ID"
+      echo "[watch] rebuild FAILED; still serving the last good build."
     done
-  ) &
+  ) </dev/null &
   WATCHER=$!
-  trap 'kill "$WATCHER" 2>/dev/null' EXIT
+  set +m
+  trap 'kill -- -"$WATCHER" 2>/dev/null' EXIT
 fi
 
 URL="http://localhost:$PORT/"
 echo "serving $OUT at $URL"
 echo "labs index: ${URL}labs"
+echo "sound lab: ${URL}sound"
 echo "labs: ${URL}buildings  ${URL}trees  ${URL}cargo  ${URL}shop ... (any tools/<name>_lab.html as /<name>)"
 open_url() {
   case "$(uname -s)" in

@@ -2125,6 +2125,7 @@ dependencies = [
  "assets",
  "bake",
  "config",
+ "gdcompat",
  "level",
  "models",
  "props",
@@ -4271,6 +4272,7 @@ dependencies = [
 name = "synth"
 version = "0.1.0"
 dependencies = [
+ "config",
  "gdcompat",
  "libm",
 ]

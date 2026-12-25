@@ -61,7 +61,8 @@ A sound that goes on (tyres, wind) is a `LayerFrame` in the slot, next to the en
 **Source:** `crates/game/src/audio/driving.rs` (`DrivingIn`, `layers`, wind), `driving_feed.rs` (`Game::driving_in`),
 `rolling.rs` and `skids.rs`. **Tests:** `crates/game/tests/audio_wind.rs`, `audio_rolling.rs`, `audio_skids.rs`; `crates/app/src/link.rs` for split screen, menus and lobby cars.
 
-Built so far: wind, rolling, skids and stones.
+Wind, rolling, skids, stones and lobby cars' rolling are built. Their levels are balanced by ear on the sound
+page ([sound-lab.md](sound-lab.md)), and `crates/synth/examples/mix_cost.rs` measures what they cost.
 
 1. Once a drawn frame `Game::update_engine_audio` reads the car into a `DrivingIn` and turns it into the car's 12 layers
    (`driving::layers`). They stay in `Audio` until taken, and a headless game keeps none.

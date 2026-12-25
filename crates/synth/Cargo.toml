@@ -8,5 +8,8 @@ publish = false
 libm = "=0.2.16"
 gdcompat = { path = "../gdcompat" }
 
+[dev-dependencies]
+config = { path = "../config" }
+
 [lints]
 workspace = true

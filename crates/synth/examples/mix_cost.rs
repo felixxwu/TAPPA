@@ -1,10 +1,11 @@
-//! Prints what the mixer costs, in milliseconds of work per second of audio.
+//! Prints what the mixer costs, in milliseconds of work per second of audio; `mix_cost_web.mjs` times the same cases as WASM.
 
 #![allow(clippy::disallowed_methods)]
 
+use std::cell::RefCell;
 use std::time::Instant;
 use synth::layer::LayerFrame;
-use synth::mix::{ring, silent_frames, silent_layers, slot, Command, EngineFrame, Mixer, ENGINES, LAYERS};
+use synth::mix::{ring, silent_frames, silent_layers, slot, Command, EngineFrame, Mixer, Sender, SlotWriter, ENGINES, LAYERS};
 use synth::shot::{Part, Shot};
 use synth::{Inputs, Synth, SynthConfig};
 
@@ -15,11 +16,51 @@ const BEEPS: usize = 8;
 const SHOTS: usize = 16;
 const CAR_LAYERS: usize = 10;
 const REMOTE_LAYERS: usize = 1;
+const LOBBY: usize = CAR_LAYERS + (ENGINES - 1) * REMOTE_LAYERS;
 
-fn cost(engines: usize, beeps: usize, shots: usize, layers: usize) -> f64 {
+#[derive(Clone, Copy)]
+struct Case {
+    name: &'static str,
+    engines: usize,
+    beeps: usize,
+    shots: usize,
+    layers: usize,
+    driving: bool,
+}
+
+const fn case(name: &'static str, engines: usize, beeps: usize, shots: usize, layers: usize) -> Case {
+    Case { name, engines, beeps, shots, layers, driving: false }
+}
+
+const CASES: [Case; 10] = [
+    case("nothing", 0, 0, 0, 0),
+    case("1 engine", 1, 0, 0, 0),
+    case("1 engine, 8 beeps", 1, BEEPS, 0, 0),
+    case("8 engines", ENGINES, 0, 0, 0),
+    case("8 engines, 8 beeps", ENGINES, BEEPS, 0, 0),
+    case("16 three-part shots", 0, 0, SHOTS, 0),
+    case("1 engine, 10 layers", 1, 0, 0, CAR_LAYERS),
+    case("8 engines, 17 layers", ENGINES, 0, 0, LOBBY),
+    case("8 engines, 16 shots, 96 layers", ENGINES, 0, SHOTS, LAYERS),
+    Case { driving: true, ..case("driving: 1 engine, rolling, two skids, wind", 1, 0, 0, 0) },
+];
+
+fn driving() -> [(usize, LayerFrame); 5] {
+    let layer = |amp, hz, q, grain_hz, pan| LayerFrame { amp, hz, q, grain_hz, pan, ..LayerFrame::read(|_| 0.0) };
+    [
+        (0, layer(0.4, 700.0, 0.4, 4000.0, -0.6)),
+        (1, layer(0.4, 700.0, 0.4, 4000.0, 0.6)),
+        (4, layer(2.5, 950.0, 6.0, 8000.0, -0.6)),
+        (5, layer(2.5, 950.0, 6.0, 8000.0, 0.6)),
+        (6, layer(0.31, 600.0, 0.35, 0.0, 0.0)),
+    ]
+}
+
+fn setup(case: Case) -> (Mixer, Sender<Command>, SlotWriter) {
+    let Case { engines, beeps, shots, layers, .. } = case;
     let (mut tx, rx) = ring();
     let (mut writer, reader) = slot();
-    let mut mixer = Mixer::new(RATE, rx, reader);
+    let mixer = Mixer::new(RATE, rx, reader);
     let mut frames = silent_frames();
     for (voice, frame) in frames.iter_mut().enumerate().take(engines) {
         tx.push(Command::Engine { voice, synth: Box::new(Synth::new(&SynthConfig::default(), RATE)) }).ok();
@@ -28,6 +69,11 @@ fn cost(engines: usize, beeps: usize, shots: usize, layers: usize) -> f64 {
     let mut layer_frames = silent_layers();
     for (i, layer) in layer_frames.iter_mut().enumerate().take(layers) {
         *layer = LayerFrame { amp: 0.02, hz: 500.0 + 10.0 * i as f32, q: 1.0, grain_hz: 200.0, ..LayerFrame::read(|_| 0.0) };
+    }
+    if case.driving {
+        for (i, layer) in driving() {
+            layer_frames[i] = layer;
+        }
     }
     writer.write(&frames, &layer_frames);
     for i in 0..beeps {
@@ -38,18 +84,42 @@ fn cost(engines: usize, beeps: usize, shots: usize, layers: usize) -> f64 {
     for _ in 0..shots {
         tx.push(Command::Shot(shot)).ok();
     }
+    (mixer, tx, writer)
+}
+
+fn run(mixer: &mut Mixer) {
     let mut block = [[0.0f32; 2]; BLOCK];
-    let started = Instant::now();
     for _ in 0..SECONDS * RATE as usize / BLOCK {
         mixer.render(&mut block);
         std::hint::black_box(&block);
     }
-    started.elapsed().as_secs_f64() * 1000.0 / SECONDS as f64
+}
+
+thread_local! {
+    static HELD: RefCell<Option<(Mixer, Sender<Command>, SlotWriter)>> = const { RefCell::new(None) };
+}
+
+#[no_mangle]
+pub extern "C" fn web_setup(index: usize) -> bool {
+    let next = CASES.get(index).map(|&case| setup(case));
+    HELD.with_borrow_mut(|held| *held = next);
+    index < CASES.len()
+}
+
+#[no_mangle]
+pub extern "C" fn web_run() {
+    HELD.with_borrow_mut(|held| {
+        if let Some((mixer, ..)) = held {
+            run(mixer);
+        }
+    });
 }
 
 fn main() {
-    let lobby = CAR_LAYERS + (ENGINES - 1) * REMOTE_LAYERS;
-    for (engines, beeps, shots, layers) in [(0, 0, 0, 0), (1, 0, 0, 0), (1, BEEPS, 0, 0), (ENGINES, 0, 0, 0), (ENGINES, BEEPS, 0, 0), (0, 0, SHOTS, 0), (1, 0, 0, CAR_LAYERS), (ENGINES, 0, 0, lobby), (ENGINES, 0, SHOTS, LAYERS)] {
-        println!("{engines} engines, {beeps} beeps, {shots} shots, {layers} layers: {:.2} ms per second", cost(engines, beeps, shots, layers));
+    for case in CASES {
+        let (mut mixer, _tx, _writer) = setup(case);
+        let started = Instant::now();
+        run(&mut mixer);
+        println!("{}: {:.2} ms per second", case.name, started.elapsed().as_secs_f64() * 1000.0 / SECONDS as f64);
     }
 }

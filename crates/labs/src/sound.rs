@@ -1,10 +1,14 @@
-//! The sound lab's way into the game's mixer: plays catalogue rows, a held layer and an engine underneath, for `tools/sound_lab.html`.
+//! The sound lab's way into the game's mixer: plays catalogue rows, the driving sounds and an engine underneath, for `tools/sound_lab.html`.
 
+use crate::driving::{layers, DrivingIn, WheelIn};
+use crate::stones::Stones;
 use crate::synth_config::synth_config;
+use crate::sounds;
 use config::{Catalogue, Config, Value};
 use serde_json::Value as Json;
+use synth::db_to_linear;
 use synth::layer::LayerFrame;
-use synth::mix::{ring, silent_frames, silent_layers, slot, Command, EngineFrame, Mixer, Sender, SlotWriter, ENGINES, LAYERS};
+use synth::mix::{ring, silent_frames, silent_layers, slot, Bus, Command, EngineFrame, Mixer, Sender, SlotWriter, ENGINES, LAYERS, LAYERS_PER_CAR};
 use synth::shot::Shot;
 use synth::{Inputs, Synth};
 use wasm_bindgen::prelude::*;
@@ -13,6 +17,7 @@ const SETTLE_S: f64 = 0.5;
 const MEASURE_S: f64 = 1.0;
 const LONGEST_SHOT_S: f64 = 6.0;
 const INAUDIBLE: f32 = 0.001;
+const HELD: usize = LAYERS_PER_CAR;
 
 fn car_config(car: usize) -> Config {
     let catalogue = Catalogue::authored();
@@ -28,6 +33,23 @@ fn parse(row: &str) -> Json {
 
 fn number(row: &Json, path: &str) -> f32 {
     row.pointer(&format!("/{path}")).and_then(Json::as_f64).unwrap_or(0.0) as f32
+}
+
+fn wheels(surface: &str, speed_ms: f64, slip_ms: f64, slip_use: f64, load: f64) -> [WheelIn; 4] {
+    let (road, tarmac, ice) = match surface {
+        "tarmac" => (1.0, 1.0, 0.0),
+        "grass" => (0.0, 0.0, 0.0),
+        "ice" => (1.0, 0.0, 1.0),
+        _ => (1.0, 0.0, 0.0),
+    };
+    let moving = speed_ms >= 1.0;
+    let (tread_ms, side_ms) = if moving { (speed_ms, slip_ms) } else { (speed_ms + slip_ms, 0.0) };
+    std::array::from_fn(|i| WheelIn { live: true, right: i % 2 == 1, ground_ms: speed_ms, tread_ms, side_ms, slip_use, load, road, tarmac, ice })
+}
+
+struct Driving {
+    input: DrivingIn,
+    stone: Option<Shot>,
 }
 
 fn levels(out: &[f32], rate: f64) -> Vec<f32> {
@@ -68,6 +90,9 @@ pub struct SoundLab {
     engines: [EngineFrame; ENGINES],
     layers: [LayerFrame; LAYERS],
     car: Option<usize>,
+    cfg: Config,
+    driving: Option<Driving>,
+    stones: Stones,
 }
 
 #[wasm_bindgen]
@@ -76,7 +101,7 @@ impl SoundLab {
     pub fn new(rate: f64) -> SoundLab {
         let (commands, receiver) = ring();
         let (writer, reader) = slot();
-        SoundLab { rate, commands, slot: writer, mixer: Mixer::new(rate, receiver, reader), engines: silent_frames(), layers: silent_layers(), car: None }
+        SoundLab { rate, commands, slot: writer, mixer: Mixer::new(rate, receiver, reader), engines: silent_frames(), layers: silent_layers(), car: None, cfg: Config::defaults(), driving: None, stones: Stones::new(1) }
     }
 
     pub fn play(&mut self, row: &str, gain_db: f32) {
@@ -88,12 +113,12 @@ impl SoundLab {
 
     pub fn hold(&mut self, row: &str) {
         let row = parse(row);
-        self.layers[0] = LayerFrame::read(|f| number(&row, f));
+        self.layers[HELD] = LayerFrame::read(|f| number(&row, f));
         self.publish();
     }
 
     pub fn release(&mut self) {
-        self.layers[0] = LayerFrame::default();
+        self.layers[HELD] = LayerFrame::default();
         self.publish();
     }
 
@@ -111,7 +136,36 @@ impl SoundLab {
         self.publish();
     }
 
+    pub fn drive(&mut self, rows: &str, surface: &str, speed_ms: f64, slip_ms: f64, slip_use: f64, load: f64) {
+        let rows = parse(rows);
+        let rows = rows.as_array().map(Vec::as_slice).unwrap_or_default();
+        sounds::set(rows.iter().filter_map(|row| Some((row.get("id")?.as_str()?.to_string(), LayerFrame::read(|f| number(row, f))))));
+        let stone = rows.iter().find(|row| row.get("id").and_then(Json::as_str) == Some("stone")).map(|row| Shot::read(|f| number(row, f)));
+        let input = DrivingIn { speed_ms, snowy: matches!(surface, "snow" | "ice"), volume_db: 0.0, wheels: wheels(surface, speed_ms, slip_ms, slip_use, load) };
+        self.layers[..LAYERS_PER_CAR].copy_from_slice(&layers(&input, &self.cfg));
+        if self.driving.is_none() {
+            let top = self.cfg.f64("master_slider_top_db") as f32;
+            let _ = self.commands.push(Command::BusDb { bus: Bus::Master, db: top });
+        }
+        self.driving = Some(Driving { input, stone });
+        self.publish();
+    }
+
+    pub fn park(&mut self) {
+        self.driving = None;
+        self.layers[..LAYERS_PER_CAR].fill(LayerFrame::default());
+        self.publish();
+    }
+
     pub fn render(&mut self, frames: usize) -> Vec<f32> {
+        if let Some(Driving { input, stone: Some(stone) }) = &self.driving {
+            if let Some((gain_db, pan)) = self.stones.step(input, frames as f64 / self.rate, &self.cfg) {
+                let mut shot = *stone;
+                shot.gain *= db_to_linear(gain_db) as f32;
+                shot.pan = pan;
+                let _ = self.commands.push(Command::Shot(shot));
+            }
+        }
         let mut out = vec![[0.0; 2]; frames];
         self.mixer.render(&mut out);
         out.into_flattened()

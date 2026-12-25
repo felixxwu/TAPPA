@@ -10,11 +10,16 @@ TMP="$(mktemp -d "$OUT/tmp.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 wasm-bindgen target/wasm32-unknown-unknown/release/labs.wasm --out-dir "$TMP" --out-name labs --target no-modules --no-typescript
 python3 - "$TMP" <<'PY'
-import base64, sys
+import base64, hashlib, sys
 out = sys.argv[1]
 js = open(f"{out}/labs.js").read()
 wasm = base64.b64encode(open(f"{out}/labs_bg.wasm", "rb").read()).decode()
-open(f"{out}/labs.js", "w").write(js + f'\nwasm_bindgen.initSync({{ module: Uint8Array.from(atob("{wasm}"), c => c.charCodeAt(0)) }});\nconst LABS = wasm_bindgen;\n')
+js += f'\nwasm_bindgen.initSync({{ module: Uint8Array.from(atob("{wasm}"), c => c.charCodeAt(0)) }});\nconst LABS = wasm_bindgen;\n'
+stamp = hashlib.md5(js.encode()).hexdigest()
+open(f"{out}/labs.js", "w").write(js + f'LABS.stamp = "{stamp}";\n')
+open(f"{out}/stamp.txt", "w").write(stamp)
 PY
 mv "$TMP/labs.js" "$OUT/labs.js"
+# Open lab pages compare this with the stamp of the script they loaded, and reload when they differ.
+mv "$TMP/stamp.txt" "$OUT/stamp.txt"
 echo "built $OUT/labs.js"

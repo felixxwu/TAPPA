@@ -38,7 +38,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/audio/driving.rs`
 
-- `driving.rs`, `rolling.rs`, `skids.rs` and `sounds.rs` may use only `config`, `synth` and each other (through `super::`), so that `crates/labs` can compile them in.
+- `driving.rs`, `rolling.rs`, `skids.rs`, `stones.rs` and `sounds.rs` may use only `config`, `synth` and each other (through `super::`), so that `crates/labs` can compile them in.
 - `heard`: The last step of every layer. Pass the layer before distance; it applies `volume_db`.
 
 ## `crates/game/src/audio/rolling.rs`

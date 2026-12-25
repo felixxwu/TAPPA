@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 bake = { path = "../bake" }
 assets = { path = "../assets" }
 config = { path = "../config" }
+gdcompat = { path = "../gdcompat" }
 level = { path = "../level" }
 models = { path = "../models" }
 props = { path = "../props" }

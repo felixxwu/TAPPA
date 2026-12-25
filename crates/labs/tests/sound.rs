@@ -50,3 +50,50 @@ fn levels_report_peak_average_and_length() {
     assert!(lab.measure(HISS, 0.0)[1] > 0.0);
     assert!(lab.measure_engine(0, 4000.0)[1] > 0.0);
 }
+
+const SURFACE_ROWS: &str = r#"[
+  {"id":"roll_gravel","amp":0.5,"hz":900,"q":0.7},
+  {"id":"skid_tarmac","amp":2,"hz":950,"q":6},
+  {"id":"skid_loose","amp":2,"hz":600,"q":0.7},
+  {"id":"skid_snow","amp":2,"hz":500,"q":0.7},
+  {"id":"stone","gain":0.5,"parts":[{"length_s":0.03,"tone_hz":420,"tone_amp":1}]}
+]"#;
+
+fn loudest_while_driving(rows: &str, surface: &str, speed_ms: f64, slip_ms: f64, slip_use: f64) -> f32 {
+    let mut lab = SoundLab::new(RATE);
+    lab.drive(rows, surface, speed_ms, slip_ms, slip_use, 1.0);
+    (0..100).fold(0.0, |m, _| m.max(peak(&lab.render(1024))))
+}
+
+#[test]
+fn driving_plays_the_rows_of_the_surface_under_the_car() {
+    assert!(loudest_while_driving(SURFACE_ROWS, "gravel", 30.0, 0.0, 0.0) > 0.0);
+    assert_eq!(loudest_while_driving(SURFACE_ROWS, "tarmac", 30.0, 0.0, 0.0), 0.0);
+    assert!(loudest_while_driving(SURFACE_ROWS, "tarmac", 30.0, 8.0, 2.0) > 0.0);
+    assert_eq!(loudest_while_driving(SURFACE_ROWS, "gravel", 0.0, 0.0, 0.0), 0.0);
+    assert!(loudest_while_driving(SURFACE_ROWS, "gravel", 0.0, 8.0, 2.0) > 0.0);
+}
+
+#[test]
+fn stones_hit_on_gravel_from_the_given_row_until_the_car_is_parked() {
+    let stones = r#"[{"id":"stone","gain":0.5,"parts":[{"length_s":0.03,"tone_hz":420,"tone_amp":1}]}]"#;
+    assert!(loudest_while_driving(stones, "gravel", 30.0, 0.0, 0.0) > 0.0);
+    assert_eq!(loudest_while_driving(stones, "grass", 30.0, 0.0, 0.0), 0.0);
+    let mut lab = SoundLab::new(RATE);
+    lab.drive(SURFACE_ROWS, "gravel", 30.0, 0.0, 0.0, 1.0);
+    lab.render(4800);
+    lab.park();
+    lab.render(4800);
+    assert!((0..100).all(|_| peak(&lab.render(1024)) == 0.0));
+}
+
+#[test]
+fn a_row_can_be_held_over_the_driving_sounds() {
+    let mut lab = SoundLab::new(RATE);
+    lab.drive("[]", "gravel", 30.0, 0.0, 0.0, 1.0);
+    lab.hold(HISS);
+    assert!(peak(&lab.render(4800)) > 0.0);
+    lab.park();
+    assert!(peak(&lab.render(4800)) > 0.0);
+    assert!(peak(&lab.render(4800)) > 0.0);
+}

@@ -25,7 +25,16 @@
   .part { display: inline-block; vertical-align: top; width: 290px; margin: 0 12px 12px 0; padding: 8px; border: 1px solid #444; }
   .hint { color: #889; font-size: 12px; line-height: 1.5; margin-top: 12px; }
   textarea { width: 100%; height: 90px; font: 11px ui-monospace, monospace; margin-top: 8px; }
+  .presets { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  #drive_play { width: 100%; font-size: 15px; padding: 10px; margin-bottom: 8px; }
+  .level { display: grid; grid-template-columns: 210px 1fr 62px; gap: 2px 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid #333; }
+  .level label { display: flex; gap: 8px; margin: 0; }
+  .level output { text-align: right; }
+  .level.changed output { color: #fc6; }
   @media (max-width: 700px) {
+    .level { grid-template-columns: 1fr 62px; }
+    .level input[type=range] { grid-column: 1 / -1; grid-row: 2; }
+    .level label { min-height: 32px; align-items: center; }
     body { flex-direction: column; height: auto; }
     #side { width: auto; }
     #main { overflow: visible; order: -1; }
@@ -41,20 +50,34 @@
 </head>
 <body>
 <div id="side">
-  <h3>Engine underneath</h3>
+  <h3>Playback</h3>
+  <label>Gain dB <input type="range" id="gain_db" min="-30" max="12" step="0.5" value="0"><span id="gain_db_v"></span></label>
+  <div class="hint">Volume changes only what you hear; the levels in the table ignore it.<br><br>
+  Gain dB is what the game gives <code>Audio::play</code>, and is counted in the levels. It starts at the menu and countdown gain, <code>sfx_gearbox_volume_db</code>.<br><br>
+  Targets against the engine at full throttle: big crash level with it, all tyre and wind layers together about 10 dB below, small hits 6 to 12 dB below. Menu sounds sit about 6 dB below the music, which this page doesn't play.<br><br>
+  Edits are kept in this browser. Copy a row into <code>config/catalogue/sounds.json</code> to ship it, then rebuild with <code>tools/build_labs.sh</code>. Under <code>web_start.sh</code>, saving that file rebuilds and reloads this page.</div>
+</div>
+<div id="main">
+  <h3 style="margin-top:0">Driving mix</h3>
+  <button id="drive_play">Play driving mix</button>
+  <div class="presets" id="presets"></div>
+  <label>Surface <select id="surface"><option value="gravel">Gravel</option><option value="tarmac">Tarmac</option><option value="grass">Grass</option><option value="snow">Snow</option><option value="ice">Ice</option></select></label>
+  <label>Speed km/h <input type="range" id="speed" min="0" max="180" step="5" value="90"><span id="speed_v"></span></label>
+  <label>Slide m/s <input type="range" id="slip" min="0" max="15" step="0.5" value="0"><span id="slip_v"></span></label>
+  <label>Grip use <input type="range" id="use" min="0" max="3" step="0.1" value="0.3"><span id="use_v"></span></label>
+  <label>Wheel load <input type="range" id="load" min="0" max="2" step="0.1" value="1"><span id="load_v"></span></label>
   <label>Car <select id="car"></select></label>
   <label>RPM <input type="range" id="rpm" min="600" step="50"><span id="rpm_v"></span></label>
   <label>Throttle <input type="range" id="throttle" min="0" max="1" step="0.05" value="1"><span id="throttle_v"></span></label>
-  <button id="engine">Start engine</button>
-  <h3>Playback</h3>
-  <label>Gain dB <input type="range" id="gain_db" min="-30" max="12" step="0.5" value="0"><span id="gain_db_v"></span></label>
-  <label>Volume <input type="range" id="volume" min="0" max="1" step="0.05" value="0.5"><span id="volume_v"></span></label>
-  <div class="hint">Volume changes only what you hear; the levels in the table ignore it.<br><br>
-  Gain dB is what the game gives <code>Audio::play</code>, and is counted in the levels. It starts at the menu and countdown gain, <code>sfx_gearbox_volume_db</code>.<br><br>
-  Targets against the engine at full throttle: big crash level with it, all tyre and wind layers together about 6 dB below, small hits 6 to 12 dB below. Menu sounds sit about 6 dB below the music, which this page doesn't play.<br><br>
-  Edits are kept in this browser. Copy a row into <code>config/catalogue/sounds.json</code> to ship it, then rebuild with <code>tools/build_labs.sh</code>.</div>
-</div>
-<div id="main">
+  <label>Volume <input type="range" id="volume" min="0" max="1" step="0.05" value="0.8"><span id="volume_v"></span></label>
+  <div><button id="engine">Start engine</button></div>
+  <div class="hint">Slide is how fast the tyres slip over the ground; a skid also needs grip use near 1 or more (1 is the limit). Speed 0 with a slide is wheelspin on the spot.</div>
+  <h3>Driving levels</h3>
+  <div class="hint" style="margin-top:0">dB up or down from the catalogue's level. Untick to hear the mix without a sound; unticking changes nothing you copy.</div>
+  <div id="levels"></div>
+  <div style="margin-top:8px"><button id="copy_changes">Copy changed rows</button> <span id="changes_count"></span></div>
+  <textarea id="changes" readonly></textarea>
+  <h3>Every sound</h3>
   <div style="margin-bottom:8px"><button id="reset_all">Reset all rows</button></div>
   <table><thead><tr><th>Sound</th><th></th><th>Peak dB</th><th>Average dB</th><th>Average vs engine</th><th>Length s</th></tr></thead><tbody id="list"></tbody></table>
   <h3 id="title"></h3>
@@ -74,19 +97,27 @@ const SHOT = [["gain", 0, 2, 0.001], ["vary", 0, 0.5, 0.005], ["pan", -1, 1, 0.0
 const PART = [["delay_s", 0, 1, 0.001], ["length_s", 0, 2, 0.001], ["attack_s", 0, 0.2, 0.0005], ["decay", 0, 1000, 1], ["release_s", 0, 0.5, 0.0005], ["slide_s", 0, 1, 0.001],
   ["tone_hz", 0, 8000, 5], ["tone_end_hz", 0, 8000, 5], ["tone_amp", 0, 1.5, 0.01], ["triangle", 0, 1, 0.05],
   ["noise_hz", 0, 8000, 10], ["noise_end_hz", 0, 8000, 10], ["noise_q", 0, 20, 0.1], ["noise_amp", 0, 1.5, 0.01], ["high_pass", 0, 1, 0.05]];
-const LAYER = [["amp", 0, 2, 0.005], ["hz", 20, 8000, 10], ["q", 0.1, 20, 0.1], ["grain_hz", 0, 500, 1], ["pan", -1, 1, 0.05]];
-const SCRATCH_LAYER = { id: "layer (scratch)", amp: 0.3, hz: 1200, q: 1, grain_hz: 0, pan: 0 };
+const LAYER = [["amp", 0, 40, 0.005], ["hz", 20, 8000, 10], ["q", 0.1, 120, 0.1], ["grain_hz", 0, 8000, 1], ["grain_attack_ms", 0, 100, 1], ["grain_release_ms", 1, 300, 0.1, 9.2], ["pan", -1, 1, 0.05]];
 
 const copyOf = x => JSON.parse(JSON.stringify(x));
 const authored = JSON.parse(LABS.sound_rows());
-if (!authored.some(r => "amp" in r)) authored.push(SCRATCH_LAYER);
 let drafts = {};
 try { drafts = JSON.parse(localStorage.getItem(DRAFT)) || {}; } catch (e) {}
 // Zero is what the game assumes for a missing field, so a copied row leaves it out.
 const clean = ({ id, ...r }) => JSON.stringify({ id, ...r }, (k, v) => v === 0 && k !== "gain" && k !== "amp" ? undefined : v);
-// A draft is only kept while the catalogue row it was edited from is unchanged.
-drafts = Object.fromEntries(authored.filter(r => drafts[r.id]?.base === clean(r)).map(r => [r.id, drafts[r.id]]));
+const sorted = (k, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v;
+const same = (a, b) => JSON.stringify(JSON.parse(clean(a)), sorted) === JSON.stringify(JSON.parse(clean(b)), sorted);
+// A draft outlives changes to its catalogue row, until the row says the same as the draft.
+drafts = Object.fromEntries(authored.filter(r => drafts[r.id] && !same(drafts[r.id].row, r)).map(r => [r.id, drafts[r.id]]));
+const store = () => { try { localStorage.setItem(DRAFT, JSON.stringify(drafts)); } catch (e) {} };
+store();
 const rows = authored.map(r => copyOf(drafts[r.id]?.row || r));
+const LEVELS = [["roll_gravel", "Rolling on gravel"], ["roll_tarmac", "Rolling on tarmac"], ["roll_grass", "Rolling on grass"], ["roll_snow", "Rolling on snow"], ["roll_ice", "Rolling on ice"],
+  ["skid_tarmac", "Skid on tarmac"], ["skid_loose", "Skid on gravel or grass"], ["skid_snow", "Skid on snow or ice"], ["wind", "Wind"], ["stone", "Stones (gravel)"]];
+// [name, speed km/h, slide m/s, grip use, rpm share of redline, throttle]
+const PRESETS = [["Cruise", 60, 0, 0.3, 0.55, 0.4], ["Flat out", 130, 0, 0.4, 0.85, 1], ["Corner slide", 80, 7, 1.8, 0.7, 0.8], ["Handbrake", 60, 12, 3, 0.4, 0], ["Wheelspin", 0, 10, 3, 0.9, 1]];
+const muted = new Set();
+let driving = false;
 let selected = rows[0], held = false, preview = false, dragging = false, previewTimer = 0;
 
 $("gain_db").value = LABS.sound_gain_db();
@@ -115,12 +146,16 @@ function start() {
 }
 
 const isLayer = r => "amp" in r;
-const isEdited = i => clean(rows[i]) !== clean(authored[i]);
+const levelKey = r => isLayer(r) ? "amp" : "gain";
+// Only the menu and countdown rows have a priority, and only they are played with the gain below.
+const gainFor = r => r.priority ? +$("gain_db").value : 0;
+const isEdited = i => !same(rows[i], authored[i]);
+const fileChanged = i => !same(JSON.parse(drafts[authored[i].id].base), authored[i]);
 const db = x => x > 0 ? 20 * Math.log10(x) : -Infinity;
 const fmt = x => Number.isFinite(x) ? x.toFixed(1) : "silent";
 
 function measure(row) {
-  const [peak, average, seconds] = meter.measure(clean(row), +$("gain_db").value);
+  const [peak, average, seconds] = meter.measure(clean(row), gainFor(row));
   return { peak, average, seconds };
 }
 
@@ -135,7 +170,7 @@ function table() {
     tr.className = "row" + (row === selected ? " selected" : "");
     tr.dataset.id = row.id;
     const clipped = m.peak >= 0.999;
-    tr.innerHTML = `<td>${row.id}${isEdited(i) ? '<span class="edited">● edited</span>' : ""}</td><td><button data-act="play">${isLayer(row) ? "Hold" : "Play"}</button>${isEdited(i) ? '<button data-act="reset">Reset</button>' : ""}</td><td class="${clipped ? "bad" : ""}">${fmt(db(m.peak))}</td><td>${fmt(db(m.average))}</td><td>${fmt(db(m.average) - engineAverage)}</td><td>${isLayer(row) ? "" : m.seconds.toFixed(3)}</td>`;
+    tr.innerHTML = `<td>${row.id}${isEdited(i) ? `<span class="edited">● edited${fileChanged(i) ? ", file changed too" : ""}</span>` : ""}</td><td><button data-act="play">${isLayer(row) ? "Hold" : "Play"}</button>${isEdited(i) ? '<button data-act="reset">Reset</button>' : ""}</td><td class="${clipped ? "bad" : ""}">${fmt(db(m.peak))}</td><td>${fmt(db(m.average))}</td><td>${fmt(db(m.average) - engineAverage)}</td><td>${isLayer(row) ? "" : m.seconds.toFixed(3)}</td>`;
     tr.onclick = e => {
       const act = e.target.dataset.act;
       if (act === "reset") return reset([i]);
@@ -165,14 +200,14 @@ function play() {
     return;
   }
   start();
-  lab.play(clean(selected), +$("gain_db").value);
+  lab.play(clean(selected), gainFor(selected));
 }
 
-function control(into, obj, [key, min, max, step]) {
+function control(into, obj, [key, min, max, step, missing = 0]) {
   const label = document.createElement("label");
   label.innerHTML = `${key} <input type="range" min="${min}" max="${max}" step="${step}"><input type="number" step="${step}">`;
   const [slider, box] = label.querySelectorAll("input");
-  slider.value = box.value = obj[key] || 0;
+  slider.value = box.value = obj[key] || missing;
   const set = from => {
     obj[key] = +from.value;
     (from === slider ? box : slider).value = from.value;
@@ -189,9 +224,9 @@ function control(into, obj, [key, min, max, step]) {
 
 function save(i) {
   const id = authored[i].id;
-  if (isEdited(i)) drafts[id] = { base: clean(authored[i]), row: rows[i] };
+  if (isEdited(i)) drafts[id] = { base: drafts[id]?.base ?? clean(authored[i]), row: rows[i] };
   else delete drafts[id];
-  try { localStorage.setItem(DRAFT, JSON.stringify(drafts)); } catch (e) {}
+  store();
 }
 
 function reset(indices) {
@@ -202,6 +237,8 @@ function reset(indices) {
     if (was === selected) selected = rows[i];
   }
   if (held) lab.hold(clean(selected));
+  drive();
+  levels();
   panel();
   table();
 }
@@ -209,6 +246,8 @@ function reset(indices) {
 function changed(remeasure) {
   save(rows.indexOf(selected));
   $("json").value = clean(selected);
+  drive();
+  levels();
   if (remeasure) table();
 }
 
@@ -237,6 +276,58 @@ function panel() {
   $("json").value = clean(selected);
 }
 
+function drive() {
+  for (const id of ["speed", "slip", "use", "load"]) $(id + "_v").textContent = $(id).value;
+  if (!driving) return;
+  const heard = rows.map(r => muted.has(r.id) ? { ...r, [levelKey(r)]: 0 } : r);
+  lab.drive(JSON.stringify(heard), $("surface").value, $("speed").value / 3.6, +$("slip").value, +$("use").value, +$("load").value);
+}
+
+function levels() {
+  for (const [id] of LEVELS) {
+    const i = rows.findIndex(r => r.id === id), div = $("level_" + id);
+    if (i < 0) continue;
+    const key = levelKey(rows[i]), change = db(rows[i][key] / authored[i][key]);
+    div.querySelector("input[type=range]").value = Number.isFinite(change) ? change : -24;
+    div.querySelector("output").textContent = Number.isFinite(change) ? (change > 0 ? "+" : "") + change.toFixed(1) + " dB" : "off";
+    div.classList.toggle("changed", Math.abs(change) > 0.05);
+  }
+  const edited = rows.filter((r, i) => isEdited(i));
+  $("changes_count").textContent = edited.length ? `${edited.length} changed` : "nothing changed yet";
+  // Each line replaces its row in the catalogue, so only the last row there goes without a comma.
+  $("changes").value = edited.map(r => "  " + clean(r) + (r.id === authored.at(-1).id ? "" : ",")).join("\n");
+}
+
+function makeLevels() {
+  for (const [id, name] of LEVELS) {
+    const i = rows.findIndex(r => r.id === id);
+    if (i < 0) continue;
+    const div = document.createElement("div");
+    div.className = "level";
+    div.id = "level_" + id;
+    div.innerHTML = `<label><input type="checkbox" checked>${name}</label><input type="range" min="-24" max="12" step="0.5" aria-label="${name} level"><output></output>`;
+    const [on, slider] = div.querySelectorAll("input");
+    on.onchange = () => { on.checked ? muted.delete(id) : muted.add(id); drive(); };
+    slider.oninput = () => {
+      const key = levelKey(rows[i]);
+      rows[i][key] = +slider.value === 0 ? authored[i][key] : +(authored[i][key] * 10 ** (slider.value / 20)).toPrecision(3);
+      save(i);
+      drive();
+      levels();
+      if (selected === rows[i]) panel();
+    };
+    slider.onchange = table;
+    $("levels").appendChild(div);
+  }
+}
+
+function setEngine(on) {
+  engineOn = on;
+  $("engine").textContent = on ? "Stop engine" : "Start engine";
+  $("engine").classList.toggle("on", on);
+  if (on) engineSet(); else if (lab) lab.engine_off();
+}
+
 function engineSet() {
   $("rpm_v").textContent = $("rpm").value;
   $("throttle_v").textContent = $("throttle").value;
@@ -250,13 +341,32 @@ function loadCar() {
   table();
 }
 
-$("engine").onclick = () => {
+$("engine").onclick = () => { start(); setEngine(!engineOn); };
+$("drive_play").onclick = () => {
   start();
-  engineOn = !engineOn;
-  $("engine").textContent = engineOn ? "Stop engine" : "Start engine";
-  $("engine").classList.toggle("on", engineOn);
-  if (engineOn) engineSet(); else lab.engine_off();
+  driving = !driving;
+  $("drive_play").textContent = driving ? "Stop driving mix" : "Play driving mix";
+  $("drive_play").classList.toggle("on", driving);
+  if (driving) drive(); else lab.park();
+  setEngine(driving);
 };
+for (const id of ["surface", "speed", "slip", "use", "load"]) $(id).oninput = drive;
+for (const [name, speed, slip, use, rpm, throttle] of PRESETS) {
+  const button = document.createElement("button");
+  button.textContent = name;
+  button.onclick = () => {
+    $("speed").value = speed;
+    $("slip").value = slip;
+    $("use").value = use;
+    $("rpm").value = Math.round(cars[car()].redline * rpm / 50) * 50;
+    $("throttle").value = throttle;
+    engineSet();
+    drive();
+    table();
+  };
+  $("presets").appendChild(button);
+}
+$("copy_changes").onclick = () => copy($("changes"));
 $("car").onchange = loadCar;
 $("rpm").oninput = $("throttle").oninput = engineSet;
 $("rpm").onchange = table;
@@ -264,11 +374,20 @@ for (const id of ["gain_db", "volume"]) $(id).oninput = () => $(id + "_v").textC
 $("gain_db").onchange = table;
 for (const id of ["gain_db", "volume"]) $(id).oninput();
 $("play").onclick = play;
-$("copy").onclick = () => { $("json").select(); const fallback = () => document.execCommand("copy"); navigator.clipboard ? navigator.clipboard.writeText($("json").value).catch(fallback) : fallback(); };
+const copy = box => { box.select(); const fallback = () => document.execCommand("copy"); navigator.clipboard ? navigator.clipboard.writeText(box.value).catch(fallback) : fallback(); };
+$("copy").onclick = () => copy($("json"));
 $("revert").onclick = () => reset([rows.indexOf(selected)]);
 $("reset_all").onclick = () => reset(rows.map((r, i) => i));
 $("add").onclick = () => { selected.parts.push({ length_s: 0.05, tone_hz: 800, tone_amp: 0.5 }); panel(); changed(true); };
 
+// Reloads once the lab has been rebuilt; a page opened from disk has no server to ask.
+if (location.protocol !== "file:") setInterval(() => fetch("../build/labs/stamp.txt", { cache: "no-store" }).then(r => r.ok ? r.text() : null).then(stamp => {
+  if (stamp && stamp !== LABS.stamp) location.reload();
+}).catch(() => {}), 1000);
+
+makeLevels();
+levels();
+drive();
 panel();
 loadCar();
 </script>

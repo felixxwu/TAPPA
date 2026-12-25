@@ -1,7 +1,7 @@
 # Game sounds: menus, driving, crashes and the world
 
 **Status:** 2026-12-25. Phase 1 is built (tasks A to E); the "How the user checks it" steps are still to be done by ear.
-The user approved the four phases and their order. Phase 2 is split into tasks; A (wind) is built.
+The user approved the four phases and their order. Phase 2 is split into tasks; all of A to G are built, and its levels are still to be balanced by ear.
 Phases 3 and 4 get split the same way when they start.
 
 **Depends on:** nothing. Later phases depend on phase 1 (see each phase).
@@ -302,6 +302,8 @@ mixer built to WASM and run in headless Chromium on the same Mac. The P overlay'
 game has not been read. "17 layers" is a full lobby: 10 for the player's car and 1 for each other car. "Before" and
 "after" are from before and after task A's change; "end" is phase 1 as committed, after the review fixes. The web build
 of `mix_cost` is a throwaway wrapper that isn't in the repo.
+
+These web figures can't be set against those under phase 2's "Cost", which used a different wrapper.
 
 | Playing | Native before | Native after | Native end | Web before | Web after | Web end |
 |---|---|---|---|---|---|---|
@@ -643,13 +645,15 @@ doesn't exist; leave it to the user's ears. Hafren has all of gravel, tarmac and
 
 *Accepted when* the tables hold for all three cars and the WAVs exist to send to the user.
 
-**G. Lab panel, cost, docs** (last).
+**G. Lab panel, cost, docs** (last). **Done** (`features/sound-lab.md`).
 
 1. The lab gets a "Driving" panel: surface, speed, slip speed, slip use and load, feeding a `DrivingIn` with four
    equal wheels through the shared `layers`, over the engine it can already play. Drop `SCRATCH_LAYER` for the
-   catalogue's rows. Change the page's loudness note from 6 to 10 dB.
-2. `mix_cost`: add "driving", the MX-5's real layers with two skids at once. Measure again and write it below.
-3. `features/sfx.md` (what each sound is driven by), `sound-lab.md`, `engine-audio.md`, `code-notes/{game,app}.md`.
+   catalogue's rows. Change the page's loudness note from 6 to 10 dB. It also has a level slider for each driving
+   sound, plays the stones, and copies all changed rows at once.
+2. `mix_cost`: add "driving", the MX-5's real layers with two skids at once. Measure again and write it below. Its
+   layer values are written into the example, worked out on tarmac.
+3. `features/sfx.md` (what each sound is driven by), `sound-lab.md`, `code-notes/{game,labs}.md`.
 
 ### Cost
 
@@ -657,14 +661,35 @@ doesn't exist; leave it to the user's ears. Hafren has all of gravel, tarmac and
   mixer nothing beyond what that case measured, so it should stay there. Anything over 12 ms has to be explained.
 - A layer costs nothing at `amp` 0, once faded. So a grounded car that isn't sliding pays for three layers, not seven:
   that is what `sfx_layer_floor_db` and the `slip_use` gate are for.
-- **Sharing noise.** Each layer now draws its own random numbers. One block of noise per car, shared by its layers, is
-  simple in `LayerVoice::add_to`, since each layer filters it differently. Do it only if G measures over budget,
-  because left and right would then carry the same noise and sound narrower. After that, one skid per axle.
-- **The 16-shot case, 21 to 28 ms on the web, is unexplained**, and native barely moved (15 to 16). The web wrapper
-  was thrown away, so the two figures may not be comparable. In G, keep the wrapper in the repo beside `mix_cost`,
-  then build phase 1's task A code and today's with the same wrapper and browser, three runs each. Use a separate
-  clone in a temporary folder for the old code, not a worktree. If the gap is gone, correct the table; if it is real,
-  look at what the review fixes changed in `shot.rs`.
+- **Sharing noise.** Each layer draws its own random numbers. One block of noise per car, shared by its layers, is
+  simple in `LayerVoice::add_to`, since each layer filters it differently. It isn't needed: left and right would then
+  carry the same noise and sound narrower. After that, one skid per axle.
+
+Measured in one session, in milliseconds per second of audio: `cargo run --release -p synth --example mix_cost`
+natively, `node crates/synth/examples/mix_cost_web.mjs` in headless Chromium. "Before" is phase 1 as committed,
+"after" is wind, rolling, skids and stones as committed, before any later change to how a layer makes its grains.
+
+| Playing | Native before | Native after | Web before | Web after |
+|---|---|---|---|---|
+| nothing | 0.3 | 0.3 | 0.5 | 0.5 |
+| 1 engine | 1.2 | 1.2 | 1.8 | 1.8 |
+| 1 engine, 8 beeps | 5.3 | 5.3 | 8.4 | 8.4 |
+| 8 engines | 7.7 | 7.7 | 11 | 11 |
+| 8 engines, 8 beeps | 11.8 | 11.8 | 17.6 | 17.5 |
+| 16 three-part shots | 24 | 24 | 43 | 43 |
+| 1 engine, 10 layers | 4.2 | 4.2 | 5.3 | 4.7 |
+| 8 engines, 17 layers | 12.8 | 12.9 | 17 | 17 |
+| 8 engines, 16 shots, 96 layers | 61 | 61 | 92 | 90 |
+| driving: 1 engine, rolling, two skids, wind | | 3.0 | | 3.6 |
+
+- Phase 2 costs nothing in the old cases. Driving alone with two skids adds about 1.8 ms to one engine, natively and on
+  web. Stones are not counted: at most five 30 ms shots a second.
+- The full lobby reads over 12 ms, but so does phase 1's code (native 12.8 now, 8.2 when first measured), so the
+  Mac was slower that day, not the mixer.
+- **16 shots on web, 21 then 28 ms, was not the code.** The code as it was when 21 was measured (before phase 1's
+  review fixes) and as committed give the same figure in the same wrapper: 17.5 and 17.6 in `mix_cost_web.mjs`, 35.7
+  and 35.6 in the two throwaway wrappers the old figures came from. Those runs were also 30% higher while the Mac was
+  busy, which is the likely source of the 28.
 
 ### How the user checks it
 
