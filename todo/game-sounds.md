@@ -874,8 +874,8 @@ impl Audio {
   car's body sounds as `hit_small`, `hit_medium` from `sfx_impact_medium_ms`, or `hit_big` from `sfx_impact_big_ms`;
   what it struck sounds with it, at the same gain. Two rows per hit instead of a row for every pair keeps
   tuning to nine rows. Within `sfx_impact_gap_s` of a hit, only one at least twice as hard sounds.
-- **Tree.** `tree_crack` at `−14 × (1 − √(size × min(1, speed ÷ 20)))` dB; `tree_land` at `−14 × (1 − size)` dB from
-  where it stood. Several trees in one tick: only the largest cracks and lands.
+- **Tree.** `tree_crack` at `sfx_tree_quietest_db × (1 − √(size × min(1, speed ÷ sfx_tree_full_ms)))` dB; `tree_land` at
+  `sfx_tree_quietest_db × (1 − size)` dB from where it stood. Several trees in one tick: only the largest cracks and lands.
 - **Scrape.** Level is `min(1, speed ÷ sfx_scrape_full_ms)`, nothing under 0.5 m/s. It rises at once and fades over
   `sfx_scrape_hold_s`, since contacts flicker from tick to tick. `scrape_hard` for stone and metal, else `scrape_soft`.
 - **Landing.** After at least `sfx_land_air_s` with no wheel down, `−18 × (1 − √(fall ÷ sfx_land_full_ms))` dB;
@@ -932,6 +932,7 @@ Parts are `delay ms / length ms / attack ms / decay / release ms / noise Hz → 
 | `sfx_scrape_full_ms`, `sfx_scrape_hold_s` | 15, 0.12 | |
 | `sfx_land_air_s`, `sfx_land_full_ms` | 0.2, 6 | |
 | `sfx_bottom_gap_s` | 0.25 | |
+| `sfx_tree_quietest_db`, `sfx_tree_full_ms` | −14, 20 | a tree's quietest level, and the speed for its loudest crack |
 
 A set these by measuring each row's loudest 60 ms (A-weighted) against the average of six engines at full throttle with
 the Engine slider at its default of 70%. The formulas then turn most hits down: `hit_small` and `hit_medium` have high gains because

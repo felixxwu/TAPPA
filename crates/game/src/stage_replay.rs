@@ -144,6 +144,7 @@ impl Game {
         if let Some(p) = self.systems.playback.take() {
             p.after.put(self);
             self.felled.put_back(p.felled_after);
+            self.audio.falls.clear();
             self.crowds_afresh();
             self.car_swaps += 1;
             self.car.felled_trees.clear();
@@ -393,5 +394,65 @@ impl Director {
         } else {
             self.fov += (target - self.fov) * (1.0 - (-self.lens.smoothing * dt).exp());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio::{sounds, Audio};
+    use physics::car::Car;
+    use physics::testing::{baseline_car, synthetic_setup};
+    use physics::world::GameWorld;
+    use physics::Shape;
+    use synth::mix::Command;
+
+    fn replay_of(frames: usize, felled_at_the_start: Option<Fell>) -> Game {
+        let mut gw = GameWorld::new();
+        gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
+        let setup = synthetic_setup(&baseline_car(), &physics::testing::template());
+        let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
+        let mut g = Game::new(gw, car);
+        g.audio = Audio::new(&g.config, 0, false, false);
+        let key = CarState::of(&g);
+        g.systems.tape.keys.push(key);
+        let body = g.world.world.body_state(g.car.id);
+        let vehicle = vehicle_of(&g);
+        let frame = Frame { body, vehicle, input: TickInput::default(), direct_steering: false, steer_assist: false };
+        g.systems.tape.frames = vec![frame; frames];
+        g.systems.tape.fells.extend(felled_at_the_start.map(|f| (0, f)));
+        assert!(g.start_stage_replay());
+        g
+    }
+
+    fn fell() -> Fell {
+        Fell { id: 1, standing: Transform3D::IDENTITY, dir: Vec3::new(1.0, 0.0, 0.0), duration: 1.0 }
+    }
+
+    #[test]
+    fn a_tree_felled_in_the_replay_cracks_and_then_lands() {
+        let mut g = replay_of(200, Some(fell()));
+        let ids = ["tree_crack", "tree_land"];
+        let mut heard = Vec::new();
+        for tick in 0..120 {
+            g.tick_playback();
+            g.update_engine_audio(None);
+            for c in g.audio.take_commands() {
+                let Command::Shot(shot) = c else { continue };
+                heard.extend(ids.iter().filter(|id| sounds::shot(id).is_some_and(|s| s.parts == shot.parts)).map(|id| (*id, tick)));
+            }
+        }
+        assert_eq!(heard.iter().map(|h| h.0).collect::<Vec<_>>(), ids, "{heard:?}");
+        assert_eq!(heard[0].1, 0);
+        assert!((58..=61).contains(&heard[1].1), "{heard:?}");
+    }
+
+    #[test]
+    fn a_tree_still_falling_when_the_replay_closes_never_lands() {
+        let mut g = replay_of(1, None);
+        g.tick_playback();
+        g.hear_tree(&fell());
+        g.stop_stage_replay();
+        assert!(g.audio.falls.step(10.0, &g.config).is_empty());
     }
 }

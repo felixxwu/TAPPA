@@ -12,16 +12,33 @@ pub struct Falling {
 }
 
 #[derive(Default)]
-pub struct Falls {}
+pub struct Falls {
+    falling: Vec<Falling>,
+}
 
 impl Falls {
-    pub fn start(&mut self, _tree: Falling, _cfg: &Config) -> Noise {
-        Noise { id: "tree_crack", gain_db: f64::NEG_INFINITY, pan: 0.0, at: None }
+    pub fn start(&mut self, tree: Falling, cfg: &Config) -> Noise {
+        self.falling.push(tree);
+        let force = tree.size * (tree.speed_ms / cfg.f64("sfx_tree_full_ms")).min(1.0);
+        Noise { id: "tree_crack", gain_db: cfg.f64("sfx_tree_quietest_db") * (1.0 - force.sqrt()), pan: 0.0, at: None }
     }
 
-    pub fn step(&mut self, _dt_s: f64, _cfg: &Config) -> Vec<Noise> {
-        Vec::new()
+    pub fn step(&mut self, dt_s: f64, cfg: &Config) -> Vec<Noise> {
+        let mut landed = Vec::new();
+        if dt_s > 0.0 {
+            self.falling.retain_mut(|tree| {
+                tree.lands_in_s -= dt_s;
+                let down = tree.lands_in_s <= 0.0;
+                if down {
+                    landed.push(Noise { id: "tree_land", gain_db: cfg.f64("sfx_tree_quietest_db") * (1.0 - tree.size), pan: 0.0, at: Some(tree.at) });
+                }
+                !down
+            });
+        }
+        landed
     }
 
-    pub fn clear(&mut self) {}
+    pub fn clear(&mut self) {
+        self.falling.clear();
+    }
 }
