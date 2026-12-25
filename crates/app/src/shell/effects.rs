@@ -158,6 +158,29 @@ mod tests {
     }
 
     #[test]
+    fn resetting_the_audio_settings_applies_and_saves_the_default_volumes_and_nothing_else() {
+        use game::pages::{common::Entry, run::RunPage};
+        use ui::nav::Action;
+        let Some((_, mut shell)) = shell() else { return };
+        let mut game = game();
+        let volumes = |g: &Game| {
+            let (master, music, effects, engine) = game::persist::saved_volumes(g);
+            [master, music, effects, engine].map(|v| v as f32)
+        };
+        let fresh = volumes(&game);
+        shell.apply(vec![Effect::Master(0.9), Effect::Music(0.9), Effect::Engine(0.9), Effect::Effects(0.2), Effect::Mirror(true)], &mut game);
+        shell.menus.open_run(RunPage { id: "main".into(), entries: vec![Entry::new("settings", "Settings")], ..Default::default() });
+        let mut fx = Vec::new();
+        for key in ["settings", "audio", "reset_audio"] {
+            shell.menus.tree.focus = shell.menus.page.as_ref().unwrap().node(key);
+            fx = shell.menus.press(Action::Accept);
+        }
+        shell.apply(fx, &mut game);
+        assert_eq!(volumes(&game), fresh);
+        assert!(game::hud::live::mirror_on(&game), "other settings stay");
+    }
+
+    #[test]
     fn typing_or_deleting_a_join_code_letter_is_heard() {
         use game::pages::menu_sound::MenuSound;
         use platform::input::DeviceEvent;

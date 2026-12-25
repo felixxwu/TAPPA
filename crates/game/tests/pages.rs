@@ -764,6 +764,45 @@ mod menus {
     }
 
     #[test]
+    fn audio_reset_to_defaults_is_reached_on_a_phone_and_sets_all_four_sliders_by_key_pad_or_pointer() {
+        let Some((mut m, font)) = in_audio_settings() else { return };
+        let phone = |m: &mut Menus| {
+            m.update();
+            for r in m.roots() {
+                m.tree.layout(r, Rect::new(0.0, 0.0, 844.0, 390.0), &font);
+            }
+        };
+        let defaults = game::pages::settings::SettingsModel::default();
+        let changed = game::pages::settings::SettingsModel { master: 0.9, music: 0.9, engine: 0.9, effects: 0.2, ..defaults.clone() };
+        let want = [Effect::Master(defaults.master), Effect::Music(defaults.music), Effect::Engine(defaults.engine), Effect::Effects(defaults.effects)];
+        let node = |m: &Menus, key: &str| m.page.as_ref().unwrap().node(key).unwrap();
+        let levels = |m: &Menus| [m.model.master, m.model.music, m.model.engine, m.model.effects];
+        m.model = changed.clone();
+        phone(&mut m);
+        for _ in 0..4 {
+            m.press(Nav::Down);
+            phone(&mut m);
+        }
+        let reset = node(&m, "reset_audio");
+        assert_eq!(m.tree.focus, Some(reset));
+        phone(&mut m);
+        let button = m.tree.n(reset).rect;
+        assert!(button.y >= 0.0 && button.bottom() <= m.tree.n(node(&m, "back")).rect.y, "{button:?} is on screen");
+        m.take_sounds();
+        assert_eq!(m.press(Nav::Accept), want);
+        assert_eq!(m.take_sounds(), [MenuSound::Confirm]);
+        assert_eq!(levels(&m), [defaults.master, defaults.music, defaults.engine, defaults.effects]);
+        phone(&mut m);
+        assert_eq!(m.tree.focus, Some(node(&m, "reset_audio")), "the focus stays on the button");
+
+        m.model = changed;
+        let at = m.tree.n(node(&m, "reset_audio")).rect.center();
+        let mut fx = m.pointer_down(at);
+        fx.extend(m.pointer_up(at));
+        assert_eq!(fx, want);
+    }
+
+    #[test]
     fn a_pointer_moves_slides_and_confirms_with_the_same_sounds() {
         let Some((mut m, font)) = in_audio_settings() else { return };
         let track = m.tree.n(m.page.as_ref().unwrap().node("music").unwrap()).rect;

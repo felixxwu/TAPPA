@@ -64,6 +64,7 @@ from the pause menu or the main screen. Test: `a_rebind_from_the_main_menus_sett
 
 - **Audio:** Master, Music, Engine and Effects sliders → `Audio::set_master_volume` / `set_music_volume` /
   `set_engine_volume` / `set_effects_volume`, saved as `master_volume` / `music_volume` / `engine_volume` / `effects_volume` and restored at start (`persist::restore_device_settings`).
+  A **Reset to defaults** button (`reset_audio`) under them sets all four to `SettingsModel::default` and saves them, with no confirm.
 - **Display:** its own **Frame rate** submenu (`SettingsPage::FrameRate`, opened by key `frame_rate`, back returns to Display) with the frame-rate options (`FPS_OPTIONS`: Auto, 30, 60, Uncapped; Auto = `fps::AUTO`, resolved each frame by `fps::resolve_auto` to the monitor refresh rate rounded down, read from winit every 2 s in `play.rs` and 60 when unknown; saved as `fps_cap`; `play.rs` waits out the rest of
   each frame's budget, `game::shell::fps::wait_ms`; the desktop default is `target_fps = -1` (Auto): with vsync (`present_mode = fifo`) an uncapped game queues frames in bursts, a quick few then a long wait, which measured as a 95th-percentile frame of 34 ms against 19 ms with a 58-60 cap), plus the Display toggles: Fullscreen (only where
   `SettingsModel::can_fullscreen`, i.e. not iOS/Android; toggles the window), Racing line,

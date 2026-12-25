@@ -230,6 +230,7 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             for (key, name, v) in [("master", "Master", m.master), ("music", "Music", m.music), ("engine", "Engine", m.engine), ("effects", "Effects", m.effects)] {
                 r.slider(key, name, v, (0.0, 1.0), 0.05, &percent(v), ("", ""));
             }
+            r.row(Entry::new("reset_audio", "Reset to defaults"));
         }
         SettingsPage::Display => {
             let fps = FPS_OPTIONS.iter().find(|o| o.0 == m.fps).map_or("", |o| o.1);

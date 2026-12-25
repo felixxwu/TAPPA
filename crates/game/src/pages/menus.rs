@@ -1076,6 +1076,12 @@ impl Menus {
                 vec![]
             }
             "email" | "code" | "send_link" | "sign_in" | "sync" | "sign_out" | "delete" | "confirm_delete" | "cancel_delete" | "conflict" if self.settings.page == SettingsPage::Account => self.account_key(key),
+            "reset_audio" if self.settings.page == SettingsPage::Audio => {
+                let d = SettingsModel::default();
+                (self.model.master, self.model.music, self.model.engine, self.model.effects) = (d.master, d.music, d.engine, d.effects);
+                self.refresh(key);
+                vec![Effect::Master(d.master), Effect::Music(d.music), Effect::Engine(d.engine), Effect::Effects(d.effects)]
+            }
             "reset_bindings" if self.settings.page == SettingsPage::Bindings => {
                 self.remap.reset_defaults();
                 self.refresh_binds();
