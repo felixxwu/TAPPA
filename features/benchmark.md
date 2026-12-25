@@ -78,8 +78,6 @@ edit code → ./web_start.sh → open http://localhost:8080/?replay=1&full=1 →
   `failed` / a fresh id to `build/rust-web/web-build-id`, served as `GET /build-id`; the
   poller injected into the served `index.html` retitles the tab "Rebuilding…" or "Build
   failed", and reloads it once a new build is ready.
-  When only `config/game.toml` or `config/catalogue/sounds.json` changed, the id is kept, so
-  the tab isn't reloaded mid-drive; the terminal says when to reload ([sound-lab.md](sound-lab.md)).
 
 Web autoplay policy suspends audio until a user gesture, so a replay that boots straight
 from the URL never starts audio. Audio is measured by `web_check.mjs sound` below.

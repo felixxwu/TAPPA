@@ -8,9 +8,9 @@ WASM; the page's JavaScript only draws controls and plays what it is given.
 Run `tools/build_labs.sh`, then `open tools/sound_lab.html` (it works from disk).
 
 `./web_start.sh` also serves it, at `/sound`. While that runs, saving `config/catalogue/sounds.json` or
-`config/game.toml` rebuilds the labs, then the game. The sound page reloads itself; the game tab doesn't, so a
-drive isn't cut off: reload it when ready. A catalogue the game couldn't read (`crates/synth/examples/check_sounds.rs`)
-or a failed build prints the error and leaves the last good build served.
+`config/game.toml` rebuilds the labs, then the game, and the sound page and game tab each reload themselves. A
+catalogue the game couldn't read (`crates/synth/examples/check_sounds.rs`) or a failed build prints the error and
+leaves the last good build served.
 
 - **Driving mix** plays the tyres, wind and stones together over a chosen car's engine, from a surface, speed,
   slide speed, grip use and wheel load (four wheels alike), with presets. It runs the game's own `driving.rs`,
