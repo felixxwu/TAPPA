@@ -49,7 +49,7 @@ python3 tools/car_splat/car_space.py <splat.ply> <work>/colmap/sparse/0 --length
 
 - `--length` is the published length in metres. `--front-frame` is required (a frame showing the front, e.g. `00274`): it is the only way the nose is set.
 - `--wheelbase` is optional; it warns if the measured wheelbase is more than 5% off.
-- Up comes from a ground-plane fit (0.6° from the camera-orbit plane on the Yaris). The axles are the centres of the low side splats within a tyre radius of the densest spot, not guessed as a share of the length (a 12% guess gave the wrong wheelbase).
+- Up comes from a ground-plane fit (0.6° from the camera-orbit plane on the Yaris). The floor is the lowest well-filled layer of splats near the car, not the fullest: a polished floor has fewer solid splats than the bodywork. The axles are the centres of the low side splats within a tyre radius of the densest spot, not guessed as a share of the length (a 12% guess gave the wrong wheelbase).
 - Car space is metres, +Z up, +Y nose, x = 0 at the centre, ground at z = 0, origin mid-axle.
 - The scale matches `--length` to the car's 0.1–99.9% extent. The Yaris was modelled when this was 1–99%, which cut off real bodywork and made the car too big: it measured a 2.62 m wheelbase and 1.727 m width against 2.51 m and 1.695 m. The same splat now gives 2.536 m and 1.685 m. The Yaris keeps its first `car_space.json`, because the body was modelled over it.
 - On that first fit the wheelbase was 2.6–2.64 m, so the length was not forced to the published one. The user chose the splat's own axles (`wheelbase` 2.64 in `cars.json`); the length is recorded in `notes`.
@@ -97,6 +97,8 @@ $BLENDER -b <work>/model.blend --python tools/car_splat/texture_frames.py -- <wo
 - Glass is told from paint by its grey colour (`glass_saturation`), so a silver, white or black car's paint is treated like glass: check it by eye.
 - The `TOP PANEL` lines give the share treated as paint and the best frames: pass a bad one to `--skip-frames` to get the next best.
 - Faces whose material name starts with `Glass` become dark glass.
+- `--no-plate` is for a car with no rear number plate: otherwise the whitest plate-sized patch on the rear is blanked, which would be the Viper's white stripes.
+- Mask the wheels out of the frames too (black over each tyre, drawn from the poses and hubs), or tyre colour bleeds onto the arches.
 - The arches must already be modelled; nothing cuts them.
 - The bake prints one `COVERAGE` line with exclusive buckets (each texel counted once; empty atlas is left out). The first Yaris video saw about 42% of the body; the rest is filler.
 - The roof, bonnet and boot are seen only at shallow angles from an eye-level orbit. The roof is the weakest: a camera no higher than the roof smears it (the A6's front half shows a stretched windscreen edge). Leave it as the video shows it and tell the user which panels need hand editing. Blank the number plates and darken lined arches, which only ever show the wheels in front of them. Painting in Blender only changes the image packed in that `.blend` until it is saved with Image > Save; the export must use the `.blend` or PNG that holds the edit (on the Yaris, the edit lived in the image packed in `yaris_with_wheels2.blend`).
@@ -124,6 +126,8 @@ python3 tools/car_splat/wheel_texture.py --poses <work>/poses.json --frames <wor
 - `cars.json`: every field is required. `max_hp` is damage hit points, not engine power (power comes from `engine`). `body` is `[width, hull height, length]`, with the hull height about 0.5 by convention.
 - `car.json`: the body node is named `<Car>Body` (`YarisBody`), and its `xf` rotates it, because the game's nose is +X and car space's is +Y. Copy the mx5 or f150 node. The game picks a car's body as the top-level node ending in `Body` whose lower-cased name contains the car's `cars.json` id (`body_node` in `crates/app/src/viewer/load.rs`). The node sits at minus the car's settled ride height (wheel radius + axle travel − mount height − suspension sag), since the exported body's origin is on the ground. See [rendering.md](rendering.md) (Authored body models).
 - Preview: `cargo run --release -p app --bin viewer -- --game-shot=300 --car=<id> --cam=side`.
+- The settled height can be worked out: node y = -0.1 + `hidden_bump_travel` − `ride_mm`/1000 − `wheel_radius`, with `ride_mm` from the `STAT` line of `--wheel-scene=rest` (-0.553 for the Viper).
+- To see the aero kit on the car, set `model` to `<id>+aero` in a `state-<tick>.json` that `--game-shot` wrote and draw it with `--state=`.
 - Check the node height with `--game-shot=0 --car=<id> --wheel-scene=rest` and look at the arch over the tyre: the formula's inputs are easy to get wrong, and the Clio needed -0.56 where copying the closest car gave -0.47.
 - MacPherson mounts copied from another car fail `suspension_handling.rs` when the track differs. The Clio's front mounts were refitted by a numerical search over `lower`, `strut_top` and `link` until every wheel matched its curves.
 - Fit the new car's `ghost_effort` with `cargo run --release -p bake --example run_balance` and copy only its own value.

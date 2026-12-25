@@ -210,5 +210,20 @@ class CarSpaceFit(unittest.TestCase):
         np.testing.assert_allclose(to_colmap(corners) @ M[:3, :3].T + M[:3, 3], corners, atol=0.03)
 
 
+class FitGround(unittest.TestCase):
+    def test_a_sparse_tilted_floor_under_a_denser_car_is_the_ground(self):
+        rng = np.random.default_rng(1)
+        angle = np.linspace(0, 2 * np.pi, 100, endpoint=False)
+        cameras = np.c_[3 * np.cos(angle), 3 * np.sin(angle), rng.normal(1.4, 0.02, 100)]
+        floor = np.c_[rng.uniform(-2.5, 2.5, (1500, 2)), rng.normal(0, 0.005, 1500)]
+        floor[:, 2] += 0.03 * floor[:, 0]
+        car = np.c_[rng.uniform(-1, 1, 15000), rng.uniform(-2, 2, 15000), rng.normal(0.7, 0.15, 15000)]
+        xyz = np.r_[floor, car]
+        rot, ground, _, _ = car_space.fit_ground(cameras, xyz, np.ones(len(xyz)), 3.0)
+        heights = (floor - ground) @ rot[2]
+        self.assertLess(np.abs(heights).max(), 0.05)
+        self.assertGreater(rot[2] @ [0, 0, 1], 0)
+
+
 if __name__ == '__main__':
     unittest.main()

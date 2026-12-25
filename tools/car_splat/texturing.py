@@ -37,7 +37,7 @@ def coverage_split(covered, normal, seen, mirrored, forced):
     return {'seen by video': video, 'mirrored': mirror, 'Glass material': material, 'filled/grown': filled,
             'underside (normal z < -0.5)': underside}
 
-def texture(low, out, glass_min_z, from_video, glass_faces, mirror_below=None, plate_size=(0.34, 0.17), tex_size=1024):
+def texture(low, out, glass_min_z, from_video, glass_faces, mirror_below=None, plate_size=(0.34, 0.17), has_plate=True, tex_size=1024):
     slot_names = [s.material.name if s.material else '' for s in low.material_slots] or ['']
     face_slots = [float(p.material_index) for p in low.data.polygons]   # clearing the materials below resets these to 0
     img = bpy.data.images.new('car_body_texture', tex_size, tex_size)
@@ -143,12 +143,12 @@ def texture(low, out, glass_min_z, from_video, glass_faces, mirror_below=None, p
     white_in, total_in = box_sums(white), box_sums(total)
     i, j = np.unravel_index(white_in.argmax(), white_in.shape)
     share = white_in[i, j] / max(total_in[i, j], 1)
-    if share > 0.4:
+    if has_plate and share > 0.4:
         x0, z0 = i / 100 - 0.5, j / 100 + 0.2
         fill = rear_face & (own[:, 0] > x0) & (own[:, 0] < x0 + plate_size[0]) & (own[:, 2] > z0) & (own[:, 2] < z0 + plate_size[1])
         col[fill, :3] = np.median(col[fill & bright, :3], axis=0)
         print('PLATE blanked at x %.2f..%.2f, z %.2f..%.2f' % (x0, x0 + plate_size[0], z0, z0 + plate_size[1]))
-    else:
+    elif has_plate:
         print('PLATE not found (best %.0f%% white)' % (100 * share))
     img.pixels.foreach_set(col.ravel())
     img.filepath_raw = os.path.join(out, 'car_body_texture.png'); img.file_format = 'PNG'; img.save()

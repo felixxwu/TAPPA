@@ -101,17 +101,19 @@ def fit_ground(centres, xyz, op, ring):
     c0 = centres.mean(0)
     n0 = np.linalg.svd(centres - c0)[2][2]
     h = (xyz - c0) @ n0
-    dense = op >= 0.5
-    lo, hi = np.percentile(h[dense], [1, 99])
-    counts, edges = np.histogram(h[dense], bins=200, range=(lo, hi))
-    k = int(np.argmax(counts))
-    peak = (edges[k] + edges[k + 1]) / 2
-    tol = 0.015 * ring
-    inlier = dense & (np.abs(h - peak) < tol)
-    for _ in range(3):
+    from_centre = np.linalg.norm(xyz - c0 - np.outer(h, n0), axis=1)
+    solid = op >= 0.5
+    near = solid & (from_centre < ring) & (np.abs(h) < ring)
+    if np.median(h[near]) > 0:
+        h = -h
+    counts, edges = np.histogram(h[near], bins=100, range=(-ring, ring))
+    # The floor is the lowest well-filled layer, not the fullest: a polished floor has fewer solid splats than the car.
+    k = int(np.argmax(counts >= 0.1 * counts.max()))
+    inlier = near & (np.abs(h - (edges[k] + edges[k + 1]) / 2) < 0.03 * ring)
+    for tol in (0.03, 0.02, 0.015, 0.01, 0.01):
         g = xyz[inlier].mean(0)
         normal = np.linalg.svd(xyz[inlier] - g, full_matrices=False)[2][2]
-        inlier = dense & (np.abs((xyz - g) @ normal) < tol)
+        inlier = near & (np.abs((xyz - g) @ normal) < tol * ring)
     up = normal if (c0 - g) @ normal > 0 else -normal
     tilt = np.degrees(np.arccos(min(1.0, abs(up @ n0))))
     return rot_from_to(up, np.array([0.0, 0.0, 1.0])), g, tilt, int(inlier.sum())

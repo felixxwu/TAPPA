@@ -107,3 +107,22 @@ Source: user-supplied walk-around video, 1280x720, 54 s, a 2014 car. Work dir `b
 - Export: only the image inside `yaris.glb` and `yaris.blend` was swapped, so geometry, UVs and names stay. In Blender, unpack the image (`method='REMOVE'`) before packing new bytes, or the old ones are kept without any error.
 - Wheel: rectified from this video and symmetrised.
 - Known flaws, left as they are: front side windows look noisy, the wheels are dark, the rear bumper has streaks.
+
+## 2026-12-25 · 1996 Dodge Viper GTS · phases 1-2 and modelling scene
+Source: YouTube dealer video nXtoaPMofGc, 17-63 s used, 1080p, one shot round the car with two dips into the cabin. Work dir `build/splat-viper/`. Result: run OK. 345/345 frames, one model, 0.90 px; matching 1 min, mapping 3 min, Brush 7000 steps about 4 min, 175,200 splats, 103,820 after crop. Replaces the body of the game's `viper`, which was an RT/10 roadster.
+
+- Frames: the sharpest of every 4. The title overlay (first 126 frames) is masked for COLMAP too, with `--ImageReader.mask_path` (files named `<frame>.jpg.png`).
+- Pairs: each frame with the next 10, plus the loop's start with its end, and the frames before each cabin dip with those after it.
+- `car_space.py` put the ground 0.6 m too high (height 0.61 m, wheelbase 0.92 m): it took the fullest layer of splats as the floor, and a polished floor has few solid splats. Fix in the script: the lowest well-filled layer near the car. The Clio's fit moves by about 1 cm. Test added to `car_splat_crop.py`.
+- The script's 2.57 m wheelbase is detector error, as on the Clio: the rims measure 2.45 m (spec 2.444). One-off: `car_space.json` shifted 12.5 mm in y and 5 mm in x onto the rim centres, and the crop given `--hubs`. Spec-sized wheels drawn over nine frames cover the real ones.
+- Scene: `--length 4.488 --width 1.924 --wheelbase 2.444 --track 1.527 --wheel-radius 0.33`. The real tracks are 1.514 front and 1.539 rear, and the tyres 0.326 and 0.333 m. The `Guides` outline is centred between the axles, but the car sits about 14 cm further back.
+
+## 2026-12-25 · 1996 Dodge Viper GTS · phase 4
+Result: in the game as `viper`, replacing the RT/10 body. 356 triangles.
+
+- Mesh: saved in Edit Mode, so scripts must switch to Object Mode first. Six inner faces (one on x = 0, five under the rear window) were deleted from a copy; the user's `model.blend` is unchanged.
+- Bake: wheels masked out, frames 325-440 and 880-992 (cabin) skipped, and `--no-plate` added because the white stripes would have been blanked as a plate.
+- Reflections: the glass, the outer bonnet and the deck take a low percentile of all frames (25 to 35) instead of the median. The roof and rear stripes were better from the normal bake. Arch linings darkened, islands grown 8 px against dark seams. One-off script `post.py` in the work dir.
+- Wheel: front right hub, `--spokes 5`. The other three hubs gave twisted or blurred spokes.
+- Game: wheelbase 2.6 to 2.444, wheel radius 0.34 to 0.33, node height -0.553, `ghost_effort` 1.105 to 1.161 from `run_balance`. Track (1.55) and suspension mounts kept: `suspension_handling.rs` passes. Lamps, twin centre exhausts and the splitter height moved to the new body.
+- Known flaws, left for hand editing: the bonnet vents are smeared, the roof stripes have a smudge above the windscreen, and the stripe edges wobble a little.

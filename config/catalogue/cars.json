@@ -372,10 +372,10 @@
     "wheel_texture": "res://blender/911/wheel.png"
   },
   {
-    "name": "Serpent RT/10",
+    "name": "Serpent GTS",
     "id": "viper",
     "tuning": {"grip_balance": 0.0, "brake_bias": 0.0, "aero_balance": 0.0},
-    "ghost_effort": 1.105,
+    "ghost_effort": 1.161,
     "max_hp": 800.0,
     "mass": 1520.0,
     "engine": "dodge_80_v10",
@@ -403,8 +403,8 @@
     "camber_gain_deg_per_m_rear": -18.0,
     "static_toe_deg_rear": 0.2,
     "bump_steer_deg_per_m_rear": 1.0,
-    "wheelbase": 2.6,
-    "wheel_radius": 0.34,
+    "wheelbase": 2.444,
+    "wheel_radius": 0.33,
     "wheel_width_front": 0.275,
     "wheel_width_rear": 0.335,
     "suspension_front": "double_wishbone",
@@ -416,7 +416,7 @@
     "suspension_stiffness": 11.0,
     "frontal_area": 1.87,
     "cd": 0.5,
-    "wheel_texture": "res://blender/viper/wheel.jpg"
+    "wheel_texture": "res://blender/viper/wheel.png"
   },
   {
     "name": "The Beast",

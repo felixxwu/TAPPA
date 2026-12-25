@@ -205,6 +205,7 @@ def main():
     ap.add_argument('--poor-weight', type=float, default=0.5, help='texels seen with less total weight than this take their mirror image')
     ap.add_argument('--top-spread', type=float, default=0.15, help='average the windscreen and rear window over frames shot within this many metres of the best one')
     ap.add_argument('--no-mirror', action='store_true')
+    ap.add_argument('--no-plate', action='store_true', help='the filmed car wears no rear number plate, so blank nothing')
     ap.add_argument('--wheelbase', type=float, help='car-space wheelbase in metres; with --track and --wheel-radius, warns about faces inside the tyres')
     ap.add_argument('--track', type=float)
     ap.add_argument('--wheel-radius', type=float)
@@ -274,7 +275,7 @@ def main():
     names = [s.material.name if s.material else '' for s in low.material_slots] or ['']
     print('MATERIALS', dict(collections.Counter(names[min(p.material_index, len(names) - 1)] for p in low.data.polygons)))
     texturing.texture(low, args.out, args.glass_min_z, from_video, glass_faces,
-        mirror_below=None if args.no_mirror else args.poor_weight, tex_size=args.tex_size)
+        mirror_below=None if args.no_mirror else args.poor_weight, has_plate=not args.no_plate, tex_size=args.tex_size)
 
 if __name__ == '__main__':
     main()
