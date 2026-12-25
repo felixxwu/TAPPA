@@ -1,5 +1,6 @@
 //! The game's side of audio: pure state and commands. The audio thread that plays them lives in `platform`, so tests need no device.
 
+pub mod alerts;
 pub mod buses;
 mod car_feed;
 pub mod car_noises;
@@ -70,6 +71,7 @@ pub struct Audio {
     pub(crate) falls: falls::Falls,
     scraping: scrape::Scraping,
     car_noises: car_noises::CarNoises,
+    alerts: alerts::Alerts,
 }
 
 impl Audio {
@@ -98,6 +100,7 @@ impl Audio {
             falls: Default::default(),
             scraping: Default::default(),
             car_noises: Default::default(),
+            alerts: Default::default(),
         };
         a.buses.create(Bus::Sfx);
         if !headless {
@@ -149,8 +152,12 @@ impl Audio {
         self.noises.len()
     }
 
+    pub fn play_message(&mut self, id: &str) -> bool {
+        self.play(id, self.shared_db, 0.0)
+    }
+
     pub fn play_shared(&mut self, id: &str) -> bool {
-        !self.seat && self.play(id, self.shared_db, 0.0)
+        !self.seat && self.play_message(id)
     }
 
     pub fn set_effects_volume(&mut self, linear: f64) -> f64 {

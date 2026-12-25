@@ -158,6 +158,33 @@ mid-stage can click the handbrake in the replay.
 
 All these shots have a `priority` of 1 to 3, so they take a voice from the stones, which have none.
 
+## Race messages and warnings
+
+**Source:** `crates/game/src/audio/alerts.rs` (`Once`), `car_feed.rs` (`hear_warnings`, `hear_driving`, `hear_phase`, `hear_loss`).
+**Tests:** `crates/game/tests/audio_alerts.rs`, `run_lobby.rs`.
+
+All are shots at `sfx_gearbox_volume_db`, centred and not lowered by camera distance. In split screen each player hears their own,
+and `won` plays once, from the host.
+
+| Row | When |
+|---|---|
+| `wrong_way` | `Game::wrong_way` starts |
+| `penalty` | a cut penalty is charged, on rejoining the route |
+| `checkpoint` | a reset puts the car back at a checkpoint, the automatic one too |
+| `finish` | the player's own stage is cleared by reaching the finish |
+| `lost` | the player is too slow or out of time, or the lobby's wait ends a stage nobody cleared while they still drive |
+| `won` | the last stage's Victory page opens |
+| `low_hp` | health falls below `hud_low_hp_warn_frac` |
+| `overheat` | the engine starts overheating |
+
+The lobby's result adds nothing for a player who already finished, failed or wrecked, nor for one still driving when somebody else cleared
+the stage. A wreck plays only `wreck`. Driving messages and warnings are dropped under that player's menu; `finish`, `lost` and `won`
+open a page as they play, so they aren't.
+
+`wrong_way`, `low_hp` and `overheat` sound as they start and again only after being clear for `sfx_alert_rearm_s`. A condition already
+true when first seen is silent. What was seen is forgotten when the car is placed or wrecked, while spectating, and outside a stage's
+countdown and driving.
+
 ## Buses
 
 `crates/game/src/audio/buses.rs` holds four buses: Master, Music, Engine, SFX. Every sound
@@ -168,11 +195,12 @@ headless too (only playback is skipped), so the bus layout holds in tests.
 
 | Key | Purpose |
 |---|---|
+| `sfx_alert_rearm_s` | How long a warning condition must be clear before it sounds again |
 | `sfx_enabled` | Master switch; false makes every call silent (still logged) |
 | `sfx_beep_frequency_hz` | Default cue pitch |
 | `sfx_beep_duration_sec` | Default cue length |
 | `sfx_beep_volume_db` | Default cue level (per-call dB offsets this) |
-| `sfx_gearbox_volume_db` | Level of the menu, countdown and go rows against the music |
+| `sfx_gearbox_volume_db` | Level of the menu, countdown, go, race message and warning rows against the music |
 | `menu_sound_gap_s`, `menu_sound_blocked_gap_s` | Shortest time before a menu sound, or the blocked one, plays again |
 | `sfx_layer_floor_db` | A driving sound quieter than this is switched off and costs nothing |
 | `sfx_roll_full_ms` | Speed at which rolling reaches its row's level (1.5 times that at most) |

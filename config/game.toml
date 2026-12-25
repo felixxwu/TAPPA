@@ -285,6 +285,7 @@ sfx_lobby_medium_fall = 0.08
 sfx_lobby_big_fall = 0.25
 sfx_tree_quietest_db = -14.0
 sfx_tree_full_ms = 20.0
+sfx_alert_rearm_s = 3.0
 menu_sound_gap_s = 0.035
 menu_sound_blocked_gap_s = 0.2
 impact_threshold_g = 5.0

@@ -552,6 +552,7 @@ impl Game {
             return;
         }
         if self.run_reset_to_checkpoint() {
+            self.hear_driving("checkpoint");
             return;
         }
         let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return };

@@ -245,6 +245,18 @@ fn wreck(x: &mut Game) {
     x.tick(&TickInput::default());
 }
 
+fn listen(x: &mut Game) {
+    x.audio = game::audio::Audio::new(&x.config, 0, false, false);
+}
+
+fn endings(x: &mut Game) -> Vec<&'static str> {
+    let id = |c| match c {
+        synth::mix::Command::Shot(s) => ["finish", "lost"].into_iter().find(|id| game::audio::sounds::shot(id).is_some_and(|row| row.parts == s.parts)),
+        _ => None,
+    };
+    x.audio.take_commands().into_iter().filter_map(id).collect()
+}
+
 fn line(x: &Game) -> Vec<[f32; 2]> {
     x.systems.run.as_ref().unwrap().stage.as_ref().unwrap().line.clone()
 }
@@ -865,4 +877,51 @@ fn a_player_wrecked_in_one_stage_drives_the_next_one() {
     }
     assert_eq!(g.systems.run.as_ref().unwrap().phase, Phase::Driving, "the wrecked player is not wrecked again as the stage starts");
     assert!(!g.systems.wrecked);
+}
+
+#[test]
+fn each_lobby_finish_sounds_once_and_the_groups_result_adds_nothing() {
+    let Some((mut h, mut g)) = racing() else { return };
+    for x in [&mut h, &mut g] {
+        listen(x);
+    }
+    finish(&mut h);
+    pump(&mut h, &mut g);
+    finish(&mut g);
+    pump(&mut h, &mut g);
+    assert_eq!(g.systems.run_screen, Screen::Finish);
+    assert_eq!([endings(&mut h), endings(&mut g)], [["finish"], ["finish"]]);
+
+    let Some((mut h, mut g)) = racing() else { return };
+    for x in [&mut h, &mut g] {
+        listen(x);
+    }
+    wreck(&mut g);
+    pump(&mut h, &mut g);
+    finish(&mut h);
+    pump(&mut h, &mut g);
+    assert_eq!(g.systems.run_screen, Screen::Finish);
+    assert_eq!(endings(&mut h), ["finish"]);
+    assert!(endings(&mut g).is_empty());
+}
+
+#[test]
+fn a_player_cut_off_by_the_wait_hears_a_loss_only_when_the_stage_was_lost() {
+    for lost in [true, false] {
+        let Some((mut h, mut g)) = racing() else { return };
+        for x in [&mut h, &mut g] {
+            listen(x);
+        }
+        if lost {
+            h.systems.run.as_mut().unwrap().penalty_s = 100.0;
+        }
+        finish(&mut h);
+        pump(&mut h, &mut g);
+        h.tick_no += (WAIT_S * 60.0) as i64;
+        h.tick(&TickInput::default());
+        pump(&mut h, &mut g);
+        assert_ne!(g.systems.run_screen, Screen::Stage);
+        assert_eq!(endings(&mut g), if lost { vec!["lost"] } else { vec![] });
+        assert_eq!(endings(&mut h), [if lost { "lost" } else { "finish" }]);
+    }
 }

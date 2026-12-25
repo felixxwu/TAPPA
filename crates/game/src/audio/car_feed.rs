@@ -6,6 +6,7 @@ use super::impacts::{ImpactIn, Material};
 use super::scrape::ScrapeIn;
 use crate::stage_replay::Fell;
 use crate::tick::{TickInput, TICK_DT};
+use crate::world_systems::run::{Phase, Reason};
 use crate::Game;
 use gdcompat::Vec3;
 use physics::car::CarInput;
@@ -56,6 +57,46 @@ impl Game {
         }
         for noise in noises {
             audio.note(noise);
+        }
+    }
+
+    pub(crate) fn hear_warnings(&mut self) {
+        let between_stages = self.systems.run.as_ref().is_some_and(|r| !matches!(r.phase, Phase::Countdown | Phase::Driving));
+        if between_stages || self.systems.wrecked || self.systems.spectate.is_some() || self.car.suppress_impact_frames > 0 {
+            self.audio.alerts = Default::default();
+            return;
+        }
+        let rearm_s = self.config.f64("sfx_alert_rearm_s");
+        let wrong = self.wrong_way().is_some();
+        let low = self.car.damage.health_fraction() < self.config.f64("hud_low_hp_warn_frac");
+        let hot = self.car.damage.is_overheating(&self.car.dcfg);
+        let alerts = &mut self.audio.alerts;
+        let started = [(&mut alerts.wrong_way, wrong, "wrong_way"), (&mut alerts.low_hp, low, "low_hp"), (&mut alerts.overheating, hot, "overheat")]
+            .map(|(once, on, id)| once.step(on, TICK_DT, rearm_s).then_some(id));
+        for id in started.into_iter().flatten() {
+            self.hear_driving(id);
+        }
+    }
+
+    pub(crate) fn hear_driving(&mut self, id: &str) {
+        if !self.menu_up && !self.systems.wrecked {
+            self.audio.play_message(id);
+        }
+    }
+
+    pub(crate) fn hear_phase(&mut self, phase: Phase) {
+        match phase {
+            Phase::Cleared => {
+                self.audio.play_message("finish");
+            }
+            Phase::Over(why) if why != Reason::Wrecked => self.hear_loss(),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn hear_loss(&mut self) {
+        if !self.systems.wrecked {
+            self.audio.play_message("lost");
         }
     }
 

@@ -304,11 +304,15 @@ impl Game {
         if stage != run.k || run.phase == Phase::Over(Reason::Quit) {
             return;
         }
+        let driving = matches!(run.phase, Phase::Countdown | Phase::Driving);
         run.stop(|| self.settle_stunts());
         if cleared && run.phase != Phase::Cleared {
             run.group_clear();
         }
         if run.phase != Phase::Cleared {
+            if driving {
+                self.hear_loss();
+            }
             self.systems.run_screen = Screen::Leaderboard;
             self.run_bump();
             return;

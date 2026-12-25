@@ -1135,8 +1135,36 @@ gravel at speed, where stones are busiest; watch the replay; then with a second 
 once when they start and only again after clearing. Muffling is the only new mixer feature; in split screen it
 follows the host's camera only when every local player is in the cockpit.
 
-**Before starting:** check the counting displays, the garage's fit action and the lobby's ready state in the code.
-They haven't been traced for this spec.
+**Defaults** told to the user, not yet explicitly agreed: everything except spectators and birds; race messages and
+warnings first, then weather; warnings sound once until they clear; counting ticks quiet and limited.
+
+### Traced in the code
+
+- `Audio::note` drops what is queued while `menu_up`. Finish, won and lost open a page in the same tick, so they play at once.
+- **Split screen:** each local player has a `Game` whose own `tick` calls `tick_run`. The player's own events use `play`;
+  events that mean the same to all use `play_shared`.
+- **Endings:** the player's own finish or failure sounds in `run_phase_changed`, before `lobby_report`, which returns early in a lobby.
+  The group's result arrives later in `lobby_result`, which can call `run_settle`, so `run_settle` makes no sound.
+- **Garage:** `fit_engine`, `buy_part` and `toggle_part` in `run/garage.rs` return whether they succeeded; sound only on true.
+- **Counting:** `Results::purse_at` runs on page time, `Shell.painted_t` in `crates/app/src/shell.rs`. `hud_paint.rs` already works
+  out `purse_at` there, so ticks are detected in the shell. `results::paint` stays free of audio.
+- **Join and leave:** `lobby_joined` and `lobby_left` are called from `crates/app/src/multiplayer.rs` for each connected peer.
+- **Still to check (task 5):** how a guest learns of another player's ready flag, and whether a guest hears of peers other than
+  the host.
+
+### Tasks
+
+1. **Groundwork** (built). Rows in `sounds.json`, the `config/game.toml` keys and `audio/alerts.rs`.
+2. **Race messages** (built). Wrong way, penalty, checkpoint reset, finish, won, lost. Depends on 1.
+3. **Warnings** (built). Low health, overheating. Depends on 1.
+4. **Weather.** Rain, storm, sandstorm in layer 9, host only, faded by `weather_fade`. Depends on 1.
+5. **Menus.** Fitting a part, counting ticks, lobby join, leave, ready. Depends on 1.
+6. **Rattle and steam** (layer 8).
+7. **Forest** (layer 10, host only, quieter with speed).
+8. **Cockpit muffling.** One low-pass over engine and layers, after 4, 6 and 7.
+9. **Levels, sound page, `mix_cost`, docs.**
+
+Left out: spectators and birds.
 
 **Tests first:** each warning sounds once per crossing; weather and forest come from the host only; a crowd is silent
 out of range; muffling leaves the SFX shots of the menu untouched.

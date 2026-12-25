@@ -74,6 +74,7 @@ impl Game {
         self.step_road_recovery(input);
         self.tick_run();
         self.lobby_tick();
+        self.hear_warnings();
         self.tick_no += 1;
     }
 

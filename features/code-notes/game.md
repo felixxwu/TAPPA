@@ -2,6 +2,11 @@
 
 What the code itself does not say: meanings of values, reasons and constraints, by file and symbol. Moved out of code comments (see CLAUDE.md, "Comments"); keep each note next to its symbol's file when the code moves.
 
+## `crates/game/src/audio/alerts.rs`
+
+- `Once::step`: Wrong way and overheating flicker at their thresholds, so the condition has to stay clear for `rearm_s` before it counts as starting again. The first sight never fires.
+- `Alerts`: Replaced with a new one to forget what was seen, so a placed or newly mended car isn't warned about what it starts with.
+
 ## `crates/game/src/audio/buses.rs`
 
 - `slider_to_amplitude`: Raises a slider position to the 1.66 power so that each +10 dB doubles perceived loudness and the slider tracks it.
@@ -29,6 +34,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `new`: `headless` games keep the music state moving but queue no commands.
 - `play_beep`: Zeros mean "the default"; queued to the audio thread unless headless.
 - `play`: `gain_db` sets the row's own level against the rest of the mix, and `pan` replaces the row's.
+- `play_message`: A row at the menu and countdown level, for a sound meant for this player alone.
 - `play_shared`: For a sound that means the same to every split-screen player, so only the host's game plays it.
 - `set_music_volume`: Applies a slider value; returns the clamped value for the caller to save.
 - `set_engine_volume`: A slider at 0 is still a tiny gain in dB, so `update` mutes the engine bus for it.
@@ -45,6 +51,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `hear_car`: Runs once a tick, not once a frame, because several ticks can fall in one frame and a gear change or touchdown between them would be lost. It always empties `Car.impacts`.
 - `car_now`: The handbrake is the player's input, not the car's brake, which the game holds by itself after the finish.
 - `hear_tree`: Called once a tick with the largest tree felled, however many fall.
+- `hear_warnings`: Runs at the end of each tick, after the run and the lobby have set the phase. A stage replay returns before it.
+- `hear_driving`: A message about driving, dropped under a menu like every driving sound, and after a wreck.
+- `hear_phase`: Called before `lobby_report`, which returns early in a lobby. `run_settle` runs again from the lobby's result, so it makes no sound.
+- `hear_loss`: Not gated by the menu, because the Failed or Leaderboard page opens in the same tick.
 - `into_stop`: Goes below 0 while the spring is out of its bump stop, so a rule can tell how far back out it came.
 - `material`: The rules have their own `Material`, because the sound page compiles them without the physics.
 

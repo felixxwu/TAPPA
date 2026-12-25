@@ -659,10 +659,14 @@ impl Game {
         let wrecked = self.driverless();
         let t = self.car.vehicle.transform.origin;
         let had = run.coins_got;
+        let penalty_s = run.penalty_s;
         let counting = (run.phase == Phase::Countdown).then_some(run.countdown_s);
         let changed = run.tick(DT, [t.x, t.z], wrecked, || self.settle_stunts());
         if let Some(id) = counting.and_then(|before| countdown_sound(before, run.countdown_s, run.params.countdown_s)) {
             self.audio.play_shared(id);
+        }
+        if run.penalty_s > penalty_s {
+            self.hear_driving("penalty");
         }
         if run.coins_got > had {
             let n = run.coins_got - had;
@@ -681,6 +685,7 @@ impl Game {
     }
 
     fn run_phase_changed(&mut self, run: &mut Run) {
+        self.hear_phase(run.phase);
         if self.lobby_report(run) {
             return;
         }
@@ -1067,6 +1072,7 @@ impl Game {
                     self.systems.run_gift = Some(run.opponent.clone());
                 }
                 self.systems.run_screen = Screen::Victory;
+                self.audio.play_shared("won");
             }
             _ => {
                 self.systems.run_deal += u64::from(rolls);
