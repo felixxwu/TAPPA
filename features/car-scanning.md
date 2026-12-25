@@ -4,7 +4,7 @@
 
 **Tests:** `tools/tests/car_splat_*.py` (run each with `python3`; needs numpy and Pillow). The bodies themselves are checked by eye.
 
-The procedure is `.claude/skills/car-from-video/SKILL.md`; this file holds the details, and `.claude/skills/car-from-video/LOG.md` holds each run. The splat is only a visual guide: no mesh is extracted, the user models over it, and the colour comes from the source frames. The first run was the 2013 Toyota Yaris 5-door (2026-12-21/22).
+The procedure is `.claude/skills/car-from-video/SKILL.md`; this file holds the details, and `.claude/skills/car-from-video/LOG.md` holds each run. The splat is only a visual guide: no mesh is extracted, the user models over it, and the colour comes from the source frames. The first run was the 2013 Toyota Yaris 5-door (2026-12-21/22). The Clio II three-door ("Rondel Cleo", `blender/clio/`) came from a 720p phone clip.
 
 The MX-5 and F-150 bodies came from an older Apple Object Capture pipeline, `tools/car_scan/`, since deleted; `git log --all -- tools/car_scan` finds it.
 
@@ -124,6 +124,9 @@ python3 tools/car_splat/wheel_texture.py --poses <work>/poses.json --frames <wor
 - `cars.json`: every field is required. `max_hp` is damage hit points, not engine power (power comes from `engine`). `body` is `[width, hull height, length]`, with the hull height about 0.5 by convention.
 - `car.json`: the body node is named `<Car>Body` (`YarisBody`), and its `xf` rotates it, because the game's nose is +X and car space's is +Y. Copy the mx5 or f150 node. The game picks a car's body as the top-level node ending in `Body` whose lower-cased name contains the car's `cars.json` id (`body_node` in `crates/app/src/viewer/load.rs`). The node sits at minus the car's settled ride height (wheel radius + axle travel − mount height − suspension sag), since the exported body's origin is on the ground. See [rendering.md](rendering.md) (Authored body models).
 - Preview: `cargo run --release -p app --bin viewer -- --game-shot=300 --car=<id> --cam=side`.
+- Check the node height with `--game-shot=0 --car=<id> --wheel-scene=rest` and look at the arch over the tyre: the formula's inputs are easy to get wrong, and the Clio needed -0.56 where copying the closest car gave -0.47.
+- MacPherson mounts copied from another car fail `suspension_handling.rs` when the track differs. The Clio's front mounts were refitted by a numerical search over `lower`, `strut_top` and `link` until every wheel matched its curves.
+- Fit the new car's `ghost_effort` with `cargo run --release -p bake --example run_balance` and copy only its own value.
 
 **Lamps and exhaust.** A new car needs `lamp_offsets` (`head` and `tail` pairs) and `exhaust_offsets` in `config/game.toml`, and a kit in `config/catalogue/aero_kits.json` (copied from the closest car's and scaled to the body), or it drives without lamps. Both are in the game frame: metres, -Z forward, +Y up, -X left, origin at the car centre. From the exported glb, game = (glb.z, glb.y - offset, -glb.x), where offset is the `YarisBody` `xf` y translation in `car.json` (-0.48 for the Yaris; check it against that node's `xf`, as `placement` in `crates/import/src/car.rs` reads it). To measure a lamp, find its coloured area in the texture, map those UVs to triangles with barycentric weights, and read the 3D positions; the exhaust comes from the lowest rear bumper vertices. Yaris values: head `[±0.5, 0.19, -2.0]`, tail `[±0.615, 0.41, 1.69]`, exhaust `[-0.4, -0.25, 1.72]`. There is no night-time viewer flag; check the lamps with `--game-shot=300 --car=<id> --cam=three_quarter`.
 

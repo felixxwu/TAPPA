@@ -165,6 +165,27 @@
    "visible": false
   },
   {
+   "path": "ClioBody",
+   "glb": "blender/clio/clio.glb",
+   "xf": [
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0,
+     1.0,
+     0.0,
+     -1.0,
+     0.0,
+     0.0,
+     0.0,
+     -0.56,
+     0.0
+    ]
+   ],
+   "visible": false
+  },
+  {
    "path": "ActyBody",
    "glb": "blender/acty/acty.glb",
    "xf": [

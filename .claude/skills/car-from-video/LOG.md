@@ -66,3 +66,31 @@ Source: YouTube dealer video lTvC6RTiehA, 4K, 453 s, four exterior shots with ca
 - Tried and dropped: avoiding pixels near the car's outline (worse roof), and judging paint per triangle (seams on the roof). Left for hand editing: the stretched windscreen edge on the front half of the roof, which no frame sees well.
 - Touch-up (one-off): near-black arch linings, plates blanked.
 - Wheel: `--spokes 5` for five twin spokes; the front wheel's close-up gave a cleaner result than the rear's.
+
+## 2026-12-25 · 2006 Renault Clio II Campus 3-door · phases 1-2 and modelling scene
+Source: user's phone walk-around, 60 s, 720×1280 portrait, 30 fps, two orbits (second higher), no cuts or overlays. Work dir `build/splat-clio-campus/`. Result: run OK. 360/360 frames, one model, 0.59 px; COLMAP about 2 min plus features and matching; Brush 30k steps in 32 min, 1.97M splats, 225,627 after crop. Sides, ends and wheels sharp; roof and glass reflections weak.
+
+- Frames: the sharpest (Laplacian variance) of every 5, giving 6 fps, 360 frames. No masks.
+- Pairs: each frame with the next 10, plus frame i with i+180+d for d in -12..12 step 3 (the same side one orbit, 30 s, later).
+- Trained with `--max-resolution 1280 --total-steps 30000 --export-every 5000`, not the skill's 7000 steps. 7000 was not tried.
+- `car_space.py` stopped with `could not find the rear axle` (front on the 5000 export): the densest 2 cm bin had 44 splats against the 50 needed, because few splats of this black wet car reach opacity 0.3. Workaround (one-off, script unchanged): fit on a temporary copy of the 15k export with 1.5 added to the `opacity` logit; the resulting `car_space.json` was applied to the 30k splat.
+- Scale: `--length 3.811` (auto-data, wheelbase 2.472, track 1.406/1.385). The detected 2.511 m wheelbase was detector error: the rims measure about 2.47-2.49 m, so the length scale stands.
+- Crop: `crop_splat.py brush/export_30000.ply car_space.json -o cropped.ply --hubs 0.70 1.255 0.70 -1.255 -0.70 1.255 -0.70 -1.255`. The default crop measures uneven hubs (front y 1.32 and 1.42) and keeps 234,545 splats.
+- Scene: `model_scene.py ... --length 3.811 --width 1.639 --wheelbase 2.472 --track 1.406 --wheel-radius 0.292` (185/55 R15, the factory size; the sidewall is not legible at 720p). Six-spoke wheels.
+- The scene opens with the splat as black points until the KIRI panel is set to Render mode. In Render mode the splat draws over the `Arch_*` guides, even with In Front on, and some orthographic views (front, top) look smeared while perspective is clean.
+
+## 2026-12-25 · Clio II · phase 3 check
+- Symptom: the body came back as reported done with no wheel arches: the side panel runs straight across all four hubs down to z 0.15, so the tyres sit inside it and the bake would paint the filmed wheels onto the side. Otherwise it fits (half body, mirrored, 86 triangles before the mirror, 3.83 × 1.65 × 1.45 m, no holes, normals outward); still named `Cube` in `Collection 4`.
+- Cause: not known. Fix: stopped before texturing and asked the user to model the arches around the `Arch_*` guides. Skill already requires this (step 15); unchanged.
+- Follow-up: the user chose to have the arches cut with a 10-sided cylinder (radius 0.327, flat at top) on a copy, `model_arches.blend`; the exact boolean came out clean after welding edges under 16 mm and re-triangulating 4 faces (one-off).
+- Texture, wheel and export done into `blender/clio/`. 306 of 360 frames used, bake about 75 s, the video saw 68% of the body (29% is underside), 1024 px texture, 336 triangles. Wheel: 5 spokes, front right hub.
+- Tyres bled onto the arches, as the body is the only occluder. Fix (one-off): a mask per frame blacking out the wheels on the camera's side, passed as `--masks`.
+- `texture_frames.py` bug: black paint is below `glass_saturation`, so `sample_panels` treats the roof and bonnet as glass and keeps one frame's reflections. Fix (one-off, script unchanged): re-sampled roof, bonnet and windscreen at a low brightness percentile over all frames; the roof was also pulled towards the side paint.
+- `texturing.py` bug: the plate blanking assumes a white rear plate, so with a yellow one it blanked the bodywork beside it, and it never does the front. Fix (one-off): re-sampled that patch and filled both plates by position.
+- `texturing.py`: the bake has no margin, which showed as dark dashed seams. Fix (one-off): grew the islands 8 px.
+
+## 2026-12-25 · Clio II · into the game
+- The body floated about 9 cm with the node height copied by eye from the Yaris. Fix: lowered to -0.56 after a `--wheel-scene=rest` shot; lamps and exhaust moved with it.
+- Twingo suspension mounts failed `suspension_handling.rs` on the narrower track. Fix: rear pivots moved in by half the track difference, front mounts refitted by a temporary search test (one-off).
+- An olive strip of background beside the windscreen was resampled from the paint next to it; the `.glb` and `.blend` were re-packed from a file named `car_body_texture.png`, or the embedded image gets a doubled name.
+- Run OK: `ghost_effort` 1.178 from `run_balance`; `config`, `game` and `suspension_handling` tests pass. Web build not checked.
