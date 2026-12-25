@@ -35,9 +35,18 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `row`: The tick's `audio` row for the replay trace.
 - `update_engine_audio`: Frame side: reads the engine's audio state and queues it. `camera` is where the player listens from.
 
+## `crates/game/src/audio/driving.rs`
+
+- `driving.rs`, `rolling.rs`, `skids.rs` and `sounds.rs` may use only `config`, `synth` and each other (through `super::`), so that `crates/labs` can compile them in.
+- `heard`: The last step of every layer. Pass the layer before distance; it applies `volume_db`.
+
+## `crates/game/src/audio/driving_feed.rs`
+
+- `wheel_in`: A contact keeps its last values while its wheel is in the air, so only the tread speed is passed on then.
+
 ## `crates/game/src/audio/sounds.rs`
 
-- `read`: A row without `gain` would play silently, so it is refused.
+- `read`: A row with `gain` is a shot and one with `amp` a layer. A row that could never be heard is refused.
 - `countdown_sound`: One beep for each second shown, the first included (the clock starts at `full_s`), then `go`.
 
 ## `crates/game/src/audio/music_director.rs`

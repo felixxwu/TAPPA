@@ -11,8 +11,10 @@ use game::Game;
 use platform::audio::{decode_ogg, AudioHandle, AudioOut};
 use platform::{Job, Workers};
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::sync::Arc;
-use synth::mix::{silent_frames, silent_layers, Command, Cue, EngineFrame, Track, ENGINES};
+use synth::layer::LayerFrame;
+use synth::mix::{silent_frames, silent_layers, Command, Cue, EngineFrame, Track, ENGINES, LAYERS, LAYERS_PER_CAR};
 use synth::SynthConfig;
 
 pub struct HttpTransport;
@@ -48,7 +50,12 @@ pub struct EngineUpdate {
     pub voices: Vec<(usize, SynthConfig)>,
     pub cues: Vec<(usize, Cue)>,
     pub frames: [EngineFrame; ENGINES],
+    pub layers: [LayerFrame; LAYERS],
     pub seat_shots: Vec<Command>,
+}
+
+fn layers_of(car: usize) -> Range<usize> {
+    car * LAYERS_PER_CAR..(car + 1) * LAYERS_PER_CAR
 }
 
 fn is_heard_from_a_seat(c: &Command) -> bool {
@@ -82,7 +89,7 @@ impl EngineMix {
     }
 
     pub fn frame(&mut self, games: &mut [&mut Game], seat_ids: &[String], host_menu_open: bool, now_s: f64) -> EngineUpdate {
-        let mut update = EngineUpdate { voices: Vec::new(), cues: Vec::new(), frames: silent_frames(), seat_shots: Vec::new() };
+        let mut update = EngineUpdate { voices: Vec::new(), cues: Vec::new(), frames: silent_frames(), layers: silent_layers(), seat_shots: Vec::new() };
         let mut cameras = Vec::new();
         for (i, game) in games.iter_mut().enumerate() {
             let camera = game.view().map(|v| [v.transform.origin.x, v.transform.origin.y, v.transform.origin.z]);
@@ -92,9 +99,13 @@ impl EngineMix {
             self.play_in_slot(i, synth_config(&game.fitted), &mut update);
             let heard_from_camera = i == 0 || game.systems.spectate.is_some();
             game.update_engine_audio(camera.filter(|_| heard_from_camera));
+            let in_menu = if i == 0 { host_menu_open } else { game.menu_up };
             if let Some(mut f) = game.audio.take_engine_frame() {
-                f.silent |= if i == 0 { host_menu_open } else { game.menu_up };
+                f.silent |= in_menu;
                 update.frames[i] = f;
+            }
+            if let Some(layers) = game.audio.take_layers().filter(|_| !in_menu) {
+                update.layers[layers_of(i)].copy_from_slice(&layers);
             }
             for cue in game.audio.take_engine_cues() {
                 update.cues.push((i, cue));
@@ -225,7 +236,7 @@ impl Sound {
         for c in game.audio.take_commands().into_iter().chain(update.seat_shots) {
             self.handle.send(c);
         }
-        self.handle.publish(&update.frames, &silent_layers());
+        self.handle.publish(&update.frames, &update.layers);
     }
 }
 
@@ -358,6 +369,40 @@ mod tests {
         let up = mix.frame(&mut games, &[], true, 1.0);
         assert!(up.frames[0].silent, "the host's menu silences the host's car");
         assert!(!up.frames[1].silent, "but not the seat's car");
+    }
+
+    fn moving_game() -> Game {
+        let mut g = game();
+        attach_seat(&mut g);
+        g.car.vehicle.linear_velocity.z = 40.0;
+        g
+    }
+
+    fn cars_heard(up: &EngineUpdate) -> Vec<usize> {
+        (0..ENGINES).filter(|&car| up.layers[layers_of(car)].iter().any(|l| l.amp > 0.0)).collect()
+    }
+
+    #[test]
+    fn each_local_car_fills_its_own_layers_and_only_its_players_menu_silences_them() {
+        let (mut host, mut seat) = (moving_game(), moving_game());
+        host.systems.remote.entry("peer".into()).or_default().push(Pose { id: "peer".into(), rpm: 3200.0, ..Default::default() }, 1.0);
+        let mut mix = EngineMix::default();
+        let up = mix.frame(&mut [&mut host, &mut seat], &[], false, 1.0);
+        assert_eq!(cars_heard(&up), [0, 1]);
+        assert_eq!(up.layers[layers_of(0)], up.layers[layers_of(1)], "the same car at the same speed");
+        assert_eq!(cars_heard(&mix.frame(&mut [&mut host, &mut seat], &[], true, 1.0)), [1], "the host's menu");
+        seat.menu_up = true;
+        assert_eq!(cars_heard(&mix.frame(&mut [&mut host, &mut seat], &[], false, 1.0)), [0], "the seat's menu");
+        assert!(cars_heard(&mix.frame(&mut [&mut host, &mut seat], &[], true, 1.0)).is_empty());
+    }
+
+    #[test]
+    fn a_dead_engine_leaves_the_cars_other_sounds_on() {
+        let mut host = moving_game();
+        host.car.drivetrain.engine.killed = true;
+        let up = EngineMix::default().frame(&mut [&mut host], &[], false, 1.0);
+        assert!(up.frames[0].silent);
+        assert_eq!(cars_heard(&up), [0]);
     }
 
     #[test]

@@ -7,9 +7,13 @@ use synth::{attenuation_db, Inputs};
 
 pub use super::synth_config::synth_config;
 
+pub fn distance_db(dist_sq: Option<f64>, cfg: &Config) -> f64 {
+    dist_sq.map_or(0.0, |d| attenuation_db(d, cfg.f64("engine_audio_ref_distance_m"), cfg.f64("engine_audio_max_attenuation_db")))
+}
+
 pub fn local_frame(engine: &mut Engine, cfg: &Config, wheel_speed: f64, dist_sq: Option<f64>) -> (EngineFrame, Vec<Cue>) {
     let floor = cfg.f64("engine_audio_max_attenuation_db");
-    let volume_db = dist_sq.map_or(0.0, |d| attenuation_db(d, cfg.f64("engine_audio_ref_distance_m"), floor));
+    let volume_db = distance_db(dist_sq, cfg);
     let bov = std::mem::take(&mut engine.bov_event);
     let trigger = std::mem::take(&mut engine.nitrous_event);
     let empty = std::mem::take(&mut engine.nitrous_emptied);
@@ -39,7 +43,7 @@ pub fn remote_frame(pose: &crate::world_systems::run::lobby::Pose, cfg: &Config,
     let floor = cfg.f64("engine_audio_max_attenuation_db");
     let p = pose.pos;
     let dist_sq = cameras.iter().map(|c| ((c[0] - p[0]) as f64).powi(2) + ((c[1] - p[1]) as f64).powi(2) + ((c[2] - p[2]) as f64).powi(2)).reduce(f64::min);
-    let volume_db = dist_sq.map_or(0.0, |d| attenuation_db(d, cfg.f64("engine_audio_ref_distance_m"), floor));
+    let volume_db = distance_db(dist_sq, cfg);
     let silent = volume_db <= floor + 0.001 || pose.rpm <= 1.0;
     EngineFrame {
         inputs: Inputs { rpm: pose.rpm as f64, throttle: (pose.throttle as f64).clamp(0.0, 1.0), wheel_speed: pose.speed as f64, nitrous_on: pose.nitrous, ..Default::default() },

@@ -307,6 +307,27 @@ mod tests {
     }
 
     #[test]
+    fn photo_mode_and_the_end_of_a_run_silence_the_driving_sounds() {
+        let Some((_gpu, mut shell)) = shell() else { return };
+        let mut game = game();
+        game.audio = game::audio::Audio::new(&game.config, 0, false, false);
+        game.car.vehicle.linear_velocity.z = 40.0;
+        let mut heard = |shell: &Shell| {
+            shell.hold(&mut game);
+            let menu_up = game.menu_up;
+            let update = crate::link::EngineMix::default().frame(&mut [&mut game], &[], menu_up, 1.0);
+            update.layers.iter().any(|l| l.amp > 0.0)
+        };
+        assert!(heard(&shell));
+        shell.photo = Some(photo());
+        assert!(!heard(&shell), "photo mode");
+        shell.photo = None;
+        assert!(heard(&shell));
+        shell.menus.open_run(crate::ui_shot::game_page("failed").unwrap());
+        assert!(!heard(&shell), "the end of a run");
+    }
+
+    #[test]
     fn photo_mode_ends_on_escape_or_start_and_p_or_x_takes_one_picture() {
         let Some((gpu, mut shell)) = shell() else { return };
         let mut game = game();

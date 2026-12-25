@@ -1,4 +1,4 @@
-# SFX — one-shot sound effects
+# SFX — one-shot and driving sounds
 
 **Source:** `crates/game/src/audio/mod.rs` → `Audio::play`, `play_shared`, `play_beep`; the rows in
 `config/catalogue/sounds.json`, read by `crates/game/src/audio/sounds.rs`;
@@ -19,7 +19,9 @@ self.audio.play("menu_move", level_db, pan);  // pan -1 left, 0 centre, 1 right
 self.audio.play_shared("countdown");          // once for everyone: silent on a split-screen seat
 ```
 
-A row without a `gain` or an `id` stops the game at the first sound. `level_db` sets the sound against the rest of
+A row is a one-shot with a `gain`, or a layer (a sound that goes on) with an `amp`, `hz` and `q`; see "Driving sounds".
+A row without an `id`, with neither or both of `gain` and `amp`, or with a layer field missing stops the game at the
+first sound, naming the row. `level_db` sets the sound against the rest of
 the mix; the menu and countdown rows share `sfx_gearbox_volume_db`, which `play_shared` applies itself. Both return
 `false` when headless, when `sfx_enabled` is off, or for an unknown id. `Audio::set_effects_volume` moves the SFX bus.
 
@@ -52,7 +54,28 @@ music and the bus volumes stay the host's.
 
 `Command::Shot(Shot)`, what `play` queues, plays a richer sound: up to six parts of sliding tone and filtered noise, with pan and priority.
 A sound that goes on (tyres, wind) is a `LayerFrame` in the slot, next to the engine frames
-(`AudioHandle::publish`). Both use the SFX bus. The game sends no layers yet: `todo/game-sounds.md` has the plan.
+(`AudioHandle::publish`). Both use the SFX bus.
+
+## Driving sounds
+
+**Source:** `crates/game/src/audio/driving.rs` (`DrivingIn`, `layers`, wind), `driving_feed.rs` (`Game::driving_in`),
+`rolling.rs` and `skids.rs`. **Tests:** `crates/game/tests/audio_wind.rs`; `crates/app/src/link.rs` for split screen and menus.
+
+Built so far: wind. `rolling.rs` and `skids.rs` return silence until their tasks in `todo/game-sounds.md` land.
+
+1. Once a drawn frame `Game::update_engine_audio` reads the car into a `DrivingIn` and turns it into the car's 12 layers
+   (`driving::layers`). They stay in `Audio` until taken, and a headless game keeps none.
+2. `EngineMix::frame` copies them into that car's block (`layers_of`), or leaves the block silent while that player's
+   menu, photo mode, live page or a loading screen is up. A dead engine doesn't silence them.
+3. `Sound::frame` publishes all the blocks with the engine frames. The mixer fades each change over 5 ms, so stopping
+   doesn't click.
+
+Every layer goes through `driving::heard`, which lowers it with the camera's distance and returns silence at the
+farthest distance, below `sfx_layer_floor_db`, with `sfx_enabled` off, or if any of its numbers isn't finite.
+
+**Wind** follows the car's speed: its level rises with the square of it, reaching its row's `amp` at
+`sfx_wind_full_ms` and at most 1.5 times that beyond, and its pitch rises too. It goes on in the air and in a
+stage replay. Lobby cars have none.
 
 ## Buses
 
@@ -70,6 +93,8 @@ headless too (only playback is skipped), so the bus layout holds in tests.
 | `sfx_beep_volume_db` | Default cue level (per-call dB offsets this) |
 | `sfx_gearbox_volume_db` | Level of the menu, countdown and go rows against the music |
 | `menu_sound_gap_s`, `menu_sound_blocked_gap_s` | Shortest time before a menu sound, or the blocked one, plays again |
+| `sfx_layer_floor_db` | A driving sound quieter than this is switched off and costs nothing |
+| `sfx_wind_full_ms` | Speed at which wind reaches its row's level |
 | `sfx_beep_decay` | Exponential tail decay rate; higher = more percussive |
 
 Tests must not pin these values (see `CLAUDE.md` → Testing).

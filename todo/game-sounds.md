@@ -1,7 +1,7 @@
 # Game sounds: menus, driving, crashes and the world
 
 **Status:** 2026-12-25. Phase 1 is built (tasks A to E); the "How the user checks it" steps are still to be done by ear.
-The user approved the four phases and their order. Phase 2 is split into tasks and not started.
+The user approved the four phases and their order. Phase 2 is split into tasks; A (wind) is built.
 Phases 3 and 4 get split the same way when they start.
 
 **Depends on:** nothing. Later phases depend on phase 1 (see each phase).
@@ -436,6 +436,13 @@ pub const WIND: usize = 6;
 
 impl WheelIn { pub fn slip_ms(&self) -> f64; }
 pub fn layers(input: &DrivingIn, cfg: &Config) -> [LayerFrame; LAYERS_PER_CAR];
+pub fn heard(layer: LayerFrame, volume_db: f64, cfg: &Config) -> LayerFrame;
+
+// crates/game/src/audio/driving_feed.rs (not for the lab: it reads the car)
+impl Game { pub fn driving_in(&self, volume_db: f64) -> DrivingIn; }
+
+// crates/game/src/audio/engine_feed.rs
+pub fn distance_db(dist_sq: Option<f64>, cfg: &Config) -> f64;
 
 // crates/game/src/audio/rolling.rs
 pub fn rolling(input: &DrivingIn, cfg: &Config) -> [LayerFrame; 2];
@@ -471,8 +478,10 @@ pub struct EngineUpdate { /* as now */ pub layers: [LayerFrame; LAYERS] }
   3), 8 steam, 9 rain or storm, 10 forest (phase 4), 11 spare. Lobby cars fill only 0. Car `slot` starts at `slot *
   LAYERS_PER_CAR`.
 - `volume_db` is the distance loss from `synth::attenuation_db`, 0 with no camera distance. Work it out in
-  `update_engine_audio`, not from `EngineFrame.volume_db`, which a dead engine silences. It multiplies every `amp`; at
-  the floor (`engine_audio_max_attenuation_db`) every `amp` is 0.
+  `update_engine_audio` with `distance_db`, not from `EngineFrame.volume_db`, which a dead engine silences. It multiplies every `amp`; at
+  the floor (`engine_audio_max_attenuation_db`) every `amp` is 0. `rolling`, `remote_rolling` and `skids` get this by
+  returning each layer through `driving::heard`, which also applies `sfx_layer_floor_db` and `sfx_enabled` and turns a
+  non-finite number into silence. `layers` doesn't apply it again.
 - `Stones::step` returns `(gain_db, pan)`, before distance.
 - **Rows** hold a sound at full level. The loader tells a layer from a shot by `amp`; fields left out read as 0, which
   is how the sound page copies them. A row with `amp` needs `amp`, `hz` and `q` above 0. One with neither `amp` nor
@@ -542,7 +551,7 @@ accepts and that the game sends no layers; G writes up the rest, so B to E don't
 | Task | Files | After | Model |
 |---|---|---|---|
 | A. Wind, and the path for layers | `game/src/audio/{sounds,driving,rolling,skids,mod}.rs`, `app/src/link.rs`, `sounds.json`, `game.toml`, `features/sfx.md` | | Opus |
-| B. Rolling | `game/src/audio/rolling.rs`, `engine_sim/src/drivetrain.rs`, one line in `driving.rs` | A | Opus |
+| B. Rolling | `game/src/audio/rolling.rs`, `engine_sim/src/drivetrain.rs`, one line in `driving_feed.rs` | A | Opus |
 | C. Skids | `game/src/audio/skids.rs` | A | Sonnet |
 | D. Stones | `game/src/audio/stones.rs`, `game/src/audio/mod.rs` | A | Sonnet |
 | E. Lobby cars | `app/src/link.rs` | B | Sonnet |
@@ -557,8 +566,8 @@ B, C, D and F share no file and can run together. E can join as soon as B is in.
 1. The loader reads both kinds of row, as pinned above.
 2. Add every row and key from "First levels", so B, C and D never edit the shared files. The rows can be played in the
    lab at once.
-3. `driving.rs` fills `DrivingIn` from the car (a method on `Game` in `mod.rs`, since `driving.rs` can't use `Game`)
-   and `layers` puts wind in layer 6. `rolling` and `skids` exist and return silent frames; `ice` is 0 until B.
+3. `driving_feed.rs` fills `DrivingIn` from the car (a method on `Game`, which `driving.rs` can't use), and `layers`
+   puts wind in layer 6. `rolling` and `skids` exist and return silent frames; `ice` is 0 until B.
 4. `update_engine_audio` publishes the layers. `EngineMix::frame` copies them into the car's block, leaving them
    silent under the same test as `f.silent` (`host_menu_open` for the host, `menu_up` for others), kept apart from the
    engine's own silence. `Sound::frame` publishes `&update.layers` in place of `silent_layers()`.

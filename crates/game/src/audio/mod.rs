@@ -1,10 +1,14 @@
 //! The game's side of audio: pure state and commands. The audio thread that plays them lives in `platform`, so tests need no device.
 
 pub mod buses;
+pub mod driving;
+mod driving_feed;
 pub mod engine_feed;
 pub mod library;
 pub mod music_director;
+pub mod rolling;
 pub mod schedule;
+pub mod skids;
 pub mod sounds;
 mod synth_config;
 
@@ -18,7 +22,8 @@ use buses::Buses;
 use config::Config;
 use gdcompat::streams::make_stream;
 use serde_json::Value;
-use synth::mix::{Bus, Command, EngineFrame};
+use synth::layer::LayerFrame;
+use synth::mix::{Bus, Command, EngineFrame, LAYERS_PER_CAR};
 
 pub use music_director::{Context, MusicAction, MusicDirector};
 
@@ -42,6 +47,7 @@ pub struct Audio {
     commands: Vec<Command>,
     engine_frame: Option<EngineFrame>,
     engine_cues: Vec<synth::mix::Cue>,
+    layers: Option<[LayerFrame; LAYERS_PER_CAR]>,
 }
 
 impl Audio {
@@ -61,6 +67,7 @@ impl Audio {
             commands: Vec::new(),
             engine_frame: None,
             engine_cues: Vec::new(),
+            layers: None,
         };
         a.buses.create(Bus::Sfx);
         if !headless {
@@ -158,6 +165,14 @@ impl Audio {
         std::mem::take(&mut self.engine_cues)
     }
 
+    pub fn publish_layers(&mut self, layers: [LayerFrame; LAYERS_PER_CAR]) {
+        self.layers = (!self.headless).then_some(layers);
+    }
+
+    pub fn take_layers(&mut self) -> Option<[LayerFrame; LAYERS_PER_CAR]> {
+        self.layers.take()
+    }
+
     pub fn take_commands(&mut self) -> Vec<Command> {
         std::mem::take(&mut self.commands)
     }
@@ -186,5 +201,7 @@ impl Game {
         let wheel_speed = self.car.drivetrain.driveline_omega() * self.fitted.f64("wheel_radius");
         let (frame, cues) = engine_feed::local_frame(&mut self.car.drivetrain.engine, &self.fitted, wheel_speed, dist_sq);
         self.audio.publish_engine(frame, cues);
+        let input = self.driving_in(engine_feed::distance_db(dist_sq, &self.fitted));
+        self.audio.publish_layers(driving::layers(&input, &self.fitted));
     }
 }

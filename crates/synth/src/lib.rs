@@ -68,7 +68,7 @@ fn finite_or_zero(x: f64) -> f64 {
     }
 }
 
-fn db_to_linear(db: f64) -> f64 {
+pub fn db_to_linear(db: f64) -> f64 {
     libm::exp(db * 0.115_129_254_649_702_28)
 }
 

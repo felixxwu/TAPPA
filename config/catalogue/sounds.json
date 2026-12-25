@@ -44,5 +44,17 @@
     {"delay_s":0.04,"length_s":0.14,"attack_s":0.001,"decay":24,"release_s":0.04,"slide_s":0.05,"tone_hz":430,"tone_end_hz":260,"tone_amp":1,"triangle":1},
     {"delay_s":0.04,"length_s":0.07,"attack_s":0.001,"decay":60,"release_s":0.02,"tone_hz":1870,"tone_amp":0.2},
     {"delay_s":0.045,"length_s":0.45,"attack_s":0.003,"decay":5.5,"release_s":0.12,"tone_hz":1174.66,"tone_amp":0.6}
+  ]},
+  {"id":"roll_gravel","amp":0.6,"hz":900,"q":0.5,"grain_hz":350},
+  {"id":"roll_tarmac","amp":0.4,"hz":700,"q":0.4,"grain_hz":4000},
+  {"id":"roll_grass","amp":0.7,"hz":350,"q":0.5,"grain_hz":120},
+  {"id":"roll_snow","amp":0.55,"hz":500,"q":0.6,"grain_hz":700},
+  {"id":"roll_ice","amp":0.25,"hz":2200,"q":0.7},
+  {"id":"skid_tarmac","amp":5,"hz":950,"q":6},
+  {"id":"skid_loose","amp":2,"hz":600,"q":0.7,"grain_hz":500},
+  {"id":"skid_snow","amp":1.2,"hz":500,"q":0.7,"grain_hz":700},
+  {"id":"wind","amp":0.7,"hz":420,"q":0.35},
+  {"id":"stone","gain":0.15,"vary":0.2,"parts":[
+    {"length_s":0.03,"attack_s":0.0005,"decay":120,"release_s":0.005,"tone_hz":420,"tone_amp":0.5,"noise_hz":1800,"noise_q":2,"noise_amp":1}
   ]}
 ]

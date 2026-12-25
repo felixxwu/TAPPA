@@ -8,12 +8,14 @@ use game::audio::engine_feed::{local_frame, remote_frame};
 use game::world_systems::run::lobby::Pose;
 use game::audio::library::{Library, Song};
 use game::audio::music_director::{Context, Fire, MusicAction, MusicDirector};
+use game::audio::sounds::Sound;
 use game::audio::{schedule, sounds, Audio};
 use gdcompat::streams::make_stream;
 use physics::testing::{baseline_car, synthetic_setup};
 use physics::car::Car;
 use physics::world::GameWorld;
 use physics::Shape;
+use synth::layer::LayerFrame;
 use synth::mix::{Command, Cue};
 use synth::shot::Shot;
 
@@ -422,7 +424,8 @@ fn shots(a: &mut Audio) -> Vec<Shot> {
 
 fn a_sound_id() -> String {
     let rows = config::Catalogue::authored().sounds;
-    rows[0].get("id").and_then(config::Value::as_str).unwrap().to_string()
+    let shot = rows.iter().find(|r| r.get("gain").is_some()).unwrap();
+    shot.get("id").and_then(config::Value::as_str).unwrap().to_string()
 }
 
 fn row(json: serde_json::Value) -> config::Value {
@@ -432,8 +435,36 @@ fn row(json: serde_json::Value) -> config::Value {
 #[test]
 fn a_sound_row_becomes_a_shot_under_its_id() {
     let got = sounds::read(&[row(serde_json::json!({"id": "tap", "gain": 0.5, "parts": [{"tone_hz": 440, "tone_amp": 1.0}]}))]).unwrap();
-    assert_eq!(got.len(), 1);
-    assert_eq!((got[0].0.as_str(), got[0].1.gain, got[0].1.parts[0].tone_hz), ("tap", 0.5, 440.0));
+    let [(id, Sound::Shot(shot))] = &got[..] else { panic!("one shot") };
+    assert_eq!((id.as_str(), shot.gain, shot.parts[0].tone_hz), ("tap", 0.5, 440.0));
+}
+
+#[test]
+fn a_sound_row_with_an_amp_becomes_a_layer_that_needs_no_gain() {
+    let got = sounds::read(&[row(serde_json::json!({"id": "hum", "amp": 0.5, "hz": 300, "q": 0.7}))]).unwrap();
+    let [(id, Sound::Layer(layer))] = &got[..] else { panic!("one layer") };
+    assert_eq!((id.as_str(), *layer), ("hum", LayerFrame { amp: 0.5, hz: 300.0, q: 0.7, ..Default::default() }));
+}
+
+#[test]
+fn a_layer_row_missing_what_it_needs_or_mixed_with_a_shot_is_refused_by_name() {
+    for bad in [
+        serde_json::json!({"id": "hum", "amp": 0.5, "hz": 300}),
+        serde_json::json!({"id": "hum", "amp": 0.5, "q": 0.7}),
+        serde_json::json!({"id": "hum", "amp": -0.5, "hz": 300, "q": 0.7}),
+        serde_json::json!({"id": "hum", "hz": 300, "q": 0.7}),
+        serde_json::json!({"id": "hum", "amp": 0.5, "hz": 300, "q": 0.7, "gain": 1.0}),
+    ] {
+        assert!(sounds::read(&[row(bad.clone())]).is_err_and(|e| e.contains("hum")), "{bad}");
+    }
+}
+
+#[test]
+fn a_layer_is_not_found_as_a_shot_nor_a_shot_as_a_layer() {
+    for (id, sound) in sounds::read(&config::Catalogue::authored().sounds).unwrap() {
+        let as_shot = matches!(sound, Sound::Shot(_));
+        assert_eq!((sounds::shot(&id).is_some(), sounds::layer(&id).is_some()), (as_shot, !as_shot), "{id}");
+    }
 }
 
 #[test]
