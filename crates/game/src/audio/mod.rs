@@ -20,7 +20,7 @@ pub const MUSIC_VOLUME_KEY: &str = "music_volume";
 pub const EFFECTS_VOLUME_KEY: &str = "effects_volume";
 pub const DEFAULT_EFFECTS_VOLUME: f64 = 1.0;
 pub const ENGINE_VOLUME_KEY: &str = "engine_volume";
-pub const DEFAULT_ENGINE_VOLUME: f64 = 0.4;
+pub const DEFAULT_ENGINE_VOLUME: f64 = 0.7;
 use buses::Buses;
 use config::Config;
 use gdcompat::streams::make_stream;
