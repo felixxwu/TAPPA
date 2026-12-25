@@ -7,7 +7,7 @@
 What `buildStart` places:
 - **Arch** (`arch`): aluminium truss with a hanging event banner, an inflatable tube arch, or none (Arch select / `?arch=`); hay bales at its feet.
 - **Start control** on one seeded side (`cs`): the start clock with start lights (`startClock`) facing the arriving car, a "START CONTROL" gazebo, the yellow / red / beige time-control boards (`board`, `clockTex`), cones (`ctlLo`..`ctlHi` marks that stretch).
-- **Opposite side of the line**: wire fence panels carrying sponsor banners (`banner`) in place of tape, plus an "SS n" board: `Options::stage` when given, otherwise a seeded number.
+- **Opposite side of the line**: wire fence panels carrying sponsor banners (`banner`) in place of tape, open at the arch's foot and its hay bales (`BALES_END_M`) so no banner runs through them, plus an "SS n" board: `Options::stage` when given, otherwise a seeded number.
 - **Elsewhere**: red/white tape on stakes (`tape`), feather flags (`flag`; each slides along its road edge to the nearest spot, `nearest_clear`, that keeps it out of the arch, the start control, the boards and other flags, and turns towards the road when its banner would hang through the tape or fence banners behind it), sponsor gazebos walked along each side with seeded gaps (`gazebo`), a row of portaloos.
 - **Sponsor adverts**: each seed draws 5 sponsors from `SPONSORS` and gives each a seeded identity (`makeSponsor`: brand colours from `BRANDS`, font, emblem drawn by `drawEmblem`, background treatment, tagline). Every fence banner and gazebo valance reuses one of those 5, so the same brands repeat around the start; the sidebar previews them.
 

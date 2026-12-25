@@ -258,6 +258,11 @@ fn tape(s: &mut Scene, g: &M4, ground: Ground, x: f64, z0: f64, z1: f64) {
     }
 }
 
+const BALE_SIZE: (f64, f64, f64) = (1.2, 0.5, 0.48);
+const BALE_Z: f64 = 0.75;
+const BALES_END_M: f64 = BALE_Z + BALE_SIZE.0 / 2.0;
+const BANNER_HALF_M: f64 = 1.175;
+
 fn banner(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64, ry: f64, ad: &Sponsor) {
     let flat = group(g, x, 0.0, z, ry);
     let base = highest(ground, &flat, &[(-1.15, 0.0), (1.15, 0.0)]);
@@ -328,9 +333,9 @@ pub fn build_on(seed: u32, o: &Options, ground: Ground) -> StartLine {
     arch(&mut s, &g, ground, &arch_kind, w + 1.6, &mut r, &event, brand);
     for sd in [-1.0, 1.0] {
         let x = sd * (edge + 1.3);
-        let (a, b) = (ground(x, 0.75), ground(x, -0.75));
-        for (y, z) in [(0.25 + a, 0.75), (0.25 + b, -0.75), (0.75 + a.max(b), 0.0)] {
-            s.bxr(&g, (1.2, 0.5, 0.48), (x, y, z), "#c8a858", [0.0, PI / 2.0, 0.0]);
+        let (a, b) = (ground(x, BALE_Z), ground(x, -BALE_Z));
+        for (y, z) in [(0.25 + a, BALE_Z), (0.25 + b, -BALE_Z), (0.75 + a.max(b), 0.0)] {
+            s.bxr(&g, BALE_SIZE, (x, y, z), "#c8a858", [0.0, PI / 2.0, 0.0]);
         }
     }
 
@@ -352,7 +357,10 @@ pub fn build_on(seed: u32, o: &Options, ground: Ground) -> StartLine {
     let nb = (bz * 2.0 / 2.4f64).floor() as usize;
     for i in 0..nb {
         let ad = pick(&mut r, &ads);
-        banner(&mut s, &g, ground, -cs * (edge + tape_off), -bz + 1.2 + i as f64 * 2.4, cs * PI / 2.0, ad);
+        let z = -bz + 1.2 + i as f64 * 2.4;
+        if z.abs() - BANNER_HALF_M > BALES_END_M {
+            banner(&mut s, &g, ground, -cs * (edge + tape_off), z, cs * PI / 2.0, ad);
+        }
     }
     for sd in [-1.0, 1.0] {
         let x = sd * (edge + tape_off);
@@ -538,6 +546,32 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{} flags cross the line: {}", bad.len(), bad.join(", "));
+    }
+
+    #[test]
+    fn no_sponsor_banner_runs_through_the_foot_of_the_arch_or_its_hay_bales() {
+        let rail_top = 1.995f32;
+        let bales_end = BALES_END_M as f32;
+        let mut bad = Vec::new();
+        for seed in SEEDS.into_iter().chain(0..64) {
+            let line = build(seed, &opts());
+            let fence_side = if line.control_left { 1.0 } else { -1.0 };
+            let edge = WIDTH as f32 / 2.0;
+            let rails: Vec<(f32, f32)> = line
+                .mesh
+                .pos
+                .chunks(9)
+                .filter(|t| t.chunks(3).all(|v| (v[1] - rail_top).abs() < 1e-3 && (edge + 0.7..edge + 1.3).contains(&(v[0] * fence_side))))
+                .map(|t| (t[2].min(t[5]).min(t[8]), t[2].max(t[5]).max(t[8])))
+                .collect();
+            assert!(rails.iter().any(|r| r.1 < 0.0) && rails.iter().any(|r| r.0 > 0.0), "seed {seed}: banners are missing on one side of the arch");
+            for (from, to) in rails {
+                if from < bales_end && to > -bales_end {
+                    bad.push(format!("seed {seed}: {from:.2} to {to:.2}"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} banner rails cross the arch: {}", bad.len(), bad.join(", "));
     }
 
     #[test]
