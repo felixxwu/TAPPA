@@ -12,7 +12,8 @@ pub(super) struct Photo {
     cam: PhotoCamera,
     held: std::collections::HashSet<String>,
     pad: [f32; 6],
-    drag: Option<(Pointer, [f32; 2])>,
+    pad_zoom: [bool; 2],
+    pointers: Vec<(Pointer, [f32; 2])>,
     look: [f64; 2],
     legend: bool,
     shot: Shot,
@@ -31,7 +32,7 @@ enum Shot {
     Ready,
 }
 
-const PHOTO_LEGEND: [&str; 2] = ["Photo mode   WASD move   Shift / Ctrl up / down   drag look   wheel zoom   B boost", "P photo   H hide this   Esc exit        Pad: sticks move and look, triggers up / down, X photo, Start exit"];
+const PHOTO_LEGEND: [&str; 3] = ["Photo mode   WASD move   Shift / Ctrl up / down   drag look   wheel zoom   B boost", "P photo   H hide this   Esc exit", "Pad: sticks move and look   triggers up / down   LB / RB zoom   X photo   Start exit"];
 
 impl Photo {
     pub(super) fn enter(game: &Game) -> Option<Photo> {
@@ -41,7 +42,7 @@ impl Photo {
     }
 
     fn with(cam: PhotoCamera, look: [f64; 2]) -> Photo {
-        Photo { cam, held: Default::default(), pad: [0.0; 6], drag: None, look, legend: true, shot: Shot::Idle }
+        Photo { cam, held: Default::default(), pad: [0.0; 6], pad_zoom: [false; 2], pointers: Vec::new(), look, legend: true, shot: Shot::Idle }
     }
 
     fn input(&mut self, ev: &DeviceEvent, mouse: [f32; 2]) -> bool {
@@ -64,15 +65,17 @@ impl Photo {
                 (PadButton::Start, true) => return true,
                 (PadButton::West, true) => self.shot = Shot::Asked,
                 (PadButton::LeftStick, b) => self.cam.boost = b,
+                (PadButton::LeftShoulder, b) => self.pad_zoom[0] = b,
+                (PadButton::RightShoulder, b) => self.pad_zoom[1] = b,
                 _ => {}
             },
             DeviceEvent::PadAxis { axis, value, .. } => self.pad[*axis as usize] = *value,
             DeviceEvent::Wheel { dy, .. } => self.cam.wheel(*dy),
             DeviceEvent::MouseButton { button: Button::Left, pressed: false } => self.let_go_of(Pointer::Mouse),
-            DeviceEvent::MouseButton { button: Button::Left, .. } => self.drag = Some((Pointer::Mouse, mouse)),
+            DeviceEvent::MouseButton { button: Button::Left, .. } => self.put_down(Pointer::Mouse, mouse),
             DeviceEvent::MouseMove { x, y } => self.drag_to(Pointer::Mouse, [*x, *y], self.look[0]),
             DeviceEvent::Touch { id, kind, x, y } => match kind {
-                TouchKind::Down => self.drag = Some((Pointer::Finger(*id), [*x, *y])),
+                TouchKind::Down => self.put_down(Pointer::Finger(*id), [*x, *y]),
                 TouchKind::Move => self.drag_to(Pointer::Finger(*id), [*x, *y], self.look[1]),
                 TouchKind::Up | TouchKind::Cancel => self.let_go_of(Pointer::Finger(*id)),
             },
@@ -81,19 +84,29 @@ impl Photo {
         false
     }
 
+    fn put_down(&mut self, pointer: Pointer, at: [f32; 2]) {
+        self.let_go_of(pointer);
+        self.pointers.push((pointer, at));
+    }
+
     fn drag_to(&mut self, by: Pointer, to: [f32; 2], sensitivity: f64) {
-        if let Some((held, at)) = &mut self.drag {
-            if *held == by {
-                let from = std::mem::replace(at, to);
-                self.cam.look_by(-(to[0] - from[0]) as f64 * sensitivity, -(to[1] - from[1]) as f64 * sensitivity);
+        let Some(i) = self.pointers.iter().position(|(held, _)| *held == by) else { return };
+        let from = std::mem::replace(&mut self.pointers[i].1, to);
+        match self.pointers[..] {
+            [_] => self.cam.look_by(-(to[0] - from[0]) as f64 * sensitivity, -(to[1] - from[1]) as f64 * sensitivity),
+            [a, b] => {
+                let still = if i == 0 { b.1 } else { a.1 };
+                let gap = |p: [f32; 2]| (p[0] - still[0]).hypot(p[1] - still[1]) as f64;
+                if gap(from) > 0.0 {
+                    self.cam.zoom_by(gap(to) / gap(from));
+                }
             }
+            _ => {}
         }
     }
 
     fn let_go_of(&mut self, pointer: Pointer) {
-        if self.drag.is_some_and(|(held, _)| held == pointer) {
-            self.drag = None;
-        }
+        self.pointers.retain(|(held, _)| *held != pointer);
     }
 
     pub(super) fn step(&mut self, dt: f32) {
@@ -104,6 +117,12 @@ impl Photo {
         let a = pad_move(dead(lx), -dead(ly), lt, rt);
         self.cam.apply_move(Vec3::new(a.x + held.x, a.y + held.y, a.z + held.z), dt as f64);
         self.cam.look_stick(dead(rx), -dead(ry), dt as f64);
+        let notches = self.cam.params.pad_zoom_notches_per_s as f32 * dt;
+        match self.pad_zoom {
+            [true, false] => self.cam.wheel(-notches),
+            [false, true] => self.cam.wheel(notches),
+            _ => {}
+        }
         if self.shot == Shot::Asked {
             self.shot = Shot::Ready;
         }
@@ -111,7 +130,8 @@ impl Photo {
 
     pub(super) fn let_go(&mut self) {
         self.held.clear();
-        self.drag = None;
+        self.pad_zoom = [false; 2];
+        self.pointers.clear();
         self.cam.boost = false;
     }
 
@@ -170,7 +190,7 @@ mod tests {
     use super::*;
 
     fn photo() -> Photo {
-        let params = PhotoParams { move_speed: 10.0, boost_multiplier: 3.0, fov_min: 10.0, fov_max: 90.0, wheel_zoom_step: 5.0, look_stick_speed_deg: 90.0 };
+        let params = PhotoParams { move_speed: 10.0, boost_multiplier: 3.0, fov_min: 10.0, fov_max: 90.0, wheel_zoom_step: 5.0, pad_zoom_notches_per_s: 1.0, look_stick_speed_deg: 90.0 };
         Photo::with(PhotoCamera::enter(params, &gdcompat::Transform3D::IDENTITY, 60.0), [0.01; 2])
     }
 
@@ -218,6 +238,45 @@ mod tests {
         touch(&mut shell, 3, TouchKind::Down, [0.9, 0.9]);
         touch(&mut shell, 1, TouchKind::Move, [0.5, 0.3]);
         assert_eq!(aim(&shell), aimed, "two still fingers do not turn the camera");
+    }
+
+    #[test]
+    fn two_fingers_pinch_to_zoom_without_turning_and_the_one_left_looks_again() {
+        let mut p = photo();
+        let touch = |p: &mut Photo, id, kind, [x, y]: [f32; 2]| p.input(&DeviceEvent::Touch { id, kind, x, y }, [0.0; 2]);
+        touch(&mut p, 1, TouchKind::Down, [100.0, 100.0]);
+        touch(&mut p, 2, TouchKind::Down, [200.0, 100.0]);
+        touch(&mut p, 2, TouchKind::Move, [300.0, 100.0]);
+        assert!((p.cam.fov - 30.0).abs() < 1e-6, "fingers twice as far apart halve the lens angle");
+        touch(&mut p, 1, TouchKind::Move, [200.0, 100.0]);
+        assert!((p.cam.fov - 60.0).abs() < 1e-6, "pinching back together undoes it");
+        assert_eq!((p.cam.yaw(), p.cam.pitch()), (0.0, 0.0));
+        touch(&mut p, 2, TouchKind::Up, [300.0, 100.0]);
+        touch(&mut p, 1, TouchKind::Move, [210.0, 100.0]);
+        assert!(p.cam.yaw() != 0.0 && (p.cam.fov - 60.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_held_shoulder_button_zooms_until_it_is_let_go_or_the_window_loses_focus() {
+        let mut p = photo();
+        p.cam.fov = 100.0;
+        p.step(0.5);
+        assert_eq!(p.cam.fov, 100.0, "a lens wider than the zoom range stays as seen until the player zooms");
+        p.cam.fov = 60.0;
+        let press = |p: &mut Photo, button, pressed| p.input(&DeviceEvent::PadButton { pad: 0, button, pressed }, [0.0; 2]);
+        press(&mut p, PadButton::RightShoulder, true);
+        p.step(0.5);
+        let closer = p.cam.fov;
+        assert!(closer < 60.0);
+        press(&mut p, PadButton::RightShoulder, false);
+        p.step(0.5);
+        assert_eq!(p.cam.fov, closer);
+        press(&mut p, PadButton::LeftShoulder, true);
+        p.step(0.5);
+        assert!((p.cam.fov - 60.0).abs() < 1e-3, "the left one undoes the right one");
+        p.let_go();
+        p.step(0.5);
+        assert!((p.cam.fov - 60.0).abs() < 1e-3);
     }
 
     #[test]

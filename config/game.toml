@@ -377,6 +377,7 @@ photo_touch_look_sensitivity = 0.004
 photo_fov_min = 20.0
 photo_fov_max = 90.0
 photo_wheel_zoom_step = 1.1
+photo_pad_zoom_notches_per_s = 8.0
 photo_boost_multiplier = 4.0
 fog_sky_affect = 0.15
 background_color = [0.482, 0.498, 0.403, 1.0]

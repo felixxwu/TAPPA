@@ -31,6 +31,8 @@
 `the_ground_beside_the_car_is_hidden_below_the_side_windows`), and
 `crates/app/src/shell/photo.rs` (`the_photo_camera_stops_when_the_window_loses_focus_with_keys_and_mouse_held`,
 `a_second_finger_or_a_thumb_on_shoot_does_not_swing_the_photo_camera`,
+`two_fingers_pinch_to_zoom_without_turning_and_the_one_left_looks_again`,
+`a_held_shoulder_button_zooms_until_it_is_let_go_or_the_window_loses_focus`,
 `the_photo_saved_band_shows_in_photo_mode_but_never_in_the_next_picture`).
 
 The driving camera has three modes, Chase, Bonnet and Cockpit, listed once in `manager::MODES` with their settings-page name and text (the first, chase, is the default),
@@ -215,14 +217,15 @@ reopens the pause menu at "Photo Mode".
   Shift / Ctrl go up and down on world Y, a left-button drag looks (yaw and pitch, pitch clamped to
   ±`PITCH_LIMIT_DEG`, no roll), the wheel zooms by `photo_wheel_zoom_step` a notch (a trackpad scroll by its fraction of one), B (held) boosts by
   `photo_boost_multiplier`, P takes a photo, H hides the controls legend, Esc leaves.
-- Held keys, the boost and a look drag count as let go when the window loses focus (`Shell::set_away`),
+- Held keys, the boost, a held zoom button and a look drag count as let go when the window loses focus (`Shell::set_away`),
   as their release goes to the other app.
 - **Gamepad:** left stick flies, right stick looks at `chase_look_stick_speed` degrees per second,
-  triggers go down / up, L3 boosts, X takes a photo, Start leaves. Sticks have a `STICK_DEADZONE`.
+  triggers go down / up, LB / RB (held) zoom out / in at `photo_pad_zoom_notches_per_s` wheel notches a
+  second, L3 boosts, X takes a photo, Start leaves. Sticks have a `STICK_DEADZONE`.
 - **Touch:** a drag looks (`photo_touch_look_sensitivity`, separate from the mouse's
   `photo_look_sensitivity` because a finger and a mouse cover different pixel ranges); Exit and Shoot
-  buttons (`hud/chrome.rs` `photo_exit`, `photo_shoot`) leave and take a photo. Only the finger put down
-  last on the view looks, so a thumb on Shoot does not move the camera.
+  buttons (`hud/chrome.rs` `photo_exit`, `photo_shoot`) leave and take a photo. Two fingers on the view pinch
+  to zoom and do not look; a thumb on Shoot counts as neither. There is no way to fly by touch.
 - Flight is normalised (`apply_move`), so two keys or a key plus a stick are no faster than
   `photo_move_speed`. Zoom clamps the FOV to `photo_fov_min` / `photo_fov_max`; the opening FOV is not
   clamped, so the shot opens exactly as seen. Looking is slowed by `zoom_look_scale` when zoomed in, so a

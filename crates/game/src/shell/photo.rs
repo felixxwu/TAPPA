@@ -13,6 +13,7 @@ pub struct PhotoParams {
     pub fov_min: f64,
     pub fov_max: f64,
     pub wheel_zoom_step: f64,
+    pub pad_zoom_notches_per_s: f64,
     pub look_stick_speed_deg: f64,
 }
 
@@ -24,6 +25,7 @@ impl PhotoParams {
             fov_min: c.f64("photo_fov_min"),
             fov_max: c.f64("photo_fov_max"),
             wheel_zoom_step: c.f64("photo_wheel_zoom_step"),
+            pad_zoom_notches_per_s: c.f64("photo_pad_zoom_notches_per_s"),
             look_stick_speed_deg: c.f64("chase_look_stick_speed"),
         }
     }

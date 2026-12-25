@@ -251,7 +251,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/app/src/shell/photo.rs`
 
-- `Photo`: Photo mode's free camera (`game::shell::photo::PhotoCamera`) and the keys, sticks and drag that steer it.
+- `Photo`: Photo mode's free camera (`game::shell::photo::PhotoCamera`) and the keys, sticks, shoulder buttons and fingers that steer it.
 - `Shot`: A photo asked for, then the frame drawn without the legend, then handed to the app to save.
 - `photo_input`: One photo-mode event; true when the player left photo mode.
 
