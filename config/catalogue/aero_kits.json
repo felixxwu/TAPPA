@@ -1900,89 +1900,62 @@
       -0.01
      ]
     ],
-    "span": 1.52,
-    "chord": 0.525,
-    "angle": 9,
-    "sweep": 0,
-    "arch": 0,
-    "taper": 1,
+    "span": 1.2,
+    "chord": 0.9,
+    "angle": 11,
+    "sweep": -0.01,
+    "arch": 0.045,
+    "taper": 0.83,
     "conform": false,
     "color": [
-     0.12,
-     0.12,
-     0.13
+     0.278,
+     0.278,
+     0.278
     ],
     "preset": "gt_airfoil",
-    "z": 1.69
+    "z": 1.37
    },
    "struts": {
-    "shape": "swan",
+    "shape": "none",
     "height": 0,
-    "lean": 26,
-    "spacing": 0.32,
-    "thickness": 0.02,
-    "depth": 0.24,
+    "lean": 0,
+    "spacing": 0.8,
+    "thickness": 0.005,
+    "depth": 0.1,
     "color": [
-     0.137,
-     0.137,
-     0.149
+     0.07,
+     0.07,
+     0.08
     ],
-    "preset": "swan_neck",
-    "top_depth": 0.13,
-    "radius": 0.095,
-    "tilt": 11
+    "preset": "none",
+    "tilt": -11
    },
    "endcaps": {
-    "outline": [
-     [
-      -0.5,
-      -0.15
-     ],
-     [
-      -0.25,
-      -0.5
-     ],
-     [
-      0.5,
-      -0.5
-     ],
-     [
-      0.5,
-      0.5
-     ],
-     [
-      -0.2,
-      0.5
-     ],
-     [
-      -0.5,
-      0.25
-     ]
-    ],
-    "height": 0.145,
-    "length": 0.62,
-    "thickness": 0.024,
+    "outline": [],
+    "height": 0.15,
+    "length": 0.3,
+    "thickness": 0.015,
     "color": [
-     0.12,
-     0.12,
-     0.13
+     0.07,
+     0.07,
+     0.08
     ],
-    "preset": "gt_plate"
+    "preset": "none"
    },
    "splitter": {
     "width": 1.6,
-    "protrude": 0.06,
+    "protrude": 0.11,
     "depth": 0.13,
     "thickness": 0.02,
     "corner": 0.05,
     "rods": false,
     "rod_height": 0.15,
     "color": [
-     0.07,
-     0.07,
-     0.08
+     0.251,
+     0.251,
+     0.251
     ],
-    "y": -0.2,
+    "y": -0.28,
     "preset": "lip"
    }
   },
