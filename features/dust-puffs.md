@@ -99,7 +99,10 @@ clean driving doesn't.
 
 Emission is **by distance**: each wheel accumulates metres in `travel` and drops a puff
 every `dust_puff_spacing_m`, so the trail density is the same at any speed and frame
-rate. The distance rate is the faster of the horizontal ground speed (counted only above
+rate. The effects tick once per drawn frame, which can cover up to 8 game ticks, so each puff
+starts where the wheel was when it came due (`contact_earlier`): at a low frame rate the puffs
+still spread along the path instead of landing in one clump per frame
+(`a_dust_trail_has_no_clumps_or_gaps_at_a_low_frame_rate` in `emitters.rs`). The distance rate is the faster of the horizontal ground speed (counted only above
 `dust_puff_min_speed_mps`) and, while sliding, the slip speed, so a standing burnout
 still raises dust.
 

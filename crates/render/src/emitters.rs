@@ -6,6 +6,7 @@ use gdcompat::Rng;
 use glam::{Mat3, Quat, Vec2, Vec3, Vec4};
 use std::collections::VecDeque;
 
+const TICKS_PER_S: f64 = 60.0;
 const TAU: f32 = std::f32::consts::TAU;
 const ROAD_WEIGHT_MIN: f32 = 0.5;
 const TARMAC_SHARE_MIN: f32 = 0.5;
@@ -298,6 +299,10 @@ fn ground_contact(w: &WheelIn) -> Vec3 {
     Vec3::new(w.pos.x, (w.pos.y as f64 - w.radius) as f32, w.pos.z)
 }
 
+fn contact_earlier(w: &WheelIn, seconds_ago: f64) -> Vec3 {
+    ground_contact(w) - w.vel * seconds_ago as f32
+}
+
 fn scrub_velocity(w: &WheelIn) -> Vec3 {
     w.vel - w.forward * (w.omega * w.radius) as f32
 }
@@ -348,7 +353,6 @@ impl Dust {
         }
         let mut born = Vec::new();
         for (k, w) in wheels.iter().enumerate().filter(|(_, w)| w.contact) {
-            let cp = ground_contact(w);
             let scrub = scrub_velocity(w);
             let sliding = w.grip_usage >= p.dust_tarmac_min_grip;
             let mut rate = Vec2::new(w.vel.x, w.vel.z).length() as f64;
@@ -372,6 +376,7 @@ impl Dust {
             self.travel[k] = (self.travel[k] as f64 + rate * dt) as f32;
             while self.travel[k] as f64 >= p.dust_spacing {
                 self.travel[k] = (self.travel[k] as f64 - p.dust_spacing) as f32;
+                let cp = contact_earlier(w, self.travel[k] as f64 / rate);
                 born.push(self.puff(p, cp, w.vel * p.dust_inherit + scrub * p.dust_slip_throw, tint));
             }
         }
@@ -554,7 +559,7 @@ impl WheelDebris {
             if w.long_grip_usage < p.debris_min_long_grip || w.road_weight >= ROAD_WEIGHT_MIN {
                 continue;
             }
-            self.spray(p, w, &mut born);
+            self.spray(p, dt, w, &mut born);
         }
         born
     }
@@ -571,8 +576,7 @@ impl WheelDebris {
         }
     }
 
-    fn spray(&mut self, p: &Params, w: &WheelIn, born: &mut Vec<usize>) {
-        let cp = ground_contact(w);
+    fn spray(&mut self, p: &Params, dt: f64, w: &WheelIn, born: &mut Vec<usize>) {
         let surface_speed = (w.omega * w.radius) as f32;
         let scrub = scrub_velocity(w);
         let dir = if scrub.length() > 0.01 { scrub.normalize() } else { -w.forward };
@@ -580,7 +584,9 @@ impl WheelDebris {
         let base = dir * throw + Vec3::Y * p.debris_up_speed as f32;
         let spread = (p.debris_spread * throw as f64) as f32;
         let half = [(p.debris_grass_width * 0.5) as f32, (p.debris_grass_length * 0.5) as f32];
-        for _ in 0..p.debris_spawn_count.max(1) {
+        let blades = (p.debris_spawn_count.max(1) as f64 * dt * TICKS_PER_S).round() as i64;
+        for later in (0..blades).rev() {
+            let cp = contact_earlier(w, dt * later as f64 / blades as f64);
             let r = &mut self.rng;
             let jitter = Vec3::new(r.randf_range(-1.0, 1.0), r.randf_range(0.0, 1.0), r.randf_range(-1.0, 1.0)) * spread;
             let pos = cp + Vec3::new(r.randf_range(-0.1, 0.1), r.randf_range(0.0, 0.05), r.randf_range(-0.1, 0.1));
@@ -822,5 +828,41 @@ mod tests {
         };
         assert!(marked(1.0, 0.0) && marked(0.4, 0.0), "gravel takes a rut, at its edge too");
         assert!(!marked(1.0, 1.0) && !marked(0.4, 0.4), "tarmac takes none, at its edge either");
+    }
+
+    fn driving_wheel(z: f32, speed: f32) -> WheelIn {
+        WheelIn { contact: true, radius: 0.35, pos: Vec3::new(0.0, 0.35, z), vel: Vec3::Z * speed, forward: Vec3::Z, omega: speed as f64 / 0.35, grip_usage: 0.0, long_grip_usage: 0.0, force_n: 0.0, driven: true, front: false, road_weight: 1.0, tarmac_weight: 0.0, ice_weight: 0.0, snowy: false }
+    }
+
+    #[test]
+    fn a_dust_trail_has_no_clumps_or_gaps_at_a_low_frame_rate() {
+        let mut p = Params::defaults();
+        (p.dust_enabled, p.dust_max, p.dust_spacing, p.dust_min_speed, p.dust_scatter, p.dust_inherit) = (true, 256, 0.25, 1.0, 0.0, 0.0);
+        let (speed, dt) = (30.0, 4.0 / 60.0);
+        let mut dust = Dust::new(&p, 0);
+        let mut trail = Vec::new();
+        for frame in 1..=10 {
+            let wheel = driving_wheel(frame as f32 * speed * dt as f32, speed);
+            for slot in dust.tick(&p, dt, &[wheel]) {
+                trail.push(dust.pool.items[slot].pos.z);
+            }
+        }
+        assert_eq!(trail.len(), 80);
+        for (i, z) in trail.iter().enumerate() {
+            let due = (i + 1) as f32 * 0.25;
+            assert!((z - due).abs() < 0.26, "puff {i} is at {z}, not where the wheel was at {due}");
+        }
+    }
+
+    #[test]
+    fn a_wheel_spinning_on_grass_throws_as_many_blades_a_second_at_any_frame_rate() {
+        let mut p = Params::defaults();
+        (p.debris_enabled, p.debris_max, p.debris_spawn_count, p.debris_min_long_grip) = (true, 1000, 3, 1.0);
+        let thrown = |ticks_per_frame: usize| {
+            let mut debris = WheelDebris::new(&p, 0);
+            let wheel = WheelIn { road_weight: 0.0, long_grip_usage: 2.0, ..driving_wheel(0.0, 0.0) };
+            (0..24 / ticks_per_frame).map(|_| debris.tick(&p, ticks_per_frame as f64 / 60.0, &[wheel]).len()).sum::<usize>()
+        };
+        assert_eq!([thrown(1), thrown(2), thrown(8)], [72; 3]);
     }
 }

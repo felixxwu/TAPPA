@@ -10,8 +10,8 @@ nothing; the road's dust is the separate [dust puffs](dust-puffs.md) pool (`Dust
 `crates/app/src/viewer/effects.rs` (`game_effect_inputs`, which fills a `WheelIn` per wheel from
 the drivetrain and the surface under it).
 
-**Tests:** `crates/render/src/effects.rs` (`engine_smoke_and_flung_grass_darken_with_the_world_light`);
-nothing covers when blades are thrown.
+**Tests:** `crates/render/src/effects.rs` (`engine_smoke_and_flung_grass_darken_with_the_world_light`),
+`crates/render/src/emitters.rs` (`a_wheel_spinning_on_grass_throws_as_many_blades_a_second_at_any_frame_rate`).
 
 ## Pool and drawing
 
@@ -56,8 +56,9 @@ standing burnout throws straight back; a spinning slide tilts the spray sideways
 Speed is `|surface_speed| × wheel_particle_speed_scale`, tipped up by
 `wheel_particle_up_speed_mps` and scattered by `wheel_particle_spread` × that speed, so a
 locked wheel (little tread speed) throws a short spray near the contact patch rather than
-a rooster tail. `wheel_particle_spawn_count` blades are emitted per wheel per tick, from
-the rng stream `"wheel_particles"`.
+a rooster tail. `wheel_particle_spawn_count` blades are emitted per wheel per game tick, from
+the rng stream `"wheel_particles"`. The effects tick once per drawn frame, so a frame that covers
+several game ticks throws that many times the blades, spread along the wheel's path (`contact_earlier`).
 
 ## Configuration
 
