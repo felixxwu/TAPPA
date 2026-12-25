@@ -207,6 +207,8 @@ const CELL_M: f32 = 0.05;
 const ACROSS: usize = 22;
 const ALONG: [f32; 2] = [-0.75, 1.0];
 const ROWS: usize = 36;
+const LEAF_HALVES_M: [f32; 2] = [0.62, 0.66];
+const LEAF_TAIL_GAP_M: f32 = 0.08;
 
 struct Underside {
     z: f32,
@@ -230,6 +232,10 @@ impl Underside {
     fn at(&self, x: f32, z: f32) -> [Option<f32>; 2] {
         let cell = |d: f32, n: usize| ((d / CELL_M).round().max(0.0) as usize).min(n - 1);
         self.hits[cell(z - self.z, ROWS) * ACROSS + cell(x.abs(), ACROSS)]
+    }
+
+    fn tail(&self, x: f32) -> Option<f32> {
+        (0..ROWS).rev().map(|i| self.z + i as f32 * CELL_M).find(|&z| self.at(x, z)[0].is_some())
     }
 }
 
@@ -393,7 +399,10 @@ impl Side<'_> {
         let x = self.face - 0.13;
         let inboard = self.axle.spec.hub[0].abs() - x - self.axle.spec.wheel_width * 0.5;
         let seat = self.hub(inboard, -0.065, 0.0);
-        let eyes = [self.rest(x, 0.06, -0.62) + self.corner.mount_moved, self.rest(x, 0.05, 0.66) + self.corner.mount_moved];
+        let [front, back] = LEAF_HALVES_M;
+        let room = self.axle.under.tail(x).map_or(back, |z| z - self.axle.spec.hub[2] - LEAF_TAIL_GAP_M);
+        let fit = (room / back).clamp(0.3, 1.0);
+        let eyes = [self.rest(x, 0.06, -front * fit) + self.corner.mount_moved, self.rest(x, 0.05, back * fit) + self.corner.mount_moved];
         let pull = seat * 2.0 - (eyes[0] + eyes[1]) * 0.5;
         let curve = |t: f32| eyes[0] * (1.0 - t).powi(2) + pull * (2.0 * t * (1.0 - t)) + eyes[1] * t * t;
         for (i, trim) in [0.0, 0.14, 0.27, 0.38f32].into_iter().enumerate() {
@@ -695,6 +704,22 @@ mod tests {
         let lowest = |r: &Rig| r.build(&corners([0.0; 4], 0.0)).points.iter().filter(|p| p.pos.x.abs() < 0.36).map(|p| p.pos.y).fold(f32::MAX, f32::min);
         assert!(lowest(&bare) < floor);
         assert!(lowest(&floored) >= floor);
+    }
+
+    #[test]
+    fn leaf_springs_end_under_the_body_and_keep_their_length_when_there_is_room() {
+        let axle = spec(Kind::Macpherson, Kind::LeafAxle, [false; 2]);
+        let reach = |tail: f32| {
+            let y = HUB.y + 0.2;
+            let body = [[-3.0, y, -4.0], [3.0, y, -4.0], [3.0, y, tail], [-3.0, y, -4.0], [3.0, y, tail], [-3.0, y, tail]].concat();
+            let skin = Rig::new(axle, &Body(&body)).build(&corners([0.0; 4], 0.0));
+            skin.points.iter().map(|p| p.pos.z).fold(f32::MIN, f32::max)
+        };
+        for overhang in [0.35, 0.5, 0.65] {
+            let tail = HUB.z + overhang;
+            assert!(reach(tail) < tail, "a spring reaches {} past a tail at {tail}", reach(tail));
+        }
+        assert_eq!(reach(HUB.z + 0.9), reach(HUB.z + 3.0));
     }
 
     #[test]

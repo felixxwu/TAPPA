@@ -27,7 +27,7 @@ A new type is a `Kind`, its name in `Kind::parse`, and a method on `Side`.
 
 `Rig::build` makes the whole mesh again from the four wheel poses. The triangle list never changes, only the points (so anything that picks which parts exist, such as propshaft or transaxle, uses the resting hubs and never the pose: right after a car swap the old mesh can be posed on the new car's wheelbase), so `Car::upload` rewrites one range of the car's vertex buffer, and only when a wheel has moved. Parts between body and wheel simply stretch; only damper sleeves keep their length. `Rig::settle` first adds a solid axle's tilt to the lean of both its wheels, so a wheel bent by a crash keeps its own lean on top. Whoever poses a car therefore leaves that tilt out (`car_visual::wheel_poses`).
 
-`Rig::new` measures the body's underside round each axle (`Underside`), so inner mounts stay above the floor and springs stop under the bodywork. When a corner is crushed, its mounts move by the same amount as its wheel.
+`Rig::new` measures the body's underside round each axle (`Underside`), so inner mounts stay above the floor and springs stop under the bodywork. Leaf springs shorten, both halves alike, to end under the body on a car with little overhang behind the axle (acty). When a corner is crushed, its mounts move by the same amount as its wheel.
 
 ## Which cars have it
 

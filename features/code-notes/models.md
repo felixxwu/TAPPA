@@ -285,6 +285,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Corner::mount_moved`: How far a crash has pushed this corner's mounts.
 - `Skin`: The point count and `indices` depend only on the `Spec`, never on the pose. The renderer relies on it to rewrite points in place, so a piece must not be skipped or resized by a pose.
 - `Underside`: The lowest body surface, and the lowest one well above the hub, on a 5 cm grid round an axle. Bodies are symmetric, so only the right half is measured.
+- `Underside::tail`: How far back the body reaches at `x`; leaf springs end `LEAF_TAIL_GAP_M` short of it.
 - `low`, `high`: A body mount kept above the car's floor, or below its bodywork.
 - `hub`: A point on the upright: `inboard` metres in from the tyre's inner face. It steers and leans but doesn't spin.
 - `twin_i_beam`: Each beam pivots past the car's middle, and the two are offset along the car so they cross without touching.
