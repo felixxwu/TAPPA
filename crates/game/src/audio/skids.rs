@@ -35,6 +35,8 @@ fn skid(wheel: &WheelIn, input: &DrivingIn, cfg: &Config) -> LayerFrame {
         hz: blend(|row| row.hz),
         q: blend(|row| row.q),
         grain_hz: blend(|row| if row.grain_hz > 0.0 { row.grain_hz } else { HISS_GRAINS_HZ }),
+        grain_attack_ms: blend(|row| row.grain_attack_ms),
+        grain_release_ms: blend(|row| row.grain_release_ms),
         pan: if wheel.right { side } else { -side },
     };
     heard(layer, input.volume_db, cfg)

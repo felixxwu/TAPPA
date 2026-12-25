@@ -34,6 +34,8 @@ pub fn mix(layers: &[LayerFrame]) -> LayerFrame {
         hz: blend(|l| l.hz),
         q: blend(|l| l.q),
         grain_hz: blend(|l| if l.grain_hz > 0.0 { l.grain_hz } else { HISS_GRAINS_HZ }),
+        grain_attack_ms: blend(|l| l.grain_attack_ms),
+        grain_release_ms: blend(|l| l.grain_release_ms),
         pan: 0.0,
     }
 }

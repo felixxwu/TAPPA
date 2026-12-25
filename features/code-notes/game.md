@@ -58,7 +58,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/audio/stones.rs`
 
-- `Stones::step`: `due` is the random wait left, spent only while stones can hit and the gap is over. A hit adds the next wait to the overshoot instead of replacing it, so the rate is the same at any frame rate.
+- `Stones::step`: `due` is the random wait left, spent only while stones can hit and the gap is over. A hit adds the next wait to the overshoot instead of replacing it, so the rate is the same at any frame rate, but never goes below zero, or stones left over from a burst would be thrown after it.
+- `BIG_ONES_RARITY`: The power a random share is raised to, so most stones are near `QUIETEST_DB` and few near full level.
 - `LONGEST_STEP_S`: A longer wait between calls throws nothing, so a stall or a closed menu isn't caught up.
 
 ## `crates/game/src/audio/sounds.rs`

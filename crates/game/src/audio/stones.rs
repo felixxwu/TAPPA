@@ -8,7 +8,8 @@ use gdcompat::Rng;
 const SLOWEST_MS: f64 = 0.5;
 const SKID_SLIP_MS: f64 = 1.0;
 const LONGEST_STEP_S: f64 = 0.25;
-const QUIETEST_DB: f32 = -12.0;
+const QUIETEST_DB: f64 = -18.0;
+const BIG_ONES_RARITY: i32 = 3;
 
 pub struct Stones {
     rng: Rng,
@@ -39,7 +40,7 @@ impl Stones {
             return None;
         }
         self.since_s = 0.0;
-        self.due += wait(&mut self.rng);
+        self.due = (self.due + wait(&mut self.rng)).max(0.0);
         let mut pick = f64::from(self.rng.randf()) * total;
         let hit = rates.iter().position(|&r| {
             pick -= r;
@@ -47,7 +48,8 @@ impl Stones {
         })?;
         let side = if input.wheels[hit].right { 1.0 } else { -1.0 };
         let pan = side * cfg.f64("sfx_side_pan") as f32 * self.rng.randf_range(0.5, 1.0);
-        Some((f64::from(self.rng.randf_range(QUIETEST_DB, 0.0)), pan))
+        let size = f64::from(self.rng.randf()).powi(BIG_ONES_RARITY);
+        Some((QUIETEST_DB * (1.0 - size), pan))
     }
 }
 

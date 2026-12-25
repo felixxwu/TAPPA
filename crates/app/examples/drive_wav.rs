@@ -198,7 +198,7 @@ fn drive(scene: &Scene, car_id: &str, abs: bool, master: Option<f64>) -> Drive {
                 out.stone_ticks.push(out.heard_when.len() - 1);
             }
         }
-        let numbers = update.layers.iter().flat_map(|l| [l.amp, l.hz, l.q, l.grain_hz, l.pan].map(f64::from));
+        let numbers = update.layers.iter().flat_map(|l| [l.amp, l.hz, l.q, l.grain_hz, l.grain_attack_ms, l.grain_release_ms, l.pan].map(f64::from));
         let engines = update.frames.iter().flat_map(|f| [f.volume_db, f.inputs.rpm, f.inputs.throttle, f.inputs.boost, f.inputs.wheel_speed]);
         out.broken_inputs += numbers.chain(engines).filter(|x| !x.is_finite()).count();
         out.ticks.push(Tick { update, commands });

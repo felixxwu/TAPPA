@@ -70,8 +70,8 @@ Built so far: wind, rolling, skids and stones.
 3. `Sound::frame` publishes all the blocks with the engine frames. The mixer fades each change over 5 ms, so stopping
    doesn't click.
 
-**Stones** (`stones.rs`) are shots of the `stone` row, not layers: a wheel on moving gravel throws one now and then,
-up to `sfx_stone_rate_hz` a second over four wheels (double for a skidding wheel), never within `sfx_stone_gap_s`,
+**Stones** (`stones.rs`) are shots of the `stone` row, not layers: wheels on moving gravel throw an irregular patter of
+dull noise ticks and thuds, mostly small quiet ones with a big one now and then, up to `sfx_stone_rate_hz` a second over four wheels (double for a skidding wheel), never within `sfx_stone_gap_s`,
 on the wheel's side. None on tarmac, grass or snow, under that player's menu or while paused. A stage replay has them. Tests: `crates/game/tests/audio_stones.rs`.
 
 Every layer goes through `driving::heard`, which lowers it with the camera's distance and returns silence at the
@@ -81,7 +81,8 @@ farthest distance, below `sfx_layer_floor_db`, with `sfx_enabled` off, or if any
 on the ground takes the `roll_*` row of what is under it, blended by weight at an edge; in snow, `roll_snow` and
 `roll_ice` replace the rest. It gets louder, higher and denser with speed and louder with load. A wheel that is locked,
 or spinning on the spot, doesn't roll. A row with `grain_hz` 0 plays as very dense grains, so a crackle turns into it
-smoothly. `remote_rolling` is the same sound for a whole lobby car, in one layer.
+smoothly. `grain_attack_ms` and `grain_release_ms` are how long each grain swells and dies away: long, overlapping grains
+make a soft rush, short ones a crackle. `remote_rolling` is the same sound for a whole lobby car, in one layer.
 
 **Lobby cars** (`lobby_tyres` in `crates/app/src/link.rs`) have rolling only, from the speed in their `Pose` and the
 ground under its position in the host's level. They are as loud as that car's engine sound, and panned by where they
@@ -92,7 +93,7 @@ while every local player is in a menu. Pace ghosts and split-screen seats' own l
 **Skids** (`skids.rs`) are one layer a wheel, on its own side, and one sound covers sliding, wheelspin and locked
 wheels. A wheel on the ground is heard when both are true: `slip_use` is past `sfx_skid_start_use` (fully in at
 `sfx_skid_full_use`), and its tread and the ground differ (slip speed, faded in from `sfx_skid_fade_from_ms` to
-`sfx_skid_fade_to_ms`, reaching full level at `sfx_skid_full_ms`). Tarmac, loose ground (gravel and grass) and snow have their own `skid_*` rows, blended by weight;
+`sfx_skid_fade_to_ms`, reaching full level at `sfx_skid_full_ms`). Tarmac (a narrow band, so a tonal squeal), loose ground (gravel and grass) and snow have their own `skid_*` rows, blended by weight;
 ice is `skid_snow` at a third of the level. A hard gear change can chirp a driven wheel for a few hundredths of a second.
 
 **Wind** follows the car's speed: its level rises with the square of it, reaching its row's `amp` at

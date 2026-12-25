@@ -41,7 +41,7 @@ fn assert_sounds_like(heard: LayerFrame, expected: LayerFrame, level: f32) {
     assert!((heard.amp - expected.amp * level).abs() < 1e-5, "{heard:?} {expected:?}");
     assert_eq!((heard.hz, heard.q), (expected.hz, expected.q));
     if expected.grain_hz > 0.0 {
-        assert_eq!(heard.grain_hz, expected.grain_hz);
+        assert_eq!((heard.grain_hz, heard.grain_attack_ms, heard.grain_release_ms), (expected.grain_hz, expected.grain_attack_ms, expected.grain_release_ms));
     }
 }
 
@@ -146,6 +146,14 @@ fn distance_and_broken_numbers_reach_the_skids() {
 fn a_touch_of_loose_ground_under_a_tarmac_skid_does_not_break_it_into_clicks() {
     let grains = |tarmac: f64| skid(WheelIn { tarmac, ..sliding() }).grain_hz;
     assert!((grains(0.999) - grains(1.0)).abs() <= grains(1.0) * 0.01, "{} {}", grains(0.999), grains(1.0));
+}
+
+#[test]
+fn a_skid_across_an_edge_takes_on_each_grounds_grain_attack_and_release_by_its_share() {
+    let half = skid(WheelIn { tarmac: 0.5, ..sliding() });
+    let (tarmac, loose) = (row("skid_tarmac"), row("skid_loose"));
+    assert!((half.grain_attack_ms - (tarmac.grain_attack_ms + loose.grain_attack_ms) / 2.0).abs() < 1e-3);
+    assert!((half.grain_release_ms - (tarmac.grain_release_ms + loose.grain_release_ms) / 2.0).abs() < 1e-3);
 }
 
 #[test]

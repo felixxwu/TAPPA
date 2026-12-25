@@ -13,7 +13,7 @@ use physics::world::GameWorld;
 use physics::Shape;
 use synth::layer::LayerFrame;
 
-const SILENT: LayerFrame = LayerFrame { amp: 0.0, hz: 0.0, q: 0.0, grain_hz: 0.0, pan: 0.0 };
+const SILENT: LayerFrame = LayerFrame { amp: 0.0, hz: 0.0, q: 0.0, grain_hz: 0.0, grain_attack_ms: 0.0, grain_release_ms: 0.0, pan: 0.0 };
 const GRAVEL: WheelIn = WheelIn { live: true, right: false, ground_ms: 0.0, tread_ms: 0.0, side_ms: 0.0, slip_use: 0.0, load: 1.0, road: 1.0, tarmac: 0.0, ice: 0.0 };
 const TARMAC: WheelIn = WheelIn { tarmac: 1.0, ..GRAVEL };
 const GRASS: WheelIn = WheelIn { road: 0.0, ..GRAVEL };
@@ -50,7 +50,7 @@ fn close(a: f32, b: f32) -> bool {
 
 fn assert_sounds_like(layer: LayerFrame, id: &str) {
     let row = sounds::layer(id).unwrap();
-    let grains = row.grain_hz == 0.0 || close(layer.grain_hz, row.grain_hz);
+    let grains = row.grain_hz == 0.0 || close(layer.grain_attack_ms, row.grain_attack_ms) && close(layer.grain_release_ms, row.grain_release_ms) && close(layer.grain_hz, row.grain_hz);
     assert!(close(layer.amp, row.amp) && close(layer.hz, row.hz) && close(layer.q, row.q) && grains, "{layer:?} is not {id} {row:?}");
 }
 
@@ -169,12 +169,20 @@ fn changing_ground_moves_the_sound_smoothly_from_one_surface_to_the_other() {
 
 #[test]
 fn a_crackle_turns_into_a_hiss_by_growing_denser_not_sparser() {
-    let crackle = LayerFrame { amp: 1.0, hz: 500.0, q: 1.0, grain_hz: 300.0, pan: 0.0 };
+    let crackle = LayerFrame { amp: 1.0, hz: 500.0, q: 1.0, grain_hz: 300.0, grain_attack_ms: 20.0, grain_release_ms: 80.0, pan: 0.0 };
     let hiss = LayerFrame { grain_hz: 0.0, ..crackle };
     let share = |f: LayerFrame, amp: f32| LayerFrame { amp, ..f };
     let grains = [0.0, 0.5, 0.99].map(|x| mix(&[share(crackle, 1.0 - x), share(hiss, x)]).grain_hz);
     assert!(grains[0] == 300.0 && grains[1] > grains[0] && grains[2] > grains[1], "{grains:?}");
     assert!((mix(&[hiss]).grain_hz / grains[2] - 1.0).abs() < 0.05);
+}
+
+#[test]
+fn grains_take_on_the_attack_and_release_of_each_surface_by_its_share() {
+    let sharp = LayerFrame { amp: 1.0, hz: 500.0, q: 1.0, grain_hz: 300.0, grain_release_ms: 10.0, ..SILENT };
+    let soft = LayerFrame { amp: 3.0, grain_attack_ms: 20.0, grain_release_ms: 90.0, ..sharp };
+    let both = mix(&[sharp, soft]);
+    assert!(close(both.grain_attack_ms, 15.0) && close(both.grain_release_ms, 70.0), "{both:?}");
 }
 
 #[test]

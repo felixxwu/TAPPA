@@ -138,7 +138,7 @@ impl Shot { pub fn read(field: impl Fn(&str) -> f32) -> Shot; }
 
 // crates/synth/src/layer.rs
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LayerFrame { pub amp: f32, pub hz: f32, pub q: f32, pub grain_hz: f32, pub pan: f32 }
+pub struct LayerFrame { pub amp: f32, pub hz: f32, pub q: f32, pub grain_hz: f32, pub grain_attack_ms: f32, pub grain_release_ms: f32, pub pan: f32 }
 impl LayerFrame { pub fn read(field: impl Fn(&str) -> f32) -> LayerFrame; }
 
 // crates/synth/src/mix.rs
@@ -491,7 +491,7 @@ pub struct EngineUpdate { /* as now */ pub layers: [LayerFrame; LAYERS] }
 
 Tried through the real `Mixer` with a throwaway program: a scripted drive (full throttle, coast, corner, handbrake,
 brake) at 48 kHz. Levels are averages in dBFS for the MX-5, whose engine is typical. Every one is a starting point for
-tuning by ear.
+tuning by ear. The rows, stones and stone keys have since been retuned to be softer; `config/` has the current values.
 
 | Row | amp | hz | q | grain_hz |
 |---|---|---|---|---|
@@ -596,7 +596,7 @@ airborne spinning wheel is silent; tarmac and gravel use their own rows.
 
 **D. Stones.** `Stones` lives in `Audio`, with a `gdcompat::Rng` of its own, so no game or trace randomness moves. For
 each live wheel, the chance per second is `sfx_stone_rate_hz ÷ 4 × gravel × min(1, faster of ground and tread speed ÷
-sfx_roll_full_ms)`, doubled in a skid; nothing on tarmac, grass or snow. Gain is random from -12 to 0 dB and pan
+sfx_roll_full_ms)`, doubled in a skid; nothing on tarmac, grass or snow. Gain is random, mostly quiet and rarely loud, and pan
 follows the wheel. `update_engine_audio` calls `step` with the time since its last call, from `Game.tick_no` ×
 `TICK_DT`, so a paused game throws none, and not at all while `menu_up`. It plays through `Audio::play("stone", gain +
 volume_db, pan)`, and the host's and seats' commands are both collected after that in the same frame. After a pause of

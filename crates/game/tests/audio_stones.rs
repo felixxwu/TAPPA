@@ -52,10 +52,17 @@ fn gravel_at_speed_ticks_now_and_then_and_never_inside_the_gap() {
 }
 
 #[test]
-fn stones_vary_in_level_and_sound_on_the_side_of_their_wheel() {
+fn small_stones_are_common_and_big_ones_rare() {
+    let hits = thrown(&gravel(40.0), 1, FPS_60, 120.0);
+    let share = |over: f64| hits.iter().filter(|h| h.1 > over).count() as f64 / hits.len() as f64;
+    assert!(hits.iter().all(|h| (-30.0..=0.0).contains(&h.1)), "{hits:?}");
+    assert!((0.02..0.2).contains(&share(-6.0)) && share(-15.0) < 0.5, "{} {}", share(-6.0), share(-15.0));
+}
+
+#[test]
+fn stones_sound_on_the_side_of_their_wheel() {
     let hits = thrown(&gravel(40.0), 1, FPS_60, 60.0);
-    assert!(hits.iter().all(|h| (-12.0..=0.0).contains(&h.1) && h.2.abs() > 0.0 && h.2.abs() <= 0.6), "{hits:?}");
-    assert!(hits.iter().any(|h| h.1 > -4.0) && hits.iter().any(|h| h.1 < -8.0));
+    assert!(hits.iter().all(|h| h.2.abs() > 0.0 && h.2.abs() <= 0.6), "{hits:?}");
     assert!(hits.iter().any(|h| h.2 > 0.0) && hits.iter().any(|h| h.2 < 0.0));
     let left_only = each_wheel(gravel(40.0), |w| w.live = !w.right);
     assert!(thrown(&left_only, 1, FPS_60, 30.0).iter().all(|h| h.2 < 0.0));
@@ -106,6 +113,18 @@ fn a_long_wait_between_calls_is_not_caught_up() {
         assert_eq!(stones.step(&input, 0.0, &cfg), None);
         assert_eq!(stones.step(&input, -1.0, &cfg), None);
     }
+}
+
+#[test]
+fn stones_that_found_no_room_in_a_burst_are_not_thrown_after_it() {
+    let (mut stones, mut cfg) = (Stones::new(1), config());
+    cfg.set_num("sfx_stone_rate_hz", 30.0).unwrap();
+    cfg.set_num("sfx_stone_gap_s", 0.015).unwrap();
+    let burst = each_wheel(gravel(40.0), |w| (w.tread_ms, w.slip_use) = (60.0, 4.0));
+    let mut hits = |input: &DrivingIn, seconds: usize| (0..seconds * 20).filter(|_| stones.step(input, 1.0 / 20.0, &cfg).is_some()).count();
+    assert!(hits(&burst, 10) > 150);
+    let after = hits(&gravel(1.0), 5);
+    assert!(after <= 15, "{after} stones in 5 s of crawling");
 }
 
 #[test]

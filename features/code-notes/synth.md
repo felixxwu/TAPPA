@@ -14,6 +14,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/synth/src/layer.rs`
 
 - `LayerFrame::grain_hz`: Grains per second. A low number crackles like gravel, 0 is a steady hiss like tarmac.
+- `LayerFrame::grain_attack_ms`, `grain_release_ms`: About how long a grain takes to reach its top, and then to fall to a tenth of it. A row without a release gets `SHORT_RELEASE_MS`.
+- `Grains`: All grains share one envelope, clicks smoothed by three one-pole filters, so overlapping grains cost no more than one. Two of the filters are the attack, because one alone leaves a corner at the start.
+- `Grains::level`: Keeps the loudness the same whatever the rate and length of the grains, by dividing by the envelope's average level.
 
 ## `crates/synth/src/noise.rs`
 

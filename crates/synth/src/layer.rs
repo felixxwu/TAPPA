@@ -4,7 +4,9 @@ use crate::mix::Fader;
 use crate::noise::{level_at_rate, Filter, Noise};
 use crate::shot::sides;
 
-const GRAIN_S: f64 = 0.004;
+const SHORT_RELEASE_MS: f32 = 9.2;
+const SWELLS_PER_ATTACK: f64 = 3.0;
+const FALLS_PER_RELEASE: f64 = std::f64::consts::LN_10;
 const GLIDE_S: f64 = 0.02;
 const QUIETEST_GRAINS: f64 = 0.25;
 
@@ -14,12 +16,56 @@ pub struct LayerFrame {
     pub hz: f32,
     pub q: f32,
     pub grain_hz: f32,
+    pub grain_attack_ms: f32,
+    pub grain_release_ms: f32,
     pub pan: f32,
 }
 
 impl LayerFrame {
     pub fn read(field: impl Fn(&str) -> f32) -> LayerFrame {
-        LayerFrame { amp: field("amp"), hz: field("hz"), q: field("q"), grain_hz: field("grain_hz"), pan: field("pan") }
+        let release = field("grain_release_ms");
+        LayerFrame {
+            amp: field("amp"),
+            hz: field("hz"),
+            q: field("q"),
+            grain_hz: field("grain_hz"),
+            grain_attack_ms: field("grain_attack_ms"),
+            grain_release_ms: if release > 0.0 { release } else { SHORT_RELEASE_MS },
+            pan: field("pan"),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Grains {
+    fall: f32,
+    swell: f32,
+    impulse: f32,
+    first: f32,
+    second: f32,
+    level: f32,
+}
+
+impl Grains {
+    fn aim(&mut self, frame: &LayerFrame, rate: f64) {
+        let keep = |s: f64| if s > 0.0 { libm::exp(-1.0 / (s * rate)) as f32 } else { 0.0 };
+        let swell_s = (frame.grain_attack_ms as f64 / 1000.0 / SWELLS_PER_ATTACK).max(0.0);
+        let fall_s = (frame.grain_release_ms as f64 / 1000.0 / FALLS_PER_RELEASE).max(1.0 / rate);
+        (self.swell, self.fall) = (keep(swell_s), keep(fall_s));
+        let overlap = frame.grain_hz as f64 * fall_s / 2.0;
+        let roundness = fall_s * (2.0 * fall_s + swell_s) / (2.0 * (swell_s + fall_s) * (swell_s + fall_s));
+        self.level = (1.0 / (overlap * overlap + overlap / 3.0 * roundness).sqrt().max(QUIETEST_GRAINS)) as f32;
+    }
+
+    fn start(&mut self, size: f32) {
+        self.impulse += size;
+    }
+
+    fn next(&mut self) -> f32 {
+        self.second = self.first + (self.second - self.first) * self.swell;
+        self.first = self.impulse + (self.first - self.impulse) * self.swell;
+        self.impulse *= self.fall;
+        self.second
     }
 }
 
@@ -28,8 +74,8 @@ pub(crate) struct LayerVoice {
     faders: [Fader; 2],
     hz: f64,
     q: f64,
-    grain_hz: f64,
-    grain: f32,
+    grains: Grains,
+    chance: f32,
     noise: Noise,
     filter: Filter,
 }
@@ -40,8 +86,8 @@ impl LayerVoice {
     }
 
     pub fn add_to(&mut self, frame: &LayerFrame, out: &mut [[f32; 2]], bus: f32, rate: f64) {
-        let LayerFrame { amp, hz, q, grain_hz, pan } = *frame;
-        let sounds = amp > 0.0 && [amp, hz, q, grain_hz].iter().all(|x| x.is_finite());
+        let LayerFrame { amp, hz, q, grain_hz, grain_attack_ms, grain_release_ms, pan } = *frame;
+        let sounds = amp > 0.0 && [amp, hz, q, grain_hz, grain_attack_ms, grain_release_ms].iter().all(|x| x.is_finite());
         let asleep = self.faders.iter().all(Fader::is_silent);
         if !sounds && asleep {
             return;
@@ -51,35 +97,33 @@ impl LayerVoice {
             fader.aim(level * side);
         }
         if asleep {
-            (self.hz, self.q, self.grain, self.filter) = (hz as f64, q as f64, 0.0, Filter::default());
+            (self.hz, self.q, self.grains, self.filter) = (hz as f64, q as f64, Grains::default(), Filter::default());
         } else if sounds {
             let glide = 1.0 - libm::exp(-(out.len() as f64) / (GLIDE_S * rate));
             self.hz += (hz as f64 - self.hz) * glide;
             self.q += (q as f64 - self.q) * glide;
         }
         if sounds {
-            self.grain_hz = grain_hz as f64;
+            self.chance = (grain_hz as f64 / rate) as f32;
+            self.grains.aim(frame, rate);
         }
         self.filter.tune(self.hz, self.q, rate);
-        let grains = self.grain_hz > 0.0;
-        let overlap = self.grain_hz * GRAIN_S / 2.0;
-        let grain_level = (1.0 / (overlap * overlap + overlap / 3.0).sqrt().max(QUIETEST_GRAINS)) as f32;
-        let (chance, fade) = ((self.grain_hz / rate) as f32, libm::exp(-1.0 / (GRAIN_S * rate)) as f32);
         let [left, right] = &mut self.faders;
+        let mut grains = self.grains;
         for o in out.iter_mut() {
             let mut x = self.noise.next();
-            if grains {
-                self.grain *= fade;
+            if self.chance > 0.0 {
                 let roll = self.noise.unit();
-                if roll < chance {
-                    self.grain += roll / chance;
+                if roll < self.chance {
+                    grains.start(roll / self.chance);
                 }
-                x *= self.grain * grain_level;
+                x *= grains.next() * grains.level;
             }
             let s = self.filter.band_and_high(x).0 * bus;
             o[0] += s * left.next();
             o[1] += s * right.next();
         }
+        self.grains = grains;
     }
 }
 
@@ -88,7 +132,7 @@ mod tests {
     use super::*;
 
     const RATE: f64 = 48_000.0;
-    const HISS: LayerFrame = LayerFrame { amp: 0.5, hz: 1500.0, q: 1.0, grain_hz: 0.0, pan: 0.0 };
+    const HISS: LayerFrame = LayerFrame { amp: 0.5, hz: 1500.0, q: 1.0, grain_hz: 0.0, grain_attack_ms: 0.0, grain_release_ms: SHORT_RELEASE_MS, pan: 0.0 };
 
     fn render(voice: &mut LayerVoice, frame: &LayerFrame, frames: usize) -> Vec<[f32; 2]> {
         let mut out = vec![[0.0; 2]; frames];
@@ -159,6 +203,63 @@ mod tests {
         assert!(crackle.1 > hiss.1 * 1.5, "{crackle:?} {hiss:?}");
     }
 
+    fn one_grain(frame: &LayerFrame, rate: f64) -> Vec<f64> {
+        let mut grains = Grains::default();
+        grains.aim(frame, rate);
+        grains.start(1.0);
+        (0..(rate * 0.8) as usize).map(|_| grains.next() as f64).collect()
+    }
+
+    fn largest(values: impl Iterator<Item = f64>) -> f64 {
+        values.fold(0.0, |a, x| a.max(x.abs()))
+    }
+
+    #[test]
+    fn a_grain_swells_and_dies_away_without_a_step_or_a_corner_in_the_times_it_is_given() {
+        for rate in [44_100.0, 48_000.0, 96_000.0] {
+            for (attack, release) in [(5.0, 20.0), (15.0, 60.0), (30.0, 150.0)] {
+                let grain = one_grain(&LayerFrame { grain_attack_ms: attack, grain_release_ms: release, ..HISS }, rate);
+                let top = largest(grain.iter().copied());
+                let steps: Vec<f64> = grain.windows(2).map(|w| w[1] - w[0]).collect();
+                let steepest = largest(steps.iter().copied());
+                let bend = largest(steps.windows(2).map(|w| w[1] - w[0]));
+                assert!(grain[0] < top * 0.01 && *grain.last().unwrap() < top * 0.01, "{rate} {attack} {release}");
+                assert!(steepest < top * 0.03 && bend < steepest * 0.1, "{rate} {attack} {release}: {steepest} {bend} of {top}");
+                let peak = grain.iter().position(|&x| x == top).unwrap();
+                let gone = grain[peak..].iter().position(|&x| x < top * 0.1).unwrap();
+                let share = |frames: usize, ms: f32| frames as f64 / rate * 1000.0 / ms as f64;
+                assert!((0.6..1.5).contains(&share(peak, attack)) && (0.9..1.4).contains(&share(gone, release)), "{rate} {attack} {release}: {peak} {gone}");
+            }
+        }
+    }
+
+    #[test]
+    fn longer_grains_are_smoother_but_no_louder() {
+        let heard = |grain_attack_ms: f32, grain_release_ms: f32| {
+            let out = render(&mut LayerVoice::new(5), &LayerFrame { grain_hz: 200.0, grain_attack_ms, grain_release_ms, ..HISS }, 20 * 48_000);
+            (rms(&out, 0), out.iter().fold(0.0f32, |a, f| a.max(f[0].abs())) / rms(&out, 0))
+        };
+        let (short, long) = (heard(0.0, SHORT_RELEASE_MS), heard(15.0, 60.0));
+        assert!((long.0 / short.0 - 1.0).abs() < 0.1 && long.1 < short.1 * 0.85, "{short:?} {long:?}");
+    }
+
+    #[test]
+    fn sparse_slow_grains_are_as_loud_as_a_steady_hiss() {
+        let loudness = |grain_hz: f32| rms(&render(&mut LayerVoice::new(5), &LayerFrame { grain_hz, grain_attack_ms: 60.0, grain_release_ms: 20.0, ..HISS }, 60 * 48_000), 0);
+        let (grains, hiss) = (loudness(80.0), loudness(0.0));
+        assert!((grains / hiss - 1.0).abs() < 0.1, "{grains} {hiss}");
+    }
+
+    #[test]
+    fn a_layer_that_starts_again_has_forgotten_its_old_grains() {
+        let mut voice = LayerVoice::new(1);
+        let dense = LayerFrame { grain_hz: 500.0, grain_attack_ms: 20.0, grain_release_ms: 300.0, ..HISS };
+        assert!(rms(&render(&mut voice, &dense, 48_000), 0) > 0.0);
+        render(&mut voice, &LayerFrame::default(), 4800);
+        let nearly_none = LayerFrame { grain_hz: 0.001, ..dense };
+        assert!(render(&mut voice, &nearly_none, 4800).iter().all(|f| *f == [0.0; 2]));
+    }
+
     #[test]
     fn two_layers_never_play_the_same_noise() {
         let (a, b) = (render(&mut LayerVoice::new(1), &HISS, 48_000), render(&mut LayerVoice::new(2), &HISS, 48_000));
@@ -167,8 +268,11 @@ mod tests {
     }
 
     #[test]
-    fn a_layer_reads_its_fields_by_name() {
-        let frame = LayerFrame::read(|name| ["amp", "hz", "q", "grain_hz", "pan"].iter().position(|n| *n == name).unwrap() as f32);
-        assert_eq!(frame, LayerFrame { amp: 0.0, hz: 1.0, q: 2.0, grain_hz: 3.0, pan: 4.0 });
+    fn a_layer_reads_its_fields_by_name_and_keeps_the_short_grain_when_none_is_given() {
+        let names = ["amp", "hz", "q", "grain_hz", "pan", "grain_attack_ms", "grain_release_ms"];
+        let frame = LayerFrame::read(|name| names.iter().position(|n| *n == name).unwrap() as f32);
+        assert_eq!(frame, LayerFrame { amp: 0.0, hz: 1.0, q: 2.0, grain_hz: 3.0, pan: 4.0, grain_attack_ms: 5.0, grain_release_ms: 6.0 });
+        let bare = LayerFrame::read(|_| 0.0);
+        assert_eq!((bare.grain_attack_ms, bare.grain_release_ms), (0.0, SHORT_RELEASE_MS));
     }
 }

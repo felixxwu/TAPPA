@@ -40,7 +40,7 @@ fn rendering_shots_layers_and_engines_never_touches_the_allocator() {
     let mut mixer = Mixer::new(48_000.0, rx, reader);
     let (mut frames, mut layers) = (silent_frames(), silent_layers());
     frames[0] = EngineFrame { inputs: Inputs { rpm: 3000.0, throttle: 1.0, ..Default::default() }, volume_db: 0.0, silent: false };
-    layers.fill(LayerFrame { amp: 0.1, hz: 900.0, q: 1.0, grain_hz: 50.0, pan: 0.3 });
+    layers.fill(LayerFrame { amp: 0.1, hz: 900.0, q: 1.0, grain_hz: 50.0, grain_attack_ms: 10.0, grain_release_ms: 40.0, pan: 0.3 });
     writer.write(&frames, &layers);
     tx.push(Command::Engine { voice: 0, synth: Box::new(Synth::new(&SynthConfig::default(), 48_000.0)) }).ok();
     let mut shot = Shot { gain: 1.0, vary: 0.1, ..Default::default() };

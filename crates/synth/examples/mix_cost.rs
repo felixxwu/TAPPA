@@ -27,7 +27,7 @@ fn cost(engines: usize, beeps: usize, shots: usize, layers: usize) -> f64 {
     }
     let mut layer_frames = silent_layers();
     for (i, layer) in layer_frames.iter_mut().enumerate().take(layers) {
-        *layer = LayerFrame { amp: 0.02, hz: 500.0 + 10.0 * i as f32, q: 1.0, grain_hz: 200.0, pan: 0.0 };
+        *layer = LayerFrame { amp: 0.02, hz: 500.0 + 10.0 * i as f32, q: 1.0, grain_hz: 200.0, ..LayerFrame::read(|_| 0.0) };
     }
     writer.write(&frames, &layer_frames);
     for i in 0..beeps {

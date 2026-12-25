@@ -12,7 +12,7 @@ use physics::Shape;
 use synth::layer::LayerFrame;
 use synth::mix::LAYERS_PER_CAR;
 
-const SILENT: [LayerFrame; LAYERS_PER_CAR] = [LayerFrame { amp: 0.0, hz: 0.0, q: 0.0, grain_hz: 0.0, pan: 0.0 }; LAYERS_PER_CAR];
+const SILENT: [LayerFrame; LAYERS_PER_CAR] = [LayerFrame { amp: 0.0, hz: 0.0, q: 0.0, grain_hz: 0.0, grain_attack_ms: 0.0, grain_release_ms: 0.0, pan: 0.0 }; LAYERS_PER_CAR];
 
 fn wind(input: DrivingIn) -> LayerFrame {
     layers(&input, &Config::defaults())[WIND]
