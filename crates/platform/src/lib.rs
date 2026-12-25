@@ -80,7 +80,7 @@ pub async fn load(path: &str) -> Result<Vec<u8>, String> {
 
 #[cfg(target_arch = "wasm32")]
 pub async fn load(path: &str) -> Result<Vec<u8>, String> {
-    retrying(|| fetch(path)).await
+    once_at_a_time(path, || retrying(|| fetch(path))).await
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -127,6 +127,65 @@ async fn retrying<T, F: std::future::Future<Output = Result<T, FetchError>>>(fet
             (Err(FetchError::Dropped(e) | FetchError::Refused(e)), _) => return Err(e),
         }
     }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+#[derive(Default)]
+struct Flight {
+    over: bool,
+    loaded: Option<Result<Vec<u8>, String>>,
+    waiting: Vec<std::task::Waker>,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+type SharedFlight = std::sync::Arc<std::sync::Mutex<Flight>>;
+
+#[cfg(any(target_arch = "wasm32", test))]
+static IN_FLIGHT: std::sync::Mutex<std::collections::BTreeMap<String, SharedFlight>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+#[cfg(any(target_arch = "wasm32", test))]
+struct Lead<'a>(&'a str, SharedFlight);
+
+#[cfg(any(target_arch = "wasm32", test))]
+impl Drop for Lead<'_> {
+    fn drop(&mut self) {
+        let mut in_flight = IN_FLIGHT.lock().unwrap();
+        if in_flight.get(self.0).is_some_and(|f| std::sync::Arc::ptr_eq(f, &self.1)) {
+            in_flight.remove(self.0);
+        }
+        let mut flight = self.1.lock().unwrap();
+        flight.over = true;
+        flight.waiting.drain(..).for_each(std::task::Waker::wake);
+    }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+async fn once_at_a_time<F: std::future::Future<Output = Result<Vec<u8>, String>>>(path: &str, fetch: impl FnOnce() -> F) -> Result<Vec<u8>, String> {
+    use std::task::Poll;
+    loop {
+        let other = IN_FLIGHT.lock().unwrap().get(path).cloned();
+        let Some(other) = other else { break };
+        let loaded = std::future::poll_fn(|cx| {
+            let mut flight = other.lock().unwrap();
+            if flight.over {
+                return Poll::Ready(flight.loaded.clone());
+            }
+            flight.waiting.push(cx.waker().clone());
+            Poll::Pending
+        })
+        .await;
+        if let Some(loaded) = loaded {
+            return loaded;
+        }
+    }
+    let lead = Lead(path, Default::default());
+    IN_FLIGHT.lock().unwrap().insert(path.to_string(), lead.1.clone());
+    let loaded = fetch().await;
+    IN_FLIGHT.lock().unwrap().remove(path);
+    if std::sync::Arc::strong_count(&lead.1) > 1 {
+        lead.1.lock().unwrap().loaded = Some(loaded.clone());
+    }
+    loaded
 }
 
 static SHARED_LOADS: std::sync::Mutex<Option<std::collections::HashMap<String, std::sync::Arc<Vec<u8>>>>> = std::sync::Mutex::new(None);
@@ -390,6 +449,86 @@ mod retry_tests {
     #[test]
     fn a_file_the_server_does_not_have_is_asked_for_once() {
         assert_eq!(fetch_replying(&[Some(404)]), (Err("car.tapn: HTTP 404".into()), 1));
+    }
+}
+
+#[cfg(test)]
+mod flight_tests {
+    use super::*;
+    use share_tests::block_on;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::{cell::Cell, future::Future, sync::Arc, task::Context, task::Poll, task::Wake};
+
+    #[derive(Default)]
+    struct Woken(AtomicBool);
+
+    impl Wake for Woken {
+        fn wake(self: Arc<Self>) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    async fn slow(asked: &Cell<usize>, reply: Result<u8, &str>) -> Result<Vec<u8>, String> {
+        asked.set(asked.get() + 1);
+        let mut waited = false;
+        std::future::poll_fn(|cx| {
+            if std::mem::replace(&mut waited, true) {
+                return Poll::Ready(());
+            }
+            cx.waker().wake_by_ref();
+            Poll::Pending
+        })
+        .await;
+        reply.map(|b| vec![b]).map_err(String::from)
+    }
+
+    #[test]
+    fn a_file_asked_for_while_it_is_loading_is_downloaded_once() {
+        let asked = Cell::new(0);
+        let ask = || once_at_a_time("car", || slow(&asked, Ok(7)));
+        assert_eq!(block_on(join2(ask(), ask())), (Ok(vec![7]), Ok(vec![7])));
+        assert_eq!(asked.get(), 1);
+        assert_eq!(block_on(ask()), Ok(vec![7]));
+        assert_eq!(asked.get(), 2);
+    }
+
+    #[test]
+    fn a_failed_download_is_told_to_everyone_waiting_and_asked_for_again_later() {
+        let asked = Cell::new(0);
+        let ask = || once_at_a_time("tree", || slow(&asked, Err("gone")));
+        let woken = [(); 2].map(|_| Arc::new(Woken::default()));
+        let wakers = woken.clone().map(std::task::Waker::from);
+        let mut lead = std::pin::pin!(ask());
+        let mut others = [Box::pin(ask()), Box::pin(ask())];
+        assert!(lead.as_mut().poll(&mut Context::from_waker(std::task::Waker::noop())).is_pending());
+        for (other, waker) in others.iter_mut().zip(&wakers) {
+            assert!(other.as_mut().poll(&mut Context::from_waker(waker)).is_pending());
+        }
+        assert_eq!(block_on(lead), Err("gone".to_string()));
+        for ((other, waker), woken) in others.iter_mut().zip(&wakers).zip(&woken) {
+            assert!(woken.0.load(Ordering::SeqCst));
+            assert_eq!(other.as_mut().poll(&mut Context::from_waker(waker)), Poll::Ready(Err("gone".to_string())));
+        }
+        assert_eq!(asked.get(), 1);
+        assert!(block_on(ask()).is_err());
+        assert_eq!(asked.get(), 2);
+    }
+
+    #[test]
+    fn a_load_given_up_on_wakes_whoever_was_waiting_to_download_it() {
+        let asked = Cell::new(0);
+        let ask = || once_at_a_time("sky", || slow(&asked, Ok(7)));
+        let woken = Arc::new(Woken::default());
+        let waker = std::task::Waker::from(woken.clone());
+        let mut first = Box::pin(ask());
+        let mut second = std::pin::pin!(ask());
+        assert!(first.as_mut().poll(&mut Context::from_waker(std::task::Waker::noop())).is_pending());
+        assert!(second.as_mut().poll(&mut Context::from_waker(&waker)).is_pending());
+        assert!(!woken.0.load(Ordering::SeqCst));
+        drop(first);
+        assert!(woken.0.load(Ordering::SeqCst));
+        assert_eq!(block_on(second), Ok(vec![7]));
+        assert_eq!(asked.get(), 2);
     }
 }
 
