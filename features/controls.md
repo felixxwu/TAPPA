@@ -101,7 +101,7 @@ The model is `Remap` (`remap.rs`):
 - A rebound pause key is translated into an Esc press, and the stock Esc / Start are
   swallowed while they are no longer bound (`shell_event` in `play/controls.rs`, used by split-screen seats too), so the
   shell's pause toggle follows the binding. M / Back, H and P are swallowed the same way when bound to driving. Pause on a trigger or stick fires once per pull
-  (`axis_starts`).
+  (`Input::pad_axis`).
 
 The camera can also be **picked directly** on the Settings → Display → Camera page (see
 [menus.md](menus.md)).

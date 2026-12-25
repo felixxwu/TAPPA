@@ -2,7 +2,7 @@
 
 use crate::game_loop::{self, Clock, GameFiles, Level};
 use crate::multiplayer::Mp;
-use crate::play::{axis_starts, later, shell_event, Play};
+use crate::play::{later, shell_event, Play};
 use crate::shell::Shell;
 use crate::viewer::{self, Inputs, Paths, World};
 use game::input::actions::Input;
@@ -217,7 +217,7 @@ impl Seat {
         let mut pause_pulled = false;
         match ev {
             DeviceEvent::PadButton { button, pressed, .. } => self.controls.pad_button(&format!("{button:?}"), *pressed),
-            DeviceEvent::PadAxis { axis, value, .. } => pause_pulled = axis_starts(&mut self.controls, PAUSE, &format!("{axis:?}"), *value),
+            DeviceEvent::PadAxis { axis, value, .. } => pause_pulled = self.controls.pad_axis(&format!("{axis:?}"), *value).just_pressed(PAUSE),
             DeviceEvent::Key { code, pressed } => self.controls.key(code, *pressed),
             _ => {}
         }

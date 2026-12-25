@@ -112,7 +112,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `follow_bindings`: The shell opens pause and the map on Escape / Start and M / Select, and cycles the overlays on H and P; this makes the bound input stand in for them, and drops the default one while it is bound to something else.
 - `touch`: Routes one finger: on a control it drives that control, anywhere else it looks around, and it stays with whichever took it until it lifts.
 - `drive_input`: A wheel steers on its own: the keys and sticks would add to its angle.
-- `touch_mode`: Touch controls show while the player is using touch, and give way to keyboard or pad (and drop any held finger).
+- `touch_mode`: Touch controls show while the player is using touch, and give way to a key, a pad button, or a stick or trigger pushed past its deadzone (and drop any held finger).
 - `mouse_forced`: `mobile_controls_force`: a left-click drag stands in for a finger, so the overlay can be tried on a desktop.
 - `mouse_pedal`: Left click is gas and right click brake while driving (a Steam Deck's triggers in its desktop layouts); they act as the pad triggers, so remapping applies.
 

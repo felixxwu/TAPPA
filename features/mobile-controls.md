@@ -84,7 +84,7 @@ changing scheme drops every held finger.
 
 `Controls::active` starts as `platform::input::touchscreen()` (always on iOS/Android; on the
 web, `navigator.maxTouchPoints > 0`) or `mobile_controls_force`. Any touch turns it on and
-any key or pad button turns it off (`Player::touch_mode`), so the controls hide as soon as
+any key, pad button, or stick or trigger pushed past its deadzone turns it off (`Player::touch_mode`), so the controls hide as soon as
 the player picks up a keyboard or controller. With `mobile_controls_force` a left-mouse drag
 acts as a finger, for desktop testing.
 

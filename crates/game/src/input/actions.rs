@@ -32,6 +32,9 @@ impl Edges {
     pub fn just_pressed(&self, action: usize) -> bool {
         self.pressed >> action & 1 == 1
     }
+    pub fn any_pressed(&self) -> bool {
+        self.pressed != 0
+    }
     pub fn just_released(&self, action: usize) -> bool {
         self.released >> action & 1 == 1
     }
@@ -81,11 +84,10 @@ impl Input {
         }
     }
 
-    pub fn pad_axis(&mut self, name: &str, value: f32) {
-        if let Some((a, sign)) = pad_axis_to_godot(name) {
-            self.axes[a as usize] = value * sign;
-            self.refresh();
-        }
+    pub fn pad_axis(&mut self, name: &str, value: f32) -> Edges {
+        let Some((a, sign)) = pad_axis_to_godot(name) else { return Edges::default() };
+        self.axes[a as usize] = value * sign;
+        self.refresh()
     }
 
     pub fn release_all(&mut self) {
@@ -126,19 +128,21 @@ impl Input {
         std::mem::take(&mut self.frame)
     }
 
-    fn refresh(&mut self) {
+    fn refresh(&mut self) -> Edges {
+        let mut changed = Edges::default();
         for a in 0..ACTIONS.len() {
             let now = self.events[a].iter().any(|e| self.active(*e, ACTIONS[a].deadzone));
             let was = self.down >> a & 1 == 1;
             if now != was {
                 let (p, r) = if now { (1 << a, 0) } else { (0, 1 << a) };
-                for e in [&mut self.tick, &mut self.frame] {
+                for e in [&mut self.tick, &mut self.frame, &mut changed] {
                     e.pressed |= p;
                     e.released |= r;
                 }
                 self.down = self.down & !(1 << a) | (now as u32) << a;
             }
         }
+        changed
     }
 
     fn axis_value(&self, axis: i32) -> f32 {

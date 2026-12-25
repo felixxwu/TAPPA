@@ -11,12 +11,6 @@ use platform::input::{Button, DeviceEvent, PadButton, TouchKind};
 
 const MOUSE_FINGER: u64 = u64::MAX;
 
-pub(crate) fn axis_starts(controls: &mut Input, action: usize, axis: &str, value: f32) -> bool {
-    let was = controls.pressed(action);
-    controls.pad_axis(axis, value);
-    !was && controls.pressed(action)
-}
-
 fn raw_binding(ev: &DeviceEvent) -> Option<Ev> {
     use game::input::bindings::{code_to_godot_key, pad_button_to_godot};
     match ev {
@@ -138,7 +132,11 @@ impl Player {
             }
             DeviceEvent::PadAxis { axis, value, .. } => {
                 self.log.line(format_args!("pad_axis {axis:?} {value:+.3}"));
-                pause_pulled = axis_starts(&mut self.controls, PAUSE, &format!("{axis:?}"), *value);
+                let moved = self.controls.pad_axis(&format!("{axis:?}"), *value);
+                pause_pulled = moved.just_pressed(PAUSE);
+                if moved.any_pressed() {
+                    self.touch_mode(false);
+                }
             }
             DeviceEvent::PadConnected { pad, connected: false } => {
                 if unplug_wheel(&mut self.wheel, &mut self.ffb, *pad) {
@@ -338,14 +336,23 @@ mod trigger_tests {
         let mut remap = Remap::default();
         assert!(remap.rebind(PAUSE, "controller", Ev::Motion { axis: 5, value: 1.0 }));
         let mut c = Input::new(&remap);
-        let starts: Vec<bool> = [0.05, 0.5, 0.9, 1.0, 0.6, 0.0, 0.7].into_iter().map(|v| axis_starts(&mut c, PAUSE, "RightTrigger", v)).collect();
+        let starts: Vec<bool> = [0.05, 0.5, 0.9, 1.0, 0.6, 0.0, 0.7].into_iter().map(|v| c.pad_axis("RightTrigger", v).just_pressed(PAUSE)).collect();
         assert_eq!(starts, [false, true, false, false, false, false, true]);
+    }
+
+    #[test]
+    fn a_push_on_a_stick_or_trigger_counts_as_using_the_pad_and_a_drifting_one_does_not() {
+        let mut c = Input::new(&Remap::default());
+        for axis in ["LeftX", "RightX", "LeftTrigger", "RightTrigger"] {
+            let used: Vec<bool> = [0.0, 0.05, -0.05, 0.7, 0.8, 0.0].into_iter().map(|v| c.pad_axis(axis, v).any_pressed()).collect();
+            assert_eq!(used, [false, false, false, true, false, false], "{axis}");
+        }
     }
 
     #[test]
     fn half_a_trigger_is_part_throttle() {
         let mut c = Input::new(&Remap::default());
-        axis_starts(&mut c, PAUSE, "RightTrigger", 0.6);
+        c.pad_axis("RightTrigger", 0.6);
         let throttle = c.strength(ACCELERATE);
         assert!(throttle > 0.0 && throttle < 1.0, "{throttle}");
     }

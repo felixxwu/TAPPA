@@ -8,7 +8,7 @@ mod startup;
 mod timing;
 mod wheel;
 
-pub(crate) use controls::{axis_starts, shell_event};
+pub(crate) use controls::shell_event;
 pub(crate) use driven_game::Play;
 #[cfg(target_os = "android")]
 pub use startup::STARTUP_JOB;
