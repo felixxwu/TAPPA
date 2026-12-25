@@ -156,14 +156,14 @@ impl Game {
         let moving = self.car.vehicle.linear_velocity.length() > 1.0;
         let stopping = TickInput::pack(&[0.0, if moving { 1.0 } else { 0.0 }, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
         let parked = self.run_finishing() || self.menu_up;
-        let input = if self.driverless() { &idle } else if parked { &stopping } else if self.run_held() { &revving } else { input };
+        let driven = if self.driverless() { &idle } else if parked { &stopping } else if self.run_held() { &revving } else { input };
         self.car.steer_assist = steer_assist_on(self);
         self.car.drivetrain.engine.auto = self.touch_driving || !manual_gearbox_on(self);
         self.car.direct_steering = self.wheel_driving;
-        self.record_stage_tick(input);
+        self.record_stage_tick(driven);
         self.car.damage.min_hp = if self.roaming() { ROAM_MIN_HP } else { 0.0 };
         let finished = parked.then(|| self.car.damage.clone());
-        self.car.tick(&mut self.world, &input.car(), self.surface.as_deref(), self.trees.as_mut(), self.bushes.as_mut());
+        self.car.tick(&mut self.world, &driven.car(), self.surface.as_deref(), self.trees.as_mut(), self.bushes.as_mut());
         if let Some(d) = finished {
             self.car.damage = d;
         }
