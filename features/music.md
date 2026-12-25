@@ -99,7 +99,8 @@ music, engine and effects; Music, Engine and Effects are trims on top, and their
 Engine at 0 mutes the Engine bus from `Audio::update`, which also mutes it while loading.
 
 The volumes are saved (`master_volume`, `music_volume`, `engine_volume`, `effects_volume`) and restored at start. A fresh save uses
-`DEFAULT_MASTER_VOLUME` / `DEFAULT_VOLUME` (`music_director.rs`) and full for Engine and Effects, which the sliders start from too.
+`DEFAULT_MASTER_VOLUME` / `DEFAULT_VOLUME` (`music_director.rs`), `DEFAULT_ENGINE_VOLUME` (`audio/mod.rs`) and full for Effects,
+which the sliders start from too.
 
 ## Song title
 

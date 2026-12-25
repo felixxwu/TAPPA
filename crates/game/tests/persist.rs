@@ -524,13 +524,16 @@ fn an_effects_volume_never_saved_is_full() {
 }
 
 #[test]
-fn an_engine_volume_never_saved_is_full_and_keeps_the_other_volumes() {
+fn an_engine_volume_never_saved_takes_the_default_and_keeps_the_other_volumes() {
     let Some(mut g) = game() else { return };
     let store = Rc::new(MemStore::default());
     let settings = json!({game::audio::MASTER_VOLUME_KEY: 0.2, game::audio::MUSIC_VOLUME_KEY: 0.7, game::audio::EFFECTS_VOLUME_KEY: 0.3});
     store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": settings}).to_string()).unwrap();
+    g.audio = game::audio::Audio::new(&g.config, 0, false, false);
+    let unsaved = g.audio.buses.db(synth::mix::Bus::Engine);
     persist(&store).start(&mut g, "");
     assert_eq!(game::persist::saved_volumes(&g), (0.2, 0.7, 0.3, game::audio::DEFAULT_ENGINE_VOLUME));
+    assert_eq!(g.audio.buses.db(synth::mix::Bus::Engine), unsaved, "a game that restores nothing hears the same engine");
 }
 
 #[test]

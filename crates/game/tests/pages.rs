@@ -744,11 +744,13 @@ mod menus {
         focus(&mut m, "music");
         m.press(Nav::Down);
         assert_eq!(m.tree.focus, engine);
+        let start = m.model.engine;
         let fx = m.press(Nav::Left);
-        assert!(matches!(fx[..], [Effect::Engine(v)] if v < 1.0), "{fx:?}");
+        assert!(matches!(fx[..], [Effect::Engine(v)] if v < start), "{fx:?}");
         laid_out(&mut m, &font);
+        let lower = m.model.engine;
         let fx = m.press(Nav::Right);
-        assert!(matches!(fx[..], [Effect::Engine(v)] if v == 1.0), "{fx:?}");
+        assert!(matches!(fx[..], [Effect::Engine(v)] if v > lower), "{fx:?}");
         laid_out(&mut m, &font);
         m.press(Nav::Down);
         assert_eq!(m.tree.focus, node(&m, "effects"));
