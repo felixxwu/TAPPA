@@ -86,7 +86,8 @@ impl EngineMix {
                 cameras.push(c);
             }
             self.play_in_slot(i, synth_config(&game.fitted), &mut update);
-            game.update_engine_audio(if i == 0 { camera } else { None });
+            let heard_from_camera = i == 0 || game.systems.spectate.is_some();
+            game.update_engine_audio(camera.filter(|_| heard_from_camera));
             if let Some(mut f) = game.audio.take_engine_frame() {
                 f.silent |= if i == 0 { host_menu_open } else { game.menu_up };
                 update.frames[i] = f;
@@ -225,6 +226,7 @@ impl Sound {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game::camera::{ChaseCamera, ChaseParams};
     use game::world_systems::run::lobby::{Lobby, Pose};
     use physics::car::Car;
     use physics::testing::{baseline_car, synthetic_setup};
@@ -348,6 +350,22 @@ mod tests {
         let up = mix.frame(&mut games, &[], true, 1.0);
         assert!(up.frames[0].silent, "the host's menu silences the host's car");
         assert!(!up.frames[1].silent, "but not the seat's car");
+    }
+
+    #[test]
+    fn a_seats_parked_car_is_left_behind_while_it_watches_a_distant_player() {
+        let (mut host, mut seat) = (game(), game());
+        seat.systems.lobby = Some(Lobby::host("CODE", "seat"));
+        seat.systems.remote.entry("friend".into()).or_default().push(Pose { id: "friend".into(), pos: [900.0, 0.0, 0.0], ..Default::default() }, 1.0);
+        seat.systems.net_now = 1.0;
+        let mut chase = ChaseCamera::new(ChaseParams::from_config(&seat.config, 9.8));
+        chase.transform.origin.x = 900.0;
+        seat.chase = Some(chase);
+        let mut mix = EngineMix::default();
+        let mut own_volume = |seat: &mut Game| mix.frame(&mut [&mut host, seat], &[], false, 1.0).frames[1].volume_db;
+        assert_eq!(own_volume(&mut seat), 0.0, "driving, its own car is at normal volume");
+        seat.systems.spectate = Some("friend".into());
+        assert!(own_volume(&mut seat) < -20.0, "watching, its own car is far from the camera");
     }
 
     #[test]

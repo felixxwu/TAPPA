@@ -20,7 +20,7 @@ throttle, shift, fuel cut, boost and nitrous state.
   one voice per local split-screen seat game. Each local game gets its own
   `Command::Engine { voice, synth }`, is updated with its own
   camera (host attenuated, seats with no distance so every local car plays at normal
-  volume), and its frame is silent only while that game's menu is open. Network peers in
+  volume, except while a seat spectates: then its parked car fades with distance from its camera), and its frame is silent only while that game's menu is open. Network peers in
   the host game's remote tracks get one voice each from their `Pose` (`rpm`, `throttle`,
   `speed`, `nitrous`) with a synth config from that car's catalogue engine (`Game::engine_config_for_model`), or from the
   engine of the car named in `Pose.engine_from` when the peer has swapped engines,
@@ -56,6 +56,7 @@ fuel-cut duck, blow-off, silent nitrous,
 `a_car_gets_a_new_voice_when_its_engine_changes_and_only_then`,
 `a_peer_keeps_its_voice_when_the_players_before_it_change`,
 `a_seat_keeps_sounding_while_the_host_menu_is_open`,
+`a_seats_parked_car_is_left_behind_while_it_watches_a_distant_player`,
 `a_remote_peer_gets_a_voice_from_its_pose_and_a_local_ghost_does_not`).
 
 ## Synthesis model (`Synth::fill`)
