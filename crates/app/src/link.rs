@@ -1,12 +1,16 @@
 //! Glue between the game's seams and the platform: cloud transport and save store over `platform`, and the audio thread fed from the game each frame.
 
 use config::Config;
+use engine_sim::surface::{ice_weight, SurfaceMix};
+use game::audio::driving::{WheelIn, ROLL_LEFT};
 use game::audio::engine_feed::{remote_frame, synth_config};
 use game::audio::library::{authored_files, same_song_ids};
+use game::audio::rolling::remote_rolling;
 use game::audio::Context;
 use game::cloud::net::{Poller, Raw, Req, Transport};
 use game::save::Store;
 use game::shell::update_check::{self, Check};
+use game::world_systems::run::lobby::Pose;
 use game::Game;
 use platform::audio::{decode_ogg, AudioHandle, AudioOut};
 use platform::{Job, Workers};
@@ -62,6 +66,40 @@ fn is_heard_from_a_seat(c: &Command) -> bool {
     matches!(c, Command::Beep { .. } | Command::Shot(_))
 }
 
+const AIRBORNE_M: f64 = 1.0;
+
+struct Ear {
+    at: [f32; 3],
+    right: [f32; 3],
+}
+
+fn lobby_tyres(host: &Game, pose: &Pose, volume_db: f64, ears: &[Ear], cfg: &Config) -> LayerFrame {
+    let [x, y, z] = pose.pos;
+    let (x, z) = (x as f64, z as f64);
+    let too_far = volume_db <= cfg.f64("engine_audio_max_attenuation_db");
+    if too_far || y as f64 - host.ground_height(x, z) > AIRBORNE_M {
+        return LayerFrame::default();
+    }
+    let ground = &host.car.drivetrain.cfg;
+    let snowy = ground.deep_snow_depth_m > 0.0;
+    let surface = host.surface.as_ref().map_or(SurfaceMix::GRAVEL, |s| s.surface_at(x, z));
+    let wheel = WheelIn {
+        live: true,
+        road: surface.road as f64,
+        tarmac: surface.tarmac as f64,
+        ice: ice_weight(snowy, surface.road, x, z, ground.ice_noise_freq_per_m, ground.ice_noise_cutoff),
+        ..Default::default()
+    };
+    let to = |ear: &Ear| [0, 1, 2].map(|i| pose.pos[i] - ear.at[i]);
+    let length_sq = |v: [f32; 3]| v.iter().map(|a| a * a).sum::<f32>();
+    let across = ears.iter().min_by(|a, b| length_sq(to(a)).total_cmp(&length_sq(to(b)))).map_or(0.0, |ear| {
+        let to = to(ear);
+        let along_right: f32 = (0..3).map(|i| to[i] * ear.right[i]).sum();
+        along_right / length_sq(to).sqrt().max(1.0)
+    });
+    remote_rolling(pose.speed as f64, wheel, snowy, volume_db, across * cfg.f64("sfx_side_pan") as f32, cfg)
+}
+
 struct RemoteCar {
     slot: usize,
     car: String,
@@ -90,16 +128,20 @@ impl EngineMix {
 
     pub fn frame(&mut self, games: &mut [&mut Game], seat_ids: &[String], host_menu_open: bool, now_s: f64) -> EngineUpdate {
         let mut update = EngineUpdate { voices: Vec::new(), cues: Vec::new(), frames: silent_frames(), layers: silent_layers(), seat_shots: Vec::new() };
-        let mut cameras = Vec::new();
+        let mut ears = Vec::new();
+        let mut someone_playing = false;
         for (i, game) in games.iter_mut().enumerate() {
-            let camera = game.view().map(|v| [v.transform.origin.x, v.transform.origin.y, v.transform.origin.z]);
-            if let Some(c) = camera {
-                cameras.push(c);
-            }
+            let ear = game.view().map(|v| {
+                let (at, right) = (v.transform.origin, v.transform.basis.column(0));
+                Ear { at: [at.x, at.y, at.z], right: [right.x, right.y, right.z] }
+            });
+            let camera = ear.as_ref().map(|e| e.at);
+            ears.extend(ear);
             self.play_in_slot(i, synth_config(&game.fitted), &mut update);
             let heard_from_camera = i == 0 || game.systems.spectate.is_some();
             game.update_engine_audio(camera.filter(|_| heard_from_camera));
             let in_menu = if i == 0 { host_menu_open } else { game.menu_up };
+            someone_playing |= !in_menu;
             if let Some(mut f) = game.audio.take_engine_frame() {
                 f.silent |= in_menu;
                 update.frames[i] = f;
@@ -116,7 +158,7 @@ impl EngineMix {
         }
         let host: &Game = games[0];
         let me = host.systems.lobby.as_ref().map(|l| l.me().to_string()).unwrap_or_default();
-        let active: Vec<(String, game::world_systems::run::lobby::Pose)> = host
+        let active: Vec<(String, Pose)> = host
             .systems
             .remote
             .iter()
@@ -128,6 +170,7 @@ impl EngineMix {
             })
             .collect();
         self.remotes.retain(|id, remote| remote.slot >= games.len() && active.iter().any(|(a, _)| a == id));
+        let cameras: Vec<[f32; 3]> = ears.iter().map(|e| e.at).collect();
         for (id, pose) in &active {
             let Some(slot) = self.slot_for(id, games.len()) else { continue };
             let same_sound = self.remotes.get(id).is_some_and(|v| v.car == pose.car && v.engine_from == pose.engine_from);
@@ -137,6 +180,9 @@ impl EngineMix {
             }
             let config = &self.remotes[id].config;
             update.frames[slot] = remote_frame(pose, config, &cameras);
+            if someone_playing {
+                update.layers[layers_of(slot)][ROLL_LEFT] = lobby_tyres(host, pose, update.frames[slot].volume_db, &ears, config);
+            }
             self.play_in_slot(slot, synth_config(config), &mut update);
         }
         update
@@ -243,8 +289,10 @@ impl Sound {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine_sim::surface::{Surface, SurfaceMix};
+    use game::camera::manager::CameraManager;
     use game::camera::{ChaseCamera, ChaseParams};
-    use game::world_systems::run::lobby::{Lobby, Pose};
+    use game::world_systems::run::lobby::Lobby;
     use physics::car::Car;
     use physics::testing::{baseline_car, synthetic_setup};
     use physics::world::GameWorld;
@@ -490,5 +538,125 @@ mod tests {
             let up = mix.frame(&mut [&mut host, &mut seat], &ids, false, 2.0);
             assert!(up.voices.iter().any(|(v, _)| *v == 2), "a new car gets a new voice");
         }
+    }
+
+    fn listener(x: f32) -> Game {
+        let mut g = game();
+        attach_seat(&mut g);
+        let mut chase = ChaseCamera::new(ChaseParams::from_config(&g.config, 9.8));
+        chase.transform.origin.x = x;
+        g.chase = Some(chase);
+        g.cameras = Some(CameraManager::new(&g.config, None));
+        g
+    }
+
+    fn driving_past(x: f32) -> Pose {
+        Pose { id: "peer".into(), rpm: 3200.0, speed: 20.0, pos: [x, 0.6, 0.0], ..Default::default() }
+    }
+
+    fn join(host: &mut Game, pose: Pose) {
+        let car = car_id(host, 0);
+        host.systems.remote.entry(pose.id.clone()).or_default().push(Pose { car, ..pose }, 1.0);
+    }
+
+    fn tyres(up: &EngineUpdate, slot: usize) -> LayerFrame {
+        up.layers[layers_of(slot)][ROLL_LEFT]
+    }
+
+    fn hears(pose: Pose) -> LayerFrame {
+        let mut host = listener(0.0);
+        join(&mut host, pose);
+        tyres(&EngineMix::default().frame(&mut [&mut host], &[], false, 1.0), 1)
+    }
+
+    #[test]
+    fn a_lobby_car_is_panned_to_the_side_it_is_on() {
+        assert!(hears(driving_past(5.0)).pan > 0.0, "to the camera's right");
+        assert!(hears(driving_past(-5.0)).pan < 0.0, "to the camera's left");
+    }
+
+    #[test]
+    fn a_lobby_car_sends_only_rolling_and_fades_with_distance_until_silent() {
+        let mut host = listener(0.0);
+        join(&mut host, driving_past(5.0));
+        let up = EngineMix::default().frame(&mut [&mut host], &[], false, 1.0);
+        assert!(up.layers[layers_of(1)][1..].iter().all(|l| l.amp == 0.0));
+        let (near, far) = (hears(driving_past(5.0)), hears(driving_past(60.0)));
+        assert!(near.amp > far.amp && far.amp > 0.0);
+        assert_eq!(hears(driving_past(5000.0)), LayerFrame::default());
+    }
+
+    #[test]
+    fn a_parked_or_flying_lobby_car_has_no_tyre_noise() {
+        assert_eq!(hears(Pose { speed: 0.0, ..driving_past(5.0) }), LayerFrame::default());
+        assert_eq!(hears(Pose { pos: [5.0, 3.0, 0.0], ..driving_past(5.0) }), LayerFrame::default());
+    }
+
+    #[test]
+    fn a_lobby_car_rolls_on_the_ground_under_it() {
+        struct Tarmac;
+        impl Surface for Tarmac {
+            fn surface_at(&self, x: f64, _z: f64) -> SurfaceMix {
+                SurfaceMix { road: 1.0, tarmac: if x > 0.0 { 1.0 } else { 0.0 } }
+            }
+        }
+        let on = |x: f32, snow: f64| {
+            let mut host = listener(0.0);
+            host.surface = Some(Box::new(Tarmac));
+            host.car.drivetrain.cfg.deep_snow_depth_m = snow;
+            join(&mut host, driving_past(x));
+            tyres(&EngineMix::default().frame(&mut [&mut host], &[], false, 1.0), 1)
+        };
+        let (gravel, tarmac, snow) = (on(-5.0, 0.0), on(5.0, 0.0), on(5.0, 0.1));
+        assert_ne!(gravel.hz, tarmac.hz);
+        assert_ne!(snow.hz, tarmac.hz);
+        assert_eq!(gravel.hz, hears(driving_past(-5.0)).hz, "no level means gravel");
+    }
+
+    #[test]
+    fn a_lobby_car_too_far_to_hear_costs_no_ground_lookup() {
+        struct Unread;
+        impl Surface for Unread {
+            fn surface_at(&self, _x: f64, _z: f64) -> SurfaceMix {
+                panic!("the ground was read")
+            }
+        }
+        let mut host = listener(0.0);
+        host.surface = Some(Box::new(Unread));
+        join(&mut host, driving_past(10_000.0));
+        EngineMix::default().frame(&mut [&mut host], &[], false, 1.0);
+    }
+
+    #[test]
+    fn two_local_players_hear_a_lobby_car_once_from_the_nearer_one() {
+        let (mut host, mut seat) = (listener(0.0), listener(60.0));
+        join(&mut host, driving_past(65.0));
+        join(&mut host, Pose { id: "local2".into(), ..driving_past(65.0) });
+        let up = EngineMix::default().frame(&mut [&mut host, &mut seat], &["local2".to_string()], false, 1.0);
+        let heard: Vec<usize> = (0..ENGINES).filter(|&car| tyres(&up, car).amp > 0.0).collect();
+        assert_eq!(heard, [2], "one lobby car, and no second one for the seat's ghost");
+        assert_eq!(tyres(&up, 2), hears(driving_past(5.0)), "as near as it is to the seat");
+    }
+
+    #[test]
+    fn lobby_tyres_are_silent_only_when_every_local_player_is_in_a_menu() {
+        let (mut host, mut seat) = (listener(0.0), listener(0.0));
+        join(&mut host, driving_past(5.0));
+        let mut mix = EngineMix::default();
+        assert!(tyres(&mix.frame(&mut [&mut host, &mut seat], &[], true, 1.0), 2).amp > 0.0, "the seat is still playing");
+        seat.menu_up = true;
+        assert!(tyres(&mix.frame(&mut [&mut host, &mut seat], &[], false, 1.0), 2).amp > 0.0, "the host is still playing");
+        assert_eq!(tyres(&mix.frame(&mut [&mut host, &mut seat], &[], true, 1.0), 2), LayerFrame::default());
+    }
+
+    #[test]
+    fn a_lobby_car_that_stops_sending_or_leaves_goes_silent() {
+        let mut host = listener(0.0);
+        join(&mut host, driving_past(5.0));
+        let mut mix = EngineMix::default();
+        assert!(tyres(&mix.frame(&mut [&mut host], &[], false, 1.2), 1).amp > 0.0, "a late message holds it");
+        assert_eq!(tyres(&mix.frame(&mut [&mut host], &[], false, 5.0), 1), LayerFrame::default());
+        host.systems.remote.clear();
+        assert_eq!(tyres(&mix.frame(&mut [&mut host], &[], false, 1.0), 1), LayerFrame::default());
     }
 }

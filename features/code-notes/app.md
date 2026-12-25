@@ -30,6 +30,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `PlatformStore`: The save and cloud blobs, kept in `platform::Storage`.
 - `start_update_check`: The "newer build" check: none where it does not apply; `poll` each frame until it yields the latest build.
 - `EngineMix::slot_voices`: The engine sound each mixer slot was last given. A network player keeps the same slot (`RemoteCar::slot`) until they leave or a local player needs it, because moving a car to another slot restarts its engine sound with a click.
+- `AIRBORNE_M`: How far a lobby car's centre is above the ground before its tyres are off it; at rest it is 0.5 to 0.65 m up.
+- `Ear`: A local camera's place and right-hand direction, which lobby cars are heard from.
+- `lobby_tyres`: A `Pose` has no wheels, so the ground is read once under the car's centre.
 - `MusicLoad`: The music still decoding on workers. A segment that fails is replaced by another of its song, which has the same tempo, so the beat carries on instead of dropping out for a whole loop.
 - `Sound`: The open audio device, the music being loaded, and the game's side of the command ring.
 - `attach_seat`: Gives a split-screen player's game non-headless audio so its beeps are queued; its music director is never ticked.

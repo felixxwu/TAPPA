@@ -59,7 +59,7 @@ A sound that goes on (tyres, wind) is a `LayerFrame` in the slot, next to the en
 ## Driving sounds
 
 **Source:** `crates/game/src/audio/driving.rs` (`DrivingIn`, `layers`, wind), `driving_feed.rs` (`Game::driving_in`),
-`rolling.rs` and `skids.rs`. **Tests:** `crates/game/tests/audio_wind.rs`, `audio_rolling.rs`, `audio_skids.rs`; `crates/app/src/link.rs` for split screen and menus.
+`rolling.rs` and `skids.rs`. **Tests:** `crates/game/tests/audio_wind.rs`, `audio_rolling.rs`, `audio_skids.rs`; `crates/app/src/link.rs` for split screen, menus and lobby cars.
 
 Built so far: wind, rolling, skids and stones.
 
@@ -82,6 +82,12 @@ on the ground takes the `roll_*` row of what is under it, blended by weight at a
 `roll_ice` replace the rest. It gets louder, higher and denser with speed and louder with load. A wheel that is locked,
 or spinning on the spot, doesn't roll. A row with `grain_hz` 0 plays as very dense grains, so a crackle turns into it
 smoothly. `remote_rolling` is the same sound for a whole lobby car, in one layer.
+
+**Lobby cars** (`lobby_tyres` in `crates/app/src/link.rs`) have rolling only, from the speed in their `Pose` and the
+ground under its position in the host's level. They are as loud as that car's engine sound, and panned by where they
+are from the nearest local camera. A car in the air, too far to hear or no longer sending is silent, and all of them are
+while every local player is in a menu. Pace ghosts and split-screen seats' own lobby copies add nothing. Tests:
+`crates/app/src/link.rs`.
 
 **Skids** (`skids.rs`) are one layer a wheel, on its own side, and one sound covers sliding, wheelspin and locked
 wheels. A wheel on the ground is heard when both are true: `slip_use` is past `sfx_skid_start_use` (fully in at

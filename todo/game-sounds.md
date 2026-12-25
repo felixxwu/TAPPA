@@ -609,8 +609,9 @@ over 0.25 s in calls, start again rather than catch up.
 **E. Lobby cars.** `EngineMix::frame` collects each local camera's right-hand direction (basis column 0 of
 `game.view()`) as well as its position. For each remote slot it reads the ground under `pose.pos` from the host's
 `surface`, or gravel without one as other code does, and writes `remote_rolling` to that car's layer 0. Pan is the
-direction to the car along the nearest camera's right, × `sfx_side_pan`. A car more than 0.5 m above
-`Game::ground_height` is in the air: silent. A parked lobby car with its engine off is silent too. `remote_frame`
+direction to the car along the nearest camera's right, × `sfx_side_pan`. Set `live = true` on the `WheelIn` passed in,
+or it is silent. `Pose.pos` is the car's centre, 0.5 to 0.65 m above the ground at rest, so a car more than 1 m above
+`Game::ground_height` is in the air: silent. A parked car has no speed, so it is silent too. `remote_frame`
 doesn't change, and the network protocol doesn't either.
 
 *Accepted when* a passing car sweeps from one side to the other and fades with distance.
