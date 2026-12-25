@@ -38,7 +38,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Visit`: one pass of a chain within `JUNCTION_REACH` of a junction. A chain that loops back has several, and each must be brought to the junction's level, or the road has a step where it meets itself.
 - `junction_at`: (weight, junction half-width).
 - `Ground::build`: each chain's Hermite spline, smoothed level, bend flattening, junction and patch levelling. A sample no further along than the one before it (two nodes on one spot) is skipped, since a zero-length step has no slope.
-- `ease_yard_ends`: A road that ends inside a gravel yard comes down to the terrain's own height there over `YARD_EASE_SLOPE` of climb, since the ground past the road's end keeps its natural height and would otherwise stop at a ledge.
+- `ease_yard_ends`: A road that ends inside a gravel yard comes down to the terrain's own height there over `YARD_EASE_SLOPE` of climb, since the ground past the road's end keeps its natural height and would otherwise stop at a ledge. The ease ends before the first pinned sample (a junction or a levelled patch), however short that makes it: moving one road of a junction would leave a step between the roads that meet there.
 - `level_patches`: each patch's level, and the roads easing onto it.
 
 ## `crates/bake/src/key.rs`

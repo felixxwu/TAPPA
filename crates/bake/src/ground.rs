@@ -127,6 +127,22 @@ mod tests {
             assert!(worst <= *MAX_BEND_DEG + 0.01, "bend {worst}");
         }
     }
+
+    #[test]
+    fn a_road_easing_down_to_a_yard_keeps_a_nearby_junction_level() {
+        let at = |x: f64, z: f64| json!({"x": x, "z": z, "w": 3.0});
+        let slope: Vec<f32> = (0..121).map(|i| (i % 11) as f32 * 8.0).collect();
+        let roads = json!({"roads": [[at(0.0, -100.0), at(0.0, 0.0), at(0.0, 100.0)], [at(-30.0, 0.0), at(0.0, 0.0)]]});
+        let yard = vec![[-35.0, -5.0], [-25.0, -5.0], [-25.0, 5.0], [-35.0, 5.0]];
+        let g = Ground::build(Terrain::new(400.0, slope), &chains(&roads), vec![], vec![yard]);
+        let r = &g.roads;
+        let heights_at = |x: f64| -> Vec<f32> { (0..r.sx.len()).filter(|&i| v2len(r.sx[i] as f64 - x, r.sz[i] as f64) < 0.01).map(|i| r.sh[i]).collect() };
+        let here = heights_at(0.0);
+        assert_eq!(here.len(), 2, "both roads reach the junction");
+        assert!((here[0] - here[1]).abs() < 0.01, "{here:?}");
+        let end = heights_at(-30.0)[0] as f64;
+        assert!((end - g.terrain.natural(-30.0, 0.0)).abs() < 0.01, "the road still comes down to the yard: {end}");
+    }
 }
 
 pub fn v2len(x: f64, y: f64) -> f64 {
@@ -619,7 +635,7 @@ impl Ground {
             }
         }
         g.level_patches(&mut s, &patches, &mut pinned);
-        g.ease_yard_ends(&mut s, &yards);
+        g.ease_yard_ends(&mut s, &yards, &pinned);
         for i in 0..s.sx.len() {
             let (x, z) = (s.sx[i] as f64, s.sz[i] as f64);
             if yards.iter().any(|y| polygon_distance(y, x, z) <= 0.0) {
@@ -739,7 +755,7 @@ impl Ground {
         dist
     }
 
-    fn ease_yard_ends(&self, s: &mut Samples, yards: &[Vec<[f32; 2]>]) {
+    fn ease_yard_ends(&self, s: &mut Samples, yards: &[Vec<[f32; 2]>], pinned: &[bool]) {
         let n = s.sx.len();
         let mut start = 0;
         while start < n {
@@ -753,7 +769,9 @@ impl Ground {
                     continue;
                 }
                 let diff = s.sh[at] as f64 - self.terrain.natural(x, z);
-                let blend = (diff.abs() / YARD_EASE_SLOPE).clamp(20.0, 80.0);
+                let along = |i: usize| (s.sa[i] as f64 - s.sa[at] as f64).abs();
+                let to_pinned = (start..=end).filter(|&i| pinned[i]).map(along).fold(f64::INFINITY, f64::min);
+                let blend = (diff.abs() / YARD_EASE_SLOPE).clamp(20.0, 80.0).min(to_pinned);
                 let mut i = at as i64;
                 while i >= start as i64 && i <= end as i64 {
                     let d = (s.sa[i as usize] as f64 - s.sa[at] as f64).abs();
