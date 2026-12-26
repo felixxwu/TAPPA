@@ -67,9 +67,13 @@ export async function appInstalled(nav, standalone) {
   try { return (await nav.getInstalledRelatedApps()).length > 0; } catch (e) { return false; }
 }
 
-// Asks Android, rather than the browser, to open this address, so the installed app can take it.
-export function openAppLink({ host, pathname, search }) {
-  return `intent://${host}${pathname}${search}#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
+// The Android package Chrome gave the installed game.
+const APP_PACKAGE = 'org.chromium.webapk.a53ab867f684329ed_v2';
+
+// Opens this address in the installed app, or back in the browser when the phone has no such package.
+export function openAppLink({ origin, host, pathname, search }) {
+  const fallback = encodeURIComponent(origin + pathname + search);
+  return `intent://${host}${pathname}${search}#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=${APP_PACKAGE};S.browser_fallback_url=${fallback};end`;
 }
 
 export function gateAction(key) {

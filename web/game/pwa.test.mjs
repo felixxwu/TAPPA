@@ -34,7 +34,10 @@ assert.ok(!manifest.prefer_related_applications, 'preferring related apps would 
   assert.equal(await appInstalled({ ...android(app), userAgent: 'Mozilla/5.0 (Windows NT 10.0)' }, false), false);
   assert.equal(await appInstalled({ userAgent: 'Mozilla/5.0 (Linux; Android 14)' }, false), false);
   assert.equal(await appInstalled({ ...android(app), getInstalledRelatedApps: async () => { throw new Error('no'); } }, false), false);
-  assert.equal(openAppLink(new URL('https://x.test/?a=1#b')), 'intent://x.test/?a=1#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end');
+  const link = openAppLink(new URL('https://x.test/?a=1;b=2#c'));
+  assert.ok(link.startsWith('intent://x.test/?a=1;b=2#Intent;scheme=https;'));
+  assert.match(link, /;package=org\.chromium\.webapk\.\w+;/, 'without the package Chrome keeps the link for itself');
+  assert.ok(link.endsWith(';S.browser_fallback_url=https%3A%2F%2Fx.test%2F%3Fa%3D1%3Bb%3D2;end'), 'without a fallback a missing package opens the Play Store');
 }
 {
   for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) assert.equal(gateAction(key), 'move');
