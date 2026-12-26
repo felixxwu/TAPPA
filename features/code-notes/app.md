@@ -281,10 +281,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Keys`: Live-set keys; thousands are rebuilt and diffed as the camera moves, so they use a fast hash.
 - `Want`: One thing to draw; a terrain chunk also carries its level and vertex bytes, and gets its slot here.
 - `backlog`: Whether `fill` still has new things to add.
-- `Live`: Held in parts, so a change to one part never costs a pass over the others: one per ground cover tile, and one (`ALL_BUT_COVER`) for the rest.
+- `Live`: Held in two parts, so a change to one never costs a pass over the other: ground cover (`COVER_PART`), kept up to date by `swap`, and the rest (`ALL_BUT_COVER`), by `retarget`.
 - `unplaced`: What found the table or its ground level full; tried again at the next `retarget`, whichever part that is for.
 - `restock`: Clears and re-queues everything held (the snow weather toggled).
-- `retarget`: For each part given, clears what left its keys and queues what is new for `fill`, most important first. A part given no keys is forgotten; a part not given stays as it is.
+- `retarget`: Given everything a part should hold, clears what left and queues what is new for `fill`, most important first. A part given no keys is forgotten; the others stay as they are.
+- `swap`: Given only what went and what came, so the cost follows the change and not the size of the part. Something that went while still queued is taken off the queue.
 - `retarget`: A full table should lose grass tufts first: ground (tag 1), buildings (4), trees (3), then tufts (2). Popped from the back, so sorted last-first.
 - `fill`: Adds up to `budget` of the queued things, asking `make` for each.
 
@@ -366,9 +367,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `RoadTrees`: The trees the nearest road sample sees, kept until the row changes: the set of things to draw is rebuilt often, for new ground or a new camera cell, and decoding a row from its keyframe can replay up to 63 earlier ones. A new row further along the same keyframe steps on from the held one.
 - `wanted_but_cover`: The keys to draw from `eye` apart from the game's ground cover, and how many of them are trees.
 - `game_cover_key`: A key for tuft `k` of layer `li` in game cover tile `t`; the flag bit tells it from a key into the level files' cover.
-- `cover_changes`: The cover tiles whose drawn tufts changed: new ones, dropped ones (no keys), and those whose `staggered_cell` the camera left. `shown` remembers each tile's last pick.
+- `cover_changes`: The tufts that came into or went out of reach, looking only at new tiles, dropped ones, and those whose `staggered_cell` the camera left. `shown` remembers for each tile which tufts are drawn, one flag per tuft.
 - `staggered_cell`: Each tile sees the camera cell edges shifted by its own whole metres, so neighbours are picked again on different frames; all at once sent thousands of instances to the GPU in one frame. A pick holds for one cell because `COVER_CULL_SLACK_M` is longer than the cell's diagonal.
-- `tuft_keys`: The tufts of one cover tile that lie within draw range of `eye`.
+- `pick_tufts`: Tests one layer's tufts against draw range from `eye` and reports only those whose flag flipped.
 - `ground_key`: `tag` is what makes a changed chunk a new key: a near tile's stitch, a horizon cut's hash, or a coarse chunk's covered tiles.
 - `ground_keys`: The streamer's near, mid and far chunks as live-set keys; a far chunk under a mid one at the same coord is left out. A mid or far chunk wholly under near tiles is left out; one partly under them carries which tiles in its key.
 - `cut_tag`: A hash of the cut filling all 16 tag bits of `ground_key`, so a re-cut block gets a new live-set key and is uploaded again. Two cuts with the same tag would leave the old one on screen, so keep every bit.

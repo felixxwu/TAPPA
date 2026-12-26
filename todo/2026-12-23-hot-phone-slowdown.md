@@ -46,6 +46,18 @@ collapses after a few minutes.
 | Recording the scene's draws (`draw_scene`) | 3% |
 | Bloom passes (`Bloom::prepare`) | 3% |
 
+**After three fixes** (35 s profiles of one-minute replays, case about 38 °C, share of busy time). The phone was
+less throttled than in the profile above, so compare the shares and not frame times:
+
+| Work | Before | After |
+|---|---|---|
+| Picking the drawn tufts (`cover_changes`) | 7.1% | 0.5% |
+| Staging buffer for instance changes (`create_buffer_init`) | 5.0% | 0 (its replacement `write_buffer` costs some of that back) |
+| `Car::upload`, with all its uniforms in one write | 7.6% | 7.1%, about the noise |
+| `Live::retarget` and `swap` | 5.0% | 5.3%, now mostly finding the tufts that left in `swap` |
+
+What is left in `Car::upload` is mostly the suspension: rebuilding every vertex and sending them all each frame.
+
 ## Steps
 
 1. **Try the caps by hand (no code).** On the phone, play the same stage for 10 minutes at Uncapped, 60 and
@@ -71,8 +83,8 @@ collapses after a few minutes.
    - **b. If the graphics chip is the limit:** lower the render height when frames stay slow. Decide first
      whether a softer picture suits the pixel look, and keep the UI sharp (it has its own scale, `ui::stretch`).
    - **c. If the processor is the limit:** find the cause in the replay report before lowering any quality.
-     Known target: `Live::retarget` (`crates/app/src/stream.rs`) checks every drawn item on each rebuild,
-     about a fifth of draw time on the Mac.
+     Ground cover, the scenery buffer and the car's uniforms are done. Next: the suspension rebuild
+     (`pose_rig` in `crates/render/src/car.rs`), then `Live::swap` (`crates/app/src/stream.rs`).
    - **d. Only if a fixed cap or height isn't enough:** step down automatically, resolution first and then
      frame rate, and step back up slowly so it doesn't flip back and forth.
 5. **Prove it.** Repeat step 3 with the fix: the last minute should run about as well as the second.

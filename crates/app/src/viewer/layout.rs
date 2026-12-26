@@ -15,12 +15,14 @@ use std::collections::{BTreeMap, HashMap};
 const STAR_CARDS: usize = 6;
 const TERRAIN_SLOTS: [u32; 4] = [210, 85, 441, 90];
 
+pub(super) type Tufts = HashMap<String, [Option<usize>; 2]>;
+
 pub(super) struct Layout {
     pub(super) levels: BTreeMap<i64, usize>,
     pub(super) vertex_counts: Vec<usize>,
     pub(super) terrain_ids: Vec<u32>,
     pub(super) mesh_ids: Vec<u32>,
-    pub(super) tufts: HashMap<(String, bool), usize>,
+    pub(super) tufts: Tufts,
     pub(super) card: usize,
     pub(super) buildings: Vec<(usize, [[f32; 4]; 3])>,
     pub(super) lines: [usize; 2],
@@ -216,9 +218,9 @@ pub(super) fn assemble(inp: &Kept, level: LevelSource) -> Result<(Assets, Layout
         levels.insert(ring as i64, a.terrain.len());
         a.terrain.push(TerrainLevel { vertex_count: count, vertex_bytes: count * render::TERRAIN_VERTEX_BYTES, indices: terrain::indices_for(n).into_iter().map(|i| i as u32).collect(), slots });
     }
-    let mut tufts = HashMap::new();
-    for (key, m) in tuft_meshes(&level.cover_kinds) {
-        tufts.insert(key, a.meshes.len());
+    let mut tufts = Tufts::new();
+    for ((key, far), m) in tuft_meshes(&level.cover_kinds) {
+        tufts.entry(key).or_default()[far as usize] = Some(a.meshes.len());
         a.meshes.push(m);
     }
     a.meshes.push(star_card());

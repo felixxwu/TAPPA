@@ -11,6 +11,18 @@ pub struct Want {
     pub terrain: Option<(usize, Vec<u8>)>,
 }
 
+#[derive(Debug, Default, PartialEq)]
+pub struct Swap {
+    pub gone: Vec<u64>,
+    pub come: Vec<u64>,
+}
+
+impl Swap {
+    pub fn is_empty(&self) -> bool {
+        self.gone.is_empty() && self.come.is_empty()
+    }
+}
+
 pub struct Live {
     held: BTreeMap<u64, HashMap<u64, Held, foldhash::fast::FixedState>>,
     free: Vec<u32>,
@@ -57,19 +69,31 @@ impl Live {
         held.into_iter().map(|(_, _, h)| self.release(h)).collect()
     }
 
-    pub fn retarget(&mut self, parts: &BTreeMap<u64, Keys>) -> Vec<InstanceChange> {
+    pub fn retarget(&mut self, part: u64, keys: &Keys) -> Vec<InstanceChange> {
+        self.fresh.append(&mut self.unplaced);
+        self.fresh.retain(|(p, _)| *p != part);
+        let mut held = self.held.remove(&part).unwrap_or_default();
+        let out = held.extract_if(|k, _| !keys.contains(k)).map(|(_, h)| self.release(h)).collect();
+        self.fresh.extend(keys.iter().filter(|k| !held.contains_key(k)).map(|&k| (part, k)));
+        if !keys.is_empty() {
+            held.reserve(keys.len() - held.len());
+            self.held.insert(part, held);
+        }
+        self.sort_fresh();
+        out
+    }
+
+    pub fn swap(&mut self, part: u64, Swap { gone, come }: Swap) -> Vec<InstanceChange> {
         let mut out = Vec::new();
         self.fresh.append(&mut self.unplaced);
-        self.fresh.retain(|(part, _)| !parts.contains_key(part));
-        for (&part, keys) in parts {
-            let mut held = self.held.remove(&part).unwrap_or_default();
-            out.extend(held.extract_if(|k, _| !keys.contains(k)).map(|(_, h)| self.release(h)));
-            self.fresh.extend(keys.iter().filter(|k| !held.contains_key(k)).map(|&k| (part, k)));
-            if !keys.is_empty() {
-                held.reserve(keys.len() - held.len());
-                self.held.insert(part, held);
-            }
+        let held = self.held.entry(part).or_default();
+        let (left, waiting): (Vec<_>, Vec<_>) = gone.into_iter().map(|k| (k, held.remove(&k))).partition(|(_, h)| h.is_some());
+        out.extend(left.into_iter().filter_map(|(_, h)| h).map(|h| self.release(h)));
+        if !waiting.is_empty() {
+            let waiting: Keys = waiting.into_iter().map(|(k, _)| k).collect();
+            self.fresh.retain(|(p, k)| *p != part || !waiting.contains(k));
         }
+        self.fresh.extend(come.into_iter().map(|k| (part, k)));
         self.sort_fresh();
         out
     }
@@ -119,8 +143,8 @@ mod tests {
         live
     }
 
-    fn wanted(part: u64, keys: &[u64]) -> BTreeMap<u64, Keys> {
-        BTreeMap::from([(part, keys.iter().copied().collect())])
+    fn wanted(keys: &[u64]) -> Keys {
+        keys.iter().copied().collect()
     }
 
     #[test]
@@ -134,8 +158,8 @@ mod tests {
     #[test]
     fn retargeting_one_part_leaves_the_others_held_and_queued() {
         let mut live = holding(&[(0, 7), (1, 8), (1, 9)]);
-        live.retarget(&wanted(2, &[20]));
-        assert!(matches!(live.retarget(&wanted(1, &[9, 10]))[..], [InstanceChange::Clear(1)]));
+        live.retarget(2, &wanted(&[20]));
+        assert!(matches!(live.retarget(1, &wanted(&[9, 10]))[..], [InstanceChange::Clear(1)]));
         assert_eq!(live.fresh, [(2, 20), (1, 10)], "queued last-first, the other part's backlog kept");
         assert!(live.held[&0].contains_key(&7) && live.held[&1].contains_key(&9));
     }
@@ -143,17 +167,27 @@ mod tests {
     #[test]
     fn a_part_that_wants_nothing_is_forgotten_with_its_backlog() {
         let mut live = holding(&[(1, 8)]);
-        live.retarget(&wanted(1, &[8, 9]));
-        assert!(matches!(live.retarget(&wanted(1, &[]))[..], [InstanceChange::Clear(0)]));
+        live.retarget(1, &wanted(&[8, 9]));
+        assert!(matches!(live.retarget(1, &wanted(&[]))[..], [InstanceChange::Clear(0)]));
         assert!(live.held.is_empty());
         assert_eq!(live.backlog(), 0);
+    }
+
+    #[test]
+    fn swapping_clears_what_went_and_queues_what_came() {
+        let mut live = holding(&[(0, 7), (1, 8), (1, 9)]);
+        live.unplaced = vec![(0, 5)];
+        assert!(live.swap(1, Swap { gone: vec![], come: vec![10, 11] }).is_empty());
+        assert!(matches!(live.swap(1, Swap { gone: vec![8, 10], come: vec![12] })[..], [InstanceChange::Clear(1)]));
+        assert_eq!(live.fresh, [(1, 12), (1, 11), (0, 5)], "10 went before it was placed, and 5 is tried again");
+        assert!(live.held[&0].contains_key(&7) && live.held[&1].contains_key(&9));
     }
 
     #[test]
     fn what_found_no_room_is_tried_again_when_any_part_changes() {
         let mut live = holding(&[(0, 7)]);
         live.unplaced = vec![(1, 8), (2, 9)];
-        live.retarget(&wanted(2, &[]));
+        live.retarget(2, &wanted(&[]));
         assert_eq!(live.fresh, [(1, 8)]);
     }
 }

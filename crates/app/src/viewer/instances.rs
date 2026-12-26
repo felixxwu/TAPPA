@@ -1,9 +1,9 @@
 //! Which trees, tufts, buildings and ground chunks are drawn now: the key that names each, and the instance it becomes.
 
-use super::layout::{translation, Layout};
+use super::layout::{translation, Layout, Tufts};
 use super::load::Kept;
 use super::TUNED;
-use crate::stream::{Keys, Want};
+use crate::stream::{Keys, Swap, Want};
 use assets::bake::LevelBake;
 use game::Game;
 use render::Instance;
@@ -25,6 +25,7 @@ pub(super) const LINE: u64 = 5 << 60;
 const KIND_MASK: u64 = 0xF << 60;
 const GAME_COVER: u64 = COVER | 1 << 59;
 pub(super) const ALL_BUT_COVER: u64 = 0;
+pub(super) const COVER_PART: u64 = 1;
 const TILE_BIAS: i64 = 2048;
 const COORD_BIAS: i64 = 1 << 19;
 const TILES_PER_CHUNK: usize = (CHUNK_M / NEAR_TILE_M) as usize;
@@ -47,8 +48,8 @@ impl RoadTrees {
     }
 }
 
-fn tuft_of(layout: &Layout, layer: &str, far: bool) -> Option<usize> {
-    layout.tufts.get(&(layer.to_string(), far)).copied()
+fn tuft_of(tufts: &Tufts, layer: &str, far: bool) -> Option<usize> {
+    tufts.get(layer)?[far as usize]
 }
 
 fn drawn_trees(bake: &LevelBake, from_road: &[i32], eye: [f32; 2]) -> Vec<i32> {
@@ -83,7 +84,7 @@ fn game_cover_at(cover: &game::cover::Cover, at: u64) -> Option<(&game::cover::L
     Some((cover.tiles.get(&t)?.get((at >> 24 & 0xFF) as usize)?, (at & 0xFF_FFFF) as usize))
 }
 
-pub(super) type CoverShown = BTreeMap<[i64; 2], ([i64; 2], Vec<u64>)>;
+pub(super) type CoverShown = BTreeMap<[i64; 2], ([i64; 2], Vec<Vec<bool>>)>;
 
 pub(super) fn camera_cell(eye: [f32; 2]) -> [i64; 2] {
     eye.map(|v| (v / COVER_CELL_M).floor() as i64)
@@ -94,42 +95,38 @@ fn staggered_cell(t: [i64; 2], eye: [f32; 2]) -> [i64; 2] {
     camera_cell(eye.map(|v| v + shift))
 }
 
-fn cover_part(t: [i64; 2]) -> u64 {
-    game_cover_key(t, 0, 0)
-}
-
-pub(super) fn cover_changes(layout: &Layout, cover: &game::cover::Cover, eye: [f32; 2], shown: &mut CoverShown) -> BTreeMap<u64, Keys> {
-    let mut parts: BTreeMap<u64, Keys> = shown.extract_if(.., |t, _| !cover.tiles.contains_key(t)).map(|(t, _)| (cover_part(t), Keys::default())).collect();
+pub(super) fn cover_changes(tufts: &Tufts, cover: &game::cover::Cover, eye: [f32; 2], shown: &mut CoverShown) -> Swap {
+    let mut swap = Swap::default();
+    for (t, (_, layers)) in shown.extract_if(.., |t, _| !cover.tiles.contains_key(t)) {
+        for (li, layer) in layers.iter().enumerate() {
+            swap.gone.extend(layer.iter().enumerate().filter(|(_, on)| **on).map(|(k, _)| game_cover_key(t, li, k)));
+        }
+    }
     for (&t, layers) in &cover.tiles {
         let cell = staggered_cell(t, eye);
-        let before = shown.get(&t);
-        if before.is_some_and(|(c, _)| *c == cell) {
-            continue;
-        }
-        let keys = tuft_keys(layout, t, layers, eye);
-        if before.is_none_or(|(_, k)| *k != keys) {
-            parts.insert(cover_part(t), keys.iter().copied().collect());
-        }
-        shown.insert(t, (cell, keys));
-    }
-    parts
-}
-
-fn tuft_keys(layout: &Layout, t: [i64; 2], layers: &[game::cover::Layer], eye: [f32; 2]) -> Vec<u64> {
-    let mut keys = Vec::new();
-    for (li, layer) in layers.iter().enumerate() {
-        if tuft_of(layout, &layer.key, layer.far).is_none() {
-            continue;
-        }
-        let reach = (TUNED.cover_reach_m[layer.far as usize] as f64 + COVER_CULL_SLACK_M).powi(2);
-        for (k, at) in layer.data.chunks_exact(12).enumerate() {
-            let (dx, dz) = (at[3] as f64 - eye[0] as f64, at[11] as f64 - eye[1] as f64);
-            if dx * dx + dz * dz <= reach {
-                keys.push(game_cover_key(t, li, k));
+        let (picked_from, on) = shown.entry(t).or_insert_with(|| ([i64::MIN; 2], layers.iter().map(|l| vec![false; l.data.len() / 12]).collect()));
+        if *picked_from != cell {
+            *picked_from = cell;
+            for (li, (layer, on)) in layers.iter().zip(on).enumerate() {
+                if tuft_of(tufts, &layer.key, layer.far).is_some() {
+                    pick_tufts(layer, eye, on, &mut |k, near| if near { &mut swap.come } else { &mut swap.gone }.push(game_cover_key(t, li, k)));
+                }
             }
         }
     }
-    keys
+    swap
+}
+
+fn pick_tufts(layer: &game::cover::Layer, eye: [f32; 2], on: &mut [bool], flipped: &mut dyn FnMut(usize, bool)) {
+    let reach = (TUNED.cover_reach_m[layer.far as usize] as f64 + COVER_CULL_SLACK_M).powi(2);
+    for (k, (at, on)) in layer.data.chunks_exact(12).zip(on).enumerate() {
+        let (dx, dz) = (at[3] as f64 - eye[0] as f64, at[11] as f64 - eye[1] as f64);
+        let near = dx * dx + dz * dz <= reach;
+        if near != *on {
+            *on = near;
+            flipped(k, near);
+        }
+    }
 }
 
 pub(super) fn want(inp: &Kept, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), terrain::Chunk>>, felled: &game::trees::Felled, cover: &game::cover::Cover, ground: Option<&terrain::Terrain>, cuts: &Cuts, key: u64) -> Want {
@@ -142,7 +139,7 @@ pub(super) fn want(inp: &Kept, layout: &Layout, chunks: Option<&HashMap<(u8, [i6
         TERRAIN => chunks.and_then(|c| game_terrain(layout, c, cuts.get(&key), at)).unwrap_or_else(|| Want { instance: bytemuck::Zeroable::zeroed(), terrain: None }),
         COVER => {
             let (layer, k) = game_cover_at(cover, at & !(1 << 59)).expect("a cover key outlived its tile");
-            let m = tuft_of(layout, &layer.key, layer.far).unwrap_or(0);
+            let m = tuft_of(&layout.tufts, &layer.key, layer.far).unwrap_or(0);
             let far = layer.far as usize;
             let at = &layer.data[k * 12..k * 12 + 12];
             let snow = ground.map_or(0.0, |t| t.snow_at(at[3] as f64, at[11] as f64));
@@ -288,6 +285,32 @@ mod tests {
         let (found, tuft) = game_cover_at(&cover, key & !KIND_MASK & !(1 << 59)).unwrap();
         assert_eq!((found.key.as_str(), tuft), ("fern:1", 2));
         assert!(game_cover_at(&cover, game_cover_key([3, 7], 1, 2) & !KIND_MASK).is_none(), "no such tile");
+    }
+
+    #[test]
+    fn swapping_tufts_along_a_drive_keeps_exactly_those_in_reach() {
+        let row = |key: &str, z: f32| game::cover::Layer { key: key.into(), far: false, data: (-200..200).flat_map(|x| [1.0, 0.0, 0.0, x as f32, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z]).collect() };
+        let mut cover = game::cover::Cover::default();
+        cover.tiles.insert([0, 0], vec![row("fern:0", 0.0), row("no mesh", 0.0)]);
+        cover.tiles.insert([5, 0], vec![row("fern:0", 3.0)]);
+        let tufts = Tufts::from([("fern:0".into(), [Some(0), None])]);
+        let (mut shown, mut drawn) = (CoverShown::new(), std::collections::BTreeSet::new());
+        let mut drive = |cover: &game::cover::Cover, x: f32| {
+            let swap = cover_changes(&tufts, cover, [x, 0.0], &mut shown);
+            assert!(swap.gone.iter().all(|k| drawn.remove(k)), "only drawn tufts go");
+            assert!(swap.come.iter().all(|k| drawn.insert(*k)), "only new tufts come");
+            let picked: Vec<f32> = drawn.iter().map(|k| game_cover_at(cover, k & !KIND_MASK & !(1 << 59)).unwrap()).map(|(l, k)| (assert_eq!(l.key, "fern:0"), l.data[k * 12 + 3] - x).1.abs()).collect();
+            (picked.len(), picked.into_iter().fold(0.0, f32::max), swap)
+        };
+        let reach = TUNED.cover_reach_m[0];
+        for x in 0..60 {
+            let (count, farthest, _) = drive(&cover, x as f32);
+            assert!(count >= 2 * (2.0 * reach) as usize && farthest as f64 <= reach as f64 + 2.0 * COVER_CULL_SLACK_M, "{count} tufts up to {farthest} m at {x}");
+        }
+        assert!(drive(&cover, 59.0).2.is_empty(), "standing still changes nothing");
+        cover.tiles.remove(&[0, 0]);
+        let (count, _, swap) = drive(&cover, 59.0);
+        assert!(count > 0 && swap.gone.len() >= count / 2 && swap.come.is_empty(), "a dropped tile takes its tufts along");
     }
 
     #[test]

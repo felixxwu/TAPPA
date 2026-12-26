@@ -393,8 +393,8 @@ through `ui::DrawList`. The whole map shows from the start.
   instance table and uploads each frame's changes in one staging buffer, copied on the GPU to each
   cluster of nearby slots (`apply_all`, `CLUSTER_GAP`), under a budget, and the viewer builds at most
   `LIVE_PER_FRAME` new instances a frame. The live set's keys (`stream.rs` `Keys`) hash with
-  foldhash and are held in parts, one per ground cover tile and one for everything else, so only
-  the parts that changed are compared.
+  foldhash and are held in two parts: ground cover, which is handed only the tufts that came or
+  went (`Live::swap`), and everything else, compared as a whole when it changes (`Live::retarget`).
 
 ### Scripts and web
 

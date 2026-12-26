@@ -108,8 +108,9 @@ fn changes_to_far_apart_slots_each_land_in_their_own_slot() {
     let all = scene(&renderer, 0);
     let placed: Vec<InstanceChange> = all[..200].iter().enumerate().map(|(i, r)| InstanceChange::Set(spread(i), *r)).collect();
     let swapped: Vec<InstanceChange> = (0..200).step_by(3).map(|i| if i % 2 == 0 { InstanceChange::Clear(spread(i)) } else { InstanceChange::Set(spread(i), all[i + 201]) }).collect();
+    let many: Vec<InstanceChange> = (0..4096).map(|i| InstanceChange::Set(i as u32, all[i % 600])).collect();
     let mut cam = camera(Vec3::new(0.0, 60.0, -150.0), Vec3::ZERO, renderer.batch_count());
-    for changes in [placed, swapped] {
+    for changes in [placed, swapped.clone(), many, swapped] {
         for change in &changes {
             match change {
                 InstanceChange::Set(i, r) => table[*i as usize] = *r,

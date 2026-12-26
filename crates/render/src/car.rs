@@ -551,7 +551,6 @@ struct Drawn {
     first_index: u32,
     index_count: u32,
     bind_group: wgpu::BindGroup,
-    buffer: wgpu::Buffer,
     color: [f32; 4],
     wheel: Option<usize>,
     rig: bool,
@@ -592,13 +591,12 @@ pub struct Car {
     alpha: f32,
     pub label: Option<&'static str>,
     pipes: Arc<CarPipes>,
-    flare_buffer: wgpu::Buffer,
     flare_bg: wgpu::BindGroup,
     flare_instances: wgpu::Buffer,
     flare_count: Cell<u32>,
-    frame: wgpu::Buffer,
+    uniforms: wgpu::Buffer,
+    slots: Slots,
     frame_bg: wgpu::BindGroup,
-    shadow_buffer: wgpu::Buffer,
     shadow_bg: wgpu::BindGroup,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
@@ -618,13 +616,31 @@ fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGrou
     }
 }
 
-fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size: size as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
+#[derive(Clone, Copy)]
+struct Slots {
+    shadow: usize,
+    flare: usize,
+    parts: usize,
+    part: usize,
+}
+
+impl Slots {
+    fn new(align: usize) -> Slots {
+        use std::mem::size_of;
+        let shadow = size_of::<FrameUniform>().next_multiple_of(align);
+        let flare = shadow + size_of::<ShadowUniform>().next_multiple_of(align);
+        let parts = flare + size_of::<FlareUniform>().next_multiple_of(align);
+        Slots { shadow, flare, parts, part: size_of::<PartUniform>().next_multiple_of(align) }
+    }
+
+    fn part(&self, i: usize) -> usize {
+        self.parts + i * self.part
+    }
+}
+
+fn put<T: Pod>(bytes: &mut [u8], at: usize, value: &T) {
+    let value = bytemuck::bytes_of(value);
+    bytes[at..at + value.len()].copy_from_slice(value);
 }
 
 impl CarPipes {
@@ -765,18 +781,18 @@ impl Car {
     }
 
     fn build(device: &wgpu::Device, queue: &wgpu::Queue, pipes: &Arc<CarPipes>, source: &CarSource, ghost: Option<f32>, alpha: f32, bends: bool) -> Result<Car, String> {
-        let frame = uniform_buffer(device, "car frame", std::mem::size_of::<FrameUniform>());
-        let frame_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("car frame"),
-            layout: &pipes.frame_bgl,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() }],
+        let slots = Slots::new(device.limits().min_uniform_buffer_offset_alignment as usize);
+        let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("car uniforms"),
+            size: slots.part(source.parts.len() + source.rig.is_some() as usize) as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
-        let shadow_buffer = uniform_buffer(device, "car shadow", std::mem::size_of::<ShadowUniform>());
-        let shadow_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("car shadow"),
-            layout: &pipes.shadow_bgl,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: shadow_buffer.as_entire_binding() }],
-        });
+        let uniform = |at: usize, size: usize| wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &uniforms, offset: at as u64, size: wgpu::BufferSize::new(size as u64) }) };
+        let group = |label, layout, entry| device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout, entries: &[entry] });
+        let frame_bg = group("car frame", &pipes.frame_bgl, uniform(0, std::mem::size_of::<FrameUniform>()));
+        let shadow_bg = group("car shadow", &pipes.shadow_bgl, uniform(slots.shadow, std::mem::size_of::<ShadowUniform>()));
+        let flare_bg = group("car flare", &pipes.flare_bgl, uniform(slots.flare, std::mem::size_of::<FlareUniform>()));
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -803,15 +819,12 @@ impl Car {
                 None => 0,
             };
             let view = textures[slot].create_view(&Default::default());
-            let buffer = uniform_buffer(device, "car part", std::mem::size_of::<PartUniform>());
             let wheel = p.wheel.then_some(p.wheel_index);
-            let local = wheel.and_then(|w| source.wheels.get(w)).map_or(Mat4::IDENTITY, |m| wheel_matrix(&WheelPose { hub: m.hub, steer: 0.0, spin: 0.0, lean: 0.0 }));
-            queue.write_buffer(&buffer, 0, cast_slice(&[PartUniform { color: p.color, flags: [p.wheel as u32 as f32, alpha, 0.0, 0.0], local: local.to_cols_array_2d() }]));
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("car part"),
                 layout: &pipes.part_bgl,
                 entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                    uniform(slots.part(n), std::mem::size_of::<PartUniform>()),
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
                 ],
@@ -830,7 +843,7 @@ impl Car {
                 vertices.extend_from_slice(&p.vertices);
                 indices.extend(p.indices.iter().map(|i| base + i));
             }
-            parts.push(Drawn { first_index, index_count: indices.len() as u32 - first_index, bind_group, buffer, color: p.color, wheel, rig });
+            parts.push(Drawn { first_index, index_count: indices.len() as u32 - first_index, bind_group, color: p.color, wheel, rig });
         }
         let buffer = |label: &str, usage, bytes: &[u8]| {
             let b = device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: bytes.len().max(4) as u64, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
@@ -840,12 +853,6 @@ impl Car {
         let vertex_buffer = buffer("car vertices", wgpu::BufferUsages::VERTEX, cast_slice(&vertices));
         let index_buffer = buffer("car indices", wgpu::BufferUsages::INDEX, cast_slice(&indices));
 
-        let flare_buffer = uniform_buffer(device, "car flare", std::mem::size_of::<FlareUniform>());
-        let flare_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("car flare"),
-            layout: &pipes.flare_bgl,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: flare_buffer.as_entire_binding() }],
-        });
         let flare_instances = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("car flares"),
             size: (MAX_LAMPS * std::mem::size_of::<[[f32; 4]; 3]>()) as u64,
@@ -863,7 +870,6 @@ impl Car {
             width: 0.0,
             cone: None,
             pipes: pipes.clone(),
-            flare_buffer,
             flare_bg,
             flare_instances,
             flare_count: Cell::new(0),
@@ -872,9 +878,9 @@ impl Car {
             shadow: None,
             visible: true,
             body_hidden: false,
-            frame,
+            uniforms,
+            slots,
             frame_bg,
-            shadow_buffer,
             shadow_bg,
             vertices: vertex_buffer,
             indices: index_buffer,
@@ -927,12 +933,13 @@ impl Car {
             world_light: pad(l.world, 0.0),
             headlights,
         };
-        queue.write_buffer(&self.frame, 0, cast_slice(&[u]));
+        let mut bytes = vec![0; self.uniforms.size() as usize];
+        put(&mut bytes, 0, &u);
         let settled = self.pose_rig(queue);
         let wheels = settled.as_ref().unwrap_or(&self.wheels);
-        for d in self.parts.iter().filter(|d| d.wheel.is_some()) {
+        for (i, d) in self.parts.iter().enumerate() {
             let local = d.wheel.and_then(|w| wheels.get(w)).map_or(Mat4::IDENTITY, wheel_matrix);
-            queue.write_buffer(&d.buffer, 0, cast_slice(&[PartUniform { color: d.color, flags: [1.0, self.alpha, 0.0, 0.0], local: local.to_cols_array_2d() }]));
+            put(&mut bytes, self.slots.part(i), &PartUniform { color: d.color, flags: [d.wheel.is_some() as u32 as f32, self.alpha, 0.0, 0.0], local: local.to_cols_array_2d() });
         }
         if let Some(s) = &self.shadow {
             let u = ShadowUniform {
@@ -943,7 +950,7 @@ impl Car {
                 shape: [s.footprint[0], s.footprint[1], s.soft, s.alpha],
                 heights: std::array::from_fn(|i| std::array::from_fn(|k| s.heights.get(i * 4 + k).copied().unwrap_or(0.0))),
             };
-            queue.write_buffer(&self.shadow_buffer, 0, cast_slice(&[u]));
+            put(&mut bytes, self.slots.shadow, &u);
         }
         let flares = self.lamps.instances();
         self.flare_count.set(flares.len() as u32);
@@ -955,9 +962,10 @@ impl Car {
                 eye: pad(eye, 0.0),
                 look: [look.core_radius, look.halo, look.streak, look.depth_bias],
             };
-            queue.write_buffer(&self.flare_buffer, 0, cast_slice(&[u]));
+            put(&mut bytes, self.slots.flare, &u);
             queue.write_buffer(&self.flare_instances, 0, cast_slice(&flares));
         }
+        queue.write_buffer(&self.uniforms, 0, &bytes);
     }
 
     fn pose_rig(&self, queue: &wgpu::Queue) -> Option<Vec<WheelPose>> {
@@ -1076,6 +1084,17 @@ mod tests {
         assert!((mount.held_in_arch(0.3, 0.05) - mount.held_in_arch(0.25, 0.0) - 0.05).abs() < 1e-6, "a crushed corner takes its arch along");
         assert_eq!(WheelMount { room: 0.0, ..mount }.held_in_arch(0.3, 0.0), -0.2);
         assert_eq!(WheelMount { room: f32::INFINITY, ..mount }.held_in_arch(0.3, 0.0), 0.3);
+    }
+
+    #[test]
+    fn a_cars_uniforms_share_one_buffer_without_touching_each_other() {
+        use std::mem::size_of;
+        for align in [64, 256] {
+            let s = Slots::new(align);
+            let ends = [size_of::<FrameUniform>(), s.shadow + size_of::<ShadowUniform>(), s.flare + size_of::<FlareUniform>(), s.part(0) + size_of::<PartUniform>(), s.part(1) + size_of::<PartUniform>()];
+            let starts = [s.shadow, s.flare, s.part(0), s.part(1), s.part(2)];
+            assert!(starts.iter().zip(ends).all(|(start, end)| start % align == 0 && *start >= end), "{starts:?} {ends:?}");
+        }
     }
 
     #[test]

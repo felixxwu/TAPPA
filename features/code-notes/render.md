@@ -164,6 +164,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `wheel_index`: Which `CarSource::wheels` entry a wheel part belongs to; its vertices sit around that wheel's hub.
 - `points`: Every vertex in car space, with each wheel's moved out to its hub (a wheel part's own vertices sit around the hub, so reading them raw puts the tyres too high).
 - `Rig`, `PoseRig`: Parts that follow the wheels (the suspension). `pose` takes the wheels, which it may lean, and how far each corner's mounts were pushed in a crash, both in `CarSource::wheels` order; it must return the same number of vertices every time.
+- `Slots`: Where each uniform sits in the car's one uniform buffer (frame, shadow, flare, then one per part), so `upload` sends them all in a single write.
 - `pose_rig`: Runs the rig only when a wheel has moved, and returns the wheels as the rig left them.
 - `WheelMount`: Where one wheel's hub rests in car space and how big its tyre is. `room` is how far it can rise before it shows through the body (infinite until `fit_arches` measures it).
 - `WheelSpec`: The car spec's wheel numbers: each wheel goes to (+-track/2, scene hub y + drop, +-wheelbase/2). `drop_*` is how far the hub rests below the scene's mount (spring travel less the static sag), per axle.
@@ -306,7 +307,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `draw_over`: Hook for the UI: runs `draw` in a pass over the finished frame (after `Post`), at the renderer's logical size, keeping what is there.
 - `read_color`: The last frame's colour as tightly packed RGBA8 rows. The copy is queued by the call itself, so awaiting it later still gives that frame.
 - `pending`: Changes still waiting on the upload budget.
-- `apply_all`: Applies one frame's changes; instance slots that sit side by side are one copy, and all copies share one staging buffer, because `write_buffer` makes a staging buffer of its own on every call and hundreds of those cost far more than the bytes.
+- `apply_all`: Applies one frame's changes; instance slots that sit side by side are one copy, and all copies share one staging buffer (`instance_changes`, kept between frames and replaced only when a frame needs more room), because on web every `write_buffer` and every new buffer has its own cost and hundreds of those cost far more than the bytes.
 - `set_places`: Where each mesh with `coarse` levels stands, as (mesh, centre, radius); one not listed draws in full.
 - `rewrite_mesh`: Replaces the vertices of a mesh built with room for them and with `coarse` levels: the first `full` are full detail, each of `coarse` is (error, first vertex, count). Its finest index list must count straight up from 0.
 - `args_for`: The indirect args with each such mesh's index range set for its distance.

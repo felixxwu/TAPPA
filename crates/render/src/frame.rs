@@ -16,7 +16,6 @@ use crate::stats::{add, tally, FrameStats, Readback, Row};
 use crate::stream::{InstanceChange, Stream};
 use crate::texture::upload_rgba8;
 use bytemuck::{cast_slice, Zeroable};
-use wgpu::util::DeviceExt;
 
 pub(crate) const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -44,6 +43,7 @@ pub struct Renderer {
     pub color: wgpu::Texture,
     buffers: Buffers,
     stream: Stream,
+    instance_changes: wgpu::Buffer,
     args_template: Vec<u32>,
     high_water: u32,
     mirror: Vec<crate::cull::Instance>,
@@ -118,6 +118,10 @@ fn frame_targets(device: &wgpu::Device, (width, height): (u32, u32)) -> (wgpu::T
     let color_view = color.create_view(&Default::default());
     let depth_view = target("depth", DEPTH).create_view(&Default::default());
     (color, color_view, depth_view)
+}
+
+fn changes_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor { label: Some("instance changes"), size, usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
 }
 
 fn begin_scene_pass<'a>(enc: &'a mut wgpu::CommandEncoder, label: &str, color: &wgpu::TextureView, depth: &wgpu::TextureView) -> wgpu::RenderPass<'a> {
@@ -303,6 +307,7 @@ impl Renderer {
             color,
             buffers,
             stream: Stream::new(cfg.upload_budget_bytes),
+            instance_changes: changes_buffer(device, 1 << 16),
             args_template,
             places: Vec::new(),
             high_water: 0,
@@ -671,10 +676,14 @@ impl Renderer {
         if runs.is_empty() {
             return;
         }
-        let staging = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("instance changes"), contents: cast_slice(&staged), usage: wgpu::BufferUsages::COPY_SRC });
+        let bytes: &[u8] = cast_slice(&staged);
+        if self.instance_changes.size() < bytes.len() as u64 {
+            self.instance_changes = changes_buffer(&self.device, (bytes.len() as u64).next_power_of_two());
+        }
+        self.queue.write_buffer(&self.instance_changes, 0, bytes);
         let mut enc = self.device.create_command_encoder(&Default::default());
         for (from, to, bytes) in runs {
-            enc.copy_buffer_to_buffer(&staging, from, &self.buffers.instances, to, bytes);
+            enc.copy_buffer_to_buffer(&self.instance_changes, from, &self.buffers.instances, to, bytes);
         }
         self.queue.submit([enc.finish()]);
     }

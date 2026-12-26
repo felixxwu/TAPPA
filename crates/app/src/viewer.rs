@@ -16,7 +16,7 @@ use cars::{car_footprint, CarVisual};
 use game::car_visual::LampWear;
 use game::Game;
 use glam::{Mat4, Vec3};
-use instances::{camera_cell, cover_changes, ground_keys, want, wanted_but_cover, CoverShown, Cuts, RoadTrees, ALL_BUT_COVER, LINE};
+use instances::{camera_cell, cover_changes, ground_keys, want, wanted_but_cover, CoverShown, Cuts, RoadTrees, ALL_BUT_COVER, COVER_PART, LINE};
 use layout::{assemble, Layout};
 use load::Kept;
 use render::params;
@@ -351,18 +351,18 @@ impl World {
         if lines_changed {
             self.renderer.set_places(self.layout.places());
         }
-        let mut parts = cover_changes(&self.layout, &game.cover, [eye[0], eye[2]], &mut self.cover_shown);
+        let cover = cover_changes(&self.layout.tufts, &game.cover, [eye[0], eye[2]], &mut self.cover_shown);
+        if !cover.is_empty() {
+            changes.extend(self.live.swap(COVER_PART, cover));
+        }
         if cell != self.tree_cell || lines_changed || row != self.row || ground.as_ref().is_some_and(|g| *g != self.game_terrain) || game.felled.rev() != self.felled_rev {
             let mut keys;
             let from_road = self.road_trees.seen_from(&self.inp.bake.raw, row);
             (keys, self.trees) = wanted_but_cover(&self.inp, &self.layout, from_road, ground.as_ref(), game, [eye[0], eye[2]]);
             keys.extend((0..self.layout.active.len() as u64).map(|i| LINE | self.layout.line_rev << 16 | i));
-            parts.insert(ALL_BUT_COVER, keys);
+            changes.extend(self.live.retarget(ALL_BUT_COVER, &keys));
             (self.row, self.tree_cell, self.felled_rev) = (row, cell, game.felled.rev());
             self.game_terrain = ground.unwrap_or_default();
-        }
-        if !parts.is_empty() {
-            changes.extend(self.live.retarget(&parts));
         }
         let (inp, layout) = (&self.inp, &self.layout);
         let chunks = game.streamer.as_ref().map(|s| &s.chunks);
