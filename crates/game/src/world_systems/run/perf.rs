@@ -137,6 +137,7 @@ mod tests {
             brake_grip: 1.0,
             pull: Vec::new(),
             shift_s: 0.0,
+            balance: None,
         }
     }
 

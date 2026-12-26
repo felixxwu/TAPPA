@@ -206,6 +206,22 @@ pub struct Car {
     pub brake_grip: f64,
     pub pull: Vec<Pull>,
     pub shift_s: f64,
+    pub balance: Option<Balance>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Balance {
+    pub front: Axle,
+    pub rear: Axle,
+    pub dive: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Axle {
+    pub weight: f64,
+    pub downforce: f64,
+    pub grip: f64,
+    pub brakes: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -217,6 +233,7 @@ pub struct Pull {
 
 const MIN_LONG_SHARE: f64 = 0.25;
 const MAX_RUN_S: f64 = 120.0;
+const DIVE_ROUNDS: usize = 8;
 
 impl Car {
     pub fn ease(&mut self, effort: f64) {
@@ -280,7 +297,32 @@ impl Car {
     }
 
     fn corner_speed(&self, radius: f64, local: f64) -> f64 {
-        (0..20).fold(0.0, |v, _| (self.tyre_accel(v, local) * radius).sqrt().min(self.top_mps))
+        (0..20).fold(0.0, |v, _| (self.side_accel(v, local) * radius).sqrt().min(self.top_mps))
+    }
+
+    fn side_accel(&self, v: f64, local: f64) -> f64 {
+        let Some(b) = self.balance else { return self.tyre_accel(v, local) };
+        let holds = |a: &Axle| self.axle_grip_n(a, v, local, 0.0) / (self.mass_kg * a.weight);
+        holds(&b.front).min(holds(&b.rear))
+    }
+
+    fn axle_grip_n(&self, axle: &Axle, v: f64, local: f64, shifted_n: f64) -> f64 {
+        let parked_n = self.mass_kg * G * axle.weight;
+        let load = ((parked_n + axle.downforce * v * v + shifted_n) / parked_n).max(0.0);
+        self.grip * axle.grip * local * parked_n * load.powf(1.0 - self.load_sens)
+    }
+
+    fn brake_accel(&self, v: f64, local: f64, radius: f64) -> f64 {
+        let Some(b) = self.balance else { return (self.spare_accel(v, local, radius) * self.brake_grip).min(self.brake_n / self.mass_kg) };
+        let axle_n = |a: &Axle, shifted_n: f64| {
+            let (all, side) = (self.axle_grip_n(a, v, local, shifted_n), self.mass_kg * a.weight * v * v / radius);
+            let spare = (all * all - side * side).max(0.0).sqrt().max(all * MIN_LONG_SHARE);
+            (spare * self.brake_grip).min(self.brake_n * a.brakes)
+        };
+        (0..DIVE_ROUNDS).fold(0.0, |decel, _| {
+            let shifted_n = decel * self.mass_kg * b.dive;
+            (axle_n(&b.front, shifted_n) + axle_n(&b.rear, -shifted_n)) / self.mass_kg
+        })
     }
 }
 
@@ -325,18 +367,77 @@ pub fn times(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
 }
 
 pub fn limits(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
+    limits_into(line, h, local, car, &[])
+}
+
+pub fn limits_into(line: &[V], h: &[f32], local: &[f32], car: &Car, known_end: &[f64]) -> Vec<f64> {
     let n = line.len();
     let ds = segment_lengths(line);
     let grip = |i: usize| local.get(i).copied().unwrap_or(1.0) as f64;
     let height = |i: usize| h.get(i).copied().unwrap_or(0.0) as f64;
     let bend = radii(line);
     let mut v: Vec<f64> = (0..n).map(|i| car.corner_speed(bend[i], grip(i))).collect();
-    for i in (0..n.saturating_sub(1)).rev() {
+    let open = n - known_end.len();
+    v[open..].copy_from_slice(known_end);
+    for i in (0..open.min(n.saturating_sub(1))).rev() {
         let slope = (height(i + 1) - height(i)) / ds[i];
-        let a = (car.spare_accel(v[i + 1], grip(i + 1), bend[i + 1]) * car.brake_grip).min(car.brake_n / car.mass_kg) + car.drag * v[i + 1] * v[i + 1] / car.mass_kg + G * slope;
+        let a = car.brake_accel(v[i + 1], grip(i + 1), bend[i + 1]) + car.drag * v[i + 1] * v[i + 1] / car.mass_kg + G * slope;
         v[i] = v[i].min((v[i + 1] * v[i + 1] + 2.0 * a.max(0.1) * ds[i]).sqrt());
     }
     v
+}
+
+const NEAR_M: f32 = 30.0;
+const REJOIN_S: f32 = 3.0;
+const REJOIN_MIN_M: f32 = 15.0;
+const MAX_OFF_M: f32 = 10.0;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rejoin {
+    pub first: usize,
+    pub here: usize,
+    pub joined: usize,
+    pub path: Vec<V>,
+}
+
+pub fn rejoin(line: &[V], here_m: f32, car: V, speed: f32) -> Option<Rejoin> {
+    let n = line.len();
+    let mut along = vec![0.0f32; n];
+    let mut near = (f32::MAX, 0, 0.0, 0.0);
+    for i in 1..n {
+        let (a, b) = (line[i - 1], line[i]);
+        let (ux, uz) = (b[0] - a[0], b[1] - a[1]);
+        let len = ux.hypot(uz);
+        along[i] = along[i - 1] + len;
+        if len < 1e-3 || along[i] < here_m - NEAR_M || along[i - 1] > here_m + NEAR_M {
+            continue;
+        }
+        let (px, pz) = (car[0] - a[0], car[1] - a[1]);
+        let t = ((px * ux + pz * uz) / (len * len)).clamp(0.0, 1.0);
+        let gap = (px - ux * t).hypot(pz - uz * t);
+        if gap < near.0 {
+            near = (gap, i - 1, along[i - 1] + len * t, (pz * ux - px * uz) / len);
+        }
+    }
+    let (gap, here, at_m, off) = near;
+    if gap == f32::MAX {
+        return None;
+    }
+    let off = off.clamp(-MAX_OFF_M, MAX_OFF_M);
+    let merge = (speed * REJOIN_S).max(REJOIN_MIN_M);
+    let joined = along.partition_point(|&s| s < at_m + merge).max(here + 1);
+    let first = here.saturating_sub(BEND_SPAN);
+    let path = (first..(joined + BEND_SPAN + 1).min(n))
+        .map(|i| {
+            let t = ((along[i] - at_m) / merge).clamp(0.0, 1.0);
+            let left = off * (1.0 - t * t * (3.0 - 2.0 * t));
+            let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(n - 1)]);
+            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
+            let len = dx.hypot(dz).max(1e-3);
+            [line[i][0] - dz / len * left, line[i][1] + dx / len * left]
+        })
+        .collect();
+    Some(Rejoin { first, here, joined, path })
 }
 
 pub fn bend_coins(line: &[V], half_w: &[f32], raced: &[V], max_radius_m: f64, gap_m: f32, edge_m: f32, clear_m: f32) -> Vec<V> {
@@ -428,7 +529,7 @@ mod tests {
     }
 
     fn car() -> Car {
-        Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 1.0, driven: 0.5, top_mps: 60.0, roll: 0.0, downforce: 0.0, load_sens: 0.0, brake_n: f64::INFINITY, brake_grip: 1.0, pull: Vec::new(), shift_s: 0.0 }
+        Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 1.0, driven: 0.5, top_mps: 60.0, roll: 0.0, downforce: 0.0, load_sens: 0.0, brake_n: f64::INFINITY, brake_grip: 1.0, pull: Vec::new(), shift_s: 0.0, balance: None }
     }
 
     fn straight(n: usize) -> Vec<V> {
@@ -614,12 +715,89 @@ mod limit_tests {
 
     #[test]
     fn the_speed_limit_falls_before_a_bend_and_not_after_it() {
-        let car = Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 1.0, driven: 0.5, top_mps: 60.0, roll: 0.0, downforce: 0.0, load_sens: 0.0, brake_n: f64::INFINITY, brake_grip: 1.0, pull: Vec::new(), shift_s: 0.0 };
+        let car = Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 1.0, driven: 0.5, top_mps: 60.0, roll: 0.0, downforce: 0.0, load_sens: 0.0, brake_n: f64::INFINITY, brake_grip: 1.0, pull: Vec::new(), shift_s: 0.0, balance: None };
         let mut line: Vec<V> = (0..100).map(|i| [i as f32 * 2.0, 0.0]).collect();
         line.extend((1..60).map(|i| [198.0, i as f32 * 2.0]));
         let v = limits(&line, &[], &[], &car);
         assert!(v[99] < 20.0 && v[0] > 40.0, "slow in the bend, free far before it");
         assert!(v[60] > v[80] && v[80] > v[99], "falling on the way in");
         assert!(v[130] > 40.0, "free after it");
+    }
+
+    fn cornering_car() -> Car {
+        Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 1.0, driven: 0.5, top_mps: 60.0, roll: 0.0, downforce: 2.0, load_sens: 0.1, brake_n: 11_000.0, brake_grip: 1.1, pull: Vec::new(), shift_s: 0.0, balance: None }
+    }
+
+    fn even() -> Balance {
+        let axle = Axle { weight: 0.5, downforce: 1.0, grip: 1.0, brakes: 0.5 };
+        Balance { front: axle, rear: axle, dive: 0.0 }
+    }
+
+    fn with(balance: Balance) -> Car {
+        Car { balance: Some(balance), ..cornering_car() }
+    }
+
+    fn into_a_bend() -> Vec<V> {
+        (0..100).map(|i| [i as f32 * 2.0, 0.0]).chain((1..30).map(|i| { let a = i as f32 * 0.1; [198.0 + 20.0 * a.sin(), 20.0 - 20.0 * a.cos()] })).collect()
+    }
+
+    #[test]
+    fn evenly_shared_axles_brake_and_corner_like_the_whole_car() {
+        let line = into_a_bend();
+        let (whole, shared) = (limits(&line, &[], &[], &cornering_car()), limits(&line, &[], &[], &with(even())));
+        assert!(whole.iter().zip(&shared).all(|(a, b)| (a - b).abs() < 1e-6), "{whole:?} {shared:?}");
+    }
+
+    #[test]
+    fn the_weaker_axle_sets_the_cornering_speed() {
+        let e = even();
+        let lopsided = with(Balance { front: Axle { grip: 0.8, ..e.front }, rear: Axle { grip: 1.2, ..e.rear }, ..e });
+        assert!(lopsided.corner_speed(20.0, 1.0) < with(e).corner_speed(20.0, 1.0));
+    }
+
+    #[test]
+    fn brakes_sent_to_the_wrong_axle_stop_the_car_later_and_dive_wants_them_forward() {
+        let biased = |front: f64, dive: f64| {
+            let e = even();
+            with(Balance { front: Axle { brakes: front, ..e.front }, rear: Axle { brakes: 1.0 - front, ..e.rear }, dive }).brake_accel(20.0, 1.0, 1e6)
+        };
+        assert!(biased(0.5, 0.0) > biased(1.0, 0.0) && biased(0.5, 0.0) > biased(0.0, 0.0));
+        assert!(biased(0.65, 0.25) > biased(0.35, 0.25), "braking presses the front tyres down and lifts the rear");
+        assert!(biased(0.0, 5.0).is_finite(), "a lifted axle just stops helping");
+    }
+
+    #[test]
+    fn a_car_on_the_line_keeps_the_lines_own_limits() {
+        let (line, car) = (into_a_bend(), cornering_car());
+        let known = limits(&line, &[], &[], &car);
+        let r = rejoin(&line, 100.0, [101.0, 0.0], 25.0).unwrap();
+        assert_eq!(r.here, 50);
+        let end = r.first + r.path.len();
+        let live = limits_into(&r.path, &[], &[], &car, &known[r.joined.min(end)..end]);
+        assert!((r.here..end).all(|i| (live[i - r.first] - known[i]).abs() < 1e-3));
+    }
+
+    #[test]
+    fn a_car_off_the_line_starts_from_its_own_place_and_eases_back() {
+        let line: Vec<V> = (0..200).map(|i| [i as f32 * 2.0, 0.0]).collect();
+        for side in [-4.0, 4.0] {
+            let r = rejoin(&line, 90.0, [100.0, side], 20.0).unwrap();
+            let at = |i: usize| r.path[i - r.first];
+            assert!((at(50)[1] - side).abs() < 1e-3, "{:?}", at(50));
+            assert!(at(r.joined)[1].abs() < 1e-3);
+            assert!((50..r.joined).all(|i| at(i + 1)[1].abs() <= at(i)[1].abs()));
+        }
+        assert_eq!(rejoin(&[], 0.0, [0.0, 0.0], 0.0), None);
+    }
+
+    #[test]
+    fn slippery_ground_under_the_car_brings_the_braking_forward() {
+        let (line, car) = (into_a_bend(), cornering_car());
+        let known = limits(&line, &[], &[], &car);
+        let r = rejoin(&line, 150.0, [150.0, 5.0], 25.0).unwrap();
+        let end = r.first + r.path.len();
+        let known_end = &known[r.joined.min(end)..end];
+        let on = |grip: f32| limits_into(&r.path, &[], &vec![grip; r.path.len()], &car, known_end)[r.here - r.first];
+        assert!(on(0.4) < on(1.0));
     }
 }

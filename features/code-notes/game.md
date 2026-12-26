@@ -1206,6 +1206,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Chevron`: One chevron of the racing line: its place above the ground, the way it points and how much it says brake (0 to 1).
 - `racing_line_on`: Whether the racing line is drawn on the road (on unless switched off).
 - `racing_line_chevrons`: The chevrons of the drawn racing line around the car, fixed to the road; empty outside a stage or when switched off.
+- `limits_from_here`: The line's speed limits with the stretch just ahead worked out again for the path from where the car really is back onto the line, on the ground under that path. The chevrons stay on the line; only their colour follows the car.
 - `coin_points`: The stage's coins still standing, floating above the road.
 - `ghost_car`: The catalogue id of the car the ghost shows, while a stage is on.
 - `on_ground`: One tyre number (`GRIP` or `SLIP_PEAK`) for the ground at a point, blended over grass, gravel, tarmac and ice as `engine_sim::surface::surface_tire_params` does for the player's car.
@@ -1218,6 +1219,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `sim_fielded`: The pace model has no button to hold, so the tank counts as a little extra torque spread over the whole stage.
 - `sim_fielded`: A lighter car presses each tyre less, which the tyres reward with more grip per newton.
 - `brake_n`: `brake_torque` counts twice, once per axle; the bias only shares it out (`Drivetrain::step`).
+- `cue_car`: The player's car as the braking cue sees it. Only this car has a `Balance`: the ghost and PI keep the whole-car model, so tuning the balance never moves a car's PI.
+- `balance`: Each axle's grip is a share of the whole car's, so weather and `run_draw_brake_grip` still scale it. The lever is the height of the centre of mass above where the tyre forces act (`wheel_roll_influence` sets how far down that is).
 - `WEIGHT_TRANSFER`: The share of the car's weight that pulling away shifts from the front wheels to the rear.
 - `LAUNCH_REVS`: The share of peak-torque revs a launch is held at on the slipping clutch.
 - `pull_table`: The best gear's drive at each whole m/s up to the car's top speed, from the same engine figures the driven car runs on.
@@ -1443,6 +1446,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `shown_line`: The racing line drawn on the road: like the ghost's, but staying further from the edges.
 - `shown_here_m`: How far along `shown_line` the player is: its point nearest the road node reached, looked for only around the road distance so a looping stage cannot jump.
 - `brake_limit`: The speed the player's car may carry at each sample of `shown_line` and still make the bends ahead.
+- `cue_car`: The car `brake_limit` was worked out for, kept so the limits near the car can be worked out again each frame.
 - `earned`: Money the run has earned: stage pay, fast bonuses, coins, the victory bonus, and the stunts of every try, cleared or not.
 - `offer`: Upgrade card keys on offer (no Repair card).
 - `hp_history`: The cleared stage's HP fractions over time, from the tape's keyframes, for the damage report.
@@ -1590,6 +1594,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Pull`: The best gear at one speed: the force at the wheels, and the mass it moves, which counts the spinning engine.
 - `MIN_LONG_SHARE`: Tyres busy cornering still give at least this share of their grip to braking or drive.
 - `ease`: The car as driven at `effort`: grip, power and braking all scaled.
+- `Balance`: How weight, grip, downforce and braking split between the axles; `None` treats the car as one tyre.
+- `Balance::dive`: The share of the braking force that moves from the rear tyres to the front as load: centre of mass height over wheelbase.
+- `Axle`: `weight` and `brakes` are this axle's shares of the car's; `grip` is against the car's own `grip`, at parked load.
+- `DIVE_ROUNDS`: Braking moves load forward, which changes the braking, so it is settled by repeating.
+- `side_accel`: The axle that lets go first sets the cornering grip.
+- `brake_accel`: The most the car can brake (m/s²) while holding a bend: each axle gives the lesser of its spare grip and its share of the brakes.
 - `sprint_s`: Seconds from rest to speed `to` on a dry flat straight; `None` if the car never gets there.
 - `stopping_m`: Metres to stop from speed `from` on a dry flat straight; `None` if the car never stops.
 - `spare_accel`: What the tyres have left along the car (m/s²) while holding a bend of `radius` at speed `v`.
@@ -1600,6 +1610,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `times`: Seconds left of a gear change, during which the car carries its speed and gains none.
 - `times`: A gear change only takes its own share of a sample, however short the shift.
 - `limits`: The most speed `car` may carry at each sample of `line` and still make every bend after it: corner speeds, worked backwards through the braking.
+- `limits_into`: `limits` for a stretch whose last samples' limits are already known (`known_end`), so the braking for bends past the stretch still counts.
+- `rejoin`: The path from the car's place beside the line smoothly back onto it. `first` is the path's first sample (a little behind the car, so its bends can be measured), `here` the last sample before the car, `joined` the first one back on the line. The easing takes a set time, not distance, so being a few metres off on a straight doesn't look like a bend at speed.
+- `MAX_OFF_M`: A car further off than this counts as this far off, so the path can't fold over itself inside a bend.
 - `bend_coins`: Where a stage's coins stand: one at the tightest point of each bend sharper than `max_radius_m`, out on the bend's outside edge (`edge_m` in from it) and at least `clear_m` from the racing line `raced`, so taking one costs the player the line. Bends closer than `gap_m` share one.
 - `bend_coins`: The outside of the bend is the side the road turns away from.
 - `radius`: The radius of the circle through three points (very large when they are in line).

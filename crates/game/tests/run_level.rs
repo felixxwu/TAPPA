@@ -652,6 +652,39 @@ fn tuning_the_car_before_or_during_a_stage_moves_the_lines_braking_points() {
 }
 
 #[test]
+fn the_racing_line_warns_by_brake_bias_and_by_where_the_car_really_is() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    game.systems.run_seed = Some(7);
+    assert!(game.run_start(&car, &opponent));
+
+    let balance = |game: &Game| game.systems.run.as_ref().unwrap().cue_car.as_ref().unwrap().balance.unwrap();
+    let neutral = balance(&game);
+    assert!(neutral.dive > 0.0 && neutral.dive < 1.0, "braking presses the nose down: {}", neutral.dive);
+    let limits = game.systems.run.as_ref().unwrap().brake_limit.clone();
+    game::fitting::set_tuning(&mut game, "brake_bias", -1.0);
+    assert!(balance(&game).front.brakes < neutral.front.brakes);
+    assert_ne!(limits, game.systems.run.as_ref().unwrap().brake_limit);
+
+    let line = game.systems.run.as_ref().unwrap().shown_line.clone();
+    let (a, b) = (line[0], line[1]);
+    let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+    let (dx, dz) = ((b[0] - a[0]) / len, (b[1] - a[1]) / len);
+    game.config.set_num("grass_grip", 0.05).unwrap();
+    let mut warned = |off: f32| -> f32 {
+        let v = &mut game.car.vehicle;
+        (v.transform.origin.x, v.transform.origin.z) = (a[0] - dz * off, a[1] + dx * off);
+        (v.linear_velocity.x, v.linear_velocity.z) = (dx * 20.0, dz * 20.0);
+        game::world_systems::run::game::racing_line_chevrons(&game).iter().map(|c| c.brake).sum()
+    };
+    let on_line = warned(0.0);
+    assert!(warned(9.0) > on_line && warned(-9.0) > on_line, "off on slippery grass, it says brake sooner");
+}
+
+#[test]
 fn people_knocked_down_near_the_start_stand_again_when_the_stage_is_restarted() {
     let Some(mut game) = load() else { return };
     let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();

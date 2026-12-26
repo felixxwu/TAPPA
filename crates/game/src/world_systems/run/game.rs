@@ -118,6 +118,7 @@ pub fn racing_line_chevrons(g: &Game) -> Vec<Chevron> {
     let speed = v.x.hypot(v.z) as f64;
     let ground = |p: [f32; 2]| g.ground_height(p[0] as f64, p[1] as f64) as f32 + LINE_LIFT_M;
     let here = r.shown_here_m();
+    let limits = limits_from_here(g, r, here, speed);
     let (mut out, mut from) = (Vec::new(), 0.0);
     for (i, w) in r.shown_line.windows(2).enumerate() {
         let d = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
@@ -128,7 +129,7 @@ pub fn racing_line_chevrons(g: &Game) -> Vec<Chevron> {
                 let dir = [(w[1][0] - w[0][0]) / d, (w[1][1] - w[0][1]) / d];
                 let at = [w[0][0] + (w[1][0] - w[0][0]) * f, w[0][1] + (w[1][1] - w[0][1]) * f];
                 let (y, ahead) = (ground(at), ground([at[0] + dir[0] * CHEVRON_SPAN_M, at[1] + dir[1] * CHEVRON_SPAN_M]));
-                let limit = r.brake_limit.get(i..i + 2).map_or(f64::MAX, |l| l[0] + (l[1] - l[0]) * f as f64);
+                let limit = limits.get(i..i + 2).map_or(f64::MAX, |l| l[0] + (l[1] - l[0]) * f as f64);
                 let brake = ((speed - limit) / BRAKE_BLEND_MPS + 0.5).clamp(0.0, 1.0) as f32;
                 out.push(Chevron { at: [at[0], y, at[1]], dir: [dir[0] * CHEVRON_SPAN_M, ahead - y, dir[1] * CHEVRON_SPAN_M], brake });
             }
@@ -140,6 +141,19 @@ pub fn racing_line_chevrons(g: &Game) -> Vec<Chevron> {
         }
     }
     out
+}
+
+fn limits_from_here(g: &Game, r: &Run, here_m: f32, speed: f64) -> Vec<f64> {
+    use super::target::{limits_into, rejoin};
+    let mut limits = r.brake_limit.clone();
+    let at = g.car.vehicle.transform.origin;
+    let (Some(car), Some(back)) = (&r.cue_car, rejoin(&r.shown_line, here_m, [at.x, at.z], speed as f32)) else { return limits };
+    let end = back.first + back.path.len();
+    let (Some(known_end), Some(height)) = (limits.get(back.joined.min(end)..end), r.ghost_height.get(back.first + 1..end + 1)) else { return limits };
+    let grip: Vec<f32> = back.path.iter().map(|&p| road_grip(g, p)).collect();
+    let live = limits_into(&back.path, height, &grip, car, known_end);
+    limits[back.here..end].copy_from_slice(&live[back.here - back.first..]);
+    limits
 }
 
 pub fn coin_points(g: &Game) -> Vec<[f32; 3]> {
@@ -230,6 +244,7 @@ pub fn sim_fielded(c: &config::Config, cfg: &config::Config) -> super::target::C
         roll: cfg.f64("rolling_resistance"),
         pull: pull_table(c, cfg),
         shift_s: cfg.f64("shift_time"),
+        balance: None,
     }
 }
 
@@ -571,7 +586,9 @@ impl Game {
         let raced_h: Vec<f32> = h.first().copied().into_iter().chain(h.iter().copied()).collect();
         let Some(ghost) = self.ghost_car_for(run) else { return false };
         let pace = self.ghost_pace(&ghost, &raced, &raced_h);
-        run.brake_limit = self.braking_points(&run.shown_line, &h, weather);
+        let cue_car = self.cue_car(weather);
+        run.brake_limit = self.braking_points(&run.shown_line, &h, &cue_car);
+        run.cue_car = Some(cue_car);
         run.ghost_line = raced;
         run.ghost_height = raced_h;
         run.ghost_grip = ghost.grip;
@@ -585,20 +602,42 @@ impl Game {
         true
     }
 
-    fn braking_points(&self, line: &[[f32; 2]], height: &[f32], weather: &str) -> Vec<f64> {
+    fn cue_car(&self, weather: &str) -> super::target::Car {
         let mut own = sim_fielded(&self.config, &self.fitted);
+        own.balance = Some(self.balance(&own));
         own.grip *= weather_mult(&self.catalogue, &self.config, weather) * self.config.f64("run_draw_brake_grip");
+        own
+    }
+
+    fn balance(&self, own: &super::target::Car) -> super::target::Balance {
+        let cfg = &self.fitted;
+        let axle = |end: &str, weight: f64, brakes: f64| {
+            let of = |field: &str| cfg.f64(&format!("{field}_{end}"));
+            let load = engine_sim::tire::load_factor(cfg.f64("tire_ref_pressure"), own.load_sens, own.mass_kg * 9.81 * weight / 2.0, of("wheel_width"));
+            super::target::Axle { weight, downforce: of("downforce"), grip: of("wheel_friction_slip") * self.config.f64("run_sim_grip") * load / own.grip, brakes }
+        };
+        let (weight, brakes) = (cfg.f64("weight_front"), cfg.f64("brake_bias_front"));
+        let wheels = &self.car.vehicle.params;
+        let ends = wheels.iter().map(|w| w.hardpoint.z).fold((f32::MAX, f32::MIN), |(a, b), z| (a.min(z), b.max(z)));
+        let below = wheels.iter().map(|w| w.rest_length - w.ride_compression + w.radius - w.hardpoint.y).sum::<f32>() / wheels.len() as f32;
+        let lever = cfg.f64("com_height") + below as f64 * cfg.f64("wheel_roll_influence");
+        super::target::Balance { front: axle("front", weight, brakes), rear: axle("rear", 1.0 - weight, 1.0 - brakes), dive: lever / (ends.1 - ends.0) as f64 }
+    }
+
+    fn braking_points(&self, line: &[[f32; 2]], height: &[f32], own: &super::target::Car) -> Vec<f64> {
         let grip: Vec<f32> = line.iter().map(|&p| road_grip(self, p)).collect();
-        super::target::limits(line, height, &grip, &own)
+        super::target::limits(line, height, &grip, own)
     }
 
     pub(crate) fn run_retuned(&mut self) {
         let (Some(run), Some(s)) = (&self.systems.run, &self.streamer) else { return };
         let Some(stage) = &run.stage else { return };
         let height: Vec<f32> = stage.line.iter().map(|p| s.terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
-        let limit = self.braking_points(&run.shown_line, &height, run.params.weather_for(run.k));
+        let cue_car = self.cue_car(run.params.weather_for(run.k));
+        let limit = self.braking_points(&run.shown_line, &height, &cue_car);
         if let Some(run) = &mut self.systems.run {
             run.brake_limit = limit;
+            run.cue_car = Some(cue_car);
         }
     }
 
