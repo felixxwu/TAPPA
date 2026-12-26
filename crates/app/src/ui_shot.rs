@@ -496,11 +496,11 @@ pub fn game_page(name: &str) -> Option<game::pages::run::RunPage> {
     if name == "resume" {
         run.phase = Phase::Draft;
         run.offer = vec!["engine".into()];
-        g.systems.run = Some(run);
+        g.systems.start_run(run);
         g.run_key("save_quit");
         g.run_key("start");
     } else {
-        g.systems.run = Some(run);
+        g.systems.start_run(run);
     }
     g.run_page()
 }

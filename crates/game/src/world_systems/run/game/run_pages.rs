@@ -29,18 +29,18 @@ impl Game {
             Screen::Parts => self.parts_page(&mut page),
             Screen::Engines => self.engines_page(&mut page),
             Screen::Stats => self.stats_page(&mut page),
-            Screen::Roadmap => self.roadmap_page(self.systems.run.as_ref()?, &mut page),
-            Screen::Ready => self.ready_page(self.systems.run.as_ref()?, &mut page),
-            Screen::Finish => self.finish_page(self.systems.run.as_ref()?, &mut page),
+            Screen::Roadmap => self.roadmap_page(self.systems.run()?, &mut page),
+            Screen::Ready => self.ready_page(self.systems.run()?, &mut page),
+            Screen::Finish => self.finish_page(self.systems.run()?, &mut page),
             Screen::Replay => {
                 page.replay = true;
                 page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
             }
-            Screen::Damage => self.damage_page(self.systems.run.as_ref()?, &mut page),
-            Screen::Cleared => self.cleared_page(self.systems.run.as_ref()?, &mut page),
-            Screen::Draft => self.draft_page(self.systems.run.as_ref()?, &mut page),
-            Screen::Failed => self.failed_page(self.systems.run.as_ref()?, &mut page),
-            Screen::Over | Screen::Victory => self.over_page(self.systems.run.as_ref()?, &mut page),
+            Screen::Damage => self.damage_page(self.systems.run()?, &mut page),
+            Screen::Cleared => self.cleared_page(self.systems.run()?, &mut page),
+            Screen::Draft => self.draft_page(self.systems.run()?, &mut page),
+            Screen::Failed => self.failed_page(self.systems.run()?, &mut page),
+            Screen::Over | Screen::Victory => self.over_page(self.systems.run()?, &mut page),
         }
         self.lobby_dress(&mut page);
         Some(page)

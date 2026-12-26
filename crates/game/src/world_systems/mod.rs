@@ -1,5 +1,6 @@
 //! The level's gameplay systems (weather, wrecks, road recovery, stunts, rally runs) as `Game` steps in tick order.
 
+pub(crate) mod activity;
 pub mod loot;
 pub mod rallies;
 pub mod roads;
@@ -43,7 +44,7 @@ pub struct WorldSystems {
     pub(crate) pending_m: f64,
     pub(crate) pending_top: f64,
     hit_last: bool,
-    pub run: Option<run::Run>,
+    activity: activity::Activity,
     pub run_screen: run::game::Screen,
     pub run_confirm: Option<String>,
     pub repair_confirm: bool,
@@ -64,16 +65,12 @@ pub struct WorldSystems {
     pub quit: bool,
     pub(crate) stunt_base: i64,
     pub run_scenic: Option<[f32; 2]>,
-    pub roam: Option<String>,
     pub run_tapes: Vec<run::stage::Tape>,
     pub tape: crate::stage_replay::Tape,
-    pub playback: Option<crate::stage_replay::Playback>,
-    pub flyover: Option<crate::flyover::Flyover>,
     pub lobby: Option<run::lobby::Lobby>,
     pub net_out: Vec<run::lobby::Out>,
     pub net_cmd: Option<NetCmd>,
     pub lobby_error: Option<String>,
-    pub spectate: Option<String>,
     pub remote: std::collections::BTreeMap<String, run::remote::Track>,
     pub can_multiplayer: bool,
     pub join_code: String,
@@ -126,7 +123,7 @@ impl WorldSystems {
             pending_m: 0.0,
             pending_top: 0.0,
             hit_last: false,
-            run: None,
+            activity: Default::default(),
             run_screen: Default::default(),
             run_confirm: None,
             repair_confirm: false,
@@ -147,16 +144,12 @@ impl WorldSystems {
             run_booted: false,
             stunt_base: 0,
             run_scenic: None,
-            roam: None,
             run_tapes: Vec::new(),
             tape: Default::default(),
-            playback: None,
-            flyover: None,
             lobby: None,
             net_out: Vec::new(),
             net_cmd: None,
             lobby_error: None,
-            spectate: None,
             remote: Default::default(),
             can_multiplayer: false,
             join_code: String::new(),
@@ -327,7 +320,7 @@ impl Game {
         self.systems.drive_time += DT;
         let want = self.wanted_weather();
         if want != self.systems.shown {
-            let fading = self.systems.roam.is_some();
+            let fading = self.systems.roaming();
             let (from, lights) = (self.weather_look(), self.systems.lights.clone());
             self.show_weather(&want);
             if fading {
@@ -364,7 +357,7 @@ impl Game {
     }
 
     pub(crate) fn after_car(&mut self) {
-        if self.systems.roam.is_some() {
+        if self.systems.roaming() {
             self.roam_tick();
         }
         let v = self.car.approach_velocity;
@@ -421,8 +414,8 @@ impl Game {
             let speed = self.car.vehicle.linear_velocity.length() as f64;
             self.note_driving(speed, DT);
         }
-        let stage_over = self.systems.run.is_some() && !self.run_active();
-        if self.systems.wrecked || self.level.is_none() || self.systems.roam.is_some() || stage_over {
+        let stage_over = self.systems.run().is_some() && !self.run_active();
+        if self.systems.wrecked || self.level.is_none() || self.systems.roaming() || stage_over {
             self.systems.knocked = 0;
             return;
         }
@@ -567,7 +560,7 @@ impl Game {
     }
 
     pub fn off_road_hud(&self) -> Option<String> {
-        if self.systems.wrecked || self.systems.spectate.is_some() {
+        if self.systems.wrecked || self.systems.spectating().is_some() {
             return None;
         }
         let c = &self.config;

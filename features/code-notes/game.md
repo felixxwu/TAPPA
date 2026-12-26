@@ -56,7 +56,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `hear_tree`: Called once a tick with the largest tree felled, however many fall.
 - `hear_warnings`: Runs at the end of each tick, after the run and the lobby have set the phase. A stage replay returns before it.
 - `hear_driving`: A message about driving, dropped under a menu like every driving sound, and after a wreck.
-- `hear_phase`: Called before `lobby_report`, which returns early in a lobby. `run_settle` runs again from the lobby's result, so it makes no sound.
+- `hear_phase`: Called before `report_to_lobby`, which leaves the pay to the group's result in a lobby. `settled` runs again from that result, so it makes no sound.
 - `hear_loss`: Not gated by the menu, because the Failed or Leaderboard page opens in the same tick.
 - `into_stop`: Goes below 0 while the spring is out of its bump stop, so a rule can tell how far back out it came.
 - `material`: The rules have their own `Material`, because the sound page compiles them without the physics.
@@ -1081,6 +1081,15 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `show_rally`: Rebuilds the active rally's line poses (for drawing) and spectator crowds from `Game::rally`.
 - `show_lines`: Stands start lines `(seed, x, z, yaw)` in the world, drawn but not solid, in place of any shown before; returns the crowds that line them.
 
+## `crates/game/src/world_systems/activity.rs`
+
+- `Activity::Menu`: `flyover` is the main menu's camera flying along the roads (`flyover.rs`).
+- `Activity::Roam`: `car` is the car to give back when free roam ends (`run::game::roam`).
+- `RunView::Spectating`: The other player the camera follows after this player's stage ended.
+- `RunView::Replay`: The replay on screen.
+- `watch`, `play_back`: Do nothing without a run.
+- `with_racing`: The run is out of `systems` while the closure runs, so `systems.run()` is `None` inside it; use the run handed in. The closure must not start or end a run, since the one handed in is put back.
+
 ## `crates/game/src/world_systems/loot.rs`
 
 - `recompute_weight_front`: The front-axle weight share after the engine (a point mass `engine_pos` of its weight on the front axle) is swapped.
@@ -1104,16 +1113,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `quit`: Quit game was pressed; the host saves and closes.
 - `stunt_base`: The stunt money earned before the stage began.
 - `run_scenic`: The start line the menu backdrop is parked at.
-- `roam`: Free roam is on: the car to give back when it ends (`run::game::roam`).
 - `run_tapes`: The stage's tape across each untaken junction road (no hitbox); the renderer draws them.
 - `tape`: The stage being driven, recorded for the replay before the results (`stage_replay`).
-- `playback`: The replay on screen.
-- `flyover`: The main menu's camera flying along the roads (`flyover`).
+- `activity`: What the player is doing (`activity.rs`). Private: other files go through its methods.
 - `lobby`: The multiplayer lobby this player is in (`run::lobby`); `None` plays alone.
 - `net_out`: Lobby messages and events waiting for the host app to send or act on.
 - `net_cmd`: What the multiplayer menu asked the network to do.
 - `lobby_error`: A lobby problem to show the player (bad code, host left, can't connect).
-- `spectate`: The other player the camera follows after this player's stage ended.
 - `remote`: The other players' cars, by peer id.
 - `can_multiplayer`: This host can join lobbies (web and desktop, not phones).
 - `join_code`: The room code typed so far on the join page.
@@ -1262,7 +1268,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_pool`: The upgrades a draft deals from: the systems and an AWD conversion. Bought parts have no cards of their own, they level up with a system.
 - `tick_run`: One game tick of the run: clock, progress, and the end of a stage.
 - `tick_run`: Shown like a stunt's pay, though it is paid with the stage at the finish.
-- `run_settle`: A stage's end, alone or once the lobby has settled it: pay, or the failed / over screen; a cleared stage also saves the tape's HP keyframes into `Run::hp_history` for the damage report.
 - `run_key`: A card on a run screen was pressed.
 - `run_key`: A card is only taken once its figures are confirmed.
 - `run_leave`: From a finished run back to the main screen.
@@ -1274,7 +1279,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `hp_fraction`: The car's current HP as a 0..1 share, for the damage report when there is no tape.
 - `behind_ghost`: Drives the failed stage again from its start, on a free retry: the same route, ghost and coins, the car's damage all mended. Where the car waits: `run_start_behind_ghost_cars` of the run car's lengths (`run_car_half_length`) behind the ghost's start, so the race reads at the green light.
 - `run_retry`: The replay shows the attempt that cleared the stage, not the one that failed.
-- `run_give_up`: Turns down the retry: the run is over.
 - `run_quit`: The pause menu's Quit run: the run is lost, the money earned stays.
 - `run_hud`: What the HUD shows during a stage: the delta against the target pace, the metres left and the cut penalty line once there is one; `None` outside driving.
 - `dev_win_rally`: Dev mode's F in the rally pick: pays the highlighted rally's stage pay and victory bonus and gives its car, open or locked. Each press pays again; run stats don't change.
@@ -1288,14 +1292,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `lobby_page`: The invite, waiting-for-cars and leaderboard pages; `None` while spectating, so the stage HUD shows.
 - `lobby_dress`: In a lobby, guests can't pick a retry: the Failed page waits for the host instead.
 - `lobby_key`: Handles a press that means something different in a lobby; false when it should go the single-player way.
-- `lobby_report`: In a lobby, a stage that just ended is reported and waits for the others; true when it did (so nothing is paid yet).
-- `lobby_report`: The run is out of `systems` while it ticks, so a result settled right now is applied to it here.
 - `lobby_tick`: Each game tick: runs the lobby's clock (the 30 s wait) and acts on what it decides.
 - `lobby_out`: Queues messages for the app to send and acts on events at once.
 - `hear_company`: The join and leave sounds, from the member list before and after a message. A guest's first list is silent, since everyone on it was already there.
 - `lobby_event`: A new rally ends whatever run a guest is still in, since the host only proposes one after its own run is over.
 - `lobby_event`: Back on the roadmap, so everyone starts the retry together.
-- `lobby_result`: The lobby settled the stage: anyone still driving stops; a cleared stage is paid and goes on to Finish/Replay/Cleared, a failed one opens the leaderboard before the Failed or Over screen.
 
 ## `crates/game/src/world_systems/run/game/mp_menu.rs`
 
@@ -1332,6 +1333,18 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `opponents_page`: Only a rally still to be won stands out.
 - `draft_page`: The way out is on the left, going ahead on the right.
 - `over_page`: A won car turns the victory screen into its prize: the car pops in above the run's totals.
+
+## `crates/game/src/world_systems/run/game/stage_end.rs`
+
+- `StageEnd::Group`: `stage` is the stage the lobby decided; a result for another stage, or one already paid, changes nothing.
+- `StageEnd::NoStage`: No route could be found for the next stage.
+- `StageEnd::Quit`: A stunt still under way is not paid (`stage_stunts`); a stage that ends by itself pays it (`settle_stunts`).
+- `After::Watch`: The stage is over for this player and others still drive: the waiting screen, following the first of them.
+- `settled`: A stage's end, alone or once the lobby has settled it: the pay, or the failed / over screen.
+- `lost_stage_screen`: From the leaderboard of a failed stage on to the Failed or Over screen.
+- `pay_stage`: Pays a stage once, whatever calls it, and saves the tape's HP keyframes into `Run::hp_history` for the damage report.
+- `report_to_lobby`: In a lobby, a stage that just ended is reported and waits for the others, so nothing is paid yet; `None` outside one. A result the report settles right away is applied to the same run here.
+- `group_decided`: The lobby settled the stage: anyone still driving stops; a cleared stage is paid and goes on to the finish board, a failed one opens the leaderboard before the Failed or Over screen.
 
 ## `crates/game/src/world_systems/run/game/spectate.rs`
 

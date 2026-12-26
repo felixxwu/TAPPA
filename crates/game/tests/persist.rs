@@ -407,7 +407,7 @@ fn a_wipe_takes_the_money_and_cars_of_a_running_game_on_another_device() {
         let cloud = SharedCloud::default();
         let [(mut a, mut pa), (mut b, mut pb)] = two_devices_with_progress(&cloud);
         if roaming {
-            a.systems.roam = Some(game::fitting::car_id(&a));
+            a.systems.start_roam(game::fitting::car_id(&a));
         }
         let wiped = pa.new_game(&mut a);
         for i in 0..50 {
@@ -622,7 +622,7 @@ fn a_cloud_save_during_a_run_leaves_the_runs_car_and_its_parts_alone() {
     game::fitting::switch_to(&mut g, &ids[0]);
     let fitted = game::fitting::with_part(&g.profile.owned, "turbo", 1);
     game::fitting::drive(&mut g, fitted.clone());
-    g.systems.run = Some(Run::new(&ids[0], &ids[1], 1.0, 1, Params::from_config(&g.config)));
+    g.systems.start_run(Run::new(&ids[0], &ids[1], 1.0, 1, Params::from_config(&g.config)));
 
     cloud_save_arrives(&mut p, &mut g, &ids[1], 10.0);
     assert_eq!((game::fitting::car_id(&g), &g.profile.owned), (ids[0].clone(), &fitted));
@@ -642,7 +642,7 @@ fn a_run_can_be_saved_and_continued_after_a_cloud_save_without_its_car_arrives()
     let mut run = Run::new(&ids[0], &ids[1], 1.0, 1, Params::from_config(&g.config));
     run.phase = Phase::Draft;
     run.offer = vec!["turbo".into()];
-    g.systems.run = Some(run);
+    g.systems.start_run(run);
     g.systems.run_screen = Screen::Draft;
 
     cloud_save_arrives(&mut p, &mut g, &ids[1], 10.0);
@@ -650,7 +650,7 @@ fn a_run_can_be_saved_and_continued_after_a_cloud_save_without_its_car_arrives()
     for key in ["save_quit", "start", "continue"] {
         g.run_key(key);
     }
-    assert_eq!(g.systems.run.as_ref().map(|r| r.car.clone()), Some(ids[0].clone()));
+    assert_eq!(g.systems.run().map(|r| r.car.clone()), Some(ids[0].clone()));
     assert_eq!((game::fitting::car_id(&g), &g.profile.owned), (ids[0].clone(), &fitted));
 }
 
@@ -672,7 +672,7 @@ fn saving_a_run_counts_the_other_run_a_cloud_save_brought_but_not_an_older_copy_
         let mut other = drafting(seed);
         (other.k, other.earned) = (2, 700);
         let other = serde_json::to_value(SavedRun::of(&other, &g.profile.owned, &g.car.damage)).unwrap();
-        g.systems.run = Some(drafting(1));
+        g.systems.start_run(drafting(1));
         g.systems.run_screen = Screen::Draft;
 
         cloud_settings_arrive(&mut p, &mut g, &[("run_saved", other)], 10.0);
@@ -695,9 +695,9 @@ fn sliders_set_on_another_device_survive_moving_one_here_in_free_roam_or_a_run()
         game::fitting::switch_to(&mut g, &car);
         game::fitting::set_tuning(&mut g, "brake_bias", 0.25);
         if roaming {
-            g.systems.roam = Some(car.clone());
+            g.systems.start_roam(car.clone());
         } else {
-            g.systems.run = Some(Run::new(&car, &car, 1.0, 1, Params::from_config(&g.config)));
+            g.systems.start_run(Run::new(&car, &car, 1.0, 1, Params::from_config(&g.config)));
         }
         cloud_settings_arrive(&mut p, &mut g, &[("car_tuning", json!({&car: {"brake_bias": -0.5}}))], 10.0);
         assert_eq!(g.profile.owned["tuning"]["brake_bias"], -0.5);

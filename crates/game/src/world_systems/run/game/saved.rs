@@ -109,7 +109,7 @@ impl Game {
         if self.systems.lobby.is_some() {
             return;
         }
-        let Some(run) = self.systems.run.as_ref().filter(|r| r.phase == Phase::Draft) else { return };
+        let Some(run) = self.systems.run().filter(|r| r.phase == Phase::Draft) else { return };
         let saved = SavedRun::of(run, &self.profile.owned, &self.car.damage);
         let another = self.saved_run().is_some_and(|old| old.seed != saved.seed);
         let Ok(value) = serde_json::to_value(saved) else { return };
@@ -137,7 +137,7 @@ impl Game {
         self.systems.run_confirm = None;
         let mut run = saved.into_run(Params::from_config(&self.config));
         run.pay_mult = self.opponent_pay_mult(&run.opponent);
-        self.systems.run = Some(run);
+        self.systems.start_run(run);
         self.run_goto(Screen::Draft);
     }
 

@@ -227,8 +227,8 @@ impl Game {
                 chase.paused();
             }
         }
-        let on_stage = self.systems.run.is_some() && self.systems.run_screen == crate::world_systems::run::game::Screen::Stage;
-        self.paused = up && (on_stage || self.systems.roam.is_some()) && self.systems.lobby.is_none();
+        let on_stage = self.systems.run().is_some() && self.systems.run_screen == crate::world_systems::run::game::Screen::Stage;
+        self.paused = up && (on_stage || self.roaming()) && self.systems.lobby.is_none();
     }
 
     pub fn cycle_camera(&mut self, now_s: f64) {

@@ -18,6 +18,19 @@ fn game() -> Option<Game> {
     Some(Game::new(gw, car))
 }
 
+fn out_of_the_stage(g: &Game) -> Run {
+    let mut run = Run::new(&g.catalogue_ids()[0], "o", 1.0, 3, Params::from_config(&g.config));
+    run.phase = Phase::Over(Reason::Wrecked);
+    run
+}
+
+fn watch(g: &mut Game, player: &str) {
+    if g.systems.run().is_none() {
+        g.systems.start_run(out_of_the_stage(g));
+    }
+    g.systems.watch(player);
+}
+
 fn lobby() -> Lobby {
     let mut l = Lobby::host("ABCD", "me");
     for p in ["b", "c", "d"] {
@@ -41,15 +54,15 @@ fn lobby() -> Lobby {
 fn spectating_cycles_through_players_still_driving() {
     let Some(mut g) = game() else { return };
     g.systems.lobby = Some(lobby());
-    g.systems.spectate = Some("b".into());
+    watch(&mut g, "b");
     let mut seen = vec![];
     for _ in 0..3 {
         g.spectate_step(1);
-        seen.push(g.systems.spectate.clone().unwrap());
+        seen.push(g.systems.spectating().unwrap().to_string());
     }
     assert_eq!(seen, ["c", "d", "b"]);
     g.spectate_step(-1);
-    assert_eq!(g.systems.spectate.as_deref(), Some("d"));
+    assert_eq!(g.systems.spectating(), Some("d"));
     assert_eq!(g.spectate_hud().unwrap().0, "Spectating · Player 4");
 }
 
@@ -57,23 +70,23 @@ fn spectating_cycles_through_players_still_driving() {
 fn spectating_moves_on_when_that_player_finishes() {
     let Some(mut g) = game() else { return };
     g.systems.lobby = Some(lobby());
-    g.systems.spectate = Some("c".into());
+    watch(&mut g, "c");
     g.systems.lobby.as_mut().unwrap().receive("c", Msg::Finished { id: "c".into(), stage: 0, beat: true, time: 5.0 }, 1.0);
     g.spectate_tick();
-    assert_eq!(g.systems.spectate.as_deref(), Some("d"), "the next player after c in join order");
+    assert_eq!(g.systems.spectating(), Some("d"), "the next player after c in join order");
     g.systems.lobby.as_mut().unwrap().receive("d", Msg::GaveUp { id: "d".into(), stage: 0 }, 1.0);
     g.spectate_tick();
-    assert_eq!(g.systems.spectate.as_deref(), Some("b"), "wraps round to the first still driving");
+    assert_eq!(g.systems.spectating(), Some("b"), "wraps round to the first still driving");
     g.systems.lobby.as_mut().unwrap().receive("b", Msg::Finished { id: "b".into(), stage: 0, beat: false, time: 7.0 }, 1.0);
     g.spectate_tick();
-    assert_eq!(g.systems.spectate.as_deref(), Some("b"), "with nobody left it keeps the last one");
+    assert_eq!(g.systems.spectating(), Some("b"), "with nobody left it keeps the last one");
 }
 
 #[test]
 fn the_watched_car_is_smoothed_between_messages_and_carries_its_gauges() {
     let Some(mut g) = game() else { return };
     g.systems.lobby = Some(lobby());
-    g.systems.spectate = Some("b".into());
+    watch(&mut g, "b");
     let pose = |x: f32, rpm: f32, t: f64| Pose { id: "b".into(), t, pos: [x, 0.0, 0.0], rot: [0.0, 0.0, 0.0, 1.0], rpm, gear: 3, hp: 0.5, ..Default::default() };
     let track = g.systems.remote.entry("b".into()).or_default();
     track.push(pose(0.0, 2000.0, 10.0), 10.0);
@@ -98,7 +111,7 @@ fn a_wrecked_player_sees_the_watched_cars_health_not_their_own_damage() {
     g.car.damage.hp = 0.0;
     hud.update_health(&g, 10.0);
     g.systems.lobby = Some(lobby());
-    g.systems.spectate = Some("b".into());
+    watch(&mut g, "b");
     g.systems.remote.entry("b".into()).or_default().push(Pose { hp: 1.0, ..friend("b", 4.0, 40.0) }, 10.0);
     g.systems.net_now = 10.0;
     hud.update_health(&g, 0.016);
@@ -119,7 +132,7 @@ fn the_rev_counter_is_marked_for_the_watched_cars_engine() {
     hud.update_gauges(&g);
     assert_eq!((hud.dial.redline_rpm, hud.dial.scale_rpm), (own, scale_for(own)));
     g.systems.lobby = Some(lobby());
-    g.systems.spectate = Some("b".into());
+    watch(&mut g, "b");
     g.systems.remote.entry("b".into()).or_default().push(Pose { rpm: watched - 100.0, redline: watched, gear: 3, ..friend("b", 4.0, 40.0) }, 10.0);
     g.systems.net_now = 10.0;
     hud.update_gauges(&g);
@@ -139,7 +152,7 @@ fn everything_about_the_shown_car_comes_from_the_watched_player() {
     assert_eq!((own.body.transform, own.gear), (g.car.vehicle.transform, g.car.drivetrain.engine.gear));
 
     g.systems.lobby = Some(lobby());
-    g.systems.spectate = Some("b".into());
+    watch(&mut g, "b");
     g.systems.net_now = 10.2;
     let track = g.systems.remote.entry("b".into()).or_default();
     for (t, x) in [(4.0, 40.0), (4.1, 42.0), (4.2, 44.0)] {
@@ -168,7 +181,7 @@ fn paced_run(g: &mut Game, phase: Phase, elapsed_s: f64) {
     run.ghost_line = (0..11).map(|i| [i as f32 * 10.0, 0.0]).collect();
     run.pace = (0..11).map(|i| i as f64).collect();
     run.target_s = 10.0;
-    g.systems.run = Some(run);
+    g.systems.start_run(run);
 }
 
 fn friend(id: &str, t: f64, x: f32) -> Pose {
@@ -189,7 +202,7 @@ fn mouse_touch_and_stick_look_round_the_watched_car_whatever_camera_is_saved() {
         g.look_mouse(50.0, true);
         assert_eq!(yaw(&g) != 0.0, mode == Mode::Chase, "{mode:?}: driving, only the chase camera looks round");
 
-        g.systems.spectate = Some("b".into());
+        watch(&mut g, "b");
         let before = yaw(&g);
         g.look_mouse(50.0, true);
         let moused = yaw(&g);
@@ -226,11 +239,11 @@ fn the_camera_button_leaves_the_saved_camera_alone_while_watching_another_player
     g.systems.net_now = 10.0;
     let picked = |g: &Game| (g.cameras.as_ref().unwrap().mode(), g.profile.get_setting(SETTING_KEY).and_then(|v| v.as_i64()));
 
-    g.systems.spectate = Some("b".into());
+    watch(&mut g, "b");
     g.cycle_camera(1.0);
     assert_eq!(picked(&g), (MODES[0].0, None), "watching");
 
-    g.systems.spectate = None;
+    g.systems.start_run(out_of_the_stage(&g));
     g.menu_up = true;
     g.cycle_camera(2.0);
     assert_eq!(picked(&g), (MODES[0].0, None), "in a menu");
@@ -247,7 +260,7 @@ fn the_camera_is_behind_a_watched_car_at_once_when_it_goes_back_to_a_checkpoint(
     g.chase = Some(ChaseCamera::new(ChaseParams::from_config(&g.config, 9.8)));
     g.cameras = Some(CameraManager::new(&g.config, None));
     g.systems.lobby = Some(lobby());
-    g.systems.spectate = Some("b".into());
+    watch(&mut g, "b");
     g.systems.net_now = 10.0;
     g.systems.remote.entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
     for _ in 0..60 {
@@ -271,7 +284,7 @@ fn the_camera_is_behind_the_next_watched_car_at_once() {
     g.systems.remote.entry("c".into()).or_default().push(Pose { rot: [0.0, 1.0, 0.0, 0.0], ..friend("c", 4.0, 50.0) }, 10.0);
     g.systems.net_now = 10.0;
     let behind_z = |g: &Game| g.view().unwrap().transform.origin.z;
-    g.systems.spectate = Some("b".into());
+    watch(&mut g, "b");
     for _ in 0..60 {
         g.spectate_tick();
     }
@@ -295,7 +308,7 @@ fn the_camera_keeps_its_distance_from_the_tail_of_a_longer_or_shorter_watched_ca
     g.systems.net_now = 10.0;
     let mut distance = |id: &str, car: &str| {
         g.systems.remote.entry(id.into()).or_default().push(Pose { car: car.into(), ..friend(id, 4.0, 40.0) }, 10.0);
-        g.systems.spectate = Some(id.into());
+        watch(&mut g, id);
         g.spectate_tick();
         (g.view().unwrap().transform.origin - gdcompat::Vec3::new(40.0, 0.0, 0.0)).length()
     };
@@ -309,7 +322,7 @@ fn while_spectating_the_target_ghost_runs_on_the_watched_players_clock() {
     let Some(mut g) = game() else { return };
     paced_run(&mut g, Phase::Over(Reason::Wrecked), 1.0);
     g.systems.lobby = Some(lobby());
-    g.systems.spectate = Some("b".into());
+    watch(&mut g, "b");
     g.systems.remote.entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
     g.systems.net_now = 10.0;
     let (clock, motion) = ghost_motion(&g).expect("the watched player's target ghost is drawn");
@@ -326,12 +339,12 @@ fn each_watched_player_gets_their_own_target_ghost_and_delta() {
     g.systems.remote.entry("b".into()).or_default().push(friend("b", 2.0, 20.0), 10.0);
     g.systems.remote.entry("c".into()).or_default().push(friend("c", 6.5, 60.0), 10.0);
     g.systems.net_now = 10.0;
-    g.systems.spectate = Some("b".into());
+    watch(&mut g, "b");
     assert_eq!(ghost_motion(&g).unwrap().0, 2.0);
     assert!(g.spectate_pose().is_some(), "the watched friend's car is there alongside the target ghost");
     assert!(g.spectate_delta().unwrap().abs() < 1e-3);
     g.spectate_step(1);
-    assert_eq!(g.systems.spectate.as_deref(), Some("c"));
+    assert_eq!(g.systems.spectating(), Some("c"));
     assert_eq!(ghost_motion(&g).unwrap().0, 6.5);
     assert!(g.spectate_pose().is_some());
     assert!((g.spectate_delta().unwrap() - 0.5).abs() < 1e-3, "60 m is 6.0 s on the pace; the watched clock is 6.5 s");
@@ -342,7 +355,7 @@ fn spectating_shows_the_watched_delta_not_your_own() {
     let Some(mut g) = game() else { return };
     paced_run(&mut g, Phase::Driving, 1.0);
     g.systems.lobby = Some(lobby());
-    g.systems.spectate = Some("b".into());
+    watch(&mut g, "b");
     g.systems.remote.entry("b".into()).or_default().push(friend("b", 4.5, 50.0), 10.0);
     g.systems.net_now = 10.0;
     assert!(g.run_hud().is_none(), "your own delta is hidden while spectating");
@@ -361,7 +374,7 @@ fn the_off_road_countdown_is_only_shown_to_a_player_driving_their_own_car() {
     assert_eq!(g.off_road_hud(), None, "a wreck is never put back on the road, so its countdown would stay up frozen");
     g.systems.wrecked = false;
     g.systems.lobby = Some(lobby());
-    g.systems.spectate = Some("b".into());
+    watch(&mut g, "b");
     assert_eq!(g.off_road_hud(), None, "the countdown belongs to the parked car, not the watched one");
 }
 
@@ -375,7 +388,7 @@ fn an_older_pose_without_gauges_still_reads() {
 #[test]
 fn a_menu_in_a_lobby_does_not_pause_the_world() {
     let Some(mut g) = game() else { return };
-    g.systems.roam = Some(Default::default());
+    g.systems.start_roam(Default::default());
     g.hold_for_menu(true);
     assert!(g.paused, "alone, the menu pauses");
     g.systems.lobby = Some(lobby());
@@ -391,6 +404,6 @@ fn players_still_driving_see_how_long_is_left_once_someone_finishes() {
     g.systems.lobby = Some(l);
     g.systems.run_screen = game::world_systems::run::game::Screen::Stage;
     assert!(g.lobby_wait_hud().unwrap().starts_with("A player finished · 0:"));
-    g.systems.spectate = Some("c".into());
+    watch(&mut g, "c");
     assert_eq!(g.lobby_wait_hud(), None, "a spectator sees the wait under the spectating label instead");
 }

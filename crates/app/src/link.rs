@@ -150,7 +150,7 @@ impl EngineMix {
             let camera = ear.as_ref().map(|e| e.at);
             ears.extend(ear);
             self.play_in_slot(i, synth_config(&game.fitted), &mut update);
-            let heard_from_camera = i == 0 || game.systems.spectate.is_some();
+            let heard_from_camera = i == 0 || game.systems.spectating().is_some();
             game.update_engine_audio(camera.filter(|_| heard_from_camera));
             let in_menu = if i == 0 { host_menu_open } else { game.menu_up };
             if let Some(mut f) = game.audio.take_engine_frame() {
@@ -530,7 +530,8 @@ mod tests {
         let mut mix = EngineMix::default();
         let mut own_volume = |seat: &mut Game| mix.frame(&mut [&mut host, seat], &[], false, 1.0).frames[1].volume_db;
         assert_eq!(own_volume(&mut seat), 0.0, "driving, its own car is at normal volume");
-        seat.systems.spectate = Some("friend".into());
+        seat.systems.start_run(game::world_systems::run::Run::new("car", "rival", 1.0, 1, game::world_systems::run::Params::from_config(&seat.config)));
+        seat.systems.watch("friend");
         assert!(own_volume(&mut seat) < -20.0, "watching, its own car is far from the camera");
     }
 

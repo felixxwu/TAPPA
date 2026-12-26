@@ -2,7 +2,7 @@
 
 **Sources:** `crates/game/src/stage_replay.rs` (`Tape`, `CarState`, `Playback`, `Director`), `Game::tick` (`tick.rs`:
 `record_stage_tick` in `step_car`, `tick_playback` in place of the car while replaying, `view` → `replay_view`),
-`run/game.rs` (`Screen::Replay`, `run_phase_changed`, `run_key`), `pages/run.rs` (`RunPage::replay`, `button_page`),
+`run/game.rs` (`Screen::Replay`, `run_key`), `run/game/stage_end.rs`, `pages/run.rs` (`RunPage::replay`, `button_page`),
 `pages/menus.rs` (`replay_up`, `pauses`), `app/src/shell.rs` (`run_step`, the HUD skipped while `replay_up`).
 Config: `replay_*` in `config/game.toml`.
 
@@ -40,7 +40,8 @@ drive had not yet drawn a frame for, and the tick before it has already played t
   trees felled on the stage (`Fell`, `record_stage_fell`) and each falls again on its tick; only the drawing changes, since
   the car follows recorded poses. Crowds aren't recorded: the replayed car knocks them over afresh. `stop_stage_replay`
   puts the felled trees back as they were at the finish and places the crowds there afresh.
-- A run ended from outside while the replay plays (lobby host quits or drops) stops it in `run_abandon`.
+- A run ended from outside while the replay plays (lobby host quits or drops) stops it in `Game::end_stage` (`StageEnd::Quit`).
+- The replay is one of the run's views (`RunView::Replay`, [rally-runs.md](rally-runs.md), "What the player is doing"), so it can't play without a run or while watching another player.
 - At the end it loops: frame 0 again and the camera cut back to its first shot. Each jump bumps `car_swaps`, so the
   renderer starts its dust and tyre marks afresh rather than streaking across the map.
 - `in_cockpit` is false while replaying, so a player who drove from the cockpit sees the whole car and no cockpit.

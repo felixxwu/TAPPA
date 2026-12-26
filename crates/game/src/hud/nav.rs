@@ -33,7 +33,7 @@ impl Nav {
         self.t += dt;
         let o = game.shown_car().body.transform.origin;
         let p = [o.x, o.z];
-        if let Some(st) = game.run_active().then(|| game.systems.run.as_ref().and_then(|r| r.stage.as_ref())).flatten() {
+        if let Some(st) = game.run_active().then(|| game.systems.run().and_then(|r| r.stage.as_ref())).flatten() {
             let key = format!("{RUN_ROUTE}{:?}", st.line.first());
             if self.to != key {
                 let Some(map) = game.road_map() else { return };

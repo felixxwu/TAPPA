@@ -77,7 +77,7 @@ fn damage_report() -> Game {
     let mut run = Run::new(&car, &car, 1.0, 3, Params::from_config(&g.config));
     run.begin_stage(straight(), (0..12).map(f64::from).collect());
     run.phase = Phase::Cleared;
-    g.systems.run = Some(run);
+    g.systems.start_run(run);
     g.systems.run_screen = Screen::Cleared;
     g.run_key("continue");
     assert_eq!(g.systems.run_screen, Screen::Damage);
@@ -89,7 +89,7 @@ fn damage_report() -> Game {
 fn a_draft_pick_sounds_once_when_it_is_taken() {
     let mut g = damage_report();
     g.run_key("damage:upgrade");
-    g.systems.run.as_mut().unwrap().offer = vec!["engine".into()];
+    g.systems.run_mut().unwrap().offer = vec!["engine".into()];
     g.run_key("run:take");
     g.run_key("tyres");
     g.run_key("engine");
@@ -209,7 +209,7 @@ fn a_host_hears_each_other_player_get_ready_once() {
 #[test]
 fn your_own_ready_is_silent_and_so_is_a_split_screen_seats_copy_of_the_lobby() {
     let mut g = racing_lobby();
-    g.systems.run = Some(Run::new("car", "rival", 1.0, 3, Params::from_config(&g.config)));
+    g.systems.start_run(Run::new("car", "rival", 1.0, 3, Params::from_config(&g.config)));
     g.systems.run_screen = Screen::Ready;
     g.run_key("go");
     assert_eq!(g.systems.lobby_ready, Some(0));

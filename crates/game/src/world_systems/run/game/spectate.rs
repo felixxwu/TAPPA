@@ -34,9 +34,9 @@ impl Game {
         if driving.is_empty() {
             return;
         }
-        let at = self.systems.spectate.as_ref().and_then(|id| driving.iter().position(|d| d == id));
+        let at = self.systems.spectating().and_then(|id| driving.iter().position(|d| d == id));
         let i = at.map_or(0, |i| (i as i32 + dir).rem_euclid(driving.len() as i32) as usize);
-        self.systems.spectate = Some(driving[i].clone());
+        self.systems.watch(&driving[i]);
     }
 
     pub fn spectate_tick(&mut self) -> bool {
@@ -45,7 +45,7 @@ impl Game {
         let look = LookInput { stick: self.free_look_stick(), current: true };
         let Some(chase) = self.chase.as_mut() else { return false };
         let times_moved = |id: &str| self.systems.remote.get(id).map_or(0, |t| t.times_moved);
-        chase.follow(self.systems.spectate.as_deref().map(|id| (id, times_moved(id))));
+        chase.follow(self.systems.spectating().map(|id| (id, times_moved(id))));
         let shake = std::mem::replace(&mut chase.params.shake_max, 0.0);
         chase.tick(&target, look, 1.0 / 60.0);
         chase.params.shake_max = shake;
@@ -53,7 +53,7 @@ impl Game {
     }
 
     pub fn spectate_hud(&self) -> Option<(String, Option<String>)> {
-        let (lobby, id) = (self.systems.lobby.as_ref()?, self.systems.spectate.as_ref()?);
+        let (lobby, id) = (self.systems.lobby.as_ref()?, self.systems.spectating()?);
         let label = format!("Spectating · Player {}", lobby.player_number(id));
         let wait = lobby.wait_left(self.lobby_now()).map(|s| format!("Waiting {}", clock(s)));
         Some((label, wait))
@@ -61,14 +61,14 @@ impl Game {
 
     pub fn spectate_delta(&self) -> Option<f64> {
         let pose = self.spectate_pose()?;
-        let run = self.systems.run.as_ref().filter(|r| pose.stage == r.k)?;
+        let run = self.systems.run().filter(|r| pose.stage == r.k)?;
         let facing = physics::vehicle::basis_from_quat(pose.rot).column(2);
         let pace = pace_at(&run.ghost_line, &run.pace, [pose.pos[0], pose.pos[2]], [-facing.x, -facing.z])?;
         Some(pose.t - pace)
     }
 
     pub fn lobby_wait_hud(&self) -> Option<String> {
-        if self.systems.spectate.is_some() || self.systems.run_screen != super::Screen::Stage {
+        if self.systems.spectating().is_some() || self.systems.run_screen != super::Screen::Stage {
             return None;
         }
         let left = self.systems.lobby.as_ref()?.wait_left(self.lobby_now())?;
@@ -113,7 +113,7 @@ impl Game {
 
     fn watched_car(&self) -> Option<ShownCar> {
         let pose = self.spectate_pose()?;
-        let track = self.systems.remote.get(self.systems.spectate.as_ref()?);
+        let track = self.systems.remote.get(self.systems.spectating()?);
         let [x, y, z] = pose.pos;
         let [vx, vy, vz] = track.map_or([0.0; 3], |t| t.velocity(self.systems.net_now));
         Some(ShownCar {
@@ -142,18 +142,18 @@ impl Game {
     }
 
     fn spectate_follow_on(&mut self) {
-        let (Some(lobby), Some(id)) = (&self.systems.lobby, &self.systems.spectate) else { return };
+        let (Some(lobby), Some(id)) = (&self.systems.lobby, self.systems.spectating()) else { return };
         let driving = lobby.still_driving();
-        if driving.is_empty() || driving.contains(id) {
+        if driving.is_empty() || driving.iter().any(|d| d == id) {
             return;
         }
         let n = lobby.player_number(id);
         let next = driving.iter().find(|d| lobby.player_number(d) > n).unwrap_or(&driving[0]).clone();
-        self.systems.spectate = Some(next);
+        self.systems.watch(&next);
     }
 
     pub fn spectate_pose(&self) -> Option<Pose> {
-        let id = self.systems.spectate.as_ref()?;
+        let id = self.systems.spectating()?;
         self.systems.lobby.as_ref()?;
         self.systems.remote.get(id).and_then(|t| t.at(self.systems.net_now)).or_else(|| self.systems.lobby.as_ref()?.poses().into_iter().find(|p| &p.id == id).cloned())
     }

@@ -743,7 +743,7 @@ fn the_buy_and_draft_popups_keep_the_capitals_of_awd_rwd_and_fwd() {
     assert_eq!(g.run_page().unwrap().confirm.unwrap().title, "Buy engine?");
     let mut run = Run::new(&id, "o", 1.0, 3, Params::from_config(&g.config));
     (run.phase, run.offer) = (Phase::Draft, vec![kits[0].clone()]);
-    g.systems.run = Some(run);
+    g.systems.start_run(run);
     g.systems.run_screen = Screen::Draft;
     g.run_key(&kits[0]);
     let drive = fitting::drive_text(fitting::kit_mode(&kits[0]).unwrap());

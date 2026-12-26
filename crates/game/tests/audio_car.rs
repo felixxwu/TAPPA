@@ -170,7 +170,7 @@ fn every_tick_hands_the_cars_impacts_on_whether_driven_or_replayed() {
     let line: Vec<[f32; 2]> = (0..11).map(|i| [i as f32 * 10.0, 0.0]).collect();
     run.begin_stage(Stage { ids: (0..11).collect(), length_m: 100.0, line, exits: vec![] }, (0..12).map(f64::from).collect());
     run.phase = Phase::Driving;
-    g.systems.run = Some(run);
+    g.systems.start_run(run);
     g.systems.run_screen = Screen::Stage;
     for _ in 0..30 {
         g.tick(&TickInput::default());

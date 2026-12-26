@@ -1,7 +1,8 @@
 //! A rally run played in a lobby: the host's pick, everyone's car, synced starts, and stage results decided together.
 
 use super::super::lobby::{Event, Msg, Out};
-use super::super::{Phase, Reason, Run};
+use super::super::{Phase, Reason};
+use super::stage_end::StageEnd;
 use super::Screen;
 use crate::pages::common::{Entry, Row};
 use crate::pages::run::RunPage;
@@ -46,7 +47,7 @@ impl Game {
                 page.back_key = Some("back".into());
             }
             Screen::Leaderboard => {
-                let (Some(run), Some(lobby)) = (self.systems.run.as_ref(), self.systems.lobby.as_ref()) else { return None };
+                let (Some(run), Some(lobby)) = (self.systems.run(), self.systems.lobby.as_ref()) else { return None };
                 page.title = format!("Stage {} results", run.k + 1);
                 page.header = vec![format!("Target {}", super::time_text(run.target_s))];
                 let standings = lobby.standings();
@@ -75,8 +76,8 @@ impl Game {
     }
 
     pub(crate) fn lobby_dress(&self, page: &mut RunPage) {
-        let on_ready = self.systems.run_screen == Screen::Ready && self.systems.run.as_ref().map(|r| r.k) == self.systems.lobby_ready;
-        let rival_waits = self.systems.run_screen == Screen::Ready && self.systems.run.as_ref().is_some_and(|r| r.rival_waits);
+        let on_ready = self.systems.run_screen == Screen::Ready && self.systems.run().map(|r| r.k) == self.systems.lobby_ready;
+        let rival_waits = self.systems.run_screen == Screen::Ready && self.systems.run().is_some_and(|r| r.rival_waits);
         if (on_ready || rival_waits) && self.systems.lobby.is_some() {
             if let Some(start) = page.entries.iter_mut().find(|e| e.key == "go") {
                 start.title = "Waiting for others".into();
@@ -119,8 +120,8 @@ impl Game {
                 }
             }
             (Screen::Ready, "go") => {
-                let Some(k) = self.systems.run.as_ref().map(|r| r.k) else { return false };
-                if self.systems.run.as_ref().is_some_and(|r| r.rival_waits) {
+                let Some(k) = self.systems.run().map(|r| r.k) else { return false };
+                if self.systems.run().is_some_and(|r| r.rival_waits) {
                     return true;
                 }
                 self.systems.lobby_ready = Some(k);
@@ -132,28 +133,6 @@ impl Game {
             (Screen::Waiting, "spec:prev") => self.spectate_step(-1),
             (Screen::Waiting, "spec:next") => self.spectate_step(1),
             _ => return false,
-        }
-        true
-    }
-
-    pub(crate) fn lobby_report(&mut self, run: &mut Run) -> bool {
-        let now = self.lobby_now();
-        let Some(lobby) = self.systems.lobby.as_mut() else { return false };
-        let out = match run.phase {
-            Phase::Cleared => lobby.finished(run.k, true, run.total_s(), now),
-            Phase::Over(Reason::TooSlow) => lobby.finished(run.k, false, run.total_s(), now),
-            Phase::Over(Reason::Wrecked) => lobby.wrecked(run.k, now),
-            Phase::Over(_) => lobby.gave_up(run.k, now),
-            _ => return false,
-        };
-        self.systems.spectate = lobby.still_driving().first().cloned();
-        self.systems.run_screen = Screen::Waiting;
-        self.run_bump();
-        for o in out {
-            match o {
-                Out::Event(Event::Result { stage, cleared }) => self.lobby_result(run, stage, cleared),
-                o => self.lobby_out(vec![o]),
-            }
         }
         true
     }
@@ -232,7 +211,7 @@ impl Game {
         }
     }
 
-    fn lobby_out(&mut self, out: Vec<Out>) {
+    pub(super) fn lobby_out(&mut self, out: Vec<Out>) {
         for o in out {
             match o {
                 Out::Send { .. } => self.systems.net_out.push(o),
@@ -243,15 +222,15 @@ impl Game {
 
     fn lobby_event(&mut self, e: Event) {
         let host = self.systems.lobby.as_ref().is_some_and(|l| l.is_host());
-        let in_run = self.systems.run.as_ref().is_some_and(|r| !matches!(r.phase, Phase::Over(_) | Phase::Victory));
+        let in_run = self.systems.run().is_some_and(|r| !matches!(r.phase, Phase::Over(_) | Phase::Victory));
         let stage_failed = matches!(self.systems.run_screen, Screen::Leaderboard | Screen::Failed) && !in_run;
         match e {
             Event::Proposed { opponent, seed } => {
                 self.roam_leave();
                 if in_run {
-                    self.run_abandon();
+                    self.end_stage(StageEnd::Quit);
                 }
-                if self.systems.run.is_some() {
+                if self.systems.run().is_some() {
                     self.run_leave();
                 }
                 self.systems.lobby_offer = Some((opponent.clone(), seed));
@@ -287,27 +266,23 @@ impl Game {
             }
             Event::Go { stage } => {
                 self.systems.lobby_ready = None;
-                if self.systems.run_screen == Screen::Ready && self.systems.run.as_ref().is_some_and(|r| r.k == stage) {
+                if self.systems.run_screen == Screen::Ready && self.systems.run().is_some_and(|r| r.k == stage) {
                     self.run_goto(Screen::Stage);
                 }
             }
-            Event::Result { stage, cleared } => {
-                let Some(mut run) = self.systems.run.take() else { return };
-                self.lobby_result(&mut run, stage, cleared);
-                self.systems.run = Some(run);
-            }
+            Event::Result { stage, cleared } => self.end_stage(StageEnd::Group { stage, cleared }),
             Event::Draft { stage } => {
-                if self.systems.run.as_ref().is_some_and(|r| r.k == stage && r.phase == Phase::Cleared) {
+                if self.systems.run().is_some_and(|r| r.k == stage && r.phase == Phase::Cleared) {
                     self.run_continue();
                 }
             }
             Event::AveragePi { stage, pi } => {
-                let Some(mut run) = self.systems.run.take() else { return };
-                if run.k == stage && run.rival_waits {
-                    self.rival_catches_up(&mut run, pi);
-                    self.run_repace(&mut run);
-                }
-                self.systems.run = Some(run);
+                self.with_run(|game, run| {
+                    if run.k == stage && run.rival_waits {
+                        game.rival_catches_up(run, pi);
+                        game.run_repace(run);
+                    }
+                });
                 self.run_bump();
             }
             Event::Retry if stage_failed => {
@@ -316,51 +291,23 @@ impl Game {
                     self.run_goto(Screen::Roadmap);
                 }
             }
-            Event::Over if stage_failed => self.run_give_up(),
-            Event::Over if self.systems.run.is_some() && !matches!(self.systems.run_screen, Screen::Over | Screen::Victory) => self.run_abandon(),
+            Event::Over if stage_failed => self.end_stage(StageEnd::GiveUp),
+            Event::Over if self.systems.run().is_some() && !matches!(self.systems.run_screen, Screen::Over | Screen::Victory) => self.end_stage(StageEnd::Quit),
             Event::Ended(reason) => {
                 self.roam_leave();
                 self.systems.lobby = None;
                 self.systems.lobby_ready = None;
-                if self.systems.run.is_some() {
-                    self.run_quit();
+                if self.systems.run().is_some() {
+                    self.end_stage(StageEnd::Quit);
                     self.run_leave();
                 }
                 self.systems.lobby_offer = None;
-                self.systems.spectate = None;
                 self.systems.remote.clear();
                 self.systems.net_cmd = Some(NetCmd::Leave);
                 self.systems.lobby_error = Some(reason);
                 self.run_goto(Screen::Multiplayer);
             }
             _ => {}
-        }
-    }
-
-    fn lobby_result(&mut self, run: &mut Run, stage: usize, cleared: bool) {
-        self.systems.spectate = None;
-        if stage != run.k || run.phase == Phase::Over(Reason::Quit) {
-            return;
-        }
-        let driving = matches!(run.phase, Phase::Countdown | Phase::Driving);
-        run.stop(|| self.settle_stunts());
-        if cleared && run.phase != Phase::Cleared {
-            run.group_clear();
-        }
-        if run.phase != Phase::Cleared {
-            if driving {
-                self.hear_loss();
-            }
-            self.systems.run_screen = Screen::Leaderboard;
-            self.run_bump();
-            return;
-        }
-        self.run_settle(run);
-        let host = self.systems.lobby.as_ref().is_some_and(|l| l.is_host());
-        if host && run.k == stage && run.k + 1 < run.params.stages {
-            let pool = self.run_pool(run);
-            let cards = run.roll_draft(&pool);
-            self.lobby_do(|l| l.send_draft(stage, cards));
         }
     }
 }

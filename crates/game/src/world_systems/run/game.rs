@@ -2,6 +2,7 @@
 
 use super::stage::{self, Graph};
 use super::{Params, Phase, Run, WrongWay, REPAIR};
+use self::stage_end::StageEnd;
 use crate::audio::sounds::countdown_sound;
 use crate::fitting;
 use crate::pages::common::{Entry, Row};
@@ -24,6 +25,7 @@ pub mod roam;
 mod run_pages;
 pub mod saved;
 pub mod spectate;
+pub(crate) mod stage_end;
 
 const LIMPING_HP: f64 = 1.0;
 const DT: f64 = 1.0 / 60.0;
@@ -113,7 +115,7 @@ pub fn racing_line_on(g: &Game) -> bool {
 }
 
 pub fn racing_line_chevrons(g: &Game) -> Vec<Chevron> {
-    let Some(r) = g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving) && racing_line_on(g)) else { return Vec::new() };
+    let Some(r) = g.systems.run().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving) && racing_line_on(g)) else { return Vec::new() };
     let v = g.car.vehicle.linear_velocity;
     let speed = v.x.hypot(v.z) as f64;
     let ground = |p: [f32; 2]| g.ground_height(p[0] as f64, p[1] as f64) as f32 + LINE_LIFT_M;
@@ -157,12 +159,12 @@ fn limits_from_here(g: &Game, r: &Run, here_m: f32, speed: f64) -> Vec<f64> {
 }
 
 pub fn coin_points(g: &Game) -> Vec<[f32; 3]> {
-    let Some(r) = g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving)) else { return Vec::new() };
+    let Some(r) = g.systems.run().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving)) else { return Vec::new() };
     r.coins.iter().map(|p| [p[0], g.ground_height(p[0] as f64, p[1] as f64) as f32 + COIN_LIFT_M, p[1]]).collect()
 }
 
 pub fn ghost_car(g: &Game) -> Option<&str> {
-    let r = g.systems.run.as_ref()?;
+    let r = g.systems.run()?;
     ghost_motion(g).is_some().then_some(r.opponent.as_str())
 }
 
@@ -271,11 +273,11 @@ fn pull_table(c: &config::Config, cfg: &config::Config) -> Vec<super::target::Pu
 const GHOST_SAMPLE_S: f64 = 0.25;
 
 pub fn ghost_motion(g: &Game) -> Option<(f64, super::ghost::Motion)> {
-    if let Some(pose) = g.systems.spectate.as_ref().and_then(|_| g.spectate_pose()) {
-        let r = g.systems.run.as_ref().filter(|r| pose.stage == r.k)?;
+    if let Some(pose) = g.spectate_pose() {
+        let r = g.systems.run().filter(|r| pose.stage == r.k)?;
         return ghost_motion_at(g, r, pose.t);
     }
-    let r = g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving))?;
+    let r = g.systems.run().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving))?;
     ghost_motion_at(g, r, r.elapsed_s)
 }
 
@@ -332,11 +334,11 @@ impl Game {
     }
 
     pub fn run_active(&self) -> bool {
-        self.systems.run.as_ref().is_some_and(|r| matches!(r.phase, Phase::Countdown | Phase::Driving))
+        self.systems.run().is_some_and(|r| matches!(r.phase, Phase::Countdown | Phase::Driving))
     }
 
     pub fn run_driving(&self) -> bool {
-        self.systems.run_screen == Screen::Stage && self.systems.run.as_ref().is_some_and(|r| r.phase == Phase::Driving)
+        self.systems.run_screen == Screen::Stage && self.systems.run().is_some_and(|r| r.phase == Phase::Driving)
     }
 
     pub fn run_finishing(&self) -> bool {
@@ -344,7 +346,7 @@ impl Game {
     }
 
     pub(crate) fn run_held(&self) -> bool {
-        self.systems.run.as_ref().is_some_and(|r| r.phase == Phase::Countdown)
+        self.systems.run().is_some_and(|r| r.phase == Phase::Countdown)
     }
 
     fn is_starter(&self, id: &str) -> bool {
@@ -440,7 +442,8 @@ impl Game {
     }
 
     fn run_go_main(&mut self) {
-        let was_run = self.systems.run.take().is_some();
+        self.stop_stage_replay();
+        let was_run = self.systems.end_run().is_some();
         self.clear_tapes();
         self.systems.forced_weather.clear();
         self.systems.run_screen = Screen::Main;
@@ -493,9 +496,9 @@ impl Game {
         self.respawn_mend();
         let mut run = Run::new(id, opponent, pay_mult, self.run_seed(), params);
         run.taken = fitting::starting_taken(&self.catalogue, &self.profile.owned);
-        self.systems.run = Some(run);
+        self.systems.start_run(run);
         if !self.run_build_stage() {
-            self.systems.run = None;
+            self.systems.end_run();
             self.run_restore_car();
             return false;
         }
@@ -511,10 +514,7 @@ impl Game {
     }
 
     fn run_build_stage(&mut self) -> bool {
-        let Some(mut run) = self.systems.run.take() else { return false };
-        let ok = self.run_place_stage(&mut run);
-        self.systems.run = Some(run);
-        ok
+        self.with_run(|game, run| game.run_place_stage(run)).unwrap_or(false)
     }
 
     pub(crate) fn road_map(&self) -> Option<Arc<RoadMap>> {
@@ -630,12 +630,12 @@ impl Game {
     }
 
     pub(crate) fn run_retuned(&mut self) {
-        let (Some(run), Some(s)) = (&self.systems.run, &self.streamer) else { return };
+        let (Some(run), Some(s)) = (self.systems.run(), &self.streamer) else { return };
         let Some(stage) = &run.stage else { return };
         let height: Vec<f32> = stage.line.iter().map(|p| s.terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
         let cue_car = self.cue_car(run.params.weather_for(run.k));
         let limit = self.braking_points(&run.shown_line, &height, &cue_car);
-        if let Some(run) = &mut self.systems.run {
+        if let Some(run) = self.systems.run_mut() {
             run.brake_limit = limit;
             run.cue_car = Some(cue_car);
         }
@@ -694,69 +694,32 @@ impl Game {
         if matches!(self.systems.run_screen, Screen::Roadmap | Screen::Ready) {
             return;
         }
-        let Some(mut run) = self.systems.run.take() else { return };
-        let wrecked = self.driverless();
-        let t = self.car.vehicle.transform.origin;
-        let had = run.coins_got;
-        let penalty_s = run.penalty_s;
-        let counting = (run.phase == Phase::Countdown).then_some(run.countdown_s);
-        let changed = run.tick(DT, [t.x, t.z], wrecked, || self.settle_stunts());
-        if let Some(id) = counting.and_then(|before| countdown_sound(before, run.countdown_s, run.params.countdown_s)) {
-            self.audio.play_shared(id);
-        }
-        if run.penalty_s > penalty_s {
-            self.hear_driving("penalty");
-        }
-        if run.coins_got > had {
-            let n = run.coins_got - had;
-            self.stat(|s| s.add("coins", n as f64));
-            let text = if n > 1 { format!("Coins x{n} +{}", money(n * run.coin_value())) } else { format!("Coin +{}", money(run.coin_value())) };
-            self.systems.stunts.say(text, self.config.f64("stunt_message_s"));
-            self.audio.play_beep(self.config.f64("stunt_sfx_freq_hz"), self.config.f64("stunt_sfx_duration_s"), 0.0);
-        }
-        if changed {
-            if run.phase == Phase::Cleared {
-                self.end_wreck();
+        let changed = self.with_run(|game, run| {
+            let wrecked = game.driverless();
+            let t = game.car.vehicle.transform.origin;
+            let had = run.coins_got;
+            let penalty_s = run.penalty_s;
+            let counting = (run.phase == Phase::Countdown).then_some(run.countdown_s);
+            let changed = run.tick(DT, [t.x, t.z], wrecked, || game.settle_stunts());
+            if let Some(id) = counting.and_then(|before| countdown_sound(before, run.countdown_s, run.params.countdown_s)) {
+                game.audio.play_shared(id);
             }
-            self.run_phase_changed(&mut run);
-        }
-        self.systems.run = Some(run);
-    }
-
-    fn run_phase_changed(&mut self, run: &mut Run) {
-        self.hear_phase(run.phase);
-        if self.lobby_report(run) {
-            return;
-        }
-        self.run_settle(run);
-    }
-
-    pub(crate) fn run_settle(&mut self, run: &mut Run) {
-        match run.phase {
-            Phase::Cleared => {
-                let mut history = self.systems.tape.hp_timeline();
-                let end = self.hp_fraction();
-                if history.last().is_none_or(|last| (last - end).abs() > 1e-4) {
-                    history.push(end);
-                }
-                run.hp_history = history;
-                if let Some(time) = run.finish_s() {
-                    self.stat(|s| s.best("best_margin_s", run.target_s - time));
-                }
-                self.profile.money += run.pay.due();
-                self.systems.run_screen = Screen::Finish;
-                self.run_bump();
+            if run.penalty_s > penalty_s {
+                game.hear_driving("penalty");
             }
-            Phase::Over(_) if run.can_retry() => {
-                self.systems.run_screen = Screen::Failed;
-                self.run_bump();
+            if run.coins_got > had {
+                let n = run.coins_got - had;
+                game.stat(|s| s.add("coins", n as f64));
+                let text = if n > 1 { format!("Coins x{n} +{}", money(n * run.coin_value())) } else { format!("Coin +{}", money(run.coin_value())) };
+                game.systems.stunts.say(text, game.config.f64("stunt_message_s"));
+                game.audio.play_beep(game.config.f64("stunt_sfx_freq_hz"), game.config.f64("stunt_sfx_duration_s"), 0.0);
             }
-            Phase::Over(_) => {
-                self.run_finish_stats(run, false);
-                self.systems.run_screen = Screen::Over;
-                self.run_bump();
-            }
-            _ => {}
+            changed.then_some(run.phase)
+        });
+        match changed.flatten() {
+            Some(Phase::Cleared | Phase::Over(_)) => self.end_stage(StageEnd::Driven),
+            Some(phase) => self.hear_phase(phase),
+            None => {}
         }
     }
 
@@ -883,17 +846,14 @@ impl Game {
                 self.systems.run_confirm = None;
                 self.run_bump();
             }
-            (Screen::Draft, k) if k != REPAIR && self.systems.run.as_ref().is_some_and(|r| r.offer.iter().any(|o| o == k)) => {
+            (Screen::Draft, k) if k != REPAIR && self.systems.run().is_some_and(|r| r.offer.iter().any(|o| o == k)) => {
                 self.systems.run_confirm = Some(k.to_string());
                 self.run_bump();
             }
             (Screen::Draft, k) => self.run_pick(k),
             (Screen::Failed, "retry") => self.run_retry(),
-            (Screen::Stage, RESTART_STAGE) if self.systems.lobby.is_none() => {
-                let stunts = self.stage_stunts();
-                self.run_again(|r| r.restart_stage(stunts))
-            }
-            (Screen::Failed, "give_up") => self.run_give_up(),
+            (Screen::Stage, RESTART_STAGE) if self.systems.lobby.is_none() => self.end_stage(StageEnd::Restart),
+            (Screen::Failed, "give_up") => self.end_stage(StageEnd::GiveUp),
             (Screen::Over | Screen::Victory, "menu") => self.run_leave(),
             (Screen::Victory, "garage") if self.systems.run_gift.is_some() => {
                 self.run_leave();
@@ -1071,54 +1031,52 @@ impl Game {
     }
 
     fn run_continue(&mut self) {
-        let Some(mut run) = self.systems.run.take() else { return };
-        let lobby = self.systems.lobby.as_ref().map(|l| (l.is_host(), l.draft_cards(run.k)));
-        let rolls = run.phase == Phase::Cleared;
-        match lobby {
-            None => {
-                let pool = self.run_pool(&run);
-                run.advance(&pool);
-            }
-            Some((host, cards)) if run.k + 1 < run.params.stages => {
-                let cards = match cards {
-                    Some(c) if host => c,
-                    Some(c) => {
-                        let pool = self.run_pool(&run);
-                        run.shared_draft(&c, &pool)
-                    }
-                    None if host => {
-                        let pool = self.run_pool(&run);
-                        let c = run.roll_draft(&pool);
-                        self.lobby_do(|l| l.send_draft(run.k, c.clone()));
-                        c
-                    }
-                    None => {
-                        self.lobby_do(|l| l.await_draft(run.k));
-                        self.systems.run = Some(run);
-                        return;
-                    }
-                };
-                run.advance_with(&cards);
-            }
-            Some(_) => run.advance_with(&[]),
-        }
-        match run.phase {
-            Phase::Victory => {
-                self.profile.money += run.victory_bonus;
-                self.run_finish_stats(&mut run, true);
-                if self.win_car(&run.opponent) {
-                    self.systems.run_gift = Some(run.opponent.clone());
+        let lobby = self.systems.run().and_then(|run| self.systems.lobby.as_ref().map(|l| (l.is_host(), l.draft_cards(run.k))));
+        let screen = self.with_run(|game, run| {
+            let rolls = run.phase == Phase::Cleared;
+            match lobby {
+                None => {
+                    let pool = game.run_pool(run);
+                    run.advance(&pool);
                 }
-                self.systems.run_screen = Screen::Victory;
-                self.audio.play_shared("won");
+                Some((host, cards)) if run.k + 1 < run.params.stages => {
+                    let pool = game.run_pool(run);
+                    let cards = match cards {
+                        Some(c) if host => c,
+                        Some(c) => run.shared_draft(&c, &pool),
+                        None if host => {
+                            let c = run.roll_draft(&pool);
+                            game.lobby_do(|l| l.send_draft(run.k, c.clone()));
+                            c
+                        }
+                        None => {
+                            game.lobby_do(|l| l.await_draft(run.k));
+                            return None;
+                        }
+                    };
+                    run.advance_with(&cards);
+                }
+                Some(_) => run.advance_with(&[]),
             }
-            _ => {
-                self.systems.run_deal += u64::from(rolls);
-                self.systems.run_screen = Screen::Draft;
+            if run.phase == Phase::Victory {
+                return Some(game.run_won(run));
             }
+            game.systems.run_deal += u64::from(rolls);
+            Some(Screen::Draft)
+        });
+        if let Some(screen) = screen.flatten() {
+            self.run_goto(screen);
         }
-        self.systems.run = Some(run);
-        self.run_bump();
+    }
+
+    fn run_won(&mut self, run: &mut Run) -> Screen {
+        self.profile.money += run.victory_bonus;
+        self.run_finish_stats(run, true);
+        if self.win_car(&run.opponent) {
+            self.systems.run_gift = Some(run.opponent.clone());
+        }
+        self.audio.play_shared("won");
+        Screen::Victory
     }
 
     fn win_car(&mut self, id: &str) -> bool {
@@ -1130,7 +1088,7 @@ impl Game {
     }
 
     fn run_after_stage(&mut self) {
-        let last = self.systems.run.as_ref().is_some_and(|r| r.k + 1 >= r.params.stages);
+        let last = self.systems.run().is_some_and(|r| r.k + 1 >= r.params.stages);
         if last {
             self.run_continue();
         } else {
@@ -1143,35 +1101,25 @@ impl Game {
     }
 
     fn run_damage_repair(&mut self) {
-        let Some(mut run) = self.systems.run.take() else { return };
-        if !run.repair_advance() {
-            self.systems.run = Some(run);
+        if !self.systems.run_mut().is_some_and(Run::repair_advance) {
             return;
         }
         self.car.damage.repair();
         self.car.damage.engine_temp = 0.0;
-        self.systems.run = Some(run);
         self.hear_fit();
         self.run_next_stage();
     }
 
     fn leaderboard_continue(&mut self) {
-        let Some(mut run) = self.systems.run.take() else { return };
-        if run.phase == Phase::Cleared {
-            self.systems.run = Some(run);
+        if self.systems.run().is_some_and(|r| r.phase == Phase::Cleared) {
             self.run_after_stage();
         } else {
-            self.run_settle(&mut run);
-            self.systems.run = Some(run);
+            self.lost_stage_screen();
         }
     }
 
     fn run_pick(&mut self, key: &str) {
-        let Some(mut run) = self.systems.run.take() else { return };
-        let Some(held) = run.pick(key) else {
-            self.systems.run = Some(run);
-            return;
-        };
+        let Some(held) = self.systems.run_mut().and_then(|r| r.pick(key)) else { return };
         if key == REPAIR {
             self.car.damage.repair();
             self.car.damage.engine_temp = 0.0;
@@ -1182,7 +1130,6 @@ impl Game {
             let d = &mut self.car.damage;
             d.carry_hp(d.max_hp - lost);
         }
-        self.systems.run = Some(run);
         self.hear_fit();
         self.run_next_stage();
     }
@@ -1190,26 +1137,20 @@ impl Game {
     fn run_next_stage(&mut self) {
         let player = self.raw_perf_of(&self.profile.owned).unwrap_or(f64::MIN);
         let shared = self.systems.lobby.is_some();
-        if let Some(mut run) = self.systems.run.take() {
+        self.with_run(|game, run| {
             if shared {
                 run.rival_waits = true;
             } else {
-                self.rival_catches_up(&mut run, player);
+                game.rival_catches_up(run, player);
             }
-            self.systems.run = Some(run);
+        });
+        if !self.run_build_stage() {
+            return self.end_stage(StageEnd::NoStage);
         }
-        if self.run_build_stage() {
-            self.systems.run_screen = Screen::Roadmap;
-            if let Some(k) = self.systems.run.as_ref().map(|r| r.k) {
-                self.lobby_do(|l| l.picked(k, player));
-            }
-        } else if let Some(mut r) = self.systems.run.take() {
-            r.halt();
-            self.run_finish_stats(&mut r, false);
-            self.systems.run = Some(r);
-            self.systems.run_screen = Screen::Over;
+        self.run_goto(Screen::Roadmap);
+        if let Some(k) = self.systems.run().map(|r| r.k) {
+            self.lobby_do(|l| l.picked(k, player));
         }
-        self.run_bump();
     }
 
     fn run_car_half_length(&self, car: &str) -> f32 {
@@ -1224,30 +1165,16 @@ impl Game {
     }
 
     fn run_retry(&mut self) {
-        self.run_again(Run::retry);
-    }
-
-    fn run_again(&mut self, spend: impl FnOnce(&mut Run) -> bool) {
-        let Some(mut run) = self.systems.run.take() else { return };
-        if !spend(&mut run) {
-            self.systems.run = Some(run);
-            return;
+        let retried = self.with_run(|game, run| {
+            let retried = run.retry();
+            if retried {
+                game.back_to_start(run);
+            }
+            retried
+        });
+        if retried == Some(true) {
+            self.run_goto(Screen::Stage);
         }
-        if let Some((ghost, dir)) = ghost_start(&run) {
-            self.stand_at_start(&run, ghost, dir);
-        }
-        self.respawn_mend();
-        self.systems.run = Some(run);
-        self.systems.run_screen = Screen::Stage;
-        self.run_bump();
-    }
-
-    fn run_give_up(&mut self) {
-        let Some(mut run) = self.systems.run.take() else { return };
-        self.run_finish_stats(&mut run, false);
-        self.systems.run = Some(run);
-        self.systems.run_screen = Screen::Over;
-        self.run_bump();
     }
 
     pub fn can_quit_run(&self) -> bool {
@@ -1261,33 +1188,13 @@ impl Game {
         if self.systems.lobby.is_some() {
             self.lobby_do(|l| l.over());
         } else {
-            self.run_abandon();
+            self.end_stage(StageEnd::Quit);
         }
-    }
-
-    pub(crate) fn run_abandon(&mut self) {
-        self.stop_stage_replay();
-        let unsettled = self.systems.run_screen == Screen::Waiting;
-        let Some(mut run) = self.systems.run.take() else { return };
-        if run.phase == Phase::Cleared {
-            if unsettled {
-                self.run_settle(&mut run);
-            }
-            if run.k + 1 >= run.params.stages {
-                self.systems.run = Some(run);
-                return self.run_continue();
-            }
-        }
-        run.quit(self.stage_stunts());
-        self.run_finish_stats(&mut run, false);
-        self.systems.run = Some(run);
-        self.systems.run_screen = Screen::Over;
-        self.run_bump();
     }
 
     pub fn run_hud(&self) -> Option<(f64, f64, Option<String>)> {
-        let r = self.systems.run.as_ref()?;
-        (r.phase == Phase::Driving && self.systems.spectate.is_none()).then(|| (r.delta_s(), r.left_m(), (r.penalty_s > 0.0).then(|| penalty_text(r.penalty_s))))
+        let r = self.systems.run()?;
+        (r.phase == Phase::Driving && self.systems.spectating().is_none()).then(|| (r.delta_s(), r.left_m(), (r.penalty_s > 0.0).then(|| penalty_text(r.penalty_s))))
     }
 
     pub fn dev_win_rally(&mut self, card: &str) {
@@ -1299,7 +1206,7 @@ impl Game {
     }
 
     pub fn dev_finish_stage(&mut self) {
-        let Some(run) = self.systems.run.as_mut().filter(|r| r.phase == Phase::Driving) else { return };
+        let Some(run) = self.systems.run_mut().filter(|r| r.phase == Phase::Driving) else { return };
         let Some(line) = run.stage.as_ref().map(|s| s.line.clone()) else { return };
         let end = line.len() - 1;
         run.progress = end;
@@ -1311,7 +1218,7 @@ impl Game {
         if !self.run_active() {
             return false;
         }
-        let Some(run) = self.systems.run.as_mut() else { return false };
+        let Some(run) = self.systems.run_mut() else { return false };
         let i = run.back_to_checkpoint();
         let Some((ghost, start_dir)) = ghost_start(run) else { return false };
         let (at, dir) = if i == 0 {
@@ -1329,20 +1236,20 @@ impl Game {
     }
 
     pub fn run_countdown(&self) -> Option<i64> {
-        let r = self.systems.run.as_ref()?;
+        let r = self.systems.run()?;
         (r.phase == Phase::Countdown).then(|| r.countdown_s.ceil() as i64)
     }
 
     pub fn wrong_way(&self) -> Option<WrongWay> {
         let z = self.car.vehicle.transform.basis.column(2);
-        let wrong = self.systems.run.as_ref()?.wrong_way([-z.x, -z.z])?;
+        let wrong = self.systems.run()?.wrong_way([-z.x, -z.z])?;
         let t = self.car.vehicle.transform.origin;
         let surface = self.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(t.x as f64, t.z as f64));
         (surface.road > WRONG_WAY_ROAD_MIN).then_some(wrong)
     }
 
     pub fn start_clock_text(&self) -> Option<String> {
-        match self.systems.run.as_ref()?.phase {
+        match self.systems.run()?.phase {
             Phase::Driving => Some("GO".into()),
             _ => self.run_countdown().map(|n| format!("00:{n:02}")),
         }

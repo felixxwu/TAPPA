@@ -2535,7 +2535,7 @@ fn an_eight_member_lobby_leaderboard_fits_narrow_windows_without_overlap() {
     run.k = 0;
     run.phase = Phase::Cleared;
     run.target_s = 80.0;
-    g.systems.run = Some(run);
+    g.systems.start_run(run);
     g.systems.run_screen = Screen::Leaderboard;
     let page = g.run_page().unwrap();
     assert_eq!(page.entries.len(), 8);
@@ -2617,7 +2617,7 @@ fn runtime_menu_pages_fit_narrow_windows() {
         let mut run = Run::new(&car_id, &other_id, 1.0, 3, Params::from_config(&g.config));
         run.k = 0;
         run.phase = Phase::Over(Reason::TooSlow);
-        g.systems.run = Some(run);
+        g.systems.start_run(run);
         g.systems.run_screen = screen;
         g.systems.run_gift = None;
         if let Some(page) = g.run_page() {
@@ -2626,7 +2626,7 @@ fn runtime_menu_pages_fit_narrow_windows() {
     }
     let mut run = Run::new(&car_id, &other_id, 1.0, 3, Params::from_config(&g.config));
     run.phase = Phase::Over(Reason::TooSlow);
-    g.systems.run = Some(run);
+    g.systems.start_run(run);
     g.systems.run_screen = Screen::Victory;
     g.systems.run_gift = Some(other_id);
     cases.push(("Victory gift".into(), g.run_page().unwrap()));

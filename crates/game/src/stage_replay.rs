@@ -129,19 +129,22 @@ impl Game {
     }
 
     pub fn start_stage_replay(&mut self) -> bool {
+        if self.systems.run().is_none() {
+            return false;
+        }
         let tape = std::mem::take(&mut self.systems.tape);
         if tape.keys.is_empty() || tape.frames.is_empty() {
             return false;
         }
         let after = CarState::of(self);
         let camera = Director::new(&self.config, self.half_width as f64);
-        self.systems.playback = Some(Playback { tape, after, felled_after: self.felled.clone(), at: 0, camera });
+        self.systems.play_back(Playback { tape, after, felled_after: self.felled.clone(), at: 0, camera });
         self.restart_playback();
         true
     }
 
     pub fn stop_stage_replay(&mut self) {
-        if let Some(p) = self.systems.playback.take() {
+        if let Some(p) = self.systems.take_playback() {
             p.after.put(self);
             self.felled.put_back(p.felled_after);
             self.audio.falls.clear();
@@ -153,22 +156,22 @@ impl Game {
     }
 
     pub fn replaying(&self) -> bool {
-        self.systems.playback.is_some()
+        self.systems.playback().is_some()
     }
 
     fn restart_playback(&mut self) {
-        let Some(p) = self.systems.playback.as_mut() else { return };
+        let Some(p) = self.systems.playback_mut() else { return };
         p.at = 0;
         p.camera.cut();
         self.car_swaps += 1;
     }
 
     pub(crate) fn tick_playback(&mut self) {
-        let Some(p) = self.systems.playback.as_ref() else { return };
+        let Some(p) = self.systems.playback() else { return };
         if p.at >= p.tape.frames.len() {
             self.restart_playback();
         }
-        let Some(p) = self.systems.playback.as_ref() else { return };
+        let Some(p) = self.systems.playback() else { return };
         let frame = p.tape.frames[p.at];
         let at = p.at;
         let fells: Vec<Fell> = p.tape.fells.iter().filter(|(tick, _)| *tick == at).map(|(_, f)| *f).collect();
@@ -198,14 +201,14 @@ impl Game {
         let car = self.car.vehicle.transform;
         let streamer = self.streamer.as_ref();
         let ground = |x: f64, z: f64| streamer.map(|s| s.terrain.bake.height(x, z));
-        if let Some(p) = self.systems.playback.as_mut() {
+        if let Some(p) = self.systems.playback_mut() {
             p.camera.step(&car, &ground, 1.0 / 60.0);
             p.at += 1;
         }
     }
 
     pub fn replay_view(&self) -> Option<crate::camera::View> {
-        self.systems.playback.as_ref().map(|p| p.camera.view())
+        self.systems.playback().map(|p| p.camera.view())
     }
 }
 
@@ -421,6 +424,7 @@ mod tests {
         let frame = Frame { body, vehicle, input: TickInput::default(), direct_steering: false, steer_assist: false };
         g.systems.tape.frames = vec![frame; frames];
         g.systems.tape.fells.extend(felled_at_the_start.map(|f| (0, f)));
+        g.systems.start_run(crate::world_systems::run::Run::new("car", "rival", 1.0, 1, crate::world_systems::run::Params::from_config(&g.config)));
         assert!(g.start_stage_replay());
         g
     }

@@ -1121,7 +1121,7 @@ gravel at speed, where stones are busiest; watch the replay; then with a second 
 | Reset | `Game::reset_to_road` |
 | Wrong way | `Game::wrong_way()` becoming `Some` |
 | Penalty | `Run.penalty_s` rising |
-| Finish, won, lost | `run_phase_changed`, `run_finish_stats` |
+| Finish, won, lost | `Game::end_stage` (`hear_phase`), `run_finish_stats` |
 | Low health | `Damage::health_fraction()` falling past `hud_low_hp_warn_frac` |
 | Overheating | `Damage::is_overheating()` turning on |
 | Damage rattle | `Damage::damage_fraction()` with wheel load changes: quiet shots |
@@ -1143,8 +1143,8 @@ warnings first, then weather; warnings sound once until they clear; counting tic
 - `Audio::note` drops what is queued while `menu_up`. Finish, won and lost open a page in the same tick, so they play at once.
 - **Split screen:** each local player has a `Game` whose own `tick` calls `tick_run`. The player's own events use `play`;
   events that mean the same to all use `play_shared`.
-- **Endings:** the player's own finish or failure sounds in `run_phase_changed`, before `lobby_report`, which returns early in a lobby.
-  The group's result arrives later in `lobby_result`, which can call `run_settle`, so `run_settle` makes no sound.
+- **Endings:** the player's own finish or failure sounds in `after_stage` (`run/game/stage_end.rs`), before `report_to_lobby`, which leaves the pay to the group's result.
+  The group's result arrives later in `group_decided`, which can call `settled`, so `settled` makes no sound.
 - **Garage:** `fit_engine`, `buy_part` and `toggle_part` in `run/garage.rs` return whether they succeeded; sound only on true.
 - **Counting:** `Results::purse_at` runs on page time, `Shell.painted_t` in `crates/app/src/shell.rs`. `hud_paint.rs` already works
   out `purse_at` there, so ticks are detected in the shell. `results::paint` stays free of audio.

@@ -75,16 +75,15 @@ impl Flyover {
 
 impl Game {
     pub fn flyover_wanted(&self) -> bool {
-        self.systems.run_booted && self.systems.run.is_none() && self.systems.roam.is_none() && !self.replaying()
+        self.systems.run_booted && self.systems.in_menu()
     }
 
     pub fn flyover_view(&self) -> Option<View> {
-        self.systems.flyover.as_ref().filter(|_| self.flyover_wanted()).map(Flyover::view)
+        self.systems.flyover().filter(|_| self.flyover_wanted()).map(Flyover::view)
     }
 
     pub(crate) fn step_flyover(&mut self) {
         if !self.flyover_wanted() {
-            self.systems.flyover = None;
             return;
         }
         let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return };
@@ -115,7 +114,8 @@ impl Game {
         let t = Tuning::of(&self.config);
         let fov = self.config.f64("chase_fov") as f32;
         let seed = self.run_seed();
-        let f = self.systems.flyover.get_or_insert_with(|| Flyover { ids: Vec::new(), line: Vec::new(), cum: Vec::new(), s: 0.0, eye: Vec3::ZERO, look: Vec3::ZERO, fresh: true, rng: Rng::new(seed), fov });
+        let Some(slot) = self.systems.menu_flyover() else { return };
+        let f = slot.get_or_insert_with(|| Flyover { ids: Vec::new(), line: Vec::new(), cum: Vec::new(), s: 0.0, eye: Vec3::ZERO, look: Vec3::ZERO, fresh: true, rng: Rng::new(seed), fov });
         if !f.step(&t, 1.0 / 60.0, &mut extend, &ground) {
             (f.ids, f.line, f.cum, f.s, f.fresh) = (Vec::new(), Vec::new(), Vec::new(), 0.0, true);
         }

@@ -189,16 +189,21 @@ fn straight() -> Stage {
 }
 
 fn racing() -> Option<(Game, Game)> {
+    racing_from(0, 1)
+}
+
+fn racing_from(k: usize, retries: i64) -> Option<(Game, Game)> {
     let (mut h, mut g) = (game()?, game()?);
     link(&mut h, &mut g);
     pick_rally(&mut h, &mut g);
     for x in [&mut h, &mut g] {
         let mut p = Params::from_config(&x.config);
-        p.retries = 1;
+        p.retries = retries;
         let mut run = Run::new(&x.catalogue_ids()[0], "o", 1.0, 3, p);
+        run.k = k;
         run.begin_stage(straight(), (0..11).map(f64::from).collect());
         run.ghost_line = run.stage.as_ref().unwrap().line.clone();
-        x.systems.run = Some(run);
+        x.systems.start_run(run);
         x.systems.run_screen = Screen::Roadmap;
     }
     let start_title = |x: &Game| x.run_page().and_then(|p| p.entries.iter().find(|e| e.key == "go").map(|e| e.title.clone())).unwrap_or_default();
@@ -215,9 +220,9 @@ fn racing() -> Option<(Game, Game)> {
     pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
         assert_eq!(x.systems.run_screen, Screen::Stage);
-        x.systems.run.as_mut().unwrap().countdown_s = 0.0;
+        x.systems.run_mut().unwrap().countdown_s = 0.0;
         x.tick(&TickInput::default());
-        assert_eq!(x.systems.run.as_ref().unwrap().phase, Phase::Driving);
+        assert_eq!(x.systems.run().unwrap().phase, Phase::Driving);
     }
     Some((h, g))
 }
@@ -258,7 +263,7 @@ fn endings(x: &mut Game) -> Vec<&'static str> {
 }
 
 fn line(x: &Game) -> Vec<[f32; 2]> {
-    x.systems.run.as_ref().unwrap().stage.as_ref().unwrap().line.clone()
+    x.systems.run().unwrap().stage.as_ref().unwrap().line.clone()
 }
 
 #[test]
@@ -276,7 +281,7 @@ fn lobby_players_drive_the_same_stage_after_different_draft_picks() {
     }
     pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
-        x.systems.run.as_mut().unwrap().countdown_s = 0.0;
+        x.systems.run_mut().unwrap().countdown_s = 0.0;
         x.tick(&TickInput::default());
         finish(x);
     }
@@ -285,11 +290,11 @@ fn lobby_players_drive_the_same_stage_after_different_draft_picks() {
         assert_eq!(x.systems.run_screen, Screen::Finish);
         to_draft(x);
     }
-    let cards = |x: &Game| x.systems.run.as_ref().unwrap().offer.iter().filter(|k| *k != REPAIR).cloned().collect::<Vec<_>>();
+    let cards = |x: &Game| x.systems.run().unwrap().offer.iter().filter(|k| *k != REPAIR).cloned().collect::<Vec<_>>();
     assert_eq!(cards(&h), cards(&g), "both players get the host's upgrade choices");
     press(&mut h, "back");
     assert_eq!(h.systems.run_screen, Screen::Damage, "back from the draft returns to the damage report");
-    let before = h.rival_pi(h.systems.run.as_ref().unwrap()).unwrap();
+    let before = h.rival_pi(h.systems.run().unwrap()).unwrap();
     press(&mut h, "damage:repair");
     press(&mut h, "damage:repair");
     let waiting = |x: &Game| x.run_page().unwrap().roadmap.unwrap().opponent.perf;
@@ -308,11 +313,11 @@ fn lobby_players_drive_the_same_stage_after_different_draft_picks() {
         assert_eq!(x.systems.run_screen, Screen::Roadmap);
     }
     let average = [&h, &g].map(|x| x.raw_perf_of(&x.profile.owned).unwrap()).iter().sum::<f64>() / 2.0;
-    let (host, guest) = (h.systems.run.as_ref().unwrap(), g.systems.run.as_ref().unwrap());
+    let (host, guest) = (h.systems.run().unwrap(), g.systems.run().unwrap());
     assert_eq!(host.rival_pi, Some(host.params.catch_up(before, average)), "the ghost closes on the players' average");
     assert_eq!((host.rival_pi, &host.pace), (guest.rival_pi, &guest.pace), "and is the same for both");
     assert_ne!(waiting(&h), "Waiting for others");
-    assert_ne!(h.systems.run.as_ref().unwrap().taken, g.systems.run.as_ref().unwrap().taken, "they drafted differently");
+    assert_ne!(h.systems.run().unwrap().taken, g.systems.run().unwrap().taken, "they drafted differently");
     assert_eq!(line(&h), line(&g), "and still drive the same second stage");
 }
 
@@ -324,17 +329,17 @@ fn a_guest_replaces_a_shared_card_it_cannot_take() {
     pump(&mut h, &mut g);
     let host_cards = h.systems.lobby.as_ref().and_then(|l| l.draft_cards(0)).expect("the host rolled the draft");
     let blocked = host_cards[0].clone();
-    g.systems.run.as_mut().unwrap().taken.push((blocked.clone(), 99));
+    g.systems.run_mut().unwrap().taken.push((blocked.clone(), 99));
     for x in [&mut h, &mut g] {
         to_draft(x);
     }
-    let g_cards: Vec<String> = g.systems.run.as_ref().unwrap().offer.iter().filter(|k| *k != REPAIR).cloned().collect();
-    let h_cards: Vec<String> = h.systems.run.as_ref().unwrap().offer.iter().filter(|k| *k != REPAIR).cloned().collect();
+    let g_cards: Vec<String> = g.systems.run().unwrap().offer.iter().filter(|k| *k != REPAIR).cloned().collect();
+    let h_cards: Vec<String> = h.systems.run().unwrap().offer.iter().filter(|k| *k != REPAIR).cloned().collect();
     assert_eq!(h_cards, host_cards);
     assert_eq!(g_cards.len(), host_cards.len());
     assert!(!g_cards.contains(&blocked), "the maxed card was substituted");
     assert_ne!(h_cards, g_cards);
-    let pool = g.run_pool(g.systems.run.as_ref().unwrap());
+    let pool = g.run_pool(g.systems.run().unwrap());
     assert!(g_cards.iter().all(|c| pool.contains(c)), "the replacement is a real card for the guest");
 }
 
@@ -349,7 +354,7 @@ fn a_stage_beaten_by_one_player_clears_it_for_both() {
     pump(&mut h, &mut g);
     assert_eq!(h.systems.run_screen, Screen::Finish);
     assert_eq!(g.systems.run_screen, Screen::Finish, "the guest's wreck is cleared by the host's finish");
-    let pay = &g.systems.run.as_ref().unwrap().pay;
+    let pay = &g.systems.run().unwrap().pay;
     assert_eq!(pay.fast, 0, "no speed bonus for a stage someone else beat");
     assert!(pay.stage > 0);
     assert!(g.profile.money > money, "the stage pay is paid");
@@ -390,7 +395,7 @@ fn a_wreck_in_a_lobby_spectates_instead_of_failing() {
     pump(&mut h, &mut g);
     assert_eq!(g.systems.run_screen, Screen::Waiting);
     assert!(g.run_page().is_none(), "no menu over the player being watched");
-    assert_eq!(g.systems.spectate.as_deref(), Some("h"));
+    assert_eq!(g.systems.spectating(), Some("h"));
     assert_eq!(g.profile.money, money, "nothing is paid until the stage is settled");
     assert_eq!(h.systems.run_screen, Screen::Stage, "the host drives on");
 }
@@ -410,7 +415,7 @@ fn a_partner_wreck_shows_a_notice_but_giving_up_does_not() {
     assert!(h.lobby_wreck_hud().is_none());
 
     let Some((mut h, mut g)) = racing() else { return };
-    g.systems.run.as_mut().unwrap().elapsed_s = 100_000.0;
+    g.systems.run_mut().unwrap().elapsed_s = 100_000.0;
     finish(&mut g);
     pump(&mut h, &mut g);
     assert!(h.lobby_wreck_hud().is_none(), "a too-slow finish is not a wreck notice");
@@ -438,14 +443,14 @@ fn the_leaderboard_says_why_each_player_has_no_time() {
 #[test]
 fn a_player_still_inside_the_target_when_the_wait_ends_is_told_the_time_ran_out() {
     let Some((mut h, mut g)) = racing() else { return };
-    h.systems.run.as_mut().unwrap().penalty_s = 100.0;
+    h.systems.run_mut().unwrap().penalty_s = 100.0;
     finish(&mut h);
     pump(&mut h, &mut g);
     assert_eq!(g.systems.run_screen, Screen::Stage, "the guest drives on");
     h.tick_no += (WAIT_S * 60.0) as i64;
     h.tick(&TickInput::default());
     pump(&mut h, &mut g);
-    let run = g.systems.run.as_ref().unwrap();
+    let run = g.systems.run().unwrap();
     assert!(run.total_s() < run.target_s && run.penalty_s == 0.0);
     press(&mut g, "continue");
     assert_eq!(g.systems.run_screen, Screen::Failed);
@@ -472,7 +477,7 @@ fn a_stunt_under_way_when_the_wait_ends_is_paid_once_and_counted() {
     h.tick_no += (WAIT_S * 60.0) as i64;
     h.tick(&TickInput::default());
     pump(&mut h, &mut g);
-    let run = g.systems.run.as_ref().unwrap();
+    let run = g.systems.run().unwrap();
     assert_eq!(run.phase, Phase::Cleared);
     assert!(run.pay.stunts > 0, "the jump counts although the stage ended under it");
     assert_eq!((run.earned, g.profile.money - money), (run.pay.total(), run.pay.total()));
@@ -494,7 +499,7 @@ fn when_the_wait_ends_a_wreck_keeps_the_stunts_already_paid_but_not_the_one_unde
     h.tick_no += (WAIT_S * 60.0) as i64;
     h.tick(&TickInput::default());
     pump(&mut h, &mut g);
-    let run = g.systems.run.as_ref().unwrap();
+    let run = g.systems.run().unwrap();
     assert_eq!((run.phase, run.pay.stunts), (Phase::Cleared, 40));
     assert_eq!((run.earned, g.profile.money - money), (run.pay.total(), run.pay.total()));
 }
@@ -527,7 +532,7 @@ fn only_the_host_decides_a_retry() {
     pump(&mut h, &mut g);
     for x in [&h, &g] {
         assert_eq!(x.systems.run_screen, Screen::Roadmap, "both drive the stage again");
-        assert_eq!(x.systems.run.as_ref().unwrap().retries_left, 0);
+        assert_eq!(x.systems.run().unwrap().retries_left, 0);
     }
 }
 
@@ -546,7 +551,7 @@ fn the_hosts_call_reaches_a_guest_still_reading_the_results() {
             assert_eq!(x.systems.run_screen, screen, "{call}");
         }
         assert_eq!(g.run_page().unwrap().header, h.run_page().unwrap().header, "{call}");
-        assert_eq!(g.systems.run.as_ref().unwrap().phase, h.systems.run.as_ref().unwrap().phase, "{call}");
+        assert_eq!(g.systems.run().unwrap().phase, h.systems.run().unwrap().phase, "{call}");
     }
 }
 
@@ -555,7 +560,7 @@ fn a_dropped_host_ends_the_run_with_a_message() {
     let Some((_h, mut g)) = racing() else { return };
     g.lobby_left("h");
     assert!(g.systems.lobby.is_none());
-    assert!(g.systems.run.is_none(), "the run is left");
+    assert!(g.systems.run().is_none(), "the run is left");
     assert!(g.systems.lobby_error.is_some());
     assert_eq!(g.systems.run_screen, Screen::Multiplayer, "where the message shows");
     assert_eq!(g.systems.net_cmd, Some(NetCmd::Leave));
@@ -583,7 +588,7 @@ fn losing_the_host_after_clearing_the_last_stage_still_wins_the_car() {
         let opponent = g.opponents()[0].clone();
         assert!(!g.owns(&opponent));
         for x in [&mut h, &mut g] {
-            let run = x.systems.run.as_mut().unwrap();
+            let run = x.systems.run_mut().unwrap();
             run.opponent = opponent.clone();
             run.params.stages = 1;
         }
@@ -594,7 +599,7 @@ fn losing_the_host_after_clearing_the_last_stage_still_wins_the_car() {
             pump(&mut h, &mut g);
         }
         assert_eq!(g.systems.run_screen, if shared { Screen::Finish } else { Screen::Waiting });
-        let run = g.systems.run.as_ref().unwrap();
+        let run = g.systems.run().unwrap();
         let bonus = (run.params.victory_bonus * run.pay_mult).round() as i64;
         let due = run.pay.stage + run.pay.fast + run.pay.coins + bonus;
         g.lobby_left("h");
@@ -609,7 +614,7 @@ fn a_rally_proposed_while_a_guest_still_reads_its_last_result_can_be_joined() {
     let Some((mut h, mut g)) = racing() else { return };
     let opponent = g.opponents()[0].clone();
     for x in [&mut h, &mut g] {
-        let run = x.systems.run.as_mut().unwrap();
+        let run = x.systems.run_mut().unwrap();
         run.opponent = opponent.clone();
         run.params.stages = 1;
     }
@@ -617,7 +622,7 @@ fn a_rally_proposed_while_a_guest_still_reads_its_last_result_can_be_joined() {
     finish(&mut g);
     finish(&mut h);
     pump(&mut h, &mut g);
-    let run = g.systems.run.as_ref().unwrap();
+    let run = g.systems.run().unwrap();
     let due = run.pay.stage + run.pay.fast + run.pay.coins + (run.params.victory_bonus * run.pay_mult).round() as i64;
     for _ in 0..8 {
         if h.systems.run_screen != Screen::Victory {
@@ -641,7 +646,7 @@ fn losing_the_host_while_waiting_for_the_others_still_pays_the_cleared_stage() {
     let money = g.profile.money;
     finish(&mut g);
     assert_eq!(g.systems.run_screen, Screen::Waiting);
-    let pay = g.systems.run.as_ref().unwrap().pay.clone();
+    let pay = g.systems.run().unwrap().pay.clone();
     g.lobby_left("h");
     assert_eq!(g.profile.money - money, pay.stage + pay.fast + pay.coins);
 }
@@ -651,7 +656,7 @@ fn losing_the_host_after_losing_the_stage_still_ends_and_counts_the_run() {
     for decided in [false, true] {
         let Some((_h, mut g)) = racing() else { return };
         {
-            let run = g.systems.run.as_mut().unwrap();
+            let run = g.systems.run_mut().unwrap();
             (run.k, run.earned) = (2, 700);
         }
         let before = g.run_stats();
@@ -662,7 +667,7 @@ fn losing_the_host_after_losing_the_stage_still_ends_and_counts_the_run() {
         }
         g.lobby_left("h");
         let after = g.run_stats();
-        assert!(g.systems.run.is_none(), "the run is left, stage decided: {decided}");
+        assert!(g.systems.run().is_none(), "the run is left, stage decided: {decided}");
         assert_eq!((after.stages - before.stages, after.earned - before.earned), (2, 700), "stage decided: {decided}");
         assert!(!g.systems.wrecked && g.car.damage.hp > 0.0, "the car is mended for the menu");
         assert_eq!(g.systems.run_screen, Screen::Multiplayer);
@@ -752,7 +757,7 @@ fn a_car_that_is_done_with_the_stage_stays_put_while_its_player_watches_the_othe
 fn a_host_quitting_while_the_last_stage_is_still_driven_keeps_its_victory() {
     let Some((mut h, mut g)) = racing() else { return };
     for x in [&mut h, &mut g] {
-        x.systems.run.as_mut().unwrap().params.stages = 1;
+        x.systems.run_mut().unwrap().params.stages = 1;
     }
     finish(&mut h);
     pump(&mut h, &mut g);
@@ -787,9 +792,9 @@ fn a_guest_ready_when_the_host_quits_can_press_start_in_the_next_rally() {
 #[test]
 fn a_lobby_stage_shows_the_leaderboard_before_the_draft_for_everyone() {
     let Some((mut h, mut g)) = racing() else { return };
-    h.systems.run.as_mut().unwrap().elapsed_s = 5.0;
+    h.systems.run_mut().unwrap().elapsed_s = 5.0;
     finish(&mut h);
-    g.systems.run.as_mut().unwrap().elapsed_s = 7.0;
+    g.systems.run_mut().unwrap().elapsed_s = 7.0;
     finish(&mut g);
     pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
@@ -833,7 +838,7 @@ fn a_wrecked_car_upgraded_instead_of_repaired_starts_the_next_stage_ready_to_wre
     }
     pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
-        x.systems.run.as_mut().unwrap().countdown_s = 0.0;
+        x.systems.run_mut().unwrap().countdown_s = 0.0;
         x.tick(&TickInput::default());
     }
     wreck(&mut g);
@@ -863,7 +868,7 @@ fn a_player_wrecked_in_one_stage_drives_the_next_one() {
     }
     pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
-        x.systems.run.as_mut().unwrap().countdown_s = 0.0;
+        x.systems.run_mut().unwrap().countdown_s = 0.0;
         x.tick(&TickInput::default());
     }
     wreck(&mut g);
@@ -887,10 +892,10 @@ fn a_player_wrecked_in_one_stage_drives_the_next_one() {
     }
     pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
-        x.systems.run.as_mut().unwrap().countdown_s = 0.0;
+        x.systems.run_mut().unwrap().countdown_s = 0.0;
         x.tick(&TickInput::default());
     }
-    assert_eq!(g.systems.run.as_ref().unwrap().phase, Phase::Driving, "the wrecked player is not wrecked again as the stage starts");
+    assert_eq!(g.systems.run().unwrap().phase, Phase::Driving, "the wrecked player is not wrecked again as the stage starts");
     assert!(!g.systems.wrecked);
 }
 
@@ -928,7 +933,7 @@ fn a_player_cut_off_by_the_wait_hears_a_loss_only_when_the_stage_was_lost() {
             listen(x);
         }
         if lost {
-            h.systems.run.as_mut().unwrap().penalty_s = 100.0;
+            h.systems.run_mut().unwrap().penalty_s = 100.0;
         }
         finish(&mut h);
         pump(&mut h, &mut g);
@@ -938,5 +943,226 @@ fn a_player_cut_off_by_the_wait_hears_a_loss_only_when_the_stage_was_lost() {
         assert_ne!(g.systems.run_screen, Screen::Stage);
         assert_eq!(endings(&mut g), if lost { vec!["lost"] } else { vec![] });
         assert_eq!(endings(&mut h), [if lost { "lost" } else { "finish" }]);
+    }
+}
+
+fn alone(k: usize, retries: i64) -> Option<Game> {
+    let mut x = game()?;
+    let mut p = Params::from_config(&x.config);
+    p.retries = retries;
+    let mut run = Run::new(&x.catalogue_ids()[0], "o", 1.0, 3, p);
+    run.k = k;
+    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.countdown_s = 0.0;
+    x.systems.start_run(run);
+    x.systems.run_screen = Screen::Stage;
+    x.tick(&TickInput::default());
+    assert_eq!(x.systems.run().unwrap().phase, Phase::Driving);
+    Some(x)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Seat {
+    Alone,
+    Host,
+    Guest,
+}
+
+struct Seated {
+    seat: Seat,
+    me: Game,
+    other: Option<Game>,
+    money: i64,
+    counted: i64,
+}
+
+const STAGES_BEFORE: usize = 2;
+
+#[derive(Debug, PartialEq)]
+struct Seen {
+    screen: Screen,
+    pay: bool,
+    counted: i64,
+    watching: bool,
+}
+
+fn seen(screen: Screen, pay: bool, counted: usize, watching: bool) -> Seen {
+    Seen { screen, pay, counted: counted as i64, watching }
+}
+
+impl Seated {
+    fn new(seat: Seat, retries: i64) -> Option<Seated> {
+        let (me, other) = match seat {
+            Seat::Alone => (alone(STAGES_BEFORE, retries)?, None),
+            Seat::Host => racing_from(STAGES_BEFORE, retries).map(|(h, g)| (h, Some(g)))?,
+            Seat::Guest => racing_from(STAGES_BEFORE, retries).map(|(h, g)| (g, Some(h)))?,
+        };
+        let (money, counted) = (me.profile.money, me.run_stats().stages);
+        Some(Seated { seat, me, other, money, counted })
+    }
+
+    fn act(&mut self, f: impl FnOnce(&mut Game, Option<&mut Game>)) {
+        f(&mut self.me, self.other.as_mut());
+        match (self.seat, &mut self.other) {
+            (Seat::Host, Some(g)) => pump(&mut self.me, g),
+            (Seat::Guest, Some(h)) => pump(h, &mut self.me),
+            _ => {}
+        }
+    }
+
+    fn time_runs_out(&mut self) {
+        self.act(|me, other| {
+            for x in std::iter::once(me).chain(other) {
+                x.tick_no += (WAIT_S * 60.0) as i64;
+                x.tick(&TickInput::default());
+            }
+        });
+    }
+
+    fn seen(&self) -> Seen {
+        let paid = self.me.profile.money - self.money;
+        let due = self.me.systems.run().map_or(paid, |r| r.pay.due());
+        assert!(paid == 0 || paid == due, "paid {paid} of {due}: all of it once or none of it");
+        Seen { screen: self.me.systems.run_screen, pay: paid > 0, counted: self.me.run_stats().stages - self.counted, watching: self.me.systems.spectating().is_some() }
+    }
+}
+
+fn too_slow(x: &mut Game) {
+    x.systems.run_mut().unwrap().penalty_s = 100.0;
+    finish(x);
+}
+
+fn quit(x: &mut Game) {
+    x.run_quit();
+}
+
+fn restart(x: &mut Game) {
+    press(x, game::world_systems::run::game::RESTART_STAGE);
+}
+
+#[test]
+fn every_way_a_stage_ends_pays_counts_and_shows_the_same_for_a_solo_player_a_host_and_a_guest() {
+    use Seat::*;
+    let nothing = |screen| seen(screen, false, 0, false);
+    let waiting = || seen(Screen::Waiting, false, 0, true);
+    let counted = |screen, n| seen(screen, false, n, false);
+    type End = fn(&mut Game);
+    let cases: [(&str, End, i64, [Seen; 3]); 9] = [
+        ("finish", finish, 1, [seen(Screen::Finish, true, 0, false), waiting(), waiting()]),
+        ("too slow", too_slow, 1, [nothing(Screen::Failed), waiting(), waiting()]),
+        ("too slow, no retries", too_slow, 0, [counted(Screen::Over, 2), waiting(), waiting()]),
+        ("wreck", wreck, 1, [nothing(Screen::Failed), waiting(), waiting()]),
+        ("wreck, no retries", wreck, 0, [counted(Screen::Over, 2), waiting(), waiting()]),
+        ("quit", quit, 1, [counted(Screen::Over, 2), counted(Screen::Over, 2), nothing(Screen::Stage)]),
+        ("quit, no retries", quit, 0, [counted(Screen::Over, 2), counted(Screen::Over, 2), nothing(Screen::Stage)]),
+        ("restart", restart, 1, [nothing(Screen::Stage), nothing(Screen::Stage), nothing(Screen::Stage)]),
+        ("restart, no retries", restart, 0, [nothing(Screen::Stage), nothing(Screen::Stage), nothing(Screen::Stage)]),
+    ];
+    for (name, end, retries, expected) in cases {
+        for (seat, expected) in [Alone, Host, Guest].into_iter().zip(expected) {
+            let mut s = Seated::new(seat, retries).unwrap();
+            s.act(|me, _| end(me));
+            assert_eq!(s.seen(), expected, "{name} as {seat:?}");
+            let restarted = name == "restart" && seat == Alone;
+            assert_eq!(s.me.systems.run().unwrap().retries_left, retries - i64::from(restarted), "{name} as {seat:?}");
+        }
+    }
+}
+
+#[test]
+fn quitting_a_finished_stage_pays_it_once_and_counts_it() {
+    for seat in [Seat::Alone, Seat::Host] {
+        let mut s = Seated::new(seat, 1).unwrap();
+        s.act(|me, _| finish(me));
+        s.act(|me, _| quit(me));
+        assert_eq!(s.seen(), seen(Screen::Over, true, STAGES_BEFORE + 1, false), "{seat:?}");
+        s.act(|me, _| press(me, "menu"));
+        assert_eq!(s.me.systems.run_screen, Screen::Main);
+        assert_eq!(s.me.run_stats().stages - s.counted, STAGES_BEFORE as i64 + 1, "{seat:?}: leaving counts nothing more");
+    }
+}
+
+#[test]
+fn the_groups_result_pays_or_fails_the_host_and_the_guest_alike() {
+    type End = fn(&mut Game);
+    let cases: [(&str, End, End, Seen); 4] = [
+        ("both finish", finish, finish, seen(Screen::Finish, true, 0, false)),
+        ("only the other finishes", wreck, finish, seen(Screen::Finish, true, 0, false)),
+        ("only this player finishes", finish, too_slow, seen(Screen::Finish, true, 0, false)),
+        ("nobody finishes", wreck, too_slow, seen(Screen::Leaderboard, false, 0, false)),
+    ];
+    for (name, mine, theirs, expected) in cases {
+        for seat in [Seat::Host, Seat::Guest] {
+            let mut s = Seated::new(seat, 1).unwrap();
+            s.act(|me, _| mine(me));
+            s.act(|_, other| theirs(other.unwrap()));
+            assert_eq!(s.seen(), expected, "{name}, as {seat:?}");
+        }
+    }
+}
+
+#[test]
+fn the_wait_running_out_ends_the_stage_for_a_host_and_a_guest_alike() {
+    type End = fn(&mut Game);
+    let cases: [(End, Seen); 2] = [(finish, seen(Screen::Finish, true, 0, false)), (too_slow, seen(Screen::Leaderboard, false, 0, false))];
+    for (theirs, expected) in cases {
+        for seat in [Seat::Host, Seat::Guest] {
+            let mut s = Seated::new(seat, 1).unwrap();
+            s.act(|_, other| theirs(other.unwrap()));
+            assert_eq!(s.seen(), seen(Screen::Stage, false, 0, false), "{seat:?} drives on");
+            s.time_runs_out();
+            assert_eq!(s.seen(), expected, "as {seat:?}");
+        }
+    }
+}
+
+#[test]
+fn the_other_player_leaving_ends_the_run_only_for_the_guest() {
+    for (seat, expected) in [(Seat::Host, seen(Screen::Stage, false, 0, false)), (Seat::Guest, seen(Screen::Multiplayer, false, STAGES_BEFORE, false))] {
+        let mut s = Seated::new(seat, 1).unwrap();
+        s.me.lobby_left(if seat == Seat::Host { "g" } else { "h" });
+        assert_eq!(s.seen(), expected, "as {seat:?}");
+        assert_eq!(s.me.systems.run().is_some(), seat == Seat::Host);
+    }
+}
+
+#[test]
+fn a_result_sent_twice_pays_the_stage_once_and_leaves_the_replay_playing() {
+    let mut s = Seated::new(Seat::Guest, 1).unwrap();
+    s.act(|me, _| finish(me));
+    s.act(|_, other| wreck(other.unwrap()));
+    assert_eq!(s.seen(), seen(Screen::Finish, true, 0, false));
+    press(&mut s.me, "continue");
+    assert_eq!(s.me.systems.run_screen, Screen::Replay);
+    s.me.lobby_receive("h", game::world_systems::run::lobby::Msg::Result { stage: STAGES_BEFORE, cleared: true, standings: Vec::new() });
+    assert_eq!(s.seen(), seen(Screen::Replay, true, 0, false));
+}
+
+#[test]
+fn whatever_ends_the_stage_the_run_earned_exactly_what_the_purse_gained() {
+    use Seat::*;
+    const PAID_STUNTS: i64 = 40;
+    type End = fn(&mut Game);
+    let cases: [(&str, End, &[Seat]); 5] = [("finish", finish, &[Alone, Host, Guest]), ("too slow", too_slow, &[Alone, Host, Guest]), ("wreck", wreck, &[Alone, Host, Guest]), ("quit", quit, &[Alone, Host]), ("restart", restart, &[Alone])];
+    for (name, end, seats) in cases {
+        for &seat in seats {
+            let mut s = Seated::new(seat, 1).unwrap();
+            s.act(|me, _| {
+                me.systems.stunts.earned += PAID_STUNTS;
+                me.profile.money += PAID_STUNTS;
+                end(me);
+            });
+            if s.me.systems.run_screen == Screen::Waiting {
+                s.act(|_, other| wreck(other.unwrap()));
+            }
+            if s.me.systems.run_screen == Screen::Leaderboard {
+                s.act(|me, _| press(me, "continue"));
+            }
+            if s.me.systems.run_screen == Screen::Failed {
+                s.act(|me, other| press(if seat == Guest { other.unwrap() } else { me }, "give_up"));
+            }
+            let run = s.me.systems.run().unwrap();
+            assert_eq!(run.earned, s.me.profile.money - s.money, "{name} as {seat:?}, on {:?}", s.me.systems.run_screen);
+        }
     }
 }

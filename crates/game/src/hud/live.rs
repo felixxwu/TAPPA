@@ -42,7 +42,7 @@ pub fn mirror_on(game: &Game) -> bool {
 }
 
 pub fn mirror_shown(game: &Game) -> bool {
-    mirror_on(game) && mirror_shown_state(game.menu_up, game.paused, game.systems.playback.is_some(), game.systems.spectate.is_some(), game.flyover_wanted(), game.systems.wrecked)
+    mirror_on(game) && mirror_shown_state(game.menu_up, game.paused, game.replaying(), game.systems.spectating().is_some(), game.flyover_wanted(), game.systems.wrecked)
 }
 
 pub fn mirror_rect(screen: [f32; 2], c: &config::Config, presented_stretch: f32) -> [f32; 4] {
@@ -241,7 +241,7 @@ impl LiveHud {
         let car_uv = [0.5 + (pos[0] - at[0]) / pic_m, 0.5 + (pos[1] - at[1]) / pic_m];
         let frame = Frame { car_uv, pic_m: *pic_m, ..frame };
         let ghost = crate::world_systems::run::game::ghost_motion(game).map(|(_, m)| ([m.at[0] - pos[0], m.at[1] - pos[1]], minimap::on_map([-m.yaw.sin(), -m.yaw.cos()], frame.turn)));
-        let players = game.systems.lobby.iter().flat_map(|l| l.poses()).filter(|p| game.systems.spectate.as_ref() != Some(&p.id)).map(|p| {
+        let players = game.systems.lobby.iter().flat_map(|l| l.poses()).filter(|p| game.systems.spectating() != Some(p.id.as_str())).map(|p| {
             let z = physics::vehicle::basis_from_quat(p.rot).column(2);
             ([p.pos[0] - pos[0], p.pos[2] - pos[1]], minimap::on_map(car_arrow_dir([-z.x, -z.z]), frame.turn))
         });

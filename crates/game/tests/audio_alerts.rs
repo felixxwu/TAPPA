@@ -70,16 +70,16 @@ fn run(g: &Game) -> Run {
 }
 
 fn go(g: &mut Game) {
-    g.systems.run.as_mut().unwrap().countdown_s = 0.0;
+    g.systems.run_mut().unwrap().countdown_s = 0.0;
     tick(g, 5);
 }
 
 fn racing() -> Option<Game> {
     let mut g = settled()?;
-    g.systems.run = Some(run(&g));
+    g.systems.start_run(run(&g));
     g.systems.run_screen = Screen::Stage;
     go(&mut g);
-    assert_eq!(g.systems.run.as_ref().unwrap().phase, Phase::Driving);
+    assert_eq!(g.systems.run().unwrap().phase, Phase::Driving);
     Some(g)
 }
 
@@ -184,9 +184,13 @@ fn a_wrecked_finished_or_watching_car_and_one_under_a_menu_do_not_warn() {
         |g| {
             let mut run = run(g);
             run.phase = Phase::Cleared;
-            g.systems.run = Some(run);
+            g.systems.start_run(run);
         },
-        |g| g.systems.spectate = Some("x".into()),
+        |g| {
+            let run = run(g);
+            g.systems.start_run(run);
+            g.systems.watch("x");
+        },
         |g| g.menu_up = true,
     ];
     for (i, stop) in stops.into_iter().enumerate() {
@@ -215,7 +219,7 @@ fn a_cut_penalty_sounds_once_as_it_is_charged() {
     drive_to(&mut g, 10.0, 0.0, 5);
     assert_eq!(count(&drive_to(&mut g, 10.0, 60.0, 5), "penalty"), 0);
     assert_eq!(count(&drive_to(&mut g, 80.0, 0.0, 30), "penalty"), 1);
-    assert!(g.systems.run.as_ref().unwrap().penalty_s > 0.0);
+    assert!(g.systems.run().unwrap().penalty_s > 0.0);
 }
 
 #[test]
@@ -234,7 +238,7 @@ fn a_reset_in_a_stage_sounds_unless_the_car_is_wrecked_or_under_a_menu() {
 #[test]
 fn a_finish_sounds_once_and_again_after_a_retry() {
     let Some(mut g) = racing() else { return };
-    g.systems.run.as_mut().unwrap().penalty_s = 10_000.0;
+    g.systems.run_mut().unwrap().penalty_s = 10_000.0;
     assert_eq!(finish(&mut g), ["lost"]);
     assert_eq!(g.systems.run_screen, Screen::Failed);
     g.run_key("retry");
@@ -254,7 +258,7 @@ fn a_wreck_adds_no_race_message_or_warning() {
     g.systems.wrecked = true;
     g.systems.wrecked_s = g.config.f64("wreck_page_delay_s");
     assert_eq!(tick(&mut g, 30), [""; 0]);
-    assert!(matches!(g.systems.run.as_ref().unwrap().phase, Phase::Over(_)));
+    assert!(matches!(g.systems.run().unwrap().phase, Phase::Over(_)));
 }
 
 #[test]
@@ -265,7 +269,7 @@ fn winning_the_last_stage_sounds_once_from_the_host_alone() {
         let mut last = run(&g);
         last.k = last.params.stages - 1;
         last.phase = Phase::Cleared;
-        g.systems.run = Some(last);
+        g.systems.start_run(last);
         g.systems.run_screen = Screen::Cleared;
         g.run_key("continue");
         assert_eq!(g.systems.run_screen, Screen::Victory);

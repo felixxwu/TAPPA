@@ -242,7 +242,7 @@ paints two panels. The top bar and the stage strip are the shared frame's:
   `damage_damper_wear_max`). No angle or wear number is shown. The drawing shrinks to fit a phone held sideways (`car_scale`); below `DRAWN_MIN`, as on an upright phone, it becomes a table of the same words.
 - **Engine health**: the **% health** to the nearest whole number, counting up (`health_percent`, which the cards below use too: only an
   unhurt car reads 100% and only a wrecked one 0%), and the stage's HP over time as bars. `Run::hp_history` is
-  captured in `Game::run_settle` from the stage tape's `CarState` keyframes (`stage_replay::Tape::hp_timeline`), ending at
+  captured in `Game::pay_stage` from the stage tape's `CarState` keyframes (`stage_replay::Tape::hp_timeline`), ending at
   the car's final HP and falling back to the current HP when there is no tape.
 
 Under them, in place of a bottom bar, are two equal cards (`common::choice_card`, filled by `run/game/run_pages.rs` `damage_choices`):

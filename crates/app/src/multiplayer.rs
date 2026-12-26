@@ -102,7 +102,7 @@ impl Mp {
         self.emit_pose(game, now_s);
         self.pump(game, seats, now_s);
         if let Some(net) = &mut self.net {
-            net.set_open(game.systems.run.is_none());
+            net.set_open(game.systems.run().is_none());
         }
     }
 
@@ -121,7 +121,7 @@ impl Mp {
             return;
         }
         let (bounds, cm) = game.car.damage.dents.pack();
-        let news = SentDents { dents: CarDents { id: self.me.clone(), bounds, cm }, to: lobby.members().to_vec(), stage: game.systems.run.as_ref().map_or(0, |r| r.k) };
+        let news = SentDents { dents: CarDents { id: self.me.clone(), bounds, cm }, to: lobby.members().to_vec(), stage: game.systems.run().map_or(0, |r| r.k) };
         if self.sent_dents.as_ref() != Some(&news) {
             game.systems.net_out.push(Out::Send { to: None, msg: Msg::Dents(news.dents.clone()) });
             self.last_dents_s = now_s;
@@ -233,7 +233,7 @@ fn deliver(game: &mut Game, from: &str, msg: Msg, now_s: f64) {
 fn own_pose(game: &Game, me: &str) -> Pose {
     let v = &game.car.vehicle;
     let o = v.transform.origin;
-    let run = game.systems.run.as_ref();
+    let run = game.systems.run();
     Pose {
         id: me.to_string(),
         car: game::fitting::drawn_car(game),
@@ -361,7 +361,7 @@ mod tests {
         let line = (0..20).map(|i| [i as f32 * 10.0, 0.0]).collect();
         run.begin_stage(Stage { ids: (0..20).collect(), length_m: 190.0, line, exits: vec![] }, vec![1.0; 21]);
         run.progress = 5;
-        g.systems.run = Some(run);
+        g.systems.start_run(run);
         assert_eq!(own_pose(&g, "h").along_m, Some(50.0));
     }
 

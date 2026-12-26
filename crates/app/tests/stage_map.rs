@@ -28,9 +28,9 @@ fn the_map_opens_in_free_roam_but_not_during_a_run() {
     shell.prepare(&gpu, Some(&game), (640, 360), 1.0 / 60.0, 0.0);
     assert!(map_opens(&mut shell, &mut game), "free roam has the map");
 
-    game.systems.roam = None;
+    game.systems.end_roam();
     let car = game.catalogue_ids()[0].clone();
-    game.systems.run = Some(Run::new(&car, &car, 1.0, 3, Params::from_config(&game.config)));
+    game.systems.start_run(Run::new(&car, &car, 1.0, 3, Params::from_config(&game.config)));
     game.systems.run_screen = Screen::Stage;
     assert!(!map_opens(&mut shell, &mut game), "the map could teleport the car along the stage");
 }

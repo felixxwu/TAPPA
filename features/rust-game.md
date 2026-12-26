@@ -185,6 +185,7 @@ within `REACH_M`); no shadow. Fence banners and gazebo valances with a designed 
 ## World systems
 
 `crates/game/src/world_systems/`: `mod.rs` (`WorldSystems` state and the `impl Game` steps),
+`activity.rs` (`Activity`: in the menus, roaming or in a run, and the run's view),
 `weather.rs`, `roads.rs`, `loot.rs` (engine-swap mass maths), `rallies.rs`, `stunts.rs`,
 `run/` (rally runs, [rally-runs.md](rally-runs.md)). Tests:
 `crates/game/tests/world_systems.rs`.

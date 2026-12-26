@@ -7,7 +7,7 @@ pub fn message(game: Option<&Game>) -> String {
     let mut parts = vec!["The browser stopped the game's graphics, which can happen when the device is short of memory."];
     if let Some(g) = game {
         parts.push(if g.profile.save_failing { "Your latest progress could not be saved." } else { "Your progress is saved." });
-        if g.systems.run.as_ref().is_some_and(|r| !matches!(r.phase, Phase::Over(_) | Phase::Victory)) {
+        if g.systems.run().is_some_and(|r| !matches!(r.phase, Phase::Over(_) | Phase::Victory)) {
             parts.push("The rally you were in has ended.");
         }
         if let Some(lobby) = &g.systems.lobby {
@@ -26,7 +26,7 @@ mod tests {
 
     fn driving_game() -> Game {
         let mut g = test_game();
-        g.systems.run = Some(Run::new("car", "rival", 1.0, 1, Params::from_config(&config::Config::defaults())));
+        g.systems.start_run(Run::new("car", "rival", 1.0, 1, Params::from_config(&config::Config::defaults())));
         g
     }
 
@@ -50,7 +50,7 @@ mod tests {
     fn only_a_rally_still_being_driven_is_reported_as_ended() {
         let mut g = driving_game();
         assert!(message(Some(&g)).contains("rally you were in has ended"));
-        g.systems.run.as_mut().unwrap().phase = Phase::Victory;
+        g.systems.run_mut().unwrap().phase = Phase::Victory;
         assert!(!message(Some(&g)).contains("rally"));
         assert!(!message(Some(&test_game())).contains("rally"));
     }

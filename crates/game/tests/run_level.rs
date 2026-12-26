@@ -3,7 +3,7 @@
 use assets::testing::repo_file as read;
 use game::replay::Recording;
 use game::world_systems::run::game::Screen;
-use game::world_systems::run::Phase;
+use game::world_systems::run::{Params, Phase, Reason, Run};
 use game::{Game, LevelFiles, Spawn, TickInput};
 use gdcompat::{Basis, Transform3D, Vec3};
 use serde_json::json;
@@ -47,20 +47,20 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
     assert!(game.run_start(&car, &opponent), "a stage fits on the level's roads");
     let (line, length, target) = {
-        let r = game.systems.run.as_ref().unwrap();
+        let r = game.systems.run().unwrap();
         let s = r.stage.as_ref().unwrap();
         (s.line.clone(), s.length_m, r.target_s)
     };
-    assert!(length >= game.systems.run.as_ref().unwrap().params.stage_m(0) as f32 - 1.0, "the route is as long as asked");
+    assert!(length >= game.systems.run().unwrap().params.stage_m(0) as f32 - 1.0, "the route is as long as asked");
     let at = game.car.vehicle.transform.origin;
-    let ghost = game.systems.run.as_ref().unwrap().ghost_line[0];
+    let ghost = game.systems.run().unwrap().ghost_line[0];
     let (to_line, to_ghost) = ((at.x - line[0][0]).hypot(at.z - line[0][1]), (at.x - ghost[0]).hypot(at.z - ghost[1]));
     assert!(to_ghost > 1.0 && to_line > (ghost[0] - line[0][0]).hypot(ghost[1] - line[0][1]), "the car waits behind the ghost, which waits behind the line");
-    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown);
+    assert_eq!(game.systems.run().unwrap().phase, Phase::Countdown);
     assert!(game.systems.run_tapes.len() < 40);
     assert_eq!(boards(&game), ["SS1", "SS1"], "the boards at both ends name the stage");
     assert_eq!(game.systems.run_screen, Screen::Roadmap, "the roadmap shows before the stage");
-    assert_eq!(game.systems.run.as_ref().unwrap().opponent, opponent);
+    assert_eq!(game.systems.run().unwrap().opponent, opponent);
     game.run_key("go");
     game.run_key("go");
     let gas = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[0]);
@@ -71,9 +71,9 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     for _ in 0..240 {
         game.tick(&gas);
     }
-    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Driving);
+    assert_eq!(game.systems.run().unwrap().phase, Phase::Driving);
     for (i, p) in line.iter().enumerate().step_by(8) {
-        if game.systems.run.as_ref().unwrap().phase != Phase::Driving {
+        if game.systems.run().unwrap().phase != Phase::Driving {
             break;
         }
         game.place_car_on([p[0] as f64, p[1] as f64]);
@@ -85,7 +85,7 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     for _ in 0..4 {
         game.tick(&TickInput::default());
     }
-    let r = game.systems.run.as_ref().unwrap();
+    let r = game.systems.run().unwrap();
     assert!(target > 0.0);
     assert_eq!(r.phase, Phase::Cleared, "reaching the end well inside the target clears the stage");
     assert_eq!(game.systems.run_screen, Screen::Finish, "past the line the margin over the ghost shows");
@@ -113,13 +113,13 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     let card = game.run_page().unwrap().entries.iter().map(|e| e.key.clone()).find(|k| k != "repair").unwrap();
     game.run_key(&card);
     game.run_key("run:take");
-    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown, "the next stage is on");
+    assert_eq!(game.systems.run().unwrap().phase, Phase::Countdown, "the next stage is on");
     assert_eq!(boards(&game), ["SS2", "SS2"]);
     assert_eq!((game.car.damage.damper_wear, game.car.damage.engine_temp), ([0.0; 4], 0.0), "a new stage starts with fresh dampers and a cool engine");
     let bend_kept = game.car.damage.wheel_toe.iter().zip(toe).all(|(now, was)| (now - was).abs() < 1e-6);
     assert!(game.car.damage.dents == dents && bend_kept, "an unrepaired car starts the next stage as dented and bent as it finished the last");
     game.dev_finish_stage();
-    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown, "nothing to skip before the stage is under way");
+    assert_eq!(game.systems.run().unwrap().phase, Phase::Countdown, "nothing to skip before the stage is under way");
     game.run_key("go");
     game.run_key("go");
     for _ in 0..300 {
@@ -129,7 +129,7 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     for _ in 0..4 {
         game.tick(&TickInput::default());
     }
-    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Cleared, "the dev skip clears the stage");
+    assert_eq!(game.systems.run().unwrap().phase, Phase::Cleared, "the dev skip clears the stage");
 }
 
 #[test]
@@ -143,7 +143,7 @@ fn a_stunt_under_way_at_the_finish_line_is_in_that_stages_pay_and_nothing_scores
     assert!(game.run_start(&car, &opponent));
     game.run_key("go");
     game.run_key("go");
-    while game.systems.run.as_ref().unwrap().phase == Phase::Countdown {
+    while game.systems.run().unwrap().phase == Phase::Countdown {
         game.tick(&TickInput::default());
     }
     let money = game.profile.money;
@@ -154,12 +154,12 @@ fn a_stunt_under_way_at_the_finish_line_is_in_that_stages_pay_and_nothing_scores
     };
     jump(&mut game);
     let car_at = game.car.vehicle.transform.origin;
-    let run = game.systems.run.as_mut().unwrap();
+    let run = game.systems.run_mut().unwrap();
     let line = &mut run.stage.as_mut().unwrap().line;
     *line.last_mut().unwrap() = [car_at.x, car_at.z];
     run.progress = line.len() - 1;
     game.tick(&TickInput::default());
-    let run = game.systems.run.as_ref().unwrap();
+    let run = game.systems.run().unwrap();
     assert_eq!(run.phase, Phase::Cleared);
     assert!(run.pay.stunts > 0, "the jump counts although it had not been paid yet");
     assert_eq!((run.earned, game.profile.money - money), (run.pay.total(), run.pay.total()));
@@ -182,7 +182,7 @@ fn holding_the_throttle_past_the_finish_line_leaves_the_stopped_car_where_it_is(
     assert!(game.run_start(&car, &opponent));
     game.run_key("go");
     game.run_key("go");
-    while game.systems.run.as_ref().unwrap().phase == Phase::Countdown {
+    while game.systems.run().unwrap().phase == Phase::Countdown {
         game.tick(&TickInput::default());
     }
     game.dev_finish_stage();
@@ -209,7 +209,7 @@ fn a_fixed_run_seed_gives_the_same_first_stage() {
         game.run_menu_boot();
         let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o))?;
         assert!(game.run_start(&car, &opponent));
-        game.systems.run.as_ref()?.stage.as_ref().map(|s| s.line.clone())
+        game.systems.run()?.stage.as_ref().map(|s| s.line.clone())
     };
     let (Some(a), Some(b)) = (first_line(), first_line()) else { return };
     assert_eq!(a, b);
@@ -226,7 +226,7 @@ fn a_stages_target_time_is_for_its_own_weather_not_the_one_before_it() {
     let mut target_after_a_tick = |weather: &str| {
         game.config.set("run_stage_weather", config::Value::Str(weather.into())).unwrap();
         assert!(game.run_start(&car, &opponent));
-        let run = game.systems.run.as_ref().unwrap();
+        let run = game.systems.run().unwrap();
         let built = (run.target_s, run.brake_limit.clone());
         game.tick(&TickInput::default());
         built
@@ -252,8 +252,8 @@ fn on_an_icy_stage_the_ghost_slides_no_wider_than_a_tyre_on_that_ground_grips() 
     game.config.set("run_stage_weather", config::Value::Str("snow".into())).unwrap();
     assert!(game.run_start(&car, &opponent));
     let mut icy = 0;
-    for second in 0..game.systems.run.as_ref().unwrap().target_s as usize {
-        game.systems.run.as_mut().unwrap().elapsed_s = second as f64;
+    for second in 0..game.systems.run().unwrap().target_s as usize {
+        game.systems.run_mut().unwrap().elapsed_s = second as f64;
         let (_, ghost) = game::world_systems::run::game::ghost_motion(&game).unwrap();
         let tyre = engine_sim::surface::surface_tire_params(&game.car.drivetrain.cfg, 1.0, game.surface.as_deref(), Vec3::new(ghost.at[0], 0.0, ghost.at[1]));
         let widest = physics::car::peak_grip_angle(tyre.slip_peak) as f32;
@@ -447,7 +447,7 @@ fn rally_one_only_picks_mostly_downhill_stages() {
     let opponent = game.opponents()[0].clone();
     for attempt in 0..8 {
         assert!(game.run_start(&car, &opponent), "a stage fits on the level's roads");
-        let line = game.systems.run.as_ref().unwrap().stage.as_ref().unwrap().line.clone();
+        let line = game.systems.run().unwrap().stage.as_ref().unwrap().line.clone();
         let terrain = game.streamer.as_ref().unwrap().terrain.clone();
         let (mut down, mut total) = (0.0, 0.0);
         for w in line.windows(2) {
@@ -520,7 +520,7 @@ fn a_rally_card_shows_what_the_run_then_pays() {
     let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
     let shown = game.run_page().unwrap().entries.into_iter().find(|e| e.key == format!("opp:{opponent}")).unwrap().pay;
     assert!(game.run_start(&car, &opponent));
-    let run = game.systems.run.as_ref().unwrap();
+    let run = game.systems.run().unwrap();
     assert_eq!(shown, game::world_systems::run::game::stage_pay_text(&run.params, run.pay_mult));
 }
 
@@ -641,7 +641,7 @@ fn tuning_the_car_before_or_during_a_stage_moves_the_lines_braking_points() {
     spec["downforce_front"] = json!(0.0);
     spec["downforce_rear"] = json!(3.0);
     game.catalogue.cars[0] = config::Value::from_json(&spec);
-    let limits = |game: &Game| game.systems.run.as_ref().unwrap().brake_limit.clone();
+    let limits = |game: &Game| game.systems.run().unwrap().brake_limit.clone();
     assert!(game.run_start(&car, &opponent));
     let untuned = limits(&game);
     game::fitting::set_tuning(&mut game, "aero_balance", -1.0);
@@ -661,15 +661,15 @@ fn the_racing_line_warns_by_brake_bias_and_by_where_the_car_really_is() {
     game.systems.run_seed = Some(7);
     assert!(game.run_start(&car, &opponent));
 
-    let balance = |game: &Game| game.systems.run.as_ref().unwrap().cue_car.as_ref().unwrap().balance.unwrap();
+    let balance = |game: &Game| game.systems.run().unwrap().cue_car.as_ref().unwrap().balance.unwrap();
     let neutral = balance(&game);
     assert!(neutral.dive > 0.0 && neutral.dive < 1.0, "braking presses the nose down: {}", neutral.dive);
-    let limits = game.systems.run.as_ref().unwrap().brake_limit.clone();
+    let limits = game.systems.run().unwrap().brake_limit.clone();
     game::fitting::set_tuning(&mut game, "brake_bias", -1.0);
     assert!(balance(&game).front.brakes < neutral.front.brakes);
-    assert_ne!(limits, game.systems.run.as_ref().unwrap().brake_limit);
+    assert_ne!(limits, game.systems.run().unwrap().brake_limit);
 
-    let line = game.systems.run.as_ref().unwrap().shown_line.clone();
+    let line = game.systems.run().unwrap().shown_line.clone();
     let (a, b) = (line[0], line[1]);
     let len = (b[0] - a[0]).hypot(b[1] - a[1]);
     let (dx, dz) = ((b[0] - a[0]) / len, (b[1] - a[1]) / len);
@@ -699,7 +699,7 @@ fn people_knocked_down_near_the_start_stand_again_when_the_stage_is_restarted() 
     for _ in 0..300 {
         game.tick(&TickInput::default());
     }
-    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Driving);
+    assert_eq!(game.systems.run().unwrap().phase, Phase::Driving);
     let start = game.car.vehicle.transform.origin;
     let near = |p: &[f32; 3]| (p[0] - start.x).hypot(p[2] - start.z);
     let someone = standing(&game).into_iter().map(|f| f.pos).min_by(|a, b| near(a).total_cmp(&near(b))).expect("a crowd lines the start");
@@ -712,7 +712,7 @@ fn people_knocked_down_near_the_start_stand_again_when_the_stage_is_restarted() 
     let thuds = game.audio.take_commands().iter().filter(|c| matches!(c, synth::mix::Command::Shot(s) if s.parts == person)).count();
     assert_eq!(thuds, 1, "one thud however many fall");
     game.run_key(game::world_systems::run::game::RESTART_STAGE);
-    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown);
+    assert_eq!(game.systems.run().unwrap().phase, Phase::Countdown);
     assert_eq!(fallen(&game), 0);
     assert!(!standing(&game).is_empty(), "the crowd is there at once, not half a second later");
 }
@@ -730,7 +730,7 @@ fn a_tree_felled_on_a_stage_stands_again_when_the_stage_is_restarted() {
     for _ in 0..300 {
         game.tick(&TickInput::default());
     }
-    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Driving);
+    assert_eq!(game.systems.run().unwrap().phase, Phase::Driving);
     let at = game.car.vehicle.transform.origin;
     let near = |g: &Game| g.trees.as_ref().unwrap().standing_near(at.x, at.z, 150.0);
     let standing = near(&game);
@@ -780,7 +780,7 @@ fn the_replay_starts_with_the_trees_and_people_of_the_stage_standing() {
     }
     assert!(people_down(&game) > 0, "the car lands among the crowd");
     let ticks = game.systems.tape.frames.len();
-    game.systems.run.as_mut().unwrap().phase = Phase::Cleared;
+    game.systems.run_mut().unwrap().phase = Phase::Cleared;
     fell(&mut game, past_the_line);
     let lying = |g: &Game| [on_stage, past_the_line].map(|id| g.felled.pose(id).map(|t| t.basis.rows));
     let finished = lying(&game);
@@ -822,7 +822,7 @@ fn a_restarted_stage_drives_exactly_like_its_first_try() {
         (0..480)
             .map(|_| {
                 game.tick(&gas);
-                let run = game.systems.run.as_ref().unwrap();
+                let run = game.systems.run().unwrap();
                 let (body, damage, engine) = (game.world.world.body_state(game.car.id), &game.car.damage, &game.car.drivetrain.engine);
                 let people = game.spectators.as_ref().unwrap();
                 format!(
@@ -846,7 +846,7 @@ fn a_restarted_stage_drives_exactly_like_its_first_try() {
             .collect::<Vec<_>>()
     };
     let first = attempt(&mut game);
-    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Driving, "the first try gets past the countdown");
+    assert_eq!(game.systems.run().unwrap().phase, Phase::Driving, "the first try gets past the countdown");
     let at = game.car.vehicle.transform.origin;
     let id = game.trees.as_ref().unwrap().standing_near(at.x, at.z, 150.0)[0].0;
     game.trees.as_mut().unwrap().fell(&mut game.world, id);
@@ -886,11 +886,11 @@ fn stunt_money_from_a_try_that_did_not_clear_the_stage_is_in_what_the_run_earned
     drive(&mut game);
     game.systems.stunts.earned += 500;
     game.run_key(game::world_systems::run::game::RESTART_STAGE);
-    assert_eq!(game.systems.run.as_ref().unwrap().earned, 500, "after a restart");
+    assert_eq!(game.systems.run().unwrap().earned, 500, "after a restart");
     drive(&mut game);
     game.systems.stunts.earned += 40;
     game.run_quit();
-    assert_eq!(game.systems.run.as_ref().unwrap().earned, 540, "after quitting mid-stage");
+    assert_eq!(game.systems.run().unwrap().earned, 540, "after quitting mid-stage");
     assert_eq!(game.run_stats().earned, 540);
 }
 
@@ -937,7 +937,13 @@ fn the_crowds_beside_a_watched_player_react_to_that_players_car() {
     game.systems.lobby = Some(Lobby::host("ABCD", "me"));
     game.systems.net_now = 5.0;
     watched_at(&mut game, def.x as f32, def.z as f32 + 40.0);
-    game.systems.spectate = Some("b".into());
+    let out_of_the_stage = |g: &Game| {
+        let mut run = Run::new("car", "rival", 1.0, 1, Params::from_config(&g.config));
+        run.phase = Phase::Over(Reason::Wrecked);
+        run
+    };
+    game.systems.start_run(out_of_the_stage(&game));
+    game.systems.watch("b");
     for _ in 0..60 {
         game.tick(&TickInput::default());
     }
@@ -946,7 +952,7 @@ fn the_crowds_beside_a_watched_player_react_to_that_players_car() {
     game.tick(&TickInput::default());
     let crowds = game.spectators.as_ref().unwrap();
     assert!(!crowds.fallen(&game.world).is_empty(), "the watched car knocks people over");
-    game.systems.spectate = None;
+    game.systems.start_run(out_of_the_stage(&game));
     for _ in 0..60 {
         game.tick(&TickInput::default());
     }
@@ -954,7 +960,7 @@ fn the_crowds_beside_a_watched_player_react_to_that_players_car() {
 }
 
 fn ask_for_the_next_stage(game: &mut Game, repair: bool) {
-    game.systems.run.as_mut().unwrap().phase = Phase::Cleared;
+    game.systems.run_mut().unwrap().phase = Phase::Cleared;
     game.systems.run_screen = Screen::Cleared;
     game.run_key("continue");
     if repair {
@@ -962,7 +968,7 @@ fn ask_for_the_next_stage(game: &mut Game, repair: bool) {
         game.run_key("damage:repair");
     } else {
         game.run_key("damage:upgrade");
-        let card = game.systems.run.as_ref().unwrap().offer.iter().find(|k| *k != game::world_systems::run::REPAIR).unwrap().clone();
+        let card = game.systems.run().unwrap().offer.iter().find(|k| *k != game::world_systems::run::REPAIR).unwrap().clone();
         game.run_key(&card);
         game.run_key("run:take");
     }
@@ -983,9 +989,9 @@ fn rally_started() -> Option<Game> {
 fn the_rival_closes_on_the_player_after_an_upgrade_or_a_repair() {
     for repair in [false, true] {
         let Some(mut game) = rally_started() else { return };
-        let before = game.rival_pi(game.systems.run.as_ref().unwrap()).unwrap();
+        let before = game.rival_pi(game.systems.run().unwrap()).unwrap();
         ask_for_the_next_stage(&mut game, repair);
-        let run = game.systems.run.as_ref().unwrap();
+        let run = game.systems.run().unwrap();
         let player = game.raw_perf_of(&game.profile.owned).unwrap();
         assert!(player > before);
         assert_eq!(run.rival_pi, Some(run.params.catch_up(before, player)));
@@ -1000,9 +1006,9 @@ fn the_rival_closes_on_the_player_after_an_upgrade_or_a_repair() {
 fn a_rival_ahead_of_the_player_keeps_its_pace_and_says_nothing() {
     let Some(mut game) = rally_started() else { return };
     let ahead = game.raw_perf_of(&game.profile.owned).unwrap() + 400.0;
-    game.systems.run.as_mut().unwrap().rival_pi = Some(ahead);
+    game.systems.run_mut().unwrap().rival_pi = Some(ahead);
     ask_for_the_next_stage(&mut game, true);
-    assert_eq!(game.systems.run.as_ref().unwrap().rival_pi, Some(ahead));
+    assert_eq!(game.systems.run().unwrap().rival_pi, Some(ahead));
     assert_eq!(game.run_page().unwrap().roadmap.unwrap().opponent.gain, "");
 }
 
@@ -1010,7 +1016,7 @@ fn a_rival_ahead_of_the_player_keeps_its_pace_and_says_nothing() {
 fn the_draft_tells_the_rivals_pi_and_the_roadmap_what_the_pick_added_to_it() {
     let Some(mut game) = rally_started() else { return };
     let started = game.raw_perf_of(&game.profile.owned).unwrap();
-    let run = game.systems.run.as_mut().unwrap();
+    let run = game.systems.run_mut().unwrap();
     run.rival_pi = Some(started);
     run.phase = Phase::Cleared;
     game.systems.run_screen = Screen::Cleared;
@@ -1021,7 +1027,7 @@ fn the_draft_tells_the_rivals_pi_and_the_roadmap_what_the_pick_added_to_it() {
     let card = page.entries[0].clone();
     game.run_key(&card.key);
     game.run_key("run:take");
-    let gain = game.systems.run.as_ref().unwrap().rival_gain;
+    let gain = game.systems.run().unwrap().rival_gain;
     let on_roadmap = if gain > 0 { format!("Increased by {gain}") } else { String::new() };
     assert_eq!(game.run_page().unwrap().roadmap.unwrap().opponent.gain, on_roadmap);
 }
@@ -1029,7 +1035,7 @@ fn the_draft_tells_the_rivals_pi_and_the_roadmap_what_the_pick_added_to_it() {
 #[test]
 fn the_repair_popup_tells_the_rivals_pi_but_not_what_repairing_adds_to_it() {
     let Some(mut game) = rally_started() else { return };
-    let run = game.systems.run.as_mut().unwrap();
+    let run = game.systems.run_mut().unwrap();
     run.rival_pi = Some(412.0);
     run.phase = Phase::Cleared;
     game.systems.run_screen = Screen::Cleared;
@@ -1042,11 +1048,11 @@ fn the_repair_popup_tells_the_rivals_pi_but_not_what_repairing_adds_to_it() {
 #[test]
 fn a_run_put_away_keeps_the_rivals_pi_and_a_save_from_the_old_pi_scale_starts_it_afresh() {
     let Some(mut game) = rally_started() else { return };
-    let start = game.rival_pi(game.systems.run.as_ref().unwrap());
+    let start = game.rival_pi(game.systems.run().unwrap());
     ask_for_the_next_stage(&mut game, true);
-    let caught_up = game.systems.run.as_ref().unwrap().rival_pi;
+    let caught_up = game.systems.run().unwrap().rival_pi;
     assert_ne!(caught_up, start);
-    let run = game.systems.run.as_ref().unwrap();
+    let run = game.systems.run().unwrap();
     let saved = game::world_systems::run::game::saved::SavedRun::of(run, &game.profile.owned, &game.car.damage);
     let mut json = serde_json::to_value(saved).unwrap();
     let read = |json: &serde_json::Value| serde_json::from_value::<game::world_systems::run::game::saved::SavedRun>(json.clone()).unwrap().into_run(run.params.clone());

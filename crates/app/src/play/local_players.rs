@@ -51,7 +51,7 @@ impl Player {
     }
 
     pub(super) fn split_active(&self) -> bool {
-        !self.seats.is_empty() && self.play.as_ref().is_some_and(|p| p.game.systems.run.is_some() || p.game.systems.lobby_offer.is_some())
+        !self.seats.is_empty() && self.play.as_ref().is_some_and(|p| p.game.systems.run().is_some() || p.game.systems.lobby_offer.is_some())
     }
 
     pub(super) fn keyboard_shared(&self) -> bool {

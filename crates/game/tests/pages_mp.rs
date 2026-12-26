@@ -195,7 +195,7 @@ fn the_leaderboard_shows_everyone_and_continue_is_reachable_by_keyboard_and_pad(
     run.k = 0;
     run.phase = Phase::Cleared;
     run.target_s = 80.0;
-    g.systems.run = Some(run);
+    g.systems.start_run(run);
     g.systems.run_screen = Screen::Leaderboard;
     let page = g.run_page().unwrap();
     assert_eq!(page.header, ["Target 1:20.0"]);
@@ -230,7 +230,7 @@ fn a_leaderboard_row_for_a_player_who_has_left_says_so_instead_of_a_zero_number(
     run.k = 0;
     run.phase = Phase::Cleared;
     run.target_s = 80.0;
-    g.systems.run = Some(run);
+    g.systems.start_run(run);
     g.systems.run_screen = Screen::Leaderboard;
     let page = g.run_page().unwrap();
     assert_eq!(page.entries.iter().map(|e| (e.title.as_str(), e.extra.as_str())).collect::<Vec<_>>(), [("1. Player 1", "0:12.5"), ("2. Player left", "+1.75s")]);
@@ -243,7 +243,7 @@ fn the_damage_report_buttons_work_by_keyboard_and_pad_and_repair_skips_the_draft
     let mut run = Run::new(&car, "rival", 1.0, 6, Params::from_config(&g.config));
     run.k = 0;
     run.phase = Phase::Cleared;
-    g.systems.run = Some(run);
+    g.systems.start_run(run);
     g.systems.run_screen = Screen::Damage;
     g.car.damage.hp = g.car.damage.max_hp * 0.5;
     let mut m = Menus::default();

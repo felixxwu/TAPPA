@@ -46,7 +46,7 @@ impl Game {
         let touch = self.car.scrape.map(|s| ScrapeIn { speed_ms: s.speed_ms, side: self.side_of(s.at), material: material(s.struck) });
         let now = self.car_now(input);
         let shaken = self.rattle_in();
-        let just_placed = self.car.suppress_impact_frames > 0 || self.systems.playback.as_ref().is_some_and(|p| p.at == 0);
+        let just_placed = self.car.suppress_impact_frames > 0 || self.systems.playback().is_some_and(|p| p.at == 0);
         let (audio, cfg) = (&mut self.audio, &self.fitted);
         let mut noises = audio.falls.step(TICK_DT, cfg);
         if just_placed {
@@ -71,8 +71,8 @@ impl Game {
     }
 
     pub(crate) fn hear_warnings(&mut self) {
-        let between_stages = self.systems.run.as_ref().is_some_and(|r| !matches!(r.phase, Phase::Countdown | Phase::Driving));
-        if between_stages || self.systems.wrecked || self.systems.spectate.is_some() || self.car.suppress_impact_frames > 0 {
+        let between_stages = self.systems.run().is_some_and(|r| !matches!(r.phase, Phase::Countdown | Phase::Driving));
+        if between_stages || self.systems.wrecked || self.systems.spectating().is_some() || self.car.suppress_impact_frames > 0 {
             self.audio.alerts = Default::default();
             return;
         }

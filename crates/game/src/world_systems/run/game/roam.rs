@@ -26,17 +26,17 @@ impl Game {
     }
 
     pub fn can_open_map(&self) -> bool {
-        self.systems.run.is_none()
+        self.systems.run().is_none()
     }
 
     pub fn roaming(&self) -> bool {
-        self.systems.roam.is_some()
+        self.systems.roaming()
     }
 
     pub fn pause_model(&self) -> PauseModel {
         if self.roaming() {
             PauseModel { extras: [CHANGE_CAR, UPGRADES, LEAVE].map(String::from).to_vec(), no_map: !self.can_open_map(), ..Default::default() }
-        } else if let Some(run) = &self.systems.run {
+        } else if let Some(run) = self.systems.run() {
             let mut m = PauseModel::run();
             m.no_map = !self.can_open_map();
             m.note = format!("Stage {} of {}", run.k + 1, run.params.stages);
@@ -74,7 +74,7 @@ impl Game {
 
     pub(super) fn roam_start(&mut self) {
         let id = fitting::car_id(self);
-        self.systems.roam = Some(id.clone());
+        self.systems.start_roam(id.clone());
         if !id.is_empty() {
             fitting::switch_to(self, &id);
         }
@@ -116,7 +116,7 @@ impl Game {
 
     pub(super) fn roam_leave(&mut self) {
         self.roam_save();
-        let Some(id) = self.systems.roam.take() else { return };
+        let Some(id) = self.systems.end_roam() else { return };
         if let Some(mut saved) = self.profile.get_setting(ROAM_KEY).cloned() {
             saved["active"] = json!(false);
             self.profile.set_setting(ROAM_KEY, saved, 0.0);

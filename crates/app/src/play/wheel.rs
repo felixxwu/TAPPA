@@ -125,8 +125,8 @@ impl Player {
             wheel_active: wheel_drives,
             menu_up: game.menu_up,
             paused: game.paused,
-            replaying: game.systems.playback.is_some(),
-            spectating: game.systems.spectate.is_some(),
+            replaying: game.systems.playback().is_some(),
+            spectating: game.systems.spectating().is_some(),
             loading: gfx.shell.is_loading(),
         });
         let out = self.feel.step(feel_in(game, live, dt as f32));
