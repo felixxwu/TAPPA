@@ -112,24 +112,24 @@ impl Game {
     }
 
     fn watched_car(&self) -> Option<ShownCar> {
-        let pose = self.spectate_pose()?;
+        let Pose { id: _, car, stage: _, t: _, pos, rot, speed, steer: _, rpm, redline, throttle: _, gear, hp, brake: _, misfires: _, limiter_cuts: _, nitrous, engine_from: _, along_m: _ } = self.spectate_pose()?;
         let track = self.systems.remote().get(self.systems.spectating()?);
-        let [x, y, z] = pose.pos;
+        let [x, y, z] = pos;
         let [vx, vy, vz] = track.map_or([0.0; 3], |t| t.velocity(self.systems.net_now));
         Some(ShownCar {
             body: Target {
-                transform: Transform3D::new(physics::vehicle::basis_from_quat(pose.rot), Vec3::new(x, y, z)),
+                transform: Transform3D::new(physics::vehicle::basis_from_quat(rot), Vec3::new(x, y, z)),
                 velocity: Vec3::new(vx, vy, vz),
-                half_length: self.run_car_half_length(&pose.car),
-                nitrous_delivering: false,
+                half_length: self.run_car_half_length(&car),
+                nitrous_delivering: nitrous,
                 wheelspin_excess: None,
             },
             watched: true,
-            speed_mps: pose.speed,
-            rpm: pose.rpm,
-            redline_rpm: if pose.redline > 0.0 { pose.redline } else { self.car.drivetrain.engine.config.redline_rpm as f32 },
-            gear: pose.gear,
-            health: pose.hp.clamp(0.0, 1.0),
+            speed_mps: speed,
+            rpm,
+            redline_rpm: if redline > 0.0 { redline } else { self.car.drivetrain.engine.config.redline_rpm as f32 },
+            gear,
+            health: hp.clamp(0.0, 1.0),
             damage: None,
             boost: None,
             nitrous: None,

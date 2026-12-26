@@ -4,6 +4,7 @@ use super::effects::ghost_wheel_inputs;
 use super::{ground, Chunks, World, TUNED};
 use assets::bake::LevelBake;
 use game::car_visual::{LampBreaking, LampWear};
+use game::world_systems::run::lobby::Pose;
 use game::Game;
 use glam::{Mat3, Quat, Vec3, Vec4};
 use render::car::{CarSource, Shadow, WheelMount};
@@ -270,30 +271,31 @@ impl World {
         self.player_visuals.retain(|id, _| ids.iter().any(|i| i == id));
         for id in ids {
             let pose = game.systems.remote().get(&id).and_then(|t| t.at(now).zip(t.rolling_speed(now)));
-            let Some((p, rolling)) = pose else {
+            let Some((pose, rolling)) = pose else {
                 if let Some(car) = self.renderer.player_ghost_mut(&id) {
                     car.visible = false;
                 }
                 self.player_spin.remove(&id);
                 continue;
             };
-            let model = game::fitting::car_in_model_key(&p.car).to_string();
+            let Pose { id: _, car: model, stage: _, t: _, pos, rot, speed: _, steer, rpm: _, redline: _, throttle: _, gear: _, hp: _, brake, misfires, limiter_cuts, nitrous, engine_from: _, along_m: _ } = pose;
+            let model = game::fitting::car_in_model_key(&model).to_string();
             let vis = self.player_visual_for(game, &id, &model);
             let dents = &game.systems.remote()[&id].dents;
             let mounts = self.player_mounts.get(&id).cloned().unwrap_or_default();
             let bent: Vec<_> = mounts.iter().map(|m| bend_wheel(dents, m, &game.car.dcfg)).collect();
             let moved: Vec<(WheelMount, Vec3)> = mounts.iter().copied().zip(bent.iter().map(|(_, m)| physics::vehicle::arr(m.moved).into())).collect();
-            let lamps = ghost_lamps(game, &vis, p.brake, dents, &moved, self.player_lamp_wear.entry(id.clone()).or_default(), now);
+            let lamps = ghost_lamps(game, &vis, brake, dents, &moved, self.player_lamp_wear.entry(id.clone()).or_default(), now);
             if needs_bending(self.shown_player_dents.get(&id), dents) {
                 let push = |p: Vec3| dent_at(dents, p);
                 self.renderer.set_player_dents(&id, &moved, dents.any().then_some(&push as &dyn Fn(Vec3) -> Vec3));
                 self.shown_player_dents.insert(id.clone(), dents.clone());
             }
-            let r = Mat3::from_quat(Quat::from_xyzw(p.rot[0], p.rot[1], p.rot[2], p.rot[3]).normalize());
+            let r = Mat3::from_quat(Quat::from_array(rot).normalize());
             let (x, y, z) = (r.x_axis, r.y_axis, r.z_axis);
             if let Some(car) = self.renderer.player_ghost_mut(&id) {
                 car.visible = true;
-                car.pose = [x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, p.pos[0], p.pos[1], p.pos[2]];
+                car.pose = [x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, pos[0], pos[1], pos[2]];
                 car.light = light;
                 car.lamps = lamps;
                 let spin = self.player_spin.entry(id.clone()).or_insert((now, 0.0));
@@ -302,15 +304,15 @@ impl World {
                 *spin = (now, (spin.1 - rolling * dt / radius) % std::f32::consts::TAU);
                 for ((w, m), (toe, mount)) in car.wheels.iter_mut().zip(&mounts).zip(&bent) {
                     w.hub = (Vec3::from(m.hub) + Vec3::from(physics::vehicle::arr(mount.moved))).to_array();
-                    w.steer = if m.front { p.steer } else { 0.0 } + *toe as f32;
+                    w.steer = if m.front { steer } else { 0.0 } + *toe as f32;
                     w.lean = -mount.lean();
                     w.spin = spin.1;
                 }
             }
             let basis = Mat3::from_cols(x, y, z);
-            let origin = Vec3::from(p.pos);
+            let origin = Vec3::from(pos);
             let wheels = ghost_wheel_inputs(game, basis, origin, &mounts, rolling);
-            let car = render::emitters::CarIn { basis, origin, vel: -basis.z_axis * rolling, misfires: p.misfires, limiter_cuts: p.limiter_cuts, nitrous: p.nitrous };
+            let car = render::emitters::CarIn { basis, origin, vel: -basis.z_axis * rolling, misfires, limiter_cuts, nitrous };
             self.player_fx.push(render::effects::OtherCar {
                 id: id.clone(),
                 wheels,

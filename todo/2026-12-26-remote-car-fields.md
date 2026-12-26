@@ -1,6 +1,6 @@
 # Nothing about another player's car gets forgotten
 
-**Status:** 2026-12-26. Not started.
+**Status:** 2026-12-26. Done. Watching nitrous now widens the camera's view. The camera shake stays off while spectating (`Game::spectate_tick` sets it to zero), and the HUD light stays blank because the bottle's level isn't sent.
 
 **Depends on:** nothing.
 

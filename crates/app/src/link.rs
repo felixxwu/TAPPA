@@ -89,7 +89,8 @@ fn pan_from(ears: &[Ear], at: [f32; 3], cfg: &Config) -> f32 {
 }
 
 fn lobby_tyres(host: &Game, pose: &Pose, volume_db: f64, ears: &[Ear], cfg: &Config) -> LayerFrame {
-    let [x, y, z] = pose.pos;
+    let Pose { id: _, car: _, stage: _, t: _, pos, rot: _, speed, steer: _, rpm: _, redline: _, throttle: _, gear: _, hp: _, brake: _, misfires: _, limiter_cuts: _, nitrous: _, engine_from: _, along_m: _ } = pose;
+    let [x, y, z] = *pos;
     let (x, z) = (x as f64, z as f64);
     let too_far = volume_db <= cfg.f64("engine_audio_max_attenuation_db");
     if too_far || y as f64 - host.ground_height(x, z) > AIRBORNE_M {
@@ -105,7 +106,7 @@ fn lobby_tyres(host: &Game, pose: &Pose, volume_db: f64, ears: &[Ear], cfg: &Con
         ice: ice_weight(snowy, surface.road, x, z, ground.ice_noise_freq_per_m, ground.ice_noise_cutoff),
         ..Default::default()
     };
-    remote_rolling(pose.speed as f64, wheel, snowy, volume_db, pan_from(ears, pose.pos, cfg), cfg)
+    remote_rolling(*speed as f64, wheel, snowy, volume_db, pan_from(ears, *pos, cfg), cfg)
 }
 
 struct RemoteCar {
@@ -187,19 +188,20 @@ impl EngineMix {
         let cameras: Vec<[f32; 3]> = ears.iter().map(|e| e.at).collect();
         let mut crashes = Vec::new();
         for (id, pose) in &active {
+            let Pose { id: _, car, stage: _, t: _, pos, rot: _, speed: _, steer: _, rpm: _, redline: _, throttle: _, gear: _, hp, brake: _, misfires: _, limiter_cuts: _, nitrous: _, engine_from, along_m: _ } = pose;
             let Some(slot) = self.slot_for(id, games.len()) else { continue };
-            let same_sound = self.remotes.get(id).is_some_and(|v| v.car == pose.car && v.engine_from == pose.engine_from);
+            let same_sound = self.remotes.get(id).is_some_and(|v| v.car == *car && v.engine_from == *engine_from);
             if !same_sound {
-                let Some(config) = host.engine_config_for_model(&pose.engine_from).or_else(|| host.engine_config_for_model(&pose.car)) else { continue };
-                self.remotes.insert(id.clone(), RemoteCar { slot, car: pose.car.clone(), engine_from: pose.engine_from.clone(), config, hits: LobbyHits::default() });
+                let Some(config) = host.engine_config_for_model(engine_from).or_else(|| host.engine_config_for_model(car)) else { continue };
+                self.remotes.insert(id.clone(), RemoteCar { slot, car: car.clone(), engine_from: engine_from.clone(), config, hits: LobbyHits::default() });
             }
             let Some(remote) = self.remotes.get_mut(id) else { continue };
             let config = &remote.config;
             update.frames[slot] = remote_frame(pose, config, &cameras);
             let volume_db = update.frames[slot].volume_db;
-            if let Some(noise) = remote.hits.step(pose.hp as f64, now_s, config) {
+            if let Some(noise) = remote.hits.step(*hp as f64, now_s, config) {
                 if someone_playing && volume_db > config.f64("engine_audio_max_attenuation_db") {
-                    crashes.push((noise.id, noise.gain_db + volume_db, pan_from(&ears, pose.pos, config)));
+                    crashes.push((noise.id, noise.gain_db + volume_db, pan_from(&ears, *pos, config)));
                 }
             }
             if someone_playing {

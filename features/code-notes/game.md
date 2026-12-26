@@ -1359,7 +1359,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `lobby_wait_hud`: For a player still driving once someone else has finished: how long is left before the stage ends for everyone.
 - `pace_at`: The ghost line's pace at a point: the nearest leg the car is heading along, so a hairpin reads the leg being driven (any leg when none faces that way).
 - `shown_car`: The car the screen is about: the watched player's while spectating, otherwise the player's own, which is also what a stage replay shows. The camera, HUD, minimap, crowds and streamed ground all read it. `None` in `ShownCar` is a reading the other player doesn't send.
-- `watched_car`: A pose from an older build has no redline, so the player's own is used.
+- `watched_car`: A pose from an older build has no redline, so the player's own is used. The pose is unpacked with every field named, so a new one has to be used or turned down here.
 - `lobby_now`: The lobby's clock in seconds; it only has to agree with itself. ponytail: game ticks, so it stops while paused; swap for a host clock if the wait must run behind a menu.
 - `spectate_pose`: Where the watched player is now, smoothed between their messages the same way their ghost car is drawn.
 

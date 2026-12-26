@@ -1,5 +1,6 @@
 //! Turns the car's engine state into what the audio thread reads: an engine frame for the latest-value slot and one-shot cues.
 
+use crate::world_systems::run::lobby::Pose;
 use config::Config;
 use engine_sim::engine::Engine;
 use synth::mix::{Cue, EngineFrame};
@@ -39,14 +40,14 @@ pub fn local_frame(engine: &mut Engine, cfg: &Config, wheel_speed: f64, dist_sq:
     (EngineFrame { inputs, volume_db, silent: false }, cues)
 }
 
-pub fn remote_frame(pose: &crate::world_systems::run::lobby::Pose, cfg: &Config, cameras: &[[f32; 3]]) -> EngineFrame {
+pub fn remote_frame(pose: &Pose, cfg: &Config, cameras: &[[f32; 3]]) -> EngineFrame {
     let floor = cfg.f64("engine_audio_max_attenuation_db");
-    let p = pose.pos;
+    let Pose { id: _, car: _, stage: _, t: _, pos: p, rot: _, speed, steer: _, rpm, redline: _, throttle, gear: _, hp: _, brake: _, misfires: _, limiter_cuts: _, nitrous, engine_from: _, along_m: _ } = pose;
     let dist_sq = cameras.iter().map(|c| ((c[0] - p[0]) as f64).powi(2) + ((c[1] - p[1]) as f64).powi(2) + ((c[2] - p[2]) as f64).powi(2)).reduce(f64::min);
     let volume_db = distance_db(dist_sq, cfg);
-    let silent = volume_db <= floor + 0.001 || pose.rpm <= 1.0;
+    let silent = volume_db <= floor + 0.001 || *rpm <= 1.0;
     EngineFrame {
-        inputs: Inputs { rpm: pose.rpm as f64, throttle: (pose.throttle as f64).clamp(0.0, 1.0), wheel_speed: pose.speed as f64, nitrous_on: pose.nitrous, ..Default::default() },
+        inputs: Inputs { rpm: *rpm as f64, throttle: (*throttle as f64).clamp(0.0, 1.0), wheel_speed: *speed as f64, nitrous_on: *nitrous, ..Default::default() },
         volume_db,
         silent,
     }

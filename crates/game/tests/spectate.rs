@@ -99,6 +99,22 @@ fn the_watched_car_is_smoothed_between_messages_and_carries_its_gauges() {
 }
 
 #[test]
+fn a_watched_player_on_nitrous_shows_it_and_what_they_do_not_send_stays_blank() {
+    let Some(mut g) = game() else { return };
+    g.systems.enter_lobby(lobby());
+    watch(&mut g, "b");
+    for (t, nitrous) in [(10.0, true), (20.0, false)] {
+        g.systems.remote_mut().unwrap().entry("b".into()).or_default().push(Pose { nitrous, t, ..friend("b", 4.0, 40.0) }, t);
+        g.systems.net_now = t;
+        let shown = g.shown_car();
+        assert!(shown.watched);
+        assert_eq!(shown.body.nitrous_delivering, nitrous);
+        assert_eq!((shown.boost, shown.nitrous, shown.abs), (None, None, None), "turbo gauge, bottle level and ABS light");
+        assert!(shown.damage.is_none(), "only the health is sent");
+    }
+}
+
+#[test]
 fn a_wrecked_player_sees_the_watched_cars_health_not_their_own_damage() {
     use game::hud::hud::{gauge_color, Hud, HP_HUE_FULL};
     let Some(mut g) = game() else { return };
