@@ -556,6 +556,10 @@ impl Menus {
         }
     }
 
+    pub fn highlighted_run_key(&self) -> Option<String> {
+        self.focused_key().filter(|_| self.run_up())
+    }
+
     fn focused_key(&self) -> Option<String> {
         self.focused_key_on(self.page.as_ref()?)
     }

@@ -1067,8 +1067,7 @@ impl Game {
             Phase::Victory => {
                 self.profile.money += run.victory_bonus;
                 self.run_finish_stats(&mut run, true);
-                if !self.owns(&run.opponent) {
-                    self.profile.cars.push(json!(run.opponent));
+                if self.win_car(&run.opponent) {
                     self.systems.run_gift = Some(run.opponent.clone());
                 }
                 self.systems.run_screen = Screen::Victory;
@@ -1081,6 +1080,14 @@ impl Game {
         }
         self.systems.run = Some(run);
         self.run_bump();
+    }
+
+    fn win_car(&mut self, id: &str) -> bool {
+        let new = !self.owns(id);
+        if new {
+            self.profile.cars.push(json!(id));
+        }
+        new
     }
 
     fn run_after_stage(&mut self) {
@@ -1229,6 +1236,14 @@ impl Game {
     pub fn run_hud(&self) -> Option<(f64, f64, Option<String>)> {
         let r = self.systems.run.as_ref()?;
         (r.phase == Phase::Driving && self.systems.spectate.is_none()).then(|| (r.delta_s(), r.left_m(), (r.penalty_s > 0.0).then(|| penalty_text(r.penalty_s))))
+    }
+
+    pub fn dev_win_rally(&mut self, card: &str) {
+        let Some(id) = card.strip_prefix("opp:").filter(|id| self.systems.run_screen == Screen::Opponents && self.is_opponent(id)) else { return };
+        self.profile.money += Params::from_config(&self.config).rally_pay(self.opponent_pay_mult(id));
+        self.win_car(id);
+        self.audio.play_shared("won");
+        self.run_bump();
     }
 
     pub fn dev_finish_stage(&mut self) {

@@ -142,6 +142,14 @@ impl Params {
     pub fn stage_pay(&self, mult: f64, k: usize) -> i64 {
         ((self.pay_base * self.pay_growth.powi(k as i32) * mult / PAY_STEP).round().max(1.0) * PAY_STEP) as i64
     }
+
+    pub fn victory_pay(&self, mult: f64) -> i64 {
+        (self.victory_bonus * mult).round() as i64
+    }
+
+    pub fn rally_pay(&self, mult: f64) -> i64 {
+        (0..self.stages).map(|k| self.stage_pay(mult, k)).sum::<i64>() + self.victory_pay(mult)
+    }
 }
 
 const WEATHER_SEED: u64 = 0x5745_4154_4845_5221;
@@ -536,7 +544,7 @@ impl Run {
             return false;
         }
         if self.k + 1 >= self.params.stages {
-            self.victory_bonus = (self.params.victory_bonus * self.pay_mult).round() as i64;
+            self.victory_bonus = self.params.victory_pay(self.pay_mult);
             self.earned += self.victory_bonus;
             self.phase = Phase::Victory;
             return false;

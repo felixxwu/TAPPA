@@ -460,6 +460,12 @@ impl Shell {
                 game.dev_finish_stage();
                 vec![]
             }
+            DeviceEvent::Key { code, pressed: true } if code == "KeyF" && dev_mode(game) => {
+                if let Some(card) = self.menus.highlighted_run_key() {
+                    game.dev_win_rally(&card);
+                }
+                vec![]
+            }
             _ if is_toggle(ev) && !self.menus.is_open() => {
                 self.open_pause(game);
                 return;
@@ -1135,6 +1141,32 @@ mod tests {
         hold(&mut shell, &mut game, "ControlLeft", false);
         press(&mut shell, &mut game, "Numpad1", "1");
         assert_eq!(shell.menus.model.account.email, "a'@1");
+    }
+
+    #[test]
+    fn f_on_a_highlighted_rally_wins_its_pay_and_car_only_in_dev_mode() {
+        use game::world_systems::run::{game::Screen, Params};
+        let Some((_gpu, mut shell)) = shell() else { return };
+        let mut game = game();
+        shell.loading = None;
+        game.profile.cars.clear();
+        game.systems.run_screen = Screen::Opponents;
+        game.systems.run_opponent = game.opponents()[1].clone();
+        shell.menus.open_run(game.run_page().unwrap());
+        let prize = game.opponents()[1].clone();
+        let before = game.profile.money;
+        press(&mut shell, &mut game, "KeyF", "f");
+        assert!(game.profile.money == before && !game.owns(&prize), "dev mode is off");
+
+        game.profile.set_setting(DEV_MODE_KEY, true.into(), 0.0);
+        let pay = Params::from_config(&game.config).rally_pay(game.opponent_pay_mult(&prize));
+        for wins in 1..=2 {
+            press(&mut shell, &mut game, "KeyF", "f");
+            assert_eq!(game.profile.money, before + wins * pay);
+            assert_eq!(game.profile.cars, [serde_json::json!(prize)], "the car is given once");
+            shell.menus.open_run(game.run_page().unwrap());
+        }
+        assert_eq!(game.systems.run_screen, Screen::Opponents);
     }
 
     #[test]

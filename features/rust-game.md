@@ -336,7 +336,8 @@ through `ui::DrawList`. The whole map shows from the start.
   (`Game::dev_add_money`), Weather
   (`Game::dev_force_weather` sets `systems.forced_weather` until the next stage sets its
   own) and Dev mode (the `dev_mode` setting; on adds every catalogue car to the collection).
-  With Dev mode on, F during a stage puts the car on the finish (`Game::dev_finish_stage`).
+  With Dev mode on, F during a stage puts the car on the finish (`Game::dev_finish_stage`), and
+  F in the rally pick wins the highlighted rally (`Game::dev_win_rally`: stage pay, victory bonus and car).
   `SettingsModel::dev_status` shows what the last action did. Tests: `pages.rs`
   `the_dev_buttons_return_their_effects_and_weather_steps_through_the_pool`, `run_level.rs`.
 - Colours: money is always yellow (`theme::MONEY` / `Role::Money`), the player's level light

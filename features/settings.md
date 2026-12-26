@@ -89,7 +89,7 @@ from the pause menu or the main screen. Test: `a_rebind_from_the_main_menus_sett
   done, `Shell::reboot` reloads the game behind the loading cover ([loading.md](loading.md)).
 - **Dev** (always shown): Add money (`DEV_MONEY_GRANT`), Weather (cycles
   `Game::dev_force_weather` through Auto and every weather in the catalogue (snow included, which turns the whole map snowy), not saved; see [weather.md](weather.md)),
-  Dev mode (saved; with it on, F jumps to the stage finish), Teleport anywhere (`dev_teleport_anywhere`,
+  Dev mode (saved; with it on, F jumps to the stage finish, and in the rally pick wins the highlighted rally's pay and car), Teleport anywhere (`dev_teleport_anywhere`,
   saved; the full-screen map then lands under the pointer instead of snapping to the nearest road).
 
 There is no Graphics page: the game always draws at its authored settings.

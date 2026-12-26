@@ -1271,6 +1271,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_give_up`: Turns down the retry: the run is over.
 - `run_quit`: The pause menu's Quit run: the run is lost, the money earned stays.
 - `run_hud`: What the HUD shows during a stage: the delta against the target pace, the metres left and the cut penalty line once there is one; `None` outside driving.
+- `dev_win_rally`: Dev mode's F in the rally pick: pays the highlighted rally's stage pay and victory bonus and gives its car, open or locked. Each press pays again; run stats don't change.
 - `dev_finish_stage`: Dev mode's F: puts the car on the finish line of the stage being driven, which the next tick clears.
 - `run_reset_to_checkpoint`: During a stage a reset goes back to the last checkpoint, facing along the route; false outside one.
 - `run_countdown`: The countdown's remaining whole seconds while it runs.
@@ -1419,6 +1420,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `effort`: The share of the opponent car's grip and power the ghost drives with on stage `k`; its time is the one to beat. A short table holds on its last entry.
 - `weather_for`: The weather of stage `k` ("" leaves the level's own draw).
 - `stage_pay`: What clearing stage `k` (from 0) pays against an opponent worth `mult`, before the speed bonus, coins and stunts.
+- `rally_pay`: What winning a whole rally pays at least: every stage's pay plus the victory bonus, without speed bonus, coins and stunts.
 - `WEATHER_SEED`: Keeps the weather draw apart from the stage and card draws, so a change to one doesn't reshuffle the other.
 - `WEATHER_FLOOR`: The least chance weight any weather keeps, so every one stays possible where allowed.
 - `draw_weather`: A run's weather per stage from the pool (easiest first): the first stage gets the easiest, later stages lean towards harder weather the further in they are, and the last `weather_hard_last` never get the easiest.
