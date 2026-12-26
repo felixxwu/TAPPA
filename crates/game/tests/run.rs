@@ -595,7 +595,9 @@ fn repairing_with_health_above_half_asks_before_skipping_the_upgrade() {
     let k = g.systems.run.as_ref().unwrap().k;
     g.run_key("damage:repair");
     assert_eq!(g.systems.run_screen, Screen::Damage, "the reminder holds the player on the report");
-    assert!(g.run_page().unwrap().confirm.is_some(), "a modal reminds them repairing skips the upgrade");
+    let popup = g.run_page().unwrap().confirm.expect("a modal reminds them repairing skips the upgrade");
+    assert_eq!(popup.actions[popup.default_index].key, "damage:repair", "it opens on Repair");
+    assert_eq!(popup.actions[popup.back_index as usize].key, "run:cancel", "and back cancels");
     g.run_key("run:cancel");
     assert!(g.run_page().map_or(true, |p| p.confirm.is_none()), "Cancel dismisses the reminder");
     assert_eq!(g.systems.run_screen, Screen::Damage);

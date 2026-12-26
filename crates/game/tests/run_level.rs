@@ -994,6 +994,19 @@ fn the_draft_tells_the_rivals_pi_and_the_roadmap_what_the_pick_added_to_it() {
 }
 
 #[test]
+fn the_repair_popup_tells_the_rivals_pi_but_not_what_repairing_adds_to_it() {
+    let Some(mut game) = rally_started() else { return };
+    let run = game.systems.run.as_mut().unwrap();
+    run.rival_pi = Some(412.0);
+    run.phase = Phase::Cleared;
+    game.systems.run_screen = Screen::Cleared;
+    game.run_key("continue");
+    game.run_key("damage:repair");
+    let popup = game.run_page().unwrap().confirm.unwrap();
+    assert_eq!(popup.body.lines().last(), Some("Rival PI 412"));
+}
+
+#[test]
 fn a_run_put_away_keeps_the_rivals_pi_and_a_save_from_the_old_pi_scale_starts_it_afresh() {
     let Some(mut game) = rally_started() else { return };
     let start = game.rival_pi(game.systems.run.as_ref().unwrap());

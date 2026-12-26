@@ -194,13 +194,6 @@ impl Game {
         self.rival_pi(run).map(|pi| format!("Rival PI {}", perf::shown(pi)))
     }
 
-    fn rival_answer(&self, run: &Run, owned: &serde_json::Value) -> Option<String> {
-        if self.systems.lobby.is_some() {
-            return None;
-        }
-        self.rival_gain(run, owned).map(|gain| if gain > 0 { format!("increase by {gain}") } else { "no increase".into() })
-    }
-
     fn roadmap_page(&self, run: &Run, page: &mut RunPage) {
         page.roadmap = Some(Roadmap {
             stages: run.params.stages,
@@ -239,11 +232,7 @@ impl Game {
         page.entries = damage_choices(run, &self.car.damage);
         page.selected = 1;
         if self.systems.repair_confirm {
-            let rival = self.rival_now(run).map(|now| match self.rival_answer(run, &self.profile.owned) {
-                Some(answer) => format!("{now}, {answer}"),
-                None => now,
-            });
-            page.confirm = Some(ConfirmSpec { title: "Repair?".into(), body: [Some("Repairing skips your upgrade for this stage.".to_string()), rival].into_iter().flatten().collect::<Vec<_>>().join("\n"), stats: Vec::new(), actions: vec![Action::new("Cancel", "run:cancel"), Action::new("Repair", "damage:repair")], default_index: 0, back_index: 0 });
+            page.confirm = Some(ConfirmSpec { title: "Repair?".into(), body: [Some("Repairing skips your upgrade for this stage.".to_string()), self.rival_now(run)].into_iter().flatten().collect::<Vec<_>>().join("\n"), stats: Vec::new(), actions: vec![Action::new("Cancel", "run:cancel"), Action::new("Repair", "damage:repair")], default_index: 1, back_index: 0 });
         }
     }
 

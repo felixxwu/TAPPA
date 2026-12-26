@@ -253,11 +253,6 @@ impl Game {
         Some(super::perf::effort_for(&car, self.perf_benchmark(), super::perf::Scale::from_config(&self.config), self.rival_pi(run)?))
     }
 
-    pub fn rival_gain(&self, run: &super::Run, owned: &Value) -> Option<i64> {
-        let now = self.rival_pi(run)?;
-        Some(super::perf::shown(run.params.catch_up(now, self.raw_perf_of(owned)?)) - super::perf::shown(now))
-    }
-
     pub(crate) fn rival_catches_up(&self, run: &mut super::Run, player: f64) {
         let Some(now) = self.rival_pi(run) else { return };
         let next = run.params.catch_up(now, player);
