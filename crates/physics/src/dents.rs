@@ -116,6 +116,10 @@ impl Dents {
         sheet(z).lerp(sheet(z + 1), fz)
     }
 
+    pub fn nose_pushed_back(&self) -> f32 {
+        self.sample(self.lo + Vec3::new(self.size.x * 0.5, self.size.y * 0.5, 0.0)).z
+    }
+
     pub fn bend(&self, hub: Hub, angle_max: f32, move_max: f32) -> (f64, Mount) {
         let r = hub.radius;
         let at = |x: f32, y: f32, z: f32| self.sample(hub.at + Vec3::new(x, y, z));

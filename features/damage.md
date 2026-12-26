@@ -168,12 +168,12 @@ together, so "the car is hurt" reads as one state. Each tick `Car` feeds:
 
 ## The thermal chain
 
-1. **Cooling failure:** only a heavy front-on hit breaks the radiator, whatever HP is left.
-   `register_deceleration` sets `cooling_broken` when the speed change is at least
-   `radiator_break_speed_kmh`, the contact is on the front half of the car and the push into the body
-   is within `radiator_break_angle_deg` of its long axis, pointing back. Side and rear hits, rolls
-   and landings don't count. A crash usually arrives in one tick; if it is split, the speed changes of
-   consecutive front-on ticks above the braking threshold add up. It stays broken until `repair()`, or until free roam heals the car to full.
+1. **Cooling failure:** a caved-in nose breaks the radiator, whatever HP is left.
+   `Damage::dent` sets `cooling_broken` once the dents have pushed the middle of the nose back
+   `radiator_breaks_at_m` (`Dents::nose_pushed_back`). Only the backwards part of the push counts, so side
+   and rear hits, rolls and landings don't break it, and a hit on a front corner does less than one on the grille.
+   Small hits add up as their dents do, and a car with more max HP dents less, so its radiator takes more.
+   It is a flag, not read live from the dents, so easing dents don't mend it. It stays broken until `repair()`, or until free roam heals the car to full.
 2. **Temperature** (`thermal_step`, each tick): adds `engine_heat_c_per_s` × rpm/redline
    (plus `engine_heat_nitrous_c_per_s` while nitrous delivers, in `Car::after_step`, unless `nitrous_heatless`); working
    cooling multiplies it by `engine_cooling_retain_per_s ^ (dt × air)`, where `air` runs from
@@ -265,7 +265,7 @@ navigation).
 `damage_rev_limit_min_fraction`, `damage_misfire_rate_max`, `damage_misfire_load_bias`,
 `damage_misfire_duration_min` / `_max`, `dent_depth_m`, `dent_radius_m`,
 `dent_deepest_m`, `damage_wheel_toe_max`, `damage_wheel_move_max_m`,
-`damage_damper_wear_gain` / `_max`; the thermal chain's `radiator_break_speed_kmh`, `radiator_break_angle_deg`,
+`damage_damper_wear_gain` / `_max`; the thermal chain's `radiator_breaks_at_m`,
 `engine_heat_c_per_s`, `engine_heat_nitrous_c_per_s`, `engine_cooling_retain_per_s`,
 `engine_cooling_still_share`, `engine_cooling_ref_mps`, `snow_cooling_mult`,
 `snow_ambient_cooling_retain_per_s`, `storm_ambient_cooling_retain_per_s`, `overheat_temp_threshold_c`,

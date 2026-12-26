@@ -104,7 +104,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `new`: A fresh model whose damper RNG stream is seeded from `game_seed` the way `gdcompat` names streams (`<seed>/dampers/0`).
 - `set_toe_from_slice`: Loads toe in `WHEEL_NAMES` order; a short slice leaves the remaining wheels straight.
 - `fit_body`: Tells the model the body box and where the hubs are; without it (unit tests) hits dent nothing.
-- `dent`: Pushes the body in where it was hit, then bends the wheels to match.
+- `dent`: Pushes the body in where it was hit, breaks the radiator if the nose is now far enough back, then bends the wheels to match.
 - `take_wear`: Copies dents, damper wear and a broken radiator from the car this one replaces (`Game::swap_car`).
 - `load_dents`: Dents from a saved list; an empty or malformed one is an undamaged body.
 - `corners_hurt`: How far this hit pushed each wheel's corner in, 0 to 1; 1 for a car with no known body.
@@ -114,7 +114,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `misfire_level`: The damage ramp scaled by the misfire cap, so even a 0 HP engine still makes progress.
 - `rev_limit_fraction`: Fraction of redline still usable: 1 while healthy, falling with the ramp to a positive floor.
 - `hp_loss_for_speed`: HP a shed velocity (m/s) costs: a square law reaching `impact_ref_hp_loss` at `impact_ref_speed_kmh`.
-- `register_deceleration`: The unified entry point: HP lost for the velocity shed in one tick, free below the braking-proof g threshold and capped per hit. Returns the HP lost. A hard front-on hit also breaks the radiator here; `head_on_mps` sums the front-on speed lost over consecutive ticks, so a crash split across them still counts.
+- `register_deceleration`: The unified entry point: HP lost for the velocity shed in one tick, free below the braking-proof g threshold and capped per hit. Returns the HP lost.
 - `apply_loss`: Drains HP down to 0; with `thermal` on, reaching 0 counts one `gave_up` until a repair or a heal re-arms it.
 - `thermal_step`: One tick of the thermal chain; `rpm_frac` is rpm over redline, `speed_mps` the air through the radiator, `working_mult` scales working cooling (snow) and `ambient_retain` is the per-second retain a broken radiator gets (1.0 in dry weather). Returns the HP the overheat drained.
 - `repair`: The Repair upgrade's fix: full HP, cooling fixed, wheels straight, `gave_up` re-armed.
@@ -127,6 +127,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `gap`: The furthest any grid point differs between two shapes; infinite when their body boxes differ.
 - `Mount`: A wheel's bent suspension: how far its top moved and which way it now points. `STRAIGHT` is exact, so an undamaged car drives bit for bit as before.
 - `bend`: Reads the grid around a hub to get its toe and mount.
+- `nose_pushed_back`: How far back the middle of the front face has gone, in metres; the radiator sits there.
 
 ## `crates/physics/src/impact.rs`
 
@@ -256,7 +257,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/physics/tests/car_behaviour.rs`
 
 - `(module)`: Behaviour of the car on flat ground. Cars are synthetic (`physics::testing`) on the default config.
-- `radiator_broken_by_a_wall`: Sends a settled car into a wall just beyond the side of it facing `toward`, at a multiple of the radiator's break speed.
+- `radiator_broken_by_a_wall`: Sends a settled car into a wall just beyond the side of it facing `toward`, at a multiple of `kmh_to_break_the_radiator`.
+- `kmh_to_break_the_radiator`: The speed whose HP loss dents exactly `radiator_breaks_at_m` at the point of contact. The nose point sits a little off a real contact, so a real hit needs somewhat more.
 - `wheel_off_travel`: How far the front wheels point away from their own direction of travel (positive = left), after `ticks` of `keys` from `v`. The yaw-hold assist and the AWD drift pull are off: they steer on purpose, and this measures the plain grip-servo aim.
 - `yaw_rate_with_hold`: Yaw rate (positive = left) after `ticks` of `keys`, from 15 m/s straight ahead with the car already rotating at `spin`.
 - `slide_angle_with`: The average angle between the nose and the direction of travel over ticks `from..to` on the throttle, from a sideways slide.

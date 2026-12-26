@@ -383,10 +383,27 @@ fn head_on_collision_costs_hp() {
     assert!(sim.car.damage.snapshot().hp < max);
 }
 
-fn radiator_broken_by_a_wall(cfg: &CarConfig, toward: Vec3, speed_of_threshold: f64) -> bool {
-    let mut sim = Sim::new(cfg, |_| {}).unwrap();
+fn radiator_sim(cfg: &CarConfig) -> Sim {
+    let mut sim = Sim::new(cfg, |c| {
+        c["radiator_breaks_at_m"] = json!(0.3);
+        c["dent_depth_m"] = json!(1.5);
+        c["dent_radius_m"] = json!(1.1);
+        c["dent_deepest_m"] = json!(0.6);
+        c["impact_max_loss"] = json!(1000.0);
+    })
+    .unwrap();
     sim.car.damage.thermal = true;
-    let kmh = sim.car.dcfg.radiator_break_speed_kmh * speed_of_threshold;
+    sim
+}
+
+fn kmh_to_break_the_radiator(car: &physics::car::Car) -> f64 {
+    let (cfg, max_hp) = (&car.dcfg, car.damage.max_hp);
+    cfg.impact_ref_speed_kmh * (cfg.radiator_breaks_at_m / cfg.dent_depth_m * max_hp / cfg.impact_ref_hp_loss).sqrt()
+}
+
+fn radiator_broken_by_a_wall(cfg: &CarConfig, toward: Vec3, speed_of_threshold: f64) -> bool {
+    let mut sim = radiator_sim(cfg);
+    let kmh = kmh_to_break_the_radiator(&sim.car) * speed_of_threshold;
     let half = Vec3::new(cfg.body[0], cfg.body[1], cfg.body[2]) * 0.5;
     let reach = (half * toward).length() + 0.6;
     let size = [if toward.x == 0.0 { 5.0 } else { 0.5 }, 3.0, if toward.z == 0.0 { 5.0 } else { 0.5 }];
@@ -400,9 +417,9 @@ fn radiator_broken_by_a_wall(cfg: &CarConfig, toward: Vec3, speed_of_threshold: 
 }
 
 #[test]
-fn a_real_head_on_hit_just_over_the_threshold_breaks_the_radiator() {
+fn a_real_head_on_hit_hard_enough_to_cave_in_the_nose_breaks_the_radiator() {
     for cfg in &fixture_cars() {
-        assert!(radiator_broken_by_a_wall(cfg, Vec3::new(0.0, 0.0, -1.0), 1.1), "{}", cfg.mass);
+        assert!(radiator_broken_by_a_wall(cfg, Vec3::new(0.0, 0.0, -1.0), 1.5), "{}", cfg.mass);
         assert!(!radiator_broken_by_a_wall(cfg, Vec3::new(0.0, 0.0, -1.0), 0.85), "{}", cfg.mass);
     }
 }
@@ -420,9 +437,8 @@ fn real_side_and_rear_hits_leave_the_radiator_whole() {
 fn real_hard_landings_on_wheels_and_roof_leave_the_radiator_whole() {
     for cfg in &fixture_cars() {
         for roll in [0.0f32, std::f32::consts::PI] {
-            let mut sim = sim!(cfg);
-            sim.car.damage.thermal = true;
-            let fall = sim.car.dcfg.radiator_break_speed_kmh as f32 * 1.6 / 3.6;
+            let mut sim = radiator_sim(cfg);
+            let fall = kmh_to_break_the_radiator(&sim.car) as f32 * 1.6 / 3.6;
             let s = sim.gw.world.body_state(sim.car.id);
             sim.gw.world.set_body_state(sim.car.id, [s[0], 2.5, s[2]], [0.0, 0.0, (roll * 0.5).sin(), (roll * 0.5).cos()], [0.0, -fall, 0.0], [0.0; 3]);
             sim.car.vehicle.sync(&mut sim.gw);
