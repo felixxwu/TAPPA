@@ -1410,7 +1410,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `growth`: Each stage of a rally is this many times as long as the one before.
 - `rally`: Which rally this is (opponents lowest PI first, from 0); each one's first stage is `rally_step_m` longer than the last one's.
 - `effort_start`, `catch_up`: The ghost's effort on stage 1, and the share of the PI gap it closes after each pick.
-- `rival_pi`: The rival's PI before rounding and clamping; none until it first catches up.
+- `rival_pi`: The rival's PI before rounding; none until it first catches up.
 - `rival_gain`: What the last catch-up added to the shown PI.
 - `rival_waits`: In a lobby, the stage is built but the ghost isn't known until everyone has picked.
 - `checkpoint_m`: Route metres between checkpoints, where a reset puts the car back.

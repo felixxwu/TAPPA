@@ -383,8 +383,7 @@ fn the_performance_benchmark_is_a_long_varied_real_stage_that_is_built_once() {
     assert!(game::world_systems::run::perf::variety(&b.line) > 0, "every radius class has corners");
     assert!(std::ptr::eq(b, game.perf_benchmark()), "built once and kept");
     let car = game.catalogue_ids()[0].clone();
-    let own = game.perf_of_car(&car).unwrap();
-    assert!((100..=999).contains(&own));
+    assert!(game.perf_of_car(&car).is_some());
 }
 
 #[test]
@@ -492,56 +491,22 @@ fn whatever_rallies_you_win_in_whatever_order_you_are_never_stuck() {
 
 #[test]
 #[ignore]
-fn measure_stock_perf_range() {
+fn measure_perf() {
+    use game::world_systems::run::{game::stock_car, perf};
     let Some(mut g) = load_car(0, false) else { return };
-    for (k, v) in [("perf_ref_time_s", 175.0), ("perf_scale", 1.0), ("perf_offset", 0.0)] {
-        let _ = g.config.set(k, config::Value::Float(v));
-    }
-    g.run_menu_boot();
-    let scores: Vec<(f64, String)> = g.catalogue_ids().into_iter().map(|id| (g.perf_of(&game::fitting::record(&id, &[])).unwrap() as f64, id)).collect();
-    let lo = scores.iter().cloned().fold((f64::INFINITY, String::new()), |a, b| if b.0 < a.0 { b } else { a });
-    let hi = scores.iter().cloned().fold((0.0, String::new()), |a, b| if b.0 > a.0 { b } else { a });
-    let target_hi = std::env::var("STOCK_TOP").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(600.0);
-    let scale = (target_hi - 100.0) / (hi.0 - lo.0);
-    let offset = 100.0 - scale * lo.0;
-    eprintln!("MEASURE stock slowest {lo:?} fastest {hi:?}; for fastest stock {target_hi}: perf_scale = {scale:.4}, perf_offset = {offset:.1}");
-}
-
-#[test]
-#[ignore]
-fn measure_perf_extremes() {
-    let Some(mut g) = load_car(0, false) else { return };
-    for (k, v) in [("perf_ref_time_s", 40.0), ("perf_scale", 1.0), ("perf_offset", 0.0)] {
-        let _ = g.config.set(k, config::Value::Float(v));
-    }
-    if std::env::var("PERF_CURRENT").is_ok() {
-        g.config = config::Config::defaults();
-    }
     g.run_menu_boot();
     let lvl = g.config.f64("run_level_max") as i64;
-    let mut lo = (f64::INFINITY, String::new());
-    let mut hi = (0.0f64, String::new());
+    eprintln!("MEASURE car, stock time_s, stock PI, maxed PI, pay, entry minimum, part prices");
     for id in g.catalogue_ids() {
-        let stock = g.perf_of(&game::fitting::record(&id, &[])).unwrap() as f64;
-        if stock < lo.0 {
-            lo = (stock, id.clone());
-        }
-        let items = game::fitting::shop_items(&g.catalogue, &id);
-        let (kits, plain): (Vec<_>, Vec<_>) = items.into_iter().partition(|p| game::fitting::part_type(p) == "drivetrain");
+        let time_s = perf::time_s(&stock_car(&g.catalogue, &g.authored, &g.config, &id, "").unwrap(), g.perf_benchmark());
+        let (kits, plain): (Vec<_>, Vec<_>) = game::fitting::shop_items(&g.catalogue, &id).into_iter().partition(|p| game::fitting::part_type(p) == "drivetrain");
         let base: Vec<(String, i64)> = plain.iter().map(|p| (p.clone(), game::fitting::max_level(&g.catalogue, p, lvl))).collect();
-        let mut options = vec![base.clone()];
-        options.extend(kits.iter().map(|k| base.iter().cloned().chain([(k.clone(), 2)]).collect()));
-        for parts in options {
-            let p = g.perf_of(&game::fitting::record(&id, &parts)).unwrap() as f64;
-            if p > hi.0 {
-                hi = (p, id.clone());
-            }
-        }
+        let kitted = kits.iter().map(|k| base.iter().cloned().chain([(k.clone(), 2)]).collect::<Vec<_>>());
+        let score = |parts: &[(String, i64)]| g.perf_of(&game::fitting::record(&id, parts)).unwrap();
+        let maxed = kitted.map(|parts| score(&parts)).chain([score(&base)]).max().unwrap();
+        let prices: Vec<String> = plain.iter().chain(&kits).map(|p| format!("{p}={}", g.part_price(&id, p))).collect();
+        eprintln!("MEASURE {id}, {time_s:.2}, {}, {maxed}, {:.3}, {}, {}", score(&[]), g.opponent_pay_mult(&id), g.entry_min(&id), prices.join(" "));
     }
-    let ref_s = g.config.f64("perf_ref_time_s");
-    let scale = 899.0 * ref_s / (175.0 * (hi.0 - lo.0));
-    let offset = 100.0 - scale * 175.0 * lo.0 / ref_s;
-    eprintln!("MEASURE slowest stock {lo:?} fastest maxed {hi:?}; set perf_scale = {scale:.4}, perf_offset = {offset:.1} (perf_ref_time_s = 175)");
 }
 
 #[test]
@@ -1029,7 +994,7 @@ fn the_draft_tells_the_rivals_pi_and_the_roadmap_what_the_pick_added_to_it() {
 }
 
 #[test]
-fn a_run_put_away_keeps_the_rivals_pi_and_an_older_save_starts_it_afresh() {
+fn a_run_put_away_keeps_the_rivals_pi_and_a_save_from_the_old_pi_scale_starts_it_afresh() {
     let Some(mut game) = rally_started() else { return };
     let start = game.rival_pi(game.systems.run.as_ref().unwrap());
     ask_for_the_next_stage(&mut game, true);
@@ -1040,6 +1005,7 @@ fn a_run_put_away_keeps_the_rivals_pi_and_an_older_save_starts_it_afresh() {
     let mut json = serde_json::to_value(saved).unwrap();
     let read = |json: &serde_json::Value| serde_json::from_value::<game::world_systems::run::game::saved::SavedRun>(json.clone()).unwrap().into_run(run.params.clone());
     assert_eq!(read(&json).rival_pi, caught_up);
-    json.as_object_mut().unwrap().remove("rival_pi");
+    let score = json.as_object_mut().unwrap().remove("rival_score").unwrap();
+    json["rival_pi"] = score;
     assert_eq!(game.rival_pi(&read(&json)), start);
 }

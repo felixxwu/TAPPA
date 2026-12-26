@@ -1,12 +1,10 @@
-//! The performance score: a car's time over a benchmark route (a long real stage on the level, or a built-in one without a level), mapped onto 100 to 999.
+//! The performance score: a car's time over a benchmark route (a long real stage on the level, or a built-in one without a level), scored as a power of its average speed so that standing still is 0.
 
 use super::target::{self, Car};
 use std::sync::OnceLock;
 
 type V = [f32; 2];
 
-pub const MIN_SCORE: i64 = 100;
-pub const MAX_SCORE: i64 = 999;
 const STEP_M: f32 = 2.0;
 const SEGMENTS: [(f32, f32); 10] = [(250.0, 0.0), (90.0, 25.0), (200.0, 0.0), (60.0, -15.0), (120.0, 60.0), (300.0, 0.0), (45.0, 80.0), (150.0, -45.0), (250.0, 0.0), (80.0, 120.0)];
 
@@ -43,7 +41,9 @@ pub fn fallback() -> &'static Benchmark {
     ROUTE.get_or_init(|| {
         let mut line = vec![[0.0, 0.0]];
         let mut heading = 0.0f32;
-        for (length_m, radius_m) in SEGMENTS {
+        let lap_m: f32 = SEGMENTS.iter().map(|s| s.0).sum();
+        let laps = (STAGE_M / lap_m).round() as usize;
+        for (length_m, radius_m) in std::iter::repeat_n(SEGMENTS, laps).flatten() {
             let steps = (length_m / STEP_M).ceil() as usize;
             for _ in 0..steps {
                 if radius_m != 0.0 {
@@ -65,25 +65,25 @@ pub fn time_s(car: &Car, b: &Benchmark) -> f64 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scale {
     pub ref_time_s: f64,
-    pub scale: f64,
-    pub offset: f64,
+    pub ref_pi: f64,
+    pub exponent: f64,
 }
 
 impl Scale {
     pub fn from_config(c: &config::Config) -> Scale {
-        Scale { ref_time_s: c.f64("perf_ref_time_s"), scale: c.f64("perf_scale"), offset: c.f64("perf_offset") }
+        Scale { ref_time_s: c.f64("perf_ref_time_s"), ref_pi: c.f64("perf_ref_pi"), exponent: c.f64("perf_exponent") }
     }
 }
 
 pub fn raw_for_time(time_s: f64, scale: Scale) -> f64 {
     if !time_s.is_finite() || time_s <= 0.0 {
-        return scale.offset;
+        return 0.0;
     }
-    scale.offset + scale.scale * 1000.0 * scale.ref_time_s / time_s
+    scale.ref_pi * (scale.ref_time_s / time_s).powf(scale.exponent)
 }
 
 pub fn shown(raw: f64) -> i64 {
-    (raw.round() as i64).clamp(MIN_SCORE, MAX_SCORE)
+    raw.round() as i64
 }
 
 pub fn score_for_time(time_s: f64, scale: Scale) -> i64 {
@@ -120,7 +120,7 @@ pub fn effort_for(car: &Car, b: &Benchmark, scale: Scale, target: f64) -> f64 {
 mod tests {
     use super::*;
 
-    const SCALE: Scale = Scale { ref_time_s: 100.0, scale: 1.0, offset: 0.0 };
+    const SCALE: Scale = Scale { ref_time_s: 100.0, ref_pi: 600.0, exponent: 2.0 };
 
     fn car(power_w: f64, grip: f64) -> Car {
         Car {
@@ -141,11 +141,8 @@ mod tests {
     }
 
     #[test]
-    fn a_car_too_slow_for_the_shown_range_still_has_its_own_raw_score() {
-        let scale = Scale { offset: -500.0, ..SCALE };
-        let (slow, slower) = (raw_for_time(300.0, scale), raw_for_time(400.0, scale));
-        assert!(slower < slow && slow < MIN_SCORE as f64);
-        assert_eq!((shown(slow), shown(slower)), (MIN_SCORE, MIN_SCORE));
+    fn a_score_grows_with_a_power_of_speed_from_the_reference_car() {
+        assert_eq!([200.0, 100.0, 50.0].map(|t| score_for_time(t, SCALE)), [150, 600, 2400]);
     }
 
     #[test]
@@ -166,22 +163,14 @@ mod tests {
     }
 
     #[test]
-    fn scores_stay_in_range() {
-        assert_eq!(score_for_time(1e-3, SCALE), MAX_SCORE);
-        assert_eq!(score_for_time(1e9, SCALE), MIN_SCORE);
-        assert_eq!(score_for_time(f64::INFINITY, SCALE), MIN_SCORE);
+    fn no_car_is_slow_enough_to_score_below_zero() {
+        assert_eq!([1e9, f64::INFINITY].map(|t| score_for_time(t, SCALE)), [0, 0]);
     }
 
     #[test]
-    fn the_offset_and_scale_map_a_speed_ratio_to_a_score() {
-        let s = Scale { ref_time_s: 100.0, scale: 0.5, offset: 100.0 };
-        assert_eq!(score_for_time(100.0, s), 600);
-        assert_eq!(score_for_time(50.0, s), 1000_i64.min(MAX_SCORE));
-    }
-
-    #[test]
-    fn the_benchmark_route_is_long_enough_to_time() {
-        assert!(fallback().line.len() > 100);
+    fn the_built_in_route_is_as_long_as_the_real_one() {
+        let length = fallback().line.len() as f32 * STEP_M;
+        assert!((length / STAGE_M - 1.0).abs() < 0.2, "about as long as the real stage the scale is fitted to: {length}");
     }
 
     #[test]

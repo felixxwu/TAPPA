@@ -8,7 +8,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `DRAFTS`: Random drafts per car for the typical run, and the share of picks the player spends on Repair (one in this many).
 - `Drive`: One car on one stage: its speed over the benchmark (1 / seconds) and its time on the stage. PI is linear in that speed, so catching up in speed is the same as catching up in PI, whatever the scale and offset.
 - `next_levels`: The system levels after one more pick, taking the offer `seconds` likes best.
-- `at_pace`: The stage time of a ghost with this benchmark speed, read between the efforts timed beforehand.
+- `at_pi`: The stage time of a ghost with this PI, read between the efforts timed beforehand.
 - `main`: Each car's drafts and ghosts are worked out on their own thread.
 - `main`: Racing lines of a few stages of each length.
 - `typical`: The average time of car `id` on stage `k` over random drafts.

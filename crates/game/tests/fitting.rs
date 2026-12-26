@@ -874,9 +874,12 @@ fn buying_a_swap_opens_the_engine_cards_and_picking_one_fits_it() {
     assert_eq!(g.systems.run_screen, Screen::Engines);
     let page = g.run_page().unwrap();
     assert!(!page.list, "a side-scrolling card page");
-    assert_eq!(page.entries.iter().map(|e| e.car.as_str()).collect::<Vec<_>>(), ["own", "big", "blown"], "each card previews its car");
+    let mut donors = ["big", "blown"];
+    donors.sort_by_key(|id| g.perf_of_car(id));
+    assert_eq!(page.entries.iter().map(|e| e.car.as_str()).collect::<Vec<_>>(), ["own", donors[0], donors[1]], "each card previews its car, slowest first");
     assert_eq!((page.entries[0].title.as_str(), page.entries[0].extra.as_str(), page.selected), ("Own engine", "Fitted", 0));
-    assert!(page.entries[1].subtitle.contains("The large") && page.entries[1].desc.contains("hp") && page.entries[1].perf.starts_with("PI "));
+    let big = page.entries.iter().find(|e| e.car == "big").unwrap();
+    assert!(big.subtitle.contains("The large") && big.desc.contains("hp") && big.perf.starts_with("PI "));
     g.run_key("back");
     assert_eq!(g.systems.run_screen, Screen::Parts);
     assert!(g.fitted_parts("own").is_empty(), "back changes nothing");
@@ -888,7 +891,7 @@ fn buying_a_swap_opens_the_engine_cards_and_picking_one_fits_it() {
     assert_eq!((parts.slots[0].title.as_str(), swap_card(&g).extra.as_str()), ("The large", "Fitted"));
     g.run_key("part:swap");
     let page = g.run_page().unwrap();
-    assert_eq!((page.selected, page.entries[1].extra.as_str(), page.entries[0].extra.as_str()), (1, "Fitted", ""));
+    assert_eq!((page.entries[page.selected].car.as_str(), page.entries[page.selected].extra.as_str(), page.entries[0].extra.as_str()), ("big", "Fitted", ""));
     g.run_key("engine:own");
     assert!(g.fitted_parts("own").is_empty());
 }
@@ -923,7 +926,7 @@ fn a_part_costs_its_gain_over_the_stock_car_scaled_by_the_cars_stock_pi() {
         {"id": "armour", "label": "Armour", "system": "hp"},
         {"id": "valued", "label": "Valued", "system": "hp", "price_pi": 40}
     ]));
-    for (k, v) in [("run_part_price_per_pi", 5000.0), ("run_part_min_pi", 1.0), ("run_money_pi_reference", 1000.0), ("run_money_pi_doubling", 500.0), ("run_engine_level_step", 0.5), ("perf_ref_time_s", 40.0), ("perf_scale", 0.5), ("perf_offset", 0.0)] {
+    for (k, v) in [("run_part_price_per_pi", 5000.0), ("run_part_min_pi", 1.0), ("run_money_pi_reference", 1000.0), ("run_money_pi_doubling", 500.0), ("run_engine_level_step", 0.5), ("perf_ref_time_s", 40.0), ("perf_ref_pi", 500.0), ("perf_exponent", 1.0)] {
         g.config.set(k, config::Value::Float(v)).unwrap();
     }
     let id = fitting::car_id(&g);
@@ -962,7 +965,7 @@ fn a_part_costs_its_gain_over_the_stock_car_scaled_by_the_cars_stock_pi() {
 #[test]
 fn an_engine_swap_is_priced_on_the_best_engine_there_is_whoever_owns_it() {
     let mut g = swap_game().unwrap();
-    for (k, v) in [("perf_ref_time_s", 40.0), ("perf_scale", 0.5), ("perf_offset", 0.0)] {
+    for (k, v) in [("perf_ref_time_s", 40.0), ("perf_ref_pi", 500.0), ("perf_exponent", 1.0)] {
         g.config.set(k, config::Value::Float(v)).unwrap();
     }
     let pi = |donor: &str| g.perf_of(&fitting::record("own", &[(fitting::swap_part(donor), 1)])).unwrap();

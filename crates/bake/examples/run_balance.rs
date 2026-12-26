@@ -16,7 +16,7 @@ const EFFORT_STEP: f64 = 0.05;
 type Levels = Vec<(String, i64)>;
 
 struct Drive {
-    pace: f64,
+    pi: f64,
     stage_s: f64,
 }
 
@@ -35,10 +35,10 @@ fn next_levels(cat: &Catalogue, p: &Params, levels: Levels, rng: &mut Rng, secon
     taken.min_by(|a, b| a.0.total_cmp(&b.0)).map_or(levels, |t| t.1)
 }
 
-fn at_pace(table: &[Drive], pace: f64) -> f64 {
-    let i = table.partition_point(|d| d.pace < pace).clamp(1, table.len() - 1);
+fn at_pi(table: &[Drive], pi: f64) -> f64 {
+    let i = table.partition_point(|d| d.pi < pi).clamp(1, table.len() - 1);
     let (a, b) = (&table[i - 1], &table[i]);
-    let t = ((pace - a.pace) / (b.pace - a.pace)).clamp(0.0, 1.0);
+    let t = ((pi - a.pi) / (b.pi - a.pi)).clamp(0.0, 1.0);
     a.stage_s + (b.stage_s - a.stage_s) * t
 }
 
@@ -74,6 +74,7 @@ fn main() {
         (target::racing_line(&st.line, &widths, line), st.ids.iter().map(|&i| height[i]).collect::<Vec<f32>>())
     }).unwrap();
     let bench_s = |car: &target::Car| *target::times(&bench.0, &bench.1, &[], car).last().unwrap();
+    let scale = perf::Scale::from_config(&cfg);
     let ids: Vec<String> = cat.cars.iter().map(|s| s.get("id").and_then(C::as_str).unwrap().to_string()).collect();
     let drafts_of = |id: &str| -> Vec<Vec<Drive>> {
         let car = |levels: &Levels| {
@@ -95,7 +96,7 @@ fn main() {
                     levels = next_levels(&cat, &p, levels, &mut rng, &mut seconds);
                 }
                 let stage_s = *staged.entry((levels.clone(), k)).or_insert_with(|| time(k, &car(&levels)));
-                drives.push(Drive { pace: 1.0 / seconds(&levels), stage_s });
+                drives.push(Drive { pi: perf::raw_for_time(seconds(&levels), scale), stage_s });
             }
             drafts.push(drives);
         }
@@ -104,7 +105,7 @@ fn main() {
     let ghosts_of = |id: &str| -> Vec<Vec<Drive>> {
         let stock = stock_car(&cat, &cfg, &cfg, id, "").unwrap();
         let cars: Vec<target::Car> = (1..=EFFORTS).map(|i| perf::eased(&stock, i as f64 * EFFORT_STEP)).collect();
-        (0..p.stages).map(|k| cars.iter().map(|c| Drive { pace: 1.0 / bench_s(c), stage_s: time(k, c) }).collect()).collect()
+        (0..p.stages).map(|k| cars.iter().map(|c| Drive { pi: perf::raw_for_time(bench_s(c), scale), stage_s: time(k, c) }).collect()).collect()
     };
     let (drafts, ghosts): (HashMap<&str, Vec<Vec<Drive>>>, HashMap<&str, Vec<Vec<Drive>>>) = std::thread::scope(|s| {
         let jobs: Vec<_> = ids.iter().map(|id| s.spawn(|| ((id.as_str(), drafts_of(id)), (id.as_str(), ghosts_of(id))))).collect();
@@ -149,15 +150,15 @@ fn main() {
         println!("  level {level:>2}  {id:<12} {:7.1} s", (0..p.stages).map(|k| typical(id, k)).sum::<f64>());
     }
     let lead = |opponent: &str, car: &str| -> Vec<f64> {
-        let start = 1.0 / bench_s(&perf::eased(&stock_car(&cat, &cfg, &cfg, opponent, "").unwrap(), p.effort_start));
+        let start = perf::raw_for_time(bench_s(&perf::eased(&stock_car(&cat, &cfg, &cfg, opponent, "").unwrap(), p.effort_start)), scale);
         let mut ghost_s = vec![0.0; p.stages];
         for draft in &drafts[car] {
             let mut rival = start;
             for (k, mine) in draft.iter().enumerate() {
                 if k > 0 {
-                    rival = p.catch_up(rival, mine.pace);
+                    rival = p.catch_up(rival, mine.pi);
                 }
-                ghost_s[k] += at_pace(&ghosts[opponent][k], rival) / DRAFTS as f64;
+                ghost_s[k] += at_pi(&ghosts[opponent][k], rival) / DRAFTS as f64;
             }
         }
         ghost_s.iter().enumerate().map(|(k, s)| (s / typical(car, k) - 1.0) * 100.0).collect()

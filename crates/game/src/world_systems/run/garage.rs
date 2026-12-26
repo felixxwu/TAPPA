@@ -49,7 +49,7 @@ impl Game {
 
     fn money_scale(&self, pi: Option<i64>) -> f64 {
         let (reference, doubling) = (self.config.f64("run_money_pi_reference"), self.config.f64("run_money_pi_doubling"));
-        ((pi.unwrap_or(super::perf::MIN_SCORE) as f64 - reference) / doubling).exp2()
+        ((pi.unwrap_or(0) as f64 - reference) / doubling).exp2()
     }
 
     pub fn pay_mult(&self, pi: Option<i64>) -> f64 {

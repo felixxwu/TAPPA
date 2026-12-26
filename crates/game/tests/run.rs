@@ -131,6 +131,8 @@ fn a_rally_card_shows_its_opponent_and_its_minimum_and_nothing_else() {
     let Some(mut g) = game() else { return };
     let starter = new_player(&mut g);
     g.config.set("run_stage_pay_growth", config::Value::Float(1.0)).unwrap();
+    let gap = g.perf_of_car(&g.opponents()[0]).unwrap() - g.perf_of_car(&starter).unwrap();
+    g.config.set_num("run_entry_below", gap.max(0) as f64).unwrap();
     g.run_menu_boot();
     g.run_key("start");
     let page = g.run_page().unwrap();
@@ -282,7 +284,7 @@ fn car_like(template: &config::Value, id: &str, mass: f64) -> config::Value {
 }
 
 fn spread_scores(g: &mut Game) {
-    for (k, v) in [("perf_ref_time_s", 40.0), ("perf_scale", 0.5), ("perf_offset", 0.0)] {
+    for (k, v) in [("perf_ref_time_s", 40.0), ("perf_ref_pi", 500.0), ("perf_exponent", 1.0)] {
         g.config.set(k, config::Value::Float(v)).unwrap();
     }
 }
@@ -452,7 +454,7 @@ fn pay_curve(g: &mut Game, reference: f64, doubling: f64) {
 #[test]
 fn a_faster_car_pays_more_to_beat_and_for_the_same_part() {
     let Some(mut g) = game() else { return };
-    for (k, v) in [("perf_ref_time_s", 40.0), ("perf_scale", 0.5), ("perf_offset", 0.0), ("run_part_min_pi", 10_000.0)] {
+    for (k, v) in [("perf_ref_time_s", 40.0), ("perf_ref_pi", 500.0), ("perf_exponent", 1.0), ("run_part_min_pi", 10_000.0)] {
         g.config.set(k, config::Value::Float(v)).unwrap();
     }
     let ids = g.opponents();
@@ -1974,6 +1976,7 @@ fn the_aero_kit_shows_on_a_car_that_has_an_aero_upgrade_and_never_on_an_opponent
     assert!(g.buy_part(&car, "aero"));
     let kitted = game::fitting::model_key(&car, true, None);
     assert_eq!(g.garage_model(&car), kitted);
+    g.config.set_num("run_entry_below", 10_000.0).unwrap();
     g.run_menu_boot();
     g.run_key("start");
     let rallies = g.run_page().unwrap();

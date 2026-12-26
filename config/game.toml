@@ -792,10 +792,10 @@ run_fly_in_s = 2.5
 # The share of the engine's drive the target pace gets to the road, set so its acceleration matches the driven car's.
 run_sim_power_frac = 0.9
 run_sim_grip = 1.0
-# A car's score is perf_offset + perf_scale * 1000 * perf_ref_time_s / its benchmark time, held to 100-999.
-perf_ref_time_s = 175.0
-perf_scale = 2.2124
-perf_offset = -1251.8
+# A car's PI is perf_ref_pi * (perf_ref_time_s / its benchmark time) ^ perf_exponent, rounded. The reference is the fastest stock car; a larger exponent spreads cars further apart.
+perf_ref_time_s = 209.16
+perf_ref_pi = 600.0
+perf_exponent = 4.5
 run_ghost_spring_hz = 2.0
 run_ghost_damping = 0.35
 run_ghost_roll_deg_per_g = 5.0
@@ -864,8 +864,8 @@ run_boost_aero_drag_mult = 1.08
 # Bought parts a car can have fitted at once.
 run_part_slots = 3
 # Money follows a car's stock PI, doubling for every `run_money_pi_doubling` PI above the reference: a rally's pay (never below the base) by its opponent's, a part's price (below the base too) by the car's.
-run_money_pi_reference = 198.9
-run_money_pi_doubling = 68.5
+run_money_pi_reference = 180.0
+run_money_pi_doubling = 70.0
 # A part costs this, scaled as above, for each PI point it adds to the stock car, counting at least `run_part_min_pi` points.
 run_part_price_per_pi = 300.0
 run_part_min_pi = 10.0

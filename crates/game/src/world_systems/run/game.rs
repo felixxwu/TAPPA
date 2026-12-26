@@ -352,8 +352,8 @@ impl Game {
     }
 
     pub(crate) fn entry_min_at(&self, pi: Option<i64>) -> i64 {
-        let min = pi.unwrap_or(super::perf::MIN_SCORE) - self.config.f64("run_entry_below").round() as i64;
-        (min.div_euclid(10) * 10).max(super::perf::MIN_SCORE)
+        let min = pi.unwrap_or(0) - self.config.f64("run_entry_below").round() as i64;
+        (min.div_euclid(10) * 10).max(0)
     }
 
     pub fn opponent_open(&self, id: &str) -> bool {

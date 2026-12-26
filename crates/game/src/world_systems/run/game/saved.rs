@@ -35,7 +35,7 @@ pub struct SavedRun {
     pub damper_wear: [f64; 4],
     #[serde(default)]
     pub hp_history: Vec<f32>,
-    #[serde(default)]
+    #[serde(default, rename = "rival_score")]
     pub rival_pi: Option<f64>,
 }
 
