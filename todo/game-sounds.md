@@ -1162,7 +1162,10 @@ warnings first, then weather; warnings sound once until they clear; counting tic
 6. **Rattle and steam** (built; layer 8).
 7. **Forest** (built; layer 10, host only, quieter with speed).
 8. **Cockpit muffling** (built). One low-pass over engine, layers and the world's shots, after 4, 6 and 7.
-9. **Levels, sound page, `mix_cost`, docs.**
+9. **Levels, sound page, `mix_cost`, docs** (built).
+
+**Cost**, native, 2026-12-26, on a busy Mac, in ms per second of audio: 1 engine and its 12 layers 4.4, 8 engines and 19 layers 13.0,
+driving 2.8, driving from the cockpit 3.0. `mix_cost` now fills all 12 of a car's layers; it used 10 before.
 
 Left out: spectators and birds.
 

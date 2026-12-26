@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::time::Instant;
 use synth::layer::{LayerFrame, Peak};
-use synth::mix::{ring, silent_frames, silent_layers, slot, Command, EngineFrame, Mixer, Sender, SlotWriter, ENGINES, LAYERS};
+use synth::mix::{ring, silent_frames, silent_layers, slot, Command, EngineFrame, Mixer, Sender, SlotWriter, ENGINES, LAYERS, LAYERS_PER_CAR};
 use synth::shot::{Part, Shot};
 use synth::{Inputs, Synth, SynthConfig};
 
@@ -14,7 +14,7 @@ const BLOCK: usize = 128;
 const SECONDS: usize = 60;
 const BEEPS: usize = 8;
 const SHOTS: usize = 16;
-const CAR_LAYERS: usize = 10;
+const CAR_LAYERS: usize = LAYERS_PER_CAR;
 const REMOTE_LAYERS: usize = 1;
 const LOBBY: usize = CAR_LAYERS + (ENGINES - 1) * REMOTE_LAYERS;
 
@@ -41,8 +41,8 @@ const CASES: [Case; 12] = [
     case("8 engines", ENGINES, 0, 0, 0),
     case("8 engines, 8 beeps", ENGINES, BEEPS, 0, 0),
     case("16 three-part shots", 0, 0, SHOTS, 0),
-    case("1 engine, 10 layers", 1, 0, 0, CAR_LAYERS),
-    case("8 engines, 17 layers", ENGINES, 0, 0, LOBBY),
+    case("1 engine, 12 layers", 1, 0, 0, CAR_LAYERS),
+    case("8 engines, 19 layers", ENGINES, 0, 0, LOBBY),
     case("8 engines, 16 shots, 96 layers", ENGINES, 0, SHOTS, LAYERS),
     Case { driving: true, ..case("driving: 1 engine, rolling, two skids, wind", 1, 0, 0, 0) },
     Case { driving: true, crash: true, ..case("driving through a big crash: and a scrape, three 3-part noises", 1, 0, 0, 0) },
