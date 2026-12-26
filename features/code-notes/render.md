@@ -194,7 +194,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `ghost`: The same model drawn see-through at `alpha`, with no shadow or lamps: the stage's pace ghost.
 - `CarPipes`: Every pipeline a car can draw with, made once and shared by all cars, so a ghost, another player or a new look arriving mid-drive compiles nothing. `CarPreview` keeps its own set.
 - `CarPipes::ghost`: A ghost first lays down depth alone, then colours only its nearest surface: see-through as one shape, not part by part.
-- `upload`: Writes this frame's pose, light and shadow, lit by the given headlights (the player's, whichever car this is); call before `draw`.
+- `upload`: Writes this frame's pose, light and shadow, lit by the given headlights (the player's); a car with its own `cone` is not lit by it, because the cone starts inside long bonnets. Call before `draw`.
 - `headlights`: This frame's cone as `Headlights` in headlight.wgsl; all zero (off) without one.
 - `stats`: A row for each part of the car that `draw` and `draw_flares` issue.
 - `warm`: One triangle for every shared pipeline, solid and ghost, whichever kind of car it is called on.

@@ -119,5 +119,7 @@ for the pace ghost and each player ghost as well as the player's car — each gh
 pass adds one draw call. The pace ghost's flares count under "lamp flares" in the P overlay; each
 player ghost's flares count inside its "player ghosts" row. The
 headlight cone stays player-only (the material/prop passes bind one cone), but it lights the pace ghost and
-the other players' cars like the rest of the scene (`crates/render/tests/renderer.rs`,
-`the_headlight_beam_lights_the_pace_ghost_and_the_other_players_cars`).
+the other players' cars like the rest of the scene. It never lights the car casting it (`Car::upload` turns the beam off
+for the car with a `cone`): the beam starts inside a long bonnet, which would show as pale patches on it
+(`crates/render/tests/renderer.rs`,
+`the_headlight_beam_lights_the_pace_ghost_and_the_other_players_cars_but_not_the_car_casting_it`).

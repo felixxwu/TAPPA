@@ -913,6 +913,10 @@ impl Car {
 
     pub fn upload(&self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4], eye: [f32; 3], headlights: &crate::material::LightRows) {
         let l = &self.light;
+        let mut headlights = *headlights;
+        if self.cone.is_some() {
+            headlights[0][3] = 0.0;
+        }
         let u = FrameUniform {
             view_proj: *view_proj,
             model: pose_matrix(&self.pose).to_cols_array_2d(),
@@ -921,7 +925,7 @@ impl Car {
             sky: pad(l.sky, 0.0),
             ground: pad(l.ground, 0.0),
             world_light: pad(l.world, 0.0),
-            headlights: *headlights,
+            headlights,
         };
         queue.write_buffer(&self.frame, 0, cast_slice(&[u]));
         let settled = self.pose_rig(queue);

@@ -294,7 +294,7 @@ fn the_draped_shadow_darkens_the_ground_under_the_car_and_not_beyond_it() {
 }
 
 #[test]
-fn the_headlight_beam_lights_the_pace_ghost_and_the_other_players_cars() {
+fn the_headlight_beam_lights_the_pace_ghost_and_the_other_players_cars_but_not_the_car_casting_it() {
     let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let cfg = Config { width: 64, height: 64, ..Default::default() };
     let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
@@ -331,6 +331,17 @@ fn the_headlight_beam_lights_the_pace_ghost_and_the_other_players_cars() {
         let (off, on) = (brightness(player, None), brightness(player, Some(cone)));
         assert!(on > off + 50, "player car: {player}, lights off {off}, on {on}");
     }
+    let mut own_nose = |cone: Option<render::Cone>| {
+        let car = r.car_mut().unwrap();
+        (car.pose, car.cone, car.light) = (at_z(0.0), cone, dark);
+        r.ghost_mut().unwrap().visible = false;
+        r.player_ghost_mut("p").unwrap().visible = false;
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.frame(&cam, &[], &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        pollster::block_on(r.read_color())[(32 * 64 + 32) * 4]
+    };
+    assert_eq!(own_nose(Some(cone)), own_nose(None), "the car's own bodywork inside its beam");
 }
 
 #[test]
@@ -432,35 +443,31 @@ fn a_headlight_aimed_at_the_camera_glares_unless_something_stands_in_front_of_it
 fn a_tyre_mark_stays_darker_than_the_ground_in_the_headlight_beam() {
     let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let cfg = Config { width: 64, height: 64, ..Default::default() };
-    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
-    let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [1.0; 4], ..Default::default() };
-    let ground = render::car::CarPart {
-        vertices: vec![corner(-5.0, -5.0), corner(5.0, -5.0), corner(5.0, 5.0), corner(-5.0, 5.0)],
-        indices: vec![0, 1, 2, 0, 2, 3],
-        texture: None,
-        color: [0.2, 0.2, 0.2, 1.0],
-        wheel: false,
-        wheel_index: 0,
-    };
-    let source = render::CarSource { parts: vec![ground], ..Default::default() };
-    r.set_car(&source).unwrap();
+    let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [0.2, 0.2, 0.2, 1.0], ..Default::default() };
+    let ground = vec![corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)];
+    let mut world = assets();
+    world.meshes[0] = MeshSource { vertices: ground, lods: vec![vec![0, 1, 2, 0, 2, 3]], pipe: render::Pipe::Prop, ..Default::default() };
+    let look = render::params::Look { frame_size_m: 600.0, frame_n: 601.0, tree_draw_m: 1500.0, tree_fade_m: 60.0, fog_end_m: 1500.0, fog_curve: 1.5, trees: vec![] };
+    world.material.params = render::params::table(&look);
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &world, cfg).unwrap();
+    let ground = Instance { rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], mesh_id: r.batches.mesh_id(0), draw_distance: 100.0, lod_range: 0.0, custom: 0.0 };
+    r.set_car(&render::CarSource::default()).unwrap();
     r.set_effects();
-    let car = r.car_mut().unwrap();
-    (car.pose, car.visible) = ([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], true);
-    car.light.world = [0.1; 3];
-    car.cone = Some(render::Cone { apex: [0.0, 0.0, 10.0], dir: [0.0, 0.0, -1.0], right: [1.0, 0.0, 0.0], separation: 1.0, color: [1.0; 3], range: 100.0, cos_inner: 0.95, cos_outer: 0.8, amount: 1.0, sides: [1.0; 2] });
+    let cone = render::Cone { apex: [0.0, 0.0, 10.0], dir: [0.0, 0.0, -1.0], right: [1.0, 0.0, 0.0], separation: 1.0, color: [1.0; 3], range: 100.0, cos_inner: 0.95, cos_outer: 0.8, amount: 1.0, sides: [1.0; 2] };
     let cam = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
-    let mut brightness = |alpha: f32| {
+    let mut brightness = |alpha: f32, cone: Option<render::Cone>| {
+        r.car_mut().unwrap().cone = cone;
         let point = |y: f32| render::emitters::Point { left: Vec3::new(-1.0, y, 0.1), right: Vec3::new(1.0, y, 0.1), connected: true, alpha };
         let mut ribbon = render::emitters::Ribbon::default();
         ribbon.points.extend([point(-1.0), point(1.0)]);
         r.effects_mut().unwrap().fx.marks.ribbons = vec![ribbon];
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        r.frame(&cam, &[], &mut enc);
+        r.frame(&cam, &[InstanceChange::Set(0, ground)], &mut enc);
         gpu.queue.submit([enc.finish()]);
         pollster::block_on(r.read_color())[(32 * 64 + 32) * 4]
     };
-    let (bare, marked) = (brightness(0.0), brightness(0.6));
+    let (unlit, bare, marked) = (brightness(0.0, None), brightness(0.0, Some(cone)), brightness(0.6, Some(cone)));
+    assert!(bare > unlit + 20, "the beam misses the ground: {bare} lit, {unlit} unlit");
     assert!(marked < bare, "the mark glows: {marked} against the ground's {bare}");
 }
 
