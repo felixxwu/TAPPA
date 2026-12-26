@@ -1,8 +1,7 @@
 # Keep the web game smooth on a phone that gets hot
 
-**Status:** 2026-12-23. Not started. Reported by the user: on their phone the web game starts to slow
-once the phone gets hot. Not measured yet: we don't know whether the processor or the graphics chip is
-the limit, how long it takes, or how far the frame rate falls.
+**Status:** 2026-12-26. Step 2 is built (`features/benchmark.md`, "Long runs"); the rest is open. Reported by the user: on their phone the web game starts to slow
+once the phone gets hot. The processor is the limit (see "Measured"), so 4c is the next step.
 
 **Depends on:** nothing. Needs the phone for steps 1, 3 and 5.
 
@@ -19,14 +18,33 @@ collapses after a few minutes.
 - **The frame is 720 lines tall** (`render_height`), whatever the phone's screen. `World::fit_window`
   (`crates/app/src/viewer.rs`) applies it on resize. `virtual_resolution` is only the dither grid;
   changing it saves nothing.
-- **The replay benchmark is too short to heat a phone** and only times the processor: `busy_ms` is the
-  work before the wait for the next refresh. Nothing times the graphics chip (`required_features` is empty
-  in `crates/render/src/gpu.rs`). See `features/benchmark.md`.
+- **The long replay heats a phone and times both chips** (`&minutes=`): `busy_ms` is the processor's work before
+  the wait for the next refresh, `gpu_*_ms` the graphics chip's. See `features/benchmark.md`.
 - **The Mac can't stand in for a hot phone.** Chrome can slow the page's main thread (`Emulation.setCPUThrottlingRate`,
   reachable from the Playwright in `tools/web_check.mjs`), but perhaps not the workers, and nothing slows
   the graphics chip. Use the Mac to check that a fix reacts, and the phone to find the cause.
 
 - The bloom (`features/rendering.md`, "Bloom") adds a full-size blend and seven smaller draws a frame. Its GPU cost on a phone is unmeasured: compare with `bloom_strength = 0`.
+
+## Measured on a Pixel 8, 2026-12-26 (Chrome 159, 120 Hz screen, charging over USB)
+
+- **The processor is the limit, not the graphics chip.** In 19 minutes of real play the case went from 33 to
+  43 °C. The processor was held back from the first minute (38 °C), its fastest core falling from 2.9 GHz to
+  about 1 GHz; the graphics chip only from minute 19. The screen still updated about 59 times a second then,
+  with Chrome's main thread busy 86% of the time.
+- **A 60 cap (4a) may not help.** Chrome ran the uncapped replay at about 60 already, and one minute at
+  `&fps=60` was worse (56.5 fps, slowest 1% 30.5, against 59.8 and 52.6).
+- **The uncapped 10-minute replay stayed smooth** and reached 36.7 °C: it is lighter than playing.
+- **Where the main thread's time goes** (60 s CPU profile of the replay on the hot phone, share of busy time):
+
+| Work | Share |
+|---|---|
+| Ground cover: `Cover::stream`, `cover_changes`, `Live::retarget` and `fill` (these two also handle trees and terrain) | about 18% |
+| `Renderer::upload_scene`, of which `Car::upload` 7.6% (suspension rebuilt and uploaded, a write per wheel part) | 14% |
+| A new staging buffer for each frame's instance changes (`create_buffer_init` in `crates/render/src/frame.rs`) | 5% |
+| Physics step (Jolt) | 4% |
+| Recording the scene's draws (`draw_scene`) | 3% |
+| Bloom passes (`Bloom::prepare`) | 3% |
 
 ## Steps
 
@@ -34,7 +52,7 @@ collapses after a few minutes.
    30, letting it cool in between. Turn the P overlay on if a keyboard is to hand; otherwise judge by eye.
    Write down the phone model, its refresh rate, the browser, and when each run starts to slow.
    *If 60 stays smooth, go straight to step 4a.*
-2. **A long replay.** Add `&minutes=<n>` to the web replay (`web/game/index.html`, `run_replay` in
+2. **A long replay. Done.** Add `&minutes=<n>` to the web replay (`web/game/index.html`, `run_replay` in
    `crates/app/src/web.rs`, `replay` in `crates/app/src/game_loop.rs`) that starts the recording again
    until the time is up.
    - Report one row per minute: frame rate, slowest 1%, `busy_ms` p95. Keep per-frame arrays out of it.

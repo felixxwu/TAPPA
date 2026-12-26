@@ -256,17 +256,28 @@ try {
   if (name === 'jolt_worker') await initThreadPool(Math.max(2, navigator.hardwareConcurrency || 2));
   else if (playing) await initThreadPool(Math.max(2, Math.min(4, navigator.hardwareConcurrency || 2)));
   console.log('stage: run ' + name);
+  const fitView = () => { document.getElementById('view').style.cssText = 'display:block;position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain'; };
   if (state) {
-    const view = document.getElementById('view');
-    view.style.cssText = 'display:block;position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain';
+    fitView();
     await run_state(assets, levels, state);
     out.textContent = '';
     console.log('stage: state drawn');
   } else if (query.get('replay')) {
+    fitView();
+    out.style.cssText = 'position:fixed;left:0;top:0;margin:16px';
+    out.textContent = '';
     const until = Number(query.get('until') || 0) || (query.get('full') ? 0 : 1800);
-    const report = JSON.parse(await run_replay(assets, levels, query.get('label') || 'rust-game', until));
+    const number = (key) => Number(query.get(key) || 0);
+    const minutes = number('minutes');
+    if (minutes) {
+      const stayAwake = () => navigator.wakeLock?.request('screen').catch((e) => console.warn('the screen may turn off: ' + e));
+      stayAwake();
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) stayAwake(); });
+    }
+    const report = JSON.parse(await run_replay(assets, levels, query.get('label') || 'rust-game', minutes ? number('until') : until, minutes, number('fps'), number('height')));
     window.__replay = report;
-    out.textContent = 'replay done: ' + report.stats.frames + ' frames, busy p95 ' + report.stats.busy_p95_ms.toFixed(1) + ' ms';
+    out.textContent = 'replay done: ' + report.stats.frames + ' frames, busy p95 ' + report.stats.busy_p95_ms.toFixed(1) + ' ms'
+      + report.minutes.map((m) => `\nminute ${m.minute}: ${m.fps_avg.toFixed(0)} fps, 1% low ${m.fps_1pct_low.toFixed(0)}, busy p95 ${m.busy_p95_ms.toFixed(1)} ms, gpu p95 ${m.gpu_p95_ms?.toFixed(1) ?? '-'} ms`).join('');
   } else if (!name) {
     const view = document.getElementById('view');
     document.body.style.overflow = 'hidden';

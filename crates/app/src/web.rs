@@ -71,24 +71,29 @@ fn view_canvas() -> Result<web_sys::HtmlCanvasElement, JsValue> {
 }
 
 #[wasm_bindgen]
-pub async fn run_replay(assets: String, levels: String, label: String, until: u32) -> Result<String, JsValue> {
+pub async fn run_replay(assets: String, levels: String, label: String, until: u32, minutes: f64, fps_cap: i32, height: u32) -> Result<String, JsValue> {
     use crate::game_loop;
     use crate::viewer::{self, Options, Paths, World};
     let err = |e: String| JsValue::from_str(&e);
     let canvas = view_canvas()?;
-    let (gpu, surface) = render::Gpu::with_surface(wgpu::SurfaceTarget::Canvas(canvas.clone())).await.map_err(err)?;
+    let (gpu, surface) = render::Gpu::with_surface_timed(wgpu::SurfaceTarget::Canvas(canvas.clone())).await.map_err(err)?;
     let inputs = viewer::load(&Paths { assets: assets.clone(), levels: levels.clone() }).await.map_err(err)?;
-    let mut world = World::new(&gpu, inputs, 0, 0).map_err(err)?;
+    let size = if height == 0 { (0, 0) } else { World::size_at_height(&inputs, height) };
+    let mut world = World::new(&gpu, inputs, size.0, size.1).map_err(err)?;
     canvas.set_width(world.size.0);
     canvas.set_height(world.size.1);
     let format = render::present::configure(&gpu.adapter, &gpu.device, &surface, world.size.0, world.size.1);
-    let present = render::present::Present::new(&gpu.device, world.renderer.color_view(), world.size, format);
-    let opts = Options { fixed: false, ticks: until as usize };
+    let mut present = render::present::Present::new(&gpu.device, world.renderer.color_view(), world.size, format);
+    world.renderer.gpu_timer = render::gpu_timer::GpuTimer::new(&gpu).map(std::sync::Arc::new);
+    present.timer = world.renderer.gpu_timer.clone();
+    let opts = Options { fixed: false, ticks: until as usize, minutes, fps_cap: fps_cap as i64 };
     let target = Some((&present, &surface));
     let files = game_files(&levels);
-    let perf =game_loop::replay_game(&gpu, &mut world, &files, target, &opts).await.map_err(err)?;
+    let perf = game_loop::replay_game(&gpu, &mut world, &files, target, &opts).await.map_err(err)?;
     let mut device = viewer::device_info(&gpu, true);
     device["sim"] = "game".into();
+    device["fps_cap"] = fps_cap.into();
+    device["render_size"] = serde_json::json!([world.size.0, world.size.1]);
     let report = perf.report(&label, &platform::iso_now(), device).to_string();
     if let Err(e) = platform::post("/bench", report.clone()).await {
         platform::warn(&format!("benchmark report not sent: {e}"));

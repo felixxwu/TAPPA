@@ -12,6 +12,8 @@ pub struct Perf {
     pub physics_ms: Vec<f64>,
     pub scripts: BTreeMap<String, Vec<f64>>,
     pub peak: Option<Value>,
+    pub gpu_ms: Vec<(f64, f64)>,
+    pub long: bool,
 }
 
 const SPIKE_MS: f64 = 28.0;
@@ -39,6 +41,23 @@ impl Perf {
         self.scripts.entry(name.into()).or_default().push(ms);
     }
 
+    fn minutes(&self) -> Vec<Value> {
+        let minute = |t_s: f64| (t_s / 60.0) as usize;
+        let count = self.t_s.last().map_or(0, |t| minute(*t) + 1);
+        (0..count)
+            .map(|m| {
+                let pick = |v: &[f64]| -> Vec<f64> { self.t_s.iter().zip(v).filter(|(t, _)| minute(**t) == m).map(|(_, x)| *x).collect() };
+                let gpu = self.gpu_ms.iter().copied().filter(|(t, _)| minute(*t) == m).collect();
+                let part = Perf { frame_ms: pick(&self.frame_ms), busy_ms: pick(&self.busy_ms), gpu_ms: gpu, ..Default::default() };
+                let s = part.stats();
+                let keys = ["frames", "fps_avg", "fps_1pct_low", "busy_avg_ms", "busy_p95_ms", "gpu_avg_ms", "gpu_p95_ms"];
+                let mut row: Map<_, _> = keys.iter().map(|k| (k.to_string(), s[*k].clone())).collect();
+                row.insert("minute".into(), json!(m + 1));
+                Value::Object(row)
+            })
+            .collect()
+    }
+
     pub fn stats(&self) -> Value {
         let total: f64 = self.frame_ms.iter().sum();
         let p99 = percentile(&self.frame_ms, 0.99);
@@ -60,6 +79,10 @@ impl Perf {
             s.insert(format!("{name}_p99_ms"), json!(percentile(v, 0.99)));
             s.insert(format!("{name}_max_ms"), json!(peak(v)));
         }
+        let gpu: Vec<f64> = self.gpu_ms.iter().map(|(_, ms)| *ms).collect();
+        let timed = !gpu.is_empty();
+        s.insert("gpu_avg_ms".into(), json!(timed.then(|| mean(&gpu))));
+        s.insert("gpu_p95_ms".into(), json!(timed.then(|| percentile(&gpu, 0.95))));
         Value::Object(s)
     }
 
@@ -68,6 +91,7 @@ impl Perf {
     }
 
     pub fn report(&self, label: &str, timestamp: &str, device: Value) -> Value {
+        let frames = |v: &[f64]| if self.long { json!([]) } else { json!(v) };
         json!({
             "schema": "rally-bench/1",
             "timestamp": timestamp,
@@ -75,15 +99,16 @@ impl Perf {
             "device": device,
             "disabled_toggles": [],
             "stats": self.stats(),
+            "minutes": if self.long { self.minutes() } else { Vec::new() },
             "scripts": self.scripts.iter().map(|(k, v)| (k.clone(), json!(mean(v)))).collect::<Map<_, _>>(),
             "draw_breakdown": self.peak.clone().unwrap_or(json!({})),
             "frames": {
-                "frame_ms": self.frame_ms,
-                "busy_ms": self.busy_ms,
-                "draw_phase_ms": self.draw_phase_ms,
-                "t_s": self.t_s,
-                "physics_ms": self.physics_ms,
-                "scripts_ms": self.scripts_ms(),
+                "frame_ms": frames(&self.frame_ms),
+                "busy_ms": frames(&self.busy_ms),
+                "draw_phase_ms": frames(&self.draw_phase_ms),
+                "t_s": frames(&self.t_s),
+                "physics_ms": frames(&self.physics_ms),
+                "scripts_ms": frames(&self.scripts_ms()),
             },
         })
     }
@@ -92,6 +117,33 @@ impl Perf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_run_reports_each_minute_and_leaves_the_frames_out() {
+        let mut p = Perf { long: true, ..Default::default() };
+        for (t_s, ms) in [(1.0, 10.0), (59.9, 10.0), (60.0, 40.0), (119.0, 40.0)] {
+            p.t_s.push(t_s);
+            p.frame_ms.push(ms);
+            p.busy_ms.push(ms / 2.0);
+            p.draw_phase_ms.push(1.0);
+        }
+        p.gpu_ms = vec![(2.0, 6.0), (61.0, 30.0)];
+        let r = p.report("long", "2026-01-01T00:00:00", json!({}));
+        let rows = r["minutes"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0]["fps_avg"].as_f64(), rows[1]["fps_avg"].as_f64()), (Some(100.0), Some(25.0)));
+        assert_eq!((rows[0]["busy_p95_ms"].as_f64(), rows[1]["busy_p95_ms"].as_f64()), (Some(5.0), Some(20.0)));
+        assert_eq!((rows[0]["gpu_p95_ms"].as_f64(), rows[1]["gpu_p95_ms"].as_f64()), (Some(6.0), Some(30.0)));
+        assert_eq!(r["stats"]["frames"], 4);
+        assert!(r["frames"]["frame_ms"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_browser_without_gpu_timing_reports_none_not_zero() {
+        let p = Perf { long: true, t_s: vec![0.0], frame_ms: vec![10.0], busy_ms: vec![1.0], ..Default::default() };
+        let r = p.report("long", "2026-01-01T00:00:00", json!({}));
+        assert!(r["minutes"][0]["gpu_p95_ms"].is_null() && r["stats"]["gpu_p95_ms"].is_null());
+    }
 
     #[test]
     fn report_has_the_keys_the_benchmark_tools_read() {

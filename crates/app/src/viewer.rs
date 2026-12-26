@@ -238,6 +238,11 @@ impl World {
         self.inp.path.hz as f64
     }
 
+    pub fn size_at_height(inputs: &Inputs, height: u32) -> (u32, u32) {
+        let (w, h) = render_size(&inputs.kept.path);
+        ((w as f64 * height as f64 / h as f64).round() as u32, height)
+    }
+
     pub fn logical_size(&self) -> (u32, u32) {
         render_size(&self.inp.path)
     }
@@ -518,9 +523,12 @@ fn draws_by_owner(batches: &[render::batches::Batch], visible: &[u32], t_s: f64)
     json!({ "draws": by_owner.values().sum::<u64>(), "t_s": t_s, "by_owner": by_owner })
 }
 
+#[derive(Default)]
 pub struct Options {
     pub fixed: bool,
     pub ticks: usize,
+    pub minutes: f64,
+    pub fps_cap: i64,
 }
 
 pub fn device_info(gpu: &Gpu, web: bool) -> Value {

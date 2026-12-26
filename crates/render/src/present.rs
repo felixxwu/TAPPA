@@ -8,6 +8,7 @@ pub struct Present {
     bind_group: wgpu::BindGroup,
     bloom: Option<Bloom>,
     pub soft: bool,
+    pub timer: Option<std::sync::Arc<crate::gpu_timer::GpuTimer>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -119,7 +120,7 @@ impl Present {
             cache: None,
         });
         let bloom = look.is_on().then(|| Bloom::new(device, source, size, format, look));
-        Present { pipeline, layout, bind_group, bloom, soft: false }
+        Present { pipeline, layout, bind_group, bloom, soft: false, timer: None }
     }
 
     pub fn set_source(&mut self, device: &wgpu::Device, source: &wgpu::TextureView, size: (u32, u32)) {
@@ -154,7 +155,7 @@ impl Present {
                 ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes: self.timer.as_ref().map(|t| t.frame_end()),
             occlusion_query_set: None,
         });
         self.draw_frame(&mut pass);

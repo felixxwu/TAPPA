@@ -14,6 +14,7 @@ pub mod frame;
 pub mod gl;
 pub mod glare;
 pub mod gpu;
+pub mod gpu_timer;
 pub mod labels;
 pub mod material;
 pub mod mirror;

@@ -75,6 +75,7 @@ pub struct Renderer {
     glares: usize,
     debug: Option<crate::debug::DebugPass>,
     pub stats_on: bool,
+    pub gpu_timer: Option<std::sync::Arc<crate::gpu_timer::GpuTimer>>,
     stats: Option<Readback>,
     stats_camera: Option<Camera>,
     sheet_height: i64,
@@ -341,6 +342,7 @@ impl Renderer {
             mirror_cfg: crate::mirror::Config::from_config(&config::Config::defaults()),
             mirror_pass: crate::mirror::Pass::new(device),
             mirror_drawn: false,
+            gpu_timer: None,
         };
         renderer.warm_level();
         let any_car = Car::new(device, queue, &renderer.car_pipes, &crate::cockpit::source())?;
@@ -728,7 +730,8 @@ impl Renderer {
             self.queue.write_buffer(&self.buffers.args, 0, cast_slice(&args));
         }
         if let (Some(pipeline), Some(bg), true) = (&self.cull_pipeline, &self.cull_bg, self.high_water > 0) {
-            let mut pass = enc.begin_compute_pass(&Default::default());
+            let starts_frame = self.gpu_timer.as_ref().filter(|_| !self.mirror_drawn).map(|t| t.frame_start(enc));
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: starts_frame });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, bg, &[]);
             pass.dispatch_workgroups(self.high_water.div_ceil(64), 1, 1);

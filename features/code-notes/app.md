@@ -17,7 +17,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Sim`: What the loop needs from the simulation, so it can be tested without a physics world.
 - `step`: One tick; false when there is nothing left to play.
 - `run_frame`: One frame: the due ticks (none while paused, and the backlog is forgotten), then `present` regardless.
-- `replay`: Plays the recorded drive through `sim` and times every frame after 60 unsampled warm-up frames held at tick 0.
+- `replay`: Plays the recorded drive through `sim` and times every frame after 60 unsampled warm-up frames held at tick 0. A long run (`Options::minutes`) gets a new sim from `again` at each lap, with its own warm-up.
 - `GameFiles`: Where the replay's game inputs live: the recording and the level's files.
 - `car`: A catalogue car id to drive instead of the recording's.
 - `load_setup`: The catalogue car `id` with its geometry, for swapping it into a running game.
@@ -80,6 +80,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/app/src/perf.rs`
 
 - `percentile`: Nearest rank, as `BenchmarkStats.percentile`.
+- `gpu_ms`: (seconds into the run, milliseconds) pairs, because a GPU time arrives frames late and not for every frame.
+- `long`: A run measured in minutes: the report gets a row a minute instead of every frame.
 - `track`: Adds `ms` to the named per-frame timer, like `PerfLog.track`; call once per name per frame.
 
 ## `crates/app/src/play.rs`
@@ -442,7 +444,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `start`: The linker no longer re-runs C++ static constructors on every export call, so the first thread (main) runs them once.
 - `start`: Without this a Rust panic reaches the console only as "unreachable executed".
 - `run_game`: The default page: the playable game on `<canvas id="view">`, keyboard and gamepad driven; returns at once and runs on the browser's frames.
-- `run_replay`: `?replay=1`: plays the Hafren recording through the game on the page's `<canvas id="view">` and posts the report to `/bench`; `until` ticks (0 = all). `viewer` selects the camera-only replay (`?viewer=1`).
+- `run_replay`: `?replay=1`: plays the Hafren recording through the game on the page's `<canvas id="view">` and posts the report to `/bench`; `until` ticks (0 = all), `minutes` (0 = once), `fps_cap` (0 = none), `height` in lines (0 = `render_height`). `viewer` selects the camera-only replay (`?viewer=1`).
 - `run_state`: `?state=<url>`: draws a saved state on `<canvas id="view">` and holds it.
 
 ## `crates/app/src/wheel_setup.rs`

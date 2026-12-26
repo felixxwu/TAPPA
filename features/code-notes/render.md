@@ -336,6 +336,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `with_surface`: The device plus the surface for a window or canvas; the adapter is chosen to be able to draw to it.
 - `backends`: `WGPU_BACKEND=gl` picks desktop OpenGL here, which takes the same path as WebGL.
 
+- `with_surface_timed`, `new_timed`: Also ask for timestamps where the adapter has them. Only the benchmark does, so a driver fault there can't reach players.
+
+## `crates/render/src/gpu_timer.rs`
+
+- `frame_start`: Copies out the previous frame's times before this frame overwrites them: on Metal, wgpu reads zeros when the copy is in the same submission as the passes it timed.
+- `poll`: `None` until a read-back lands, and for a frame with only one end timed (Metal skips a pass that does nothing).
+
 ## `crates/render/src/labels.rs`
 
 - `REACH_M`: Farthest a label is drawn, metres.

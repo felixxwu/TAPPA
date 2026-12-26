@@ -7,9 +7,11 @@ flags), `crates/game/src/replay.rs` (`Recording`, the `.rec` format), the collec
 `tools/bench_collector.py` (served by `web_start.sh`) and `tools/device_targets.py` (the
 device targets table).
 
-**Tests:** `crates/app/src/perf.rs` (`report_has_the_keys_the_benchmark_tools_read`),
+**Tests:** `crates/app/src/perf.rs` (`report_has_the_keys_the_benchmark_tools_read`,
+`a_long_run_reports_each_minute_and_leaves_the_frames_out`), `crates/render/tests/gpu_timer.rs`,
 `crates/app/src/viewer.rs` (`the_breakdown_counts_draw_calls_not_the_instances_in_them`),
 `crates/app/src/game_loop.rs` (`a_long_frame_runs_at_most_eight_ticks`,
+`a_long_replay_starts_again_until_its_time_is_up_and_a_short_one_never_does`,
 `short_frames_add_up_to_whole_ticks`, `pause_stops_ticks_but_not_present`),
 `crates/game/tests/game.rs` (`the_recorded_hafren_drive_decodes` and the `.rec` parser
 tests).
@@ -42,6 +44,22 @@ post only logs a warning) and returns it; the page keeps it as `window.__replay`
 runs the replay instead of the game when a `replay` file sits in its external data folder
 (`crates/app/src/mobile.rs`), writing `report.json` beside it.
 
+### Long runs
+
+`?replay=1&minutes=10` plays the recording again and again until the time is up, to see what happens
+once a phone is hot. Each lap is a new `Game` on the same level (`recorded_game`), so every lap does
+the same work; reloading and the warm-up frames count towards the time but are not sampled. The page
+asks the browser to keep the screen on. It can be combined with:
+
+- `&fps=<n>`: the player's frame cap (`game::shell::fps::wait_ms`), 0 or absent for uncapped.
+- `&height=<lines>`: the render height, instead of `render_height`. The replay keeps its own shape
+  (1113x720 at the default height) whichever way the phone is held. The game fills the screen, so a
+  20:9 phone in fullscreen draws about 1391x720, 25% more pixels; `&height=805` draws as many.
+- `&until=<ticks>`: the length of a lap, the whole recording by default.
+
+The report has a row a minute in `minutes`, which the page also shows at the end. Its `frames` arrays
+are empty and it takes no draw breakdown, which would read back from the graphics chip.
+
 ## The report
 
 `Perf::report` writes schema `rally-bench/1`: `label`, `timestamp`, `device`
@@ -53,6 +71,13 @@ nearest-rank percentiles), `scripts` (mean ms of `game.tick`, `present`, `draw`)
 every 30th frame, `World::breakdown`) and `frames` (per-frame `frame_ms`, `busy_ms`,
 `draw_phase_ms`, `t_s`, `physics_ms`, `scripts_ms`).
 
+- `minutes` (long runs only): per minute, `frames`, `fps_avg`, `fps_1pct_low`, `busy_*` and `gpu_*`
+  avg/p95.
+- `gpu_avg_ms` / `gpu_p95_ms` are the time from the frame's first pass starting to its last one ending on
+  the graphics chip (`render::gpu_timer::GpuTimer`), sampled on some frames, web only. They are `null` where
+  the device has no `timestamp-query`. The chip slows its clock when it has time to spare, so a high
+  value with a steady frame rate is not a limit; compare it with the temperature and clock below.
+- `device.fps_cap` and `device.render_size` record what a web run was asked for.
 - `frame_ms` is the wall-clock gap between frame ends.
 - `busy_ms` is the frame's work before it waits for the next refresh (ticks, command
   build, submit and present). A browser holds the frame to the screen's refresh, so
@@ -78,6 +103,18 @@ edit code → ./web_start.sh → open http://localhost:8080/?replay=1&full=1 →
   `failed` / a fresh id to `build/rust-web/web-build-id`, served as `GET /build-id`; the
   poller injected into the served `index.html` retitles the tab "Rebuilding…" or "Build
   failed", and reloads it once a new build is ready.
+
+**An Android phone on USB** needs no certificate, because `localhost` is a secure context:
+
+```
+adb reverse tcp:8080 tcp:8080
+adb shell "am start -a android.intent.action.VIEW -p com.android.chrome -d 'http://localhost:8080/?replay=1&minutes=10&label=pixel8'"
+adb shell dumpsys thermalservice     # "Thermal Status" (0 = not throttling); VIRTUAL-SKIN is the case, G3D the GPU
+adb shell cat /sys/class/misc/mali0/device/cur_freq     # the GPU clock in kHz (Mali phones)
+```
+
+Read the "Current temperatures from HAL" list, as the cached one above it can be old. USB also charges the
+phone, which adds heat. Use `./web_start.sh --no-watch`, since a rebuild reloads the page and loses the run.
 
 Web autoplay policy suspends audio until a user gesture, so a replay that boots straight
 from the URL never starts audio. Audio is measured by `web_check.mjs sound` below.

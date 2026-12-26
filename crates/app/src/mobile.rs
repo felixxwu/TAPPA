@@ -18,7 +18,7 @@ pub fn run_replay(dir: &str) -> Result<String, String> {
         let inputs = viewer::load(&Paths { assets: format!("{dir}/neutral"), levels: format!("{dir}/levels") }).await?;
         let mut world = World::new(&gpu, inputs, 0, 0)?;
         let files = GameFiles { rec: format!("{dir}/hafren.rec"), levels: format!("{dir}/levels"), car: None };
-        let perf = game_loop::replay_game(&gpu, &mut world, &files, None, &Options { fixed: false, ticks: 0 }).await?;
+        let perf = game_loop::replay_game(&gpu, &mut world, &files, None, &Options::default()).await?;
         let mut device = viewer::device_info(&gpu, false);
         device["sim"] = "game".into();
         let report = perf.report("rust-game-phone", &platform::iso_now(), device);

@@ -79,7 +79,7 @@ mod native {
 
     async fn drive(args: &Args) -> Result<(), String> {
         let (w, h) = args.size()?.unwrap_or((0, 0));
-        let opts = Options { fixed: args.flag("fixed"), ticks: args.number("ticks")?.unwrap_or(0) };
+        let opts = Options { fixed: args.flag("fixed"), ticks: args.number("ticks")?.unwrap_or(0), ..Options::default() };
         let defaults = Paths::default();
         let paths = Paths { assets: args.value("assets").unwrap_or(defaults.assets), levels: args.value("levels").unwrap_or(defaults.levels) };
         let gpu = render::Gpu::new(args.flag("software")).await?;

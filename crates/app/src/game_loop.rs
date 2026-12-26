@@ -116,13 +116,33 @@ pub fn run_frame<S: Sim>(clock: &mut Clock, dt_s: f64, sim: &mut S, present: &mu
     frame
 }
 
-pub async fn replay<S: Sim>(gpu: &Gpu, world: &mut World, sim: &mut S, target: Option<(&render::present::Present, &wgpu::Surface<'_>)>, opts: &Options) -> Perf {
+#[derive(Debug, PartialEq)]
+enum Next {
+    Go,
+    Restart,
+    Stop,
+}
+
+fn after_frame(recording_over: bool, elapsed_s: f64, minutes: f64) -> Next {
+    if minutes > 0.0 && elapsed_s >= minutes * 60.0 {
+        Next::Stop
+    } else if !recording_over {
+        Next::Go
+    } else if minutes > 0.0 {
+        Next::Restart
+    } else {
+        Next::Stop
+    }
+}
+
+async fn replay<S: Sim>(gpu: &Gpu, world: &mut World, mut sim: S, again: impl Fn() -> Result<S, String>, target: Option<(&render::present::Present, &wgpu::Surface<'_>)>, opts: &Options) -> Result<Perf, String> {
     let total = if opts.ticks == 0 { world.ticks() } else { opts.ticks.min(world.ticks()) };
-    let mut perf = Perf::default();
+    let long = opts.minutes > 0.0;
+    let mut perf = Perf { long, ..Perf::default() };
     let mut clock = Clock::default();
-    let mut t0 = platform::now_ms();
-    let mut prev_start = t0;
-    let mut prev_end = t0;
+    let mut t0 = None;
+    let mut prev_start = platform::now_ms();
+    let mut prev_end = prev_start;
     let mut frame = 0usize;
     let mut warm = WARMUP_FRAMES;
     let mut best_draws = 0u64;
@@ -142,34 +162,46 @@ pub async fn replay<S: Sim>(gpu: &Gpu, world: &mut World, sim: &mut S, target: O
             draw(sim.game());
             Frame { ticks: 0, ended: false }
         } else {
-            run_frame(&mut clock, dt, sim, &mut |s| draw(s.game()))
+            run_frame(&mut clock, dt, &mut sim, &mut |s| draw(s.game()))
         };
         let busy = platform::now_ms() - start;
         #[cfg(not(target_arch = "wasm32"))]
         let _ = gpu.device.poll(wgpu::PollType::Wait);
-        platform::next_frame().await;
+        loop {
+            platform::next_frame().await;
+            if game::shell::fps::wait_ms(opts.fps_cap, platform::now_ms() - start) <= 0.0 {
+                break;
+            }
+        }
+        let gpu_ms = world.renderer.gpu_timer.as_ref().and_then(|t| t.poll());
         let end = platform::now_ms();
         if warm > 0 {
             warm -= 1;
-            if warm == 0 {
-                t0 = end;
-            }
             prev_end = end;
             continue;
         }
-        if stepped.ended || sim.tick_no() >= total {
-            break;
+        let elapsed_s = (end - *t0.get_or_insert(prev_end)) / 1000.0;
+        match after_frame(stepped.ended || sim.tick_no() >= total, elapsed_s, opts.minutes) {
+            Next::Go => {}
+            Next::Stop => break,
+            Next::Restart => {
+                sim = again()?;
+                clock.reset();
+                warm = WARMUP_FRAMES;
+                continue;
+            }
         }
         perf.frame_ms.push(end - prev_end);
         perf.busy_ms.push(busy);
         perf.draw_phase_ms.push(draw_ms);
-        perf.t_s.push((end - t0) / 1000.0);
+        perf.t_s.push(elapsed_s);
+        perf.gpu_ms.extend(gpu_ms.map(|ms| (elapsed_s, ms)));
         perf.physics_ms.push((busy - present_ms).max(0.0));
         perf.track("game.tick", (busy - present_ms).max(0.0));
         perf.track("present", present_ms - draw_ms);
         perf.track("draw", draw_ms);
         frame += 1;
-        if frame % 30 == 0 {
+        if !long && frame % 30 == 0 {
             let b = world.breakdown(t_s).await;
             let draws = b["draws"].as_u64().unwrap_or(0);
             if draws > best_draws {
@@ -178,7 +210,7 @@ pub async fn replay<S: Sim>(gpu: &Gpu, world: &mut World, sim: &mut S, target: O
         }
         prev_end = platform::now_ms();
     }
-    perf
+    Ok(perf)
 }
 
 #[derive(Clone)]
@@ -236,9 +268,13 @@ pub async fn load_game_on(files: &GameFiles, level: Level) -> Result<Game, Strin
         }
     };
     let rec = game::replay::Recording::parse(&rec_bytes)?;
-    let id = rec_car.unwrap_or_else(|| rec.car.clone());
+    recorded_game(shared, rec, rec_car.as_deref())
+}
+
+fn recorded_game(shared: Arc<SharedLevel>, rec: game::replay::Recording, car: Option<&str>) -> Result<Game, String> {
+    let id = car.unwrap_or(&rec.car);
     let catalogue = Catalogue::authored();
-    let index = car_index(&catalogue, &id)?;
+    let index = car_index(&catalogue, id)?;
     let authored = Config::defaults();
     let mut cfg = authored.clone();
     let setup = catalogue.apply_car(&mut cfg, &authored, index);
@@ -252,8 +288,10 @@ pub async fn load_game_on(files: &GameFiles, level: Level) -> Result<Game, Strin
 }
 
 pub async fn replay_game(gpu: &Gpu, world: &mut World, files: &GameFiles, target: Option<(&render::present::Present, &wgpu::Surface<'_>)>, opts: &Options) -> Result<Perf, String> {
-    let mut game = load_game_on(files, Level::Baked(world.bake())).await?;
-    Ok(replay(gpu, world, &mut game, target, opts).await)
+    let game = load_game_on(files, Level::Baked(world.bake())).await?;
+    let (shared, rec) = (game.shared.clone().ok_or("the replay has no level")?, game.replay.clone().ok_or("the replay has no recording")?);
+    let again = || recorded_game(shared.clone(), rec.clone(), files.car.as_deref());
+    replay(gpu, world, game, again, target, opts).await
 }
 
 #[cfg(test)]
@@ -377,6 +415,15 @@ mod tests {
         }
         assert_eq!(pacer.smooth(0.5), 0.5);
         assert_eq!(pacer.smooth(0.020), 0.020);
+    }
+
+    #[test]
+    fn a_long_replay_starts_again_until_its_time_is_up_and_a_short_one_never_does() {
+        assert_eq!(after_frame(false, 5.0, 0.0), Next::Go);
+        assert_eq!(after_frame(true, 5.0, 0.0), Next::Stop);
+        assert_eq!(after_frame(true, 5.0, 1.0), Next::Restart);
+        assert_eq!(after_frame(false, 60.0, 1.0), Next::Stop);
+        assert_eq!(after_frame(true, 61.0, 1.0), Next::Stop);
     }
 
     #[test]

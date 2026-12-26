@@ -1,4 +1,4 @@
-//! The one place a wgpu device is made: WebGPU's default limits and no optional features, or WebGL2's limits when the browser has no WebGPU.
+//! The one place a wgpu device is made: WebGPU's default limits and no optional features (the benchmark also asks for timestamps), or WebGL2's limits when the browser has no WebGPU.
 
 pub struct Gpu {
     pub adapter_name: String,
@@ -11,11 +11,20 @@ pub struct Gpu {
 
 impl Gpu {
     pub async fn new(force_fallback: bool) -> Result<Gpu, String> {
-        Ok(Gpu::create(force_fallback, None).await?.0)
+        Ok(Gpu::create(force_fallback, None, false).await?.0)
+    }
+
+    pub async fn new_timed() -> Result<Gpu, String> {
+        Ok(Gpu::create(false, None, true).await?.0)
     }
 
     pub async fn with_surface(target: wgpu::SurfaceTarget<'static>) -> Result<(Gpu, wgpu::Surface<'static>), String> {
-        let (gpu, surface) = Gpu::create(false, Some(target)).await?;
+        let (gpu, surface) = Gpu::create(false, Some(target), false).await?;
+        Ok((gpu, surface.ok_or("no surface")?))
+    }
+
+    pub async fn with_surface_timed(target: wgpu::SurfaceTarget<'static>) -> Result<(Gpu, wgpu::Surface<'static>), String> {
+        let (gpu, surface) = Gpu::create(false, Some(target), true).await?;
         Ok((gpu, surface.ok_or("no surface")?))
     }
 
@@ -29,7 +38,7 @@ impl Gpu {
         wgpu::Backends::from_env().unwrap_or_default()
     }
 
-    async fn create(force_fallback: bool, target: Option<wgpu::SurfaceTarget<'static>>) -> Result<(Gpu, Option<wgpu::Surface<'static>>), String> {
+    async fn create(force_fallback: bool, target: Option<wgpu::SurfaceTarget<'static>>, timed: bool) -> Result<(Gpu, Option<wgpu::Surface<'static>>), String> {
         let desc = wgpu::InstanceDescriptor { backends: Gpu::backends(), ..Default::default() };
         #[cfg(target_arch = "wasm32")]
         let instance = wgpu::util::new_instance_with_webgpu_detection(&desc).await;
@@ -54,7 +63,7 @@ impl Gpu {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("tappa"),
-                required_features: wgpu::Features::empty(),
+                required_features: if timed { adapter.features() & wgpu::Features::TIMESTAMP_QUERY } else { wgpu::Features::empty() },
                 required_limits,
                 ..Default::default()
             })
