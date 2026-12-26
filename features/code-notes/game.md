@@ -1081,6 +1081,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `show_rally`: Rebuilds the active rally's line poses (for drawing) and spectator crowds from `Game::rally`.
 - `show_lines`: Stands start lines `(seed, x, z, yaw)` in the world, drawn but not solid, in place of any shown before; returns the crowds that line them.
 
+## `crates/game/src/world_systems/connection.rs`
+
+- `Connecting`: The text the Multiplayer pages show meanwhile.
+- `Failed`: Why (bad code, host left, can't connect), shown until the player presses OK or back.
+- `leave_lobby`: Leaves `Failed` alone: the network closes a frame after a failure, and that must not take the reason off the screen.
+- `remote`: The other players' cars, by peer id; empty outside a lobby.
+
 ## `crates/game/src/world_systems/activity.rs`
 
 - `Activity::Menu`: `flyover` is the main menu's camera flying along the roads (`flyover.rs`).
@@ -1102,7 +1109,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `knocked`: Spectators the car knocked down since the stunts last counted them.
 - `pending_m`: Metres driven and the top speed since the stats were last written.
 - `run`: The rally run under way (or just ended, its result on screen); `None` at the menus.
-- `run_confirm`: The draft card waiting on its confirmation.
+- `popup`: The one open confirm popup on a run page (`Popup`): repair, take a card or buy a part. `show` closes it with every page change.
+- `wreck_s`: Seconds since the car was wrecked; `None` when it isn't.
 - `run_opponent`: The opponent picked, whom the car pick and the run are against.
 - `run_gift`: The car a won run just handed over, for the gift screen, and the one it showed last.
 - `parts_car`: The car whose parts are open (or last were), the screen Back leaves them for, the part last pressed and the one being bought.
@@ -1116,18 +1124,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_tapes`: The stage's tape across each untaken junction road (no hitbox); the renderer draws them.
 - `tape`: The stage being driven, recorded for the replay before the results (`stage_replay`).
 - `activity`: What the player is doing (`activity.rs`). Private: other files go through its methods.
-- `lobby`: The multiplayer lobby this player is in (`run::lobby`); `None` plays alone.
+- `connection`: The link to other players (`connection.rs`). Private: other files go through its methods.
 - `net_out`: Lobby messages and events waiting for the host app to send or act on.
 - `net_cmd`: What the multiplayer menu asked the network to do.
-- `lobby_error`: A lobby problem to show the player (bad code, host left, can't connect).
-- `remote`: The other players' cars, by peer id.
 - `can_multiplayer`: This host can join lobbies (web and desktop, not phones).
 - `join_code`: The room code typed so far on the join page.
 - `join_cursor`: Which slot of the room code the join page is editing.
-- `lobby_pending`: What the Multiplayer pages show while a lobby is being created or joined.
 - `net_now`: The app's clock in seconds, the one other players' poses are stamped with as they arrive.
-- `lobby_offer`: The rally the host proposed: opponent and seed.
-- `lobby_ready`: The stage this player pressed Start on, while the rest of the lobby hasn't.
 - `NetCmd`: A request from the menus to the network side.
 - `start_world_systems`: Reads the weather table and starts the configured weather; called once by `load`.
 - `world_snow`: Whether the whole map is snowy (the snow weather is on).
@@ -1403,7 +1406,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `(top level)`: `to: None` sends to everyone this side is connected to.
 - `members`: In join order; the host is first.
 - `racers`: Who the stage waits for: the members at `Start`, minus anyone who left.
-- `done`: Each player done with the stage, and whether they beat the target.
+- `Step`: What the lobby is doing. `Racing` lasts from `Start` to `Over`, so it covers the results and drafts between stages too.
+- `invite`: The opponent this player is invited to race; none once they turned it down. The invite itself stays until the host's `Decline`, because a `Start` already on its way must still start the run.
+- `pressed_ready`: Whether this player pressed Start on that stage. Guests keep their own press too; only the host collects everyone's.
+- `results`: Each player done with the stage: whether they beat the target, and their time or why they have none.
 - `takes_car_update`: Whether a pose or dents for `id` sent by `from` count: only the player or the host may move a member's car, and never this side's own.
 - `player_number`: 1-based, in the order players joined; the host is 1.
 - `Standing`: One row of the stage leaderboard: a player and their finishing time (`None` when they gave up, wrecked or timed out, with which of these in `out`; a host from an older build sends no `out`, and the row then gives no reason).
@@ -1412,7 +1418,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `record`: Host only: notes a player done with the stage (with their time, or why they have none) and settles it once everyone is in.
 - `standings`: The last settled stage's ordered rows: finishers by time, then DNFs, as broadcast in `Msg::Result`.
 - `latest_clock_s`: The latest stage clock another player can honestly be at: how long the stage has run here, plus `WAIT_S` of slack in case Go reached this side late.
-- `traces`: The other players' distances this stage, for the results graph; kept after a player leaves, cleared when a stage starts. Your own is `Run::trace`.
+- `traces`: The other players' distances this stage, for the results graph; kept after a player leaves, gone when the next stage starts. Your own is `Run::trace`.
 - `record`: Tells the guests who is done, so their wait timer and still-driving list match the host's.
 - `Room`: A host and its guests wired together in memory, with every event each side got.
 - `pump`: Delivers every queued message: a guest only reaches the host, the host reaches whoever `to` names.

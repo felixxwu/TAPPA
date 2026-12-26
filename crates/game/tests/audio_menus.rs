@@ -121,13 +121,13 @@ fn members(ids: &[&str]) -> Msg {
 
 fn hosting() -> Game {
     let mut g = listening();
-    g.systems.lobby = Some(Lobby::host("K7Q2", "h"));
+    g.systems.enter_lobby(Lobby::host("K7Q2", "h"));
     g
 }
 
 fn guest() -> Game {
     let mut g = listening();
-    g.systems.lobby = Some(Lobby::guest("K7Q2", "me", "h"));
+    g.systems.enter_lobby(Lobby::guest("K7Q2", "me", "h"));
     g
 }
 
@@ -188,7 +188,7 @@ fn racing_lobby() -> Game {
         lobby.receive(g, Msg::Accept { car: "car".into() }, 0.0);
     }
     let mut g = listening();
-    g.systems.lobby = Some(lobby);
+    g.systems.enter_lobby(lobby);
     g
 }
 
@@ -212,7 +212,7 @@ fn your_own_ready_is_silent_and_so_is_a_split_screen_seats_copy_of_the_lobby() {
     g.systems.start_run(Run::new("car", "rival", 1.0, 3, Params::from_config(&g.config)));
     g.systems.run_screen = Screen::Ready;
     g.run_key("go");
-    assert_eq!(g.systems.lobby_ready, Some(0));
+    assert!(g.systems.lobby().unwrap().pressed_ready(0));
     assert_eq!(heard(&mut g), [""; 0]);
 
     let mut g = hosting();

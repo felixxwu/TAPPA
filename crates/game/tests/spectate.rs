@@ -53,7 +53,7 @@ fn lobby() -> Lobby {
 #[test]
 fn spectating_cycles_through_players_still_driving() {
     let Some(mut g) = game() else { return };
-    g.systems.lobby = Some(lobby());
+    g.systems.enter_lobby(lobby());
     watch(&mut g, "b");
     let mut seen = vec![];
     for _ in 0..3 {
@@ -69,15 +69,15 @@ fn spectating_cycles_through_players_still_driving() {
 #[test]
 fn spectating_moves_on_when_that_player_finishes() {
     let Some(mut g) = game() else { return };
-    g.systems.lobby = Some(lobby());
+    g.systems.enter_lobby(lobby());
     watch(&mut g, "c");
-    g.systems.lobby.as_mut().unwrap().receive("c", Msg::Finished { id: "c".into(), stage: 0, beat: true, time: 5.0 }, 1.0);
+    g.systems.lobby_mut().unwrap().receive("c", Msg::Finished { id: "c".into(), stage: 0, beat: true, time: 5.0 }, 1.0);
     g.spectate_tick();
     assert_eq!(g.systems.spectating(), Some("d"), "the next player after c in join order");
-    g.systems.lobby.as_mut().unwrap().receive("d", Msg::GaveUp { id: "d".into(), stage: 0 }, 1.0);
+    g.systems.lobby_mut().unwrap().receive("d", Msg::GaveUp { id: "d".into(), stage: 0 }, 1.0);
     g.spectate_tick();
     assert_eq!(g.systems.spectating(), Some("b"), "wraps round to the first still driving");
-    g.systems.lobby.as_mut().unwrap().receive("b", Msg::Finished { id: "b".into(), stage: 0, beat: false, time: 7.0 }, 1.0);
+    g.systems.lobby_mut().unwrap().receive("b", Msg::Finished { id: "b".into(), stage: 0, beat: false, time: 7.0 }, 1.0);
     g.spectate_tick();
     assert_eq!(g.systems.spectating(), Some("b"), "with nobody left it keeps the last one");
 }
@@ -85,10 +85,10 @@ fn spectating_moves_on_when_that_player_finishes() {
 #[test]
 fn the_watched_car_is_smoothed_between_messages_and_carries_its_gauges() {
     let Some(mut g) = game() else { return };
-    g.systems.lobby = Some(lobby());
+    g.systems.enter_lobby(lobby());
     watch(&mut g, "b");
     let pose = |x: f32, rpm: f32, t: f64| Pose { id: "b".into(), t, pos: [x, 0.0, 0.0], rot: [0.0, 0.0, 0.0, 1.0], rpm, gear: 3, hp: 0.5, ..Default::default() };
-    let track = g.systems.remote.entry("b".into()).or_default();
+    let track = g.systems.remote_mut().unwrap().entry("b".into()).or_default();
     track.push(pose(0.0, 2000.0, 10.0), 10.0);
     track.push(pose(10.0, 4000.0, 10.2), 10.2);
     g.systems.net_now = 10.3;
@@ -110,9 +110,9 @@ fn a_wrecked_player_sees_the_watched_cars_health_not_their_own_damage() {
     assert_eq!(hud.cooling_text, "RADIATOR DAMAGED");
     g.car.damage.hp = 0.0;
     hud.update_health(&g, 10.0);
-    g.systems.lobby = Some(lobby());
+    g.systems.enter_lobby(lobby());
     watch(&mut g, "b");
-    g.systems.remote.entry("b".into()).or_default().push(Pose { hp: 1.0, ..friend("b", 4.0, 40.0) }, 10.0);
+    g.systems.remote_mut().unwrap().entry("b".into()).or_default().push(Pose { hp: 1.0, ..friend("b", 4.0, 40.0) }, 10.0);
     g.systems.net_now = 10.0;
     hud.update_health(&g, 0.016);
     assert_eq!(hud.dial.hp, 1.0);
@@ -131,15 +131,15 @@ fn the_rev_counter_is_marked_for_the_watched_cars_engine() {
     let mut hud = Hud::default();
     hud.update_gauges(&g);
     assert_eq!((hud.dial.redline_rpm, hud.dial.scale_rpm), (own, scale_for(own)));
-    g.systems.lobby = Some(lobby());
+    g.systems.enter_lobby(lobby());
     watch(&mut g, "b");
-    g.systems.remote.entry("b".into()).or_default().push(Pose { rpm: watched - 100.0, redline: watched, gear: 3, ..friend("b", 4.0, 40.0) }, 10.0);
+    g.systems.remote_mut().unwrap().entry("b".into()).or_default().push(Pose { rpm: watched - 100.0, redline: watched, gear: 3, ..friend("b", 4.0, 40.0) }, 10.0);
     g.systems.net_now = 10.0;
     hud.update_gauges(&g);
     assert_eq!((hud.dial.rpm, hud.dial.gear_text.as_str()), (watched - 100.0, "3"));
     assert_eq!((hud.dial.redline_rpm, hud.dial.scale_rpm), (watched, scale_for(watched)));
-    g.systems.remote.insert("b".into(), Default::default());
-    g.systems.remote.get_mut("b").unwrap().push(Pose { rpm: 2000.0, ..friend("b", 4.0, 40.0) }, 10.0);
+    g.systems.remote_mut().unwrap().insert("b".into(), Default::default());
+    g.systems.remote_mut().unwrap().get_mut("b").unwrap().push(Pose { rpm: 2000.0, ..friend("b", 4.0, 40.0) }, 10.0);
     hud.update_gauges(&g);
     assert_eq!(hud.dial.redline_rpm, own, "a player on an older build sends no redline");
 }
@@ -151,10 +151,10 @@ fn everything_about_the_shown_car_comes_from_the_watched_player() {
     assert!(!own.watched && own.damage.is_some());
     assert_eq!((own.body.transform, own.gear), (g.car.vehicle.transform, g.car.drivetrain.engine.gear));
 
-    g.systems.lobby = Some(lobby());
+    g.systems.enter_lobby(lobby());
     watch(&mut g, "b");
     g.systems.net_now = 10.2;
-    let track = g.systems.remote.entry("b".into()).or_default();
+    let track = g.systems.remote_mut().unwrap().entry("b".into()).or_default();
     for (t, x) in [(4.0, 40.0), (4.1, 42.0), (4.2, 44.0)] {
         track.push(Pose { speed: 20.0, rpm: 5000.0, redline: 9000.0, gear: 4, hp: 0.25, ..friend("b", t, x) }, t + 6.0);
     }
@@ -195,8 +195,8 @@ fn mouse_touch_and_stick_look_round_the_watched_car_whatever_camera_is_saved() {
         let Some(mut g) = game() else { return };
         g.chase = Some(ChaseCamera::new(ChaseParams::from_config(&g.config, 9.8)));
         g.cameras = Some(CameraManager::new(&g.config, Some(mode as i64)));
-        g.systems.lobby = Some(lobby());
-        g.systems.remote.entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
+        g.systems.enter_lobby(lobby());
+        g.systems.remote_mut().unwrap().entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
         g.systems.net_now = 10.0;
         let yaw = |g: &Game| g.chase.as_ref().unwrap().look_yaw();
         g.look_mouse(50.0, true);
@@ -234,8 +234,8 @@ fn the_camera_button_leaves_the_saved_camera_alone_while_watching_another_player
     let Some(mut g) = game() else { return };
     g.chase = Some(ChaseCamera::new(ChaseParams::from_config(&g.config, 9.8)));
     g.cameras = Some(CameraManager::new(&g.config, None));
-    g.systems.lobby = Some(lobby());
-    g.systems.remote.entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
+    g.systems.enter_lobby(lobby());
+    g.systems.remote_mut().unwrap().entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
     g.systems.net_now = 10.0;
     let picked = |g: &Game| (g.cameras.as_ref().unwrap().mode(), g.profile.get_setting(SETTING_KEY).and_then(|v| v.as_i64()));
 
@@ -259,14 +259,14 @@ fn the_camera_is_behind_a_watched_car_at_once_when_it_goes_back_to_a_checkpoint(
     let Some(mut g) = game() else { return };
     g.chase = Some(ChaseCamera::new(ChaseParams::from_config(&g.config, 9.8)));
     g.cameras = Some(CameraManager::new(&g.config, None));
-    g.systems.lobby = Some(lobby());
+    g.systems.enter_lobby(lobby());
     watch(&mut g, "b");
     g.systems.net_now = 10.0;
-    g.systems.remote.entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
+    g.systems.remote_mut().unwrap().entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
     for _ in 0..60 {
         g.spectate_tick();
     }
-    g.systems.remote.get_mut("b").unwrap().push(Pose { rot: [0.0, 1.0, 0.0, 0.0], ..friend("b", 4.1, 400.0) }, 10.1);
+    g.systems.remote_mut().unwrap().get_mut("b").unwrap().push(Pose { rot: [0.0, 1.0, 0.0, 0.0], ..friend("b", 4.1, 400.0) }, 10.1);
     g.systems.net_now = 10.1;
     g.spectate_tick();
     let v = g.view().unwrap().transform.origin;
@@ -279,9 +279,9 @@ fn the_camera_is_behind_the_next_watched_car_at_once() {
     let Some(mut g) = game() else { return };
     g.chase = Some(ChaseCamera::new(ChaseParams::from_config(&g.config, 9.8)));
     g.cameras = Some(CameraManager::new(&g.config, None));
-    g.systems.lobby = Some(lobby());
-    g.systems.remote.entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
-    g.systems.remote.entry("c".into()).or_default().push(Pose { rot: [0.0, 1.0, 0.0, 0.0], ..friend("c", 4.0, 50.0) }, 10.0);
+    g.systems.enter_lobby(lobby());
+    g.systems.remote_mut().unwrap().entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
+    g.systems.remote_mut().unwrap().entry("c".into()).or_default().push(Pose { rot: [0.0, 1.0, 0.0, 0.0], ..friend("c", 4.0, 50.0) }, 10.0);
     g.systems.net_now = 10.0;
     let behind_z = |g: &Game| g.view().unwrap().transform.origin.z;
     watch(&mut g, "b");
@@ -304,10 +304,10 @@ fn the_camera_keeps_its_distance_from_the_tail_of_a_longer_or_shorter_watched_ca
     g.catalogue.cars = vec![sized("short", 3.0), sized("long", 7.0)];
     g.chase = Some(ChaseCamera::new(ChaseParams::from_config(&g.config, 9.8)));
     g.cameras = Some(CameraManager::new(&g.config, None));
-    g.systems.lobby = Some(lobby());
+    g.systems.enter_lobby(lobby());
     g.systems.net_now = 10.0;
     let mut distance = |id: &str, car: &str| {
-        g.systems.remote.entry(id.into()).or_default().push(Pose { car: car.into(), ..friend(id, 4.0, 40.0) }, 10.0);
+        g.systems.remote_mut().unwrap().entry(id.into()).or_default().push(Pose { car: car.into(), ..friend(id, 4.0, 40.0) }, 10.0);
         watch(&mut g, id);
         g.spectate_tick();
         (g.view().unwrap().transform.origin - gdcompat::Vec3::new(40.0, 0.0, 0.0)).length()
@@ -321,9 +321,9 @@ fn the_camera_keeps_its_distance_from_the_tail_of_a_longer_or_shorter_watched_ca
 fn while_spectating_the_target_ghost_runs_on_the_watched_players_clock() {
     let Some(mut g) = game() else { return };
     paced_run(&mut g, Phase::Over(Reason::Wrecked), 1.0);
-    g.systems.lobby = Some(lobby());
+    g.systems.enter_lobby(lobby());
     watch(&mut g, "b");
-    g.systems.remote.entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
+    g.systems.remote_mut().unwrap().entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
     g.systems.net_now = 10.0;
     let (clock, motion) = ghost_motion(&g).expect("the watched player's target ghost is drawn");
     assert_eq!(clock, 4.0, "not the player's own frozen clock of 1.0 s");
@@ -335,9 +335,9 @@ fn while_spectating_the_target_ghost_runs_on_the_watched_players_clock() {
 fn each_watched_player_gets_their_own_target_ghost_and_delta() {
     let Some(mut g) = game() else { return };
     paced_run(&mut g, Phase::Over(Reason::Wrecked), 9.0);
-    g.systems.lobby = Some(lobby());
-    g.systems.remote.entry("b".into()).or_default().push(friend("b", 2.0, 20.0), 10.0);
-    g.systems.remote.entry("c".into()).or_default().push(friend("c", 6.5, 60.0), 10.0);
+    g.systems.enter_lobby(lobby());
+    g.systems.remote_mut().unwrap().entry("b".into()).or_default().push(friend("b", 2.0, 20.0), 10.0);
+    g.systems.remote_mut().unwrap().entry("c".into()).or_default().push(friend("c", 6.5, 60.0), 10.0);
     g.systems.net_now = 10.0;
     watch(&mut g, "b");
     assert_eq!(ghost_motion(&g).unwrap().0, 2.0);
@@ -354,9 +354,9 @@ fn each_watched_player_gets_their_own_target_ghost_and_delta() {
 fn spectating_shows_the_watched_delta_not_your_own() {
     let Some(mut g) = game() else { return };
     paced_run(&mut g, Phase::Driving, 1.0);
-    g.systems.lobby = Some(lobby());
+    g.systems.enter_lobby(lobby());
     watch(&mut g, "b");
-    g.systems.remote.entry("b".into()).or_default().push(friend("b", 4.5, 50.0), 10.0);
+    g.systems.remote_mut().unwrap().entry("b".into()).or_default().push(friend("b", 4.5, 50.0), 10.0);
     g.systems.net_now = 10.0;
     assert!(g.run_hud().is_none(), "your own delta is hidden while spectating");
     assert!((g.spectate_delta().unwrap() + 0.5).abs() < 1e-3, "50 m is 5.0 s on the pace; the watched clock is 4.5 s");
@@ -370,10 +370,10 @@ fn the_off_road_countdown_is_only_shown_to_a_player_driving_their_own_car() {
     g.config.set_num("off_road_reset_timeout_s", 5.0).unwrap();
     g.systems.off_road_s = 2.0;
     assert!(g.off_road_hud().unwrap().ends_with("3.0"));
-    g.systems.wrecked = true;
+    g.systems.wreck_s = Some(0.0);
     assert_eq!(g.off_road_hud(), None, "a wreck is never put back on the road, so its countdown would stay up frozen");
-    g.systems.wrecked = false;
-    g.systems.lobby = Some(lobby());
+    g.systems.wreck_s = None;
+    g.systems.enter_lobby(lobby());
     watch(&mut g, "b");
     assert_eq!(g.off_road_hud(), None, "the countdown belongs to the parked car, not the watched one");
 }
@@ -391,7 +391,7 @@ fn a_menu_in_a_lobby_does_not_pause_the_world() {
     g.systems.start_roam(Default::default());
     g.hold_for_menu(true);
     assert!(g.paused, "alone, the menu pauses");
-    g.systems.lobby = Some(lobby());
+    g.systems.enter_lobby(lobby());
     g.hold_for_menu(true);
     assert!(!g.paused, "in a lobby the others are still driving");
 }
@@ -401,7 +401,7 @@ fn players_still_driving_see_how_long_is_left_once_someone_finishes() {
     let Some(mut g) = game() else { return };
     let mut l = lobby();
     l.receive("b", Msg::Finished { id: "b".into(), stage: 0, beat: true, time: 5.0 }, 0.0);
-    g.systems.lobby = Some(l);
+    g.systems.enter_lobby(l);
     g.systems.run_screen = game::world_systems::run::game::Screen::Stage;
     assert!(g.lobby_wait_hud().unwrap().starts_with("A player finished · 0:"));
     watch(&mut g, "c");

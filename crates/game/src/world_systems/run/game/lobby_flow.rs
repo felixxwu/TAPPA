@@ -1,7 +1,7 @@
 //! A rally run played in a lobby: the host's pick, everyone's car, synced starts, and stage results decided together.
 
-use super::super::lobby::{Event, Msg, Out};
-use super::super::{Phase, Reason};
+use super::super::lobby::{Event, Lobby, Msg, Out};
+use super::super::{Phase, Reason, Run};
 use super::stage_end::StageEnd;
 use super::Screen;
 use crate::pages::common::{Entry, Row};
@@ -25,8 +25,8 @@ impl Game {
     pub(crate) fn lobby_page(&self, screen: Screen) -> Option<RunPage> {
         let mut page = RunPage { id: format!("{screen:?}"), list: true, ..Default::default() };
         match screen {
-            Screen::Invite => match &self.systems.lobby_offer {
-                Some((opponent, _)) => {
+            Screen::Invite => match self.systems.lobby().and_then(|l| l.invite()) {
+                Some(opponent) => {
                     let n = self.opponents().iter().position(|o| o == opponent).map_or(0, |i| i + 1);
                     page.title = "Join the rally?".into();
                     page.header = vec![format!("Rally {n} · Opponent: {}", self.car_name(opponent))];
@@ -47,7 +47,7 @@ impl Game {
                 page.back_key = Some("back".into());
             }
             Screen::Leaderboard => {
-                let (Some(run), Some(lobby)) = (self.systems.run(), self.systems.lobby.as_ref()) else { return None };
+                let (Some(run), Some(lobby)) = (self.systems.run(), self.systems.lobby()) else { return None };
                 page.title = format!("Stage {} results", run.k + 1);
                 page.header = vec![format!("Target {}", super::time_text(run.target_s))];
                 let standings = lobby.standings();
@@ -76,21 +76,20 @@ impl Game {
     }
 
     pub(crate) fn lobby_dress(&self, page: &mut RunPage) {
-        let on_ready = self.systems.run_screen == Screen::Ready && self.systems.run().map(|r| r.k) == self.systems.lobby_ready;
-        let rival_waits = self.systems.run_screen == Screen::Ready && self.systems.run().is_some_and(|r| r.rival_waits);
-        if (on_ready || rival_waits) && self.systems.lobby.is_some() {
+        let held = |lobby: &Lobby, run: &Run| run.rival_waits || lobby.pressed_ready(run.k);
+        if self.systems.run_screen == Screen::Ready && self.systems.lobby().zip(self.systems.run()).is_some_and(|(l, r)| held(l, r)) {
             if let Some(start) = page.entries.iter_mut().find(|e| e.key == "go") {
                 start.title = "Waiting for others".into();
                 start.greyed = true;
             }
         }
-        if self.systems.run_screen == Screen::Failed && self.systems.lobby.as_ref().is_some_and(|l| !l.is_host()) {
+        if self.systems.run_screen == Screen::Failed && self.systems.lobby().is_some_and(|l| !l.is_host()) {
             page.entries = vec![waiting("Waiting for the host to retry or give up")];
         }
     }
 
     pub(crate) fn lobby_key(&mut self, key: &str) -> bool {
-        let Some(host) = self.systems.lobby.as_ref().map(|l| l.is_host()) else { return false };
+        let Some(host) = self.systems.lobby().map(|l| l.is_host()) else { return false };
         match (self.systems.run_screen, key) {
             (Screen::Main, "start") if !host => self.run_goto(Screen::Invite),
             (Screen::Opponents, "back") => return false,
@@ -102,13 +101,12 @@ impl Game {
                 }
             }
             (Screen::Invite, "back") => self.run_goto(Screen::Main),
-            (Screen::Invite, "accept") if self.systems.lobby_offer.is_some() => {
+            (Screen::Invite, "accept") if self.systems.invited() => {
                 self.systems.parts_car = if self.systems.local_seat { crate::fitting::car_id(self) } else { self.owned_ids().pop().unwrap_or_default() };
                 self.run_goto(Screen::Cars);
             }
             (Screen::Invite, "decline") | (Screen::Cars | Screen::WaitStart, "back") => {
                 self.lobby_do(|l| l.decline());
-                self.systems.lobby_offer = None;
                 self.run_goto(if host { Screen::Opponents } else { Screen::Main });
             }
             (Screen::Cars, k) if k.starts_with("car:") => {
@@ -124,7 +122,6 @@ impl Game {
                 if self.systems.run().is_some_and(|r| r.rival_waits) {
                     return true;
                 }
-                self.systems.lobby_ready = Some(k);
                 self.lobby_do(|l| l.ready(k));
                 self.run_bump();
             }
@@ -138,7 +135,7 @@ impl Game {
     }
 
     pub fn lobby_wreck_hud(&self) -> Option<String> {
-        self.systems.lobby.as_ref()?.wreck_notice(self.lobby_now())
+        self.systems.lobby()?.wreck_notice(self.lobby_now())
     }
 
     pub(crate) fn lobby_tick(&mut self) {
@@ -150,13 +147,12 @@ impl Game {
         let now = self.lobby_now();
         let drawing_only = matches!(msg, Msg::Pose(_) | Msg::Dents(_));
         self.lobby_key_bake();
-        let Some(lobby) = self.systems.lobby.as_mut() else { return };
+        let Some(lobby) = self.systems.lobby_mut() else { return };
         let (hosting, readied) = (lobby.is_host(), lobby.newly_ready(from, &msg));
         let others = if drawing_only { Vec::new() } else { lobby.others() };
         let out = lobby.receive(from, msg, now);
         if !drawing_only {
-            let lobby = &*lobby;
-            self.systems.remote.retain(|id, _| lobby.player_number(id) > 0);
+            self.systems.forget_missing_cars();
             self.run_bump();
         }
         self.lobby_out(out);
@@ -175,9 +171,11 @@ impl Game {
     }
 
     pub fn lobby_left(&mut self, peer: &str) {
-        self.systems.remote.remove(peer);
+        if let Some(cars) = self.systems.remote_mut() {
+            cars.remove(peer);
+        }
         let now = self.lobby_now();
-        let before = self.systems.lobby.as_ref().map(|l| (l.is_host(), l.others()));
+        let before = self.systems.lobby().map(|l| (l.is_host(), l.others()));
         self.lobby_do(|l| l.left(peer, now));
         self.run_bump();
         if let Some((hosting, others)) = before {
@@ -189,7 +187,7 @@ impl Game {
         if !hosting && before.is_empty() {
             return;
         }
-        let now = self.systems.lobby.as_ref().map(|l| l.others()).unwrap_or_default();
+        let now = self.systems.lobby().map(|l| l.others()).unwrap_or_default();
         if now.iter().any(|p| !before.contains(p)) {
             self.audio.play_shared("lobby_join");
         }
@@ -199,13 +197,13 @@ impl Game {
     }
 
     fn lobby_key_bake(&mut self) {
-        if let (Some(lobby), Some(level)) = (self.systems.lobby.as_mut(), self.level.as_ref()) {
+        if let (Some(lobby), Some(level)) = (self.systems.lobby_mut(), self.level.as_ref()) {
             lobby.set_bake(&level.bake_key);
         }
     }
 
     pub(crate) fn lobby_do(&mut self, f: impl FnOnce(&mut super::super::lobby::Lobby) -> Vec<Out>) {
-        if let Some(l) = self.systems.lobby.as_mut() {
+        if let Some(l) = self.systems.lobby_mut() {
             let out = f(l);
             self.lobby_out(out);
         }
@@ -221,11 +219,11 @@ impl Game {
     }
 
     fn lobby_event(&mut self, e: Event) {
-        let host = self.systems.lobby.as_ref().is_some_and(|l| l.is_host());
+        let host = self.systems.lobby().is_some_and(|l| l.is_host());
         let in_run = self.systems.run().is_some_and(|r| !matches!(r.phase, Phase::Over(_) | Phase::Victory));
         let stage_failed = matches!(self.systems.run_screen, Screen::Leaderboard | Screen::Failed) && !in_run;
         match e {
-            Event::Proposed { opponent, seed } => {
+            Event::Proposed { opponent, .. } => {
                 self.roam_leave();
                 if in_run {
                     self.end_stage(StageEnd::Quit);
@@ -233,7 +231,6 @@ impl Game {
                 if self.systems.run().is_some() {
                     self.run_leave();
                 }
-                self.systems.lobby_offer = Some((opponent.clone(), seed));
                 self.systems.run_opponent = opponent;
                 if host {
                     self.systems.parts_car = self.owned_ids().pop().unwrap_or_default();
@@ -246,7 +243,6 @@ impl Game {
                 }
             }
             Event::Cancelled => {
-                self.systems.lobby_offer = None;
                 let picking_car = match self.systems.run_screen {
                     Screen::Invite | Screen::Cars | Screen::WaitStart => true,
                     Screen::Parts | Screen::Engines => self.systems.parts_from == Screen::Cars,
@@ -257,15 +253,12 @@ impl Game {
                 }
             }
             Event::Start { opponent, seed } if !in_run => {
-                self.systems.lobby_offer = None;
-                self.systems.lobby_ready = None;
                 let car = self.systems.parts_car.clone();
                 let fixed = self.systems.run_seed.replace(seed);
                 self.run_start(&car, &opponent);
                 self.systems.run_seed = fixed;
             }
             Event::Go { stage } => {
-                self.systems.lobby_ready = None;
                 if self.systems.run_screen == Screen::Ready && self.systems.run().is_some_and(|r| r.k == stage) {
                     self.run_goto(Screen::Stage);
                 }
@@ -295,16 +288,13 @@ impl Game {
             Event::Over if self.systems.run().is_some() && !matches!(self.systems.run_screen, Screen::Over | Screen::Victory) => self.end_stage(StageEnd::Quit),
             Event::Ended(reason) => {
                 self.roam_leave();
-                self.systems.lobby = None;
-                self.systems.lobby_ready = None;
+                self.systems.leave_lobby();
                 if self.systems.run().is_some() {
                     self.end_stage(StageEnd::Quit);
                     self.run_leave();
                 }
-                self.systems.lobby_offer = None;
-                self.systems.remote.clear();
                 self.systems.net_cmd = Some(NetCmd::Leave);
-                self.systems.lobby_error = Some(reason);
+                self.systems.fail_lobby(reason);
                 self.run_goto(Screen::Multiplayer);
             }
             _ => {}

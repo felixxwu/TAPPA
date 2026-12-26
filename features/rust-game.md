@@ -186,6 +186,7 @@ within `REACH_M`); no shadow. Fence banners and gazebo valances with a designed 
 
 `crates/game/src/world_systems/`: `mod.rs` (`WorldSystems` state and the `impl Game` steps),
 `activity.rs` (`Activity`: in the menus, roaming or in a run, and the run's view),
+`connection.rs` (`Connection`: not connected, connecting, failed, or in a lobby with the other players' cars),
 `weather.rs`, `roads.rs`, `loot.rs` (engine-swap mass maths), `rallies.rs`, `stunts.rs`,
 `run/` (rally runs, [rally-runs.md](rally-runs.md)). Tests:
 `crates/game/tests/world_systems.rs`.
@@ -205,7 +206,7 @@ within `REACH_M`); no shadow. Fence banners and gazebo valances with a designed 
 ### Wreck
 
 `Game::load` and `swap_car` turn `Damage::thermal` on, so 0 HP (impact or overheating)
-counts a give-up; `after_car` then kills the engine and sets `systems.wrecked`. Once the
+counts a give-up; `after_car` then kills the engine and starts `systems.wreck_s`, the seconds since the wreck (`None` when not wrecked). Once the
 car is driverless (`wreck_page_delay_s`), `Shell::wreck_step` opens `Menus::open_wreck`
 (`pages/wreck.rs`); it closes the page when the car is no longer wrecked. That page does not
 pause the game. See [damage.md](damage.md).

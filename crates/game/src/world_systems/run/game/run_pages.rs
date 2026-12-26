@@ -1,6 +1,6 @@
 //! What each screen of a run shows: the title, rows and cards the menus draw.
 
-use super::{points, stage_pay_text, time_text, Entry, RunPage, Screen, FIT_PARTS, LEVEL_STALE_NOTICE, LIMPING_HP};
+use super::{points, stage_pay_text, time_text, Entry, Popup, RunPage, Screen, FIT_PARTS, LEVEL_STALE_NOTICE, LIMPING_HP};
 use crate::fitting;
 use crate::pages::common::{Row, Strip};
 use crate::pages::confirm::{Action, ConfirmSpec};
@@ -231,7 +231,7 @@ impl Game {
         page.strip = Some(strip(run, run.k + 1, None));
         page.entries = damage_choices(run, &self.car.damage);
         page.selected = 1;
-        if self.systems.repair_confirm {
+        if self.systems.popup == Some(Popup::Repair) {
             page.confirm = Some(ConfirmSpec { title: "Repair?".into(), body: [Some("Repairing skips your upgrade for this stage.".to_string()), self.rival_now(run)].into_iter().flatten().collect::<Vec<_>>().join("\n"), stats: Vec::new(), actions: vec![Action::new("Cancel", "run:cancel"), Action::new("Repair", "damage:repair")], default_index: 1, back_index: 0 });
         }
     }
@@ -245,7 +245,7 @@ impl Game {
             target_s: run.target_s,
             lines: vec![("Stage pay", run.pay.stage), ("Speed bonus", run.pay.fast), ("Coins", run.pay.coins), ("Stunts", run.pay.stunts)],
             purse: self.profile.money,
-            graph: crate::pages::stage_graph::StageGraph::of(run, self.systems.lobby.as_ref()),
+            graph: crate::pages::stage_graph::StageGraph::of(run, self.systems.lobby()),
         });
         page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
     }
@@ -277,10 +277,10 @@ impl Game {
         page.entries = run.offer.iter().filter(|k| *k != REPAIR).map(|k| self.upgrade_card(run, k)).collect();
         page.deal = self.systems.run_deal;
         page.reel = self.run_pool(run).iter().map(|k| self.upgrade_card(run, k)).collect();
-        if self.systems.lobby.is_none() {
+        if self.systems.lobby().is_none() {
             page.actions = vec![Entry::new("save_quit", "Save & quit")];
         }
-        if let Some(k) = &self.systems.run_confirm {
+        if let Some(Popup::TakeCard(k)) = &self.systems.popup {
             let (label, _) = fitting::part_label(&self.catalogue, k);
             let owned = &self.profile.owned;
             let stats = compare::sheet(self, owned, &fitting::with_part(owned, k, run.level(k) + 1));

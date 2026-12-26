@@ -40,7 +40,7 @@ impl Game {
             let mut m = PauseModel::run();
             m.no_map = !self.can_open_map();
             m.note = format!("Stage {} of {}", run.k + 1, run.params.stages);
-            if self.systems.run_screen == super::Screen::Stage && self.systems.lobby.is_none() && run.can_restart() {
+            if self.systems.run_screen == super::Screen::Stage && self.systems.lobby().is_none() && run.can_restart() {
                 m.extras.insert(0, super::RESTART_STAGE.into());
                 m.retries = run.retries_left;
             }

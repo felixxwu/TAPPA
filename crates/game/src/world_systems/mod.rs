@@ -1,6 +1,7 @@
 //! The level's gameplay systems (weather, wrecks, road recovery, stunts, rally runs) as `Game` steps in tick order.
 
 pub(crate) mod activity;
+mod connection;
 pub mod loot;
 pub mod rallies;
 pub mod roads;
@@ -27,8 +28,7 @@ pub struct WorldSystems {
     lights: String,
     look: (weather::Look, weather::Look),
     fade: f32,
-    pub wrecked: bool,
-    pub wrecked_s: f64,
+    pub wreck_s: Option<f64>,
     pub(crate) stuck_s: f64,
     pub off_road_s: f64,
     gave_up_seen: u32,
@@ -46,8 +46,7 @@ pub struct WorldSystems {
     hit_last: bool,
     activity: activity::Activity,
     pub run_screen: run::game::Screen,
-    pub run_confirm: Option<String>,
-    pub repair_confirm: bool,
+    pub popup: Option<run::game::Popup>,
     pub run_opponent: String,
     pub run_gift: Option<String>,
     pub(crate) run_gift_last: String,
@@ -55,7 +54,6 @@ pub struct WorldSystems {
     pub(crate) parts_from: run::game::Screen,
     pub(crate) part_cursor: String,
     pub(crate) part_group: Option<String>,
-    pub(crate) part_confirm: Option<String>,
     pub run_rev: u64,
     pub(crate) run_deal: u64,
     pub run_seed: Option<u64>,
@@ -67,18 +65,13 @@ pub struct WorldSystems {
     pub run_scenic: Option<[f32; 2]>,
     pub run_tapes: Vec<run::stage::Tape>,
     pub tape: crate::stage_replay::Tape,
-    pub lobby: Option<run::lobby::Lobby>,
+    connection: connection::Connection,
     pub net_out: Vec<run::lobby::Out>,
     pub net_cmd: Option<NetCmd>,
-    pub lobby_error: Option<String>,
-    pub remote: std::collections::BTreeMap<String, run::remote::Track>,
     pub can_multiplayer: bool,
     pub join_code: String,
     pub join_cursor: usize,
-    pub lobby_pending: Option<String>,
     pub net_now: f64,
-    pub lobby_offer: Option<(String, u64)>,
-    pub lobby_ready: Option<usize>,
     pub can_split: bool,
     pub local_seat: bool,
     pub local_slots: Vec<String>,
@@ -95,6 +88,10 @@ pub enum NetCmd {
 }
 
 impl WorldSystems {
+    pub fn wrecked(&self) -> bool {
+        self.wreck_s.is_some()
+    }
+
     pub fn new() -> WorldSystems {
         WorldSystems {
             weather_seed: 1,
@@ -106,8 +103,7 @@ impl WorldSystems {
             lights: String::new(),
             look: Default::default(),
             fade: 1.0,
-            wrecked: false,
-            wrecked_s: 0.0,
+            wreck_s: None,
             stuck_s: 0.0,
             off_road_s: 0.0,
             gave_up_seen: 0,
@@ -125,8 +121,7 @@ impl WorldSystems {
             hit_last: false,
             activity: Default::default(),
             run_screen: Default::default(),
-            run_confirm: None,
-            repair_confirm: false,
+            popup: None,
             run_opponent: String::new(),
             run_gift: None,
             run_gift_last: String::new(),
@@ -134,7 +129,6 @@ impl WorldSystems {
             parts_from: Default::default(),
             part_cursor: String::new(),
             part_group: None,
-            part_confirm: None,
             run_rev: 0,
             run_deal: 0,
             run_seed: None,
@@ -146,18 +140,13 @@ impl WorldSystems {
             run_scenic: None,
             run_tapes: Vec::new(),
             tape: Default::default(),
-            lobby: None,
+            connection: Default::default(),
             net_out: Vec::new(),
             net_cmd: None,
-            lobby_error: None,
-            remote: Default::default(),
             can_multiplayer: false,
             join_code: String::new(),
             join_cursor: 0,
-            lobby_pending: None,
             net_now: 0.0,
-            lobby_offer: None,
-            lobby_ready: None,
             can_split: false,
             local_seat: false,
             local_slots: Vec::new(),
@@ -393,14 +382,13 @@ impl Game {
         self.systems.hit_last = loss > 0.0;
         if self.car.damage.gave_up_count != self.systems.gave_up_seen {
             self.systems.gave_up_seen = self.car.damage.gave_up_count;
-            self.systems.wrecked = true;
-            self.systems.wrecked_s = 0.0;
+            self.systems.wreck_s = Some(0.0);
             self.audio.note(crate::audio::noise::Noise { id: "wreck", gain_db: 0.0, pan: 0.0, at: None });
             self.stat(|s| s.add("wrecks", 1.0));
             self.car.drivetrain.engine.killed = true;
         }
-        if self.systems.wrecked {
-            self.systems.wrecked_s += DT;
+        if let Some(s) = &mut self.systems.wreck_s {
+            *s += DT;
         }
         self.tick_stunts();
     }
@@ -410,12 +398,12 @@ impl Game {
         if self.car.suppress_impact_frames > 0 {
             self.systems.stunts.reset();
         }
-        if self.level.is_some() && !self.systems.wrecked {
+        if self.level.is_some() && !self.systems.wrecked() {
             let speed = self.car.vehicle.linear_velocity.length() as f64;
             self.note_driving(speed, DT);
         }
         let stage_over = self.systems.run().is_some() && !self.run_active();
-        if self.systems.wrecked || self.level.is_none() || self.systems.roaming() || stage_over {
+        if self.systems.wrecked() || self.level.is_none() || self.systems.roaming() || stage_over {
             self.systems.knocked = 0;
             return;
         }
@@ -432,7 +420,7 @@ impl Game {
     }
 
     pub(crate) fn settle_stunts(&mut self) -> i64 {
-        if !self.systems.wrecked {
+        if !self.systems.wrecked() {
             let paid = self.systems.stunts.settle(&self.config);
             self.pay_stunts(paid);
         }
@@ -457,7 +445,7 @@ impl Game {
     }
 
     pub fn driverless(&self) -> bool {
-        self.systems.wrecked && self.systems.wrecked_s >= self.config.f64("wreck_page_delay_s")
+        self.systems.wreck_s.is_some_and(|s| s >= self.config.f64("wreck_page_delay_s"))
     }
 
     pub(crate) fn new_car_unwrecked(&mut self) {
@@ -466,8 +454,8 @@ impl Game {
         self.end_wreck();
     }
 
-    fn end_wreck(&mut self) {
-        self.systems.wrecked = false;
+    pub(crate) fn end_wreck(&mut self) {
+        self.systems.wreck_s = None;
         self.car.drivetrain.engine.killed = false;
     }
 
@@ -514,7 +502,7 @@ impl Game {
     }
 
     pub fn respawn(&mut self) {
-        if self.systems.wrecked {
+        if self.systems.wrecked() {
             self.respawn_at_spawn();
             self.end_wreck();
         }
@@ -560,7 +548,7 @@ impl Game {
     }
 
     pub fn off_road_hud(&self) -> Option<String> {
-        if self.systems.wrecked || self.systems.spectating().is_some() {
+        if self.systems.wrecked() || self.systems.spectating().is_some() {
             return None;
         }
         let c = &self.config;

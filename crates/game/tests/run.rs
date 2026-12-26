@@ -215,7 +215,7 @@ fn a_lobby_lets_every_player_bring_any_car() {
     let Some(mut g) = game() else { return };
     let (outside, opponent) = field_with_a_slow_car_below_the_minimum(&mut g);
     g.profile.cars = vec![json!(outside)];
-    g.systems.lobby = Some(game::world_systems::run::lobby::Lobby::guest("K7Q2", "g", "h"));
+    g.systems.enter_lobby(game::world_systems::run::lobby::Lobby::guest("K7Q2", "g", "h"));
     g.systems.run_opponent = opponent.clone();
     g.systems.run_screen = Screen::Cars;
     assert!(g.run_page().unwrap().entries.iter().all(|e| !e.greyed));
@@ -785,8 +785,7 @@ fn wrecked_on_a_stage(g: &mut Game, car: &str, retries: i64) {
     g.car.damage.hp = 0.0;
     g.car.damage.wheel_toe = [0.1; 4];
     g.car.damage.engine_temp = 100.0;
-    g.systems.wrecked = true;
-    g.systems.wrecked_s = g.config.f64("wreck_page_delay_s");
+    g.systems.wreck_s = Some(g.config.f64("wreck_page_delay_s"));
     g.tick(&TickInput::default());
 }
 
@@ -799,8 +798,7 @@ fn a_wreck_is_watched_for_a_while_before_the_stage_is_lost_unless_it_rolls_over_
     wrecked_on_a_stage(&mut g, &car, 1);
     g.run_key("retry");
     g.systems.run_mut().unwrap().phase = Phase::Driving;
-    g.systems.wrecked = true;
-    g.systems.wrecked_s = 0.0;
+    g.systems.wreck_s = Some(0.0);
     for _ in 0..20 {
         g.tick(&TickInput::default());
     }
@@ -819,13 +817,12 @@ fn a_wreck_is_watched_for_a_while_before_the_stage_is_lost_unless_it_rolls_over_
     run.progress = run.stage.as_ref().unwrap().line.len() - 2;
     let finish = *run.stage.as_ref().unwrap().line.last().unwrap();
     g.place_car_facing([finish[0] as f64, finish[1] as f64], [1.0, 0.0]);
-    g.systems.wrecked = true;
-    g.systems.wrecked_s = 0.0;
+    g.systems.wreck_s = Some(0.0);
     for _ in 0..40 {
         g.tick(&TickInput::default());
     }
     assert_eq!((g.systems.run().unwrap().phase, g.systems.run_screen), (Phase::Cleared, Screen::Finish));
-    assert!(!g.systems.wrecked, "no wreck screen over a cleared stage");
+    assert!(!g.systems.wrecked(), "no wreck screen over a cleared stage");
 }
 
 #[test]
@@ -855,7 +852,7 @@ fn a_wrecked_stage_with_a_retry_left_is_driven_again_from_the_start_fully_repair
     assert_eq!((run.phase, run.progress, run.retries_left), (Phase::Countdown, 0, 0));
     let d = &g.car.damage;
     assert_eq!((d.hp, d.wheel_toe, d.engine_temp), (d.max_hp, [0.0; 4], 0.0), "damage is all mended");
-    assert!(!g.systems.wrecked);
+    assert!(!g.systems.wrecked());
     let o = g.car.vehicle.transform.origin;
     let line = &g.systems.run().unwrap().stage.as_ref().unwrap().line;
     let (a, b) = (line[0], *line.last().unwrap());
@@ -1148,7 +1145,7 @@ fn free_roam_mends_the_car_steadily_and_its_nitrous_never_runs_out() {
     g.tick(&TickInput::default());
     assert!(!g.car.damage.cooling_broken, "healed to full, the radiator works again");
     assert_eq!(g.car.drivetrain.engine.nitrous_charge, full);
-    assert!(!g.systems.wrecked);
+    assert!(!g.systems.wrecked());
     g.run_key(game::world_systems::run::game::roam::LEAVE);
     g.car.damage.hp = 1.0;
     g.tick(&TickInput::default());
@@ -2313,4 +2310,15 @@ fn only_a_newly_rolled_draft_counts_as_a_new_deal_and_its_reel_holds_the_offerab
     g.run_key("start");
     g.run_key("continue");
     assert_eq!(g.run_page().unwrap().deal, page.deal);
+}
+
+#[test]
+fn a_popup_closes_when_the_page_under_it_changes() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    let card = keys(&g).into_iter().find(|k| k != REPAIR).expect("a card on offer");
+    g.run_key(&card);
+    assert!(g.run_page().unwrap().confirm.is_some() && g.systems.popup.is_some());
+    g.run_quit();
+    assert_eq!(g.systems.popup, None, "the card's popup outlived its draft");
 }

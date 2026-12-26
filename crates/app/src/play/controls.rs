@@ -351,7 +351,7 @@ mod trigger_tests {
         player.seats.push(seat);
         player.play = Some(Play::new(game));
         let mut drives = |shared: bool, code: &str| {
-            player.play.as_mut().unwrap().game.systems.lobby_offer = shared.then(Default::default);
+            crate::play::offer_rally(&mut player.play.as_mut().unwrap().game, shared);
             player.sync_bindings();
             player.controls.key(code, true);
             let strength = player.controls.strength(ACCELERATE);

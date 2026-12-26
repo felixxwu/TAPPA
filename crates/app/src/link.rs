@@ -171,10 +171,10 @@ impl EngineMix {
             }
         }
         let host: &Game = games[0];
-        let me = host.systems.lobby.as_ref().map(|l| l.me().to_string()).unwrap_or_default();
+        let me = host.systems.lobby().map(|l| l.me().to_string()).unwrap_or_default();
         let active: Vec<(String, Pose)> = host
             .systems
-            .remote
+            .remote()
             .iter()
             .filter_map(|(id, track)| {
                 if *id == me || seat_ids.iter().any(|s| s == id) {
@@ -372,10 +372,10 @@ mod tests {
     fn a_full_mixed_lobby_gives_each_player_a_voice() {
         let mut games = (0..4).map(|_| game()).collect::<Vec<_>>();
         let car = car_id(&games[0], 0);
-        games[0].systems.lobby = Some(Lobby::host("CODE", "host"));
+        games[0].systems.enter_lobby(Lobby::host("CODE", "host"));
         let peers = ["peer1", "peer2", "peer3", "peer4"];
         for (k, id) in peers.iter().enumerate() {
-            games[0].systems.remote.entry((*id).to_string()).or_default().push(Pose { id: (*id).to_string(), car: car.clone(), rpm: 3200.0 + k as f32 * 100.0, throttle: 0.6, speed: 15.0, pos: [100.0 + k as f32 * 10.0, 0.0, 0.0], ..Default::default() }, 1.0);
+            games[0].systems.remote_mut().unwrap().entry((*id).to_string()).or_default().push(Pose { id: (*id).to_string(), car: car.clone(), rpm: 3200.0 + k as f32 * 100.0, throttle: 0.6, speed: 15.0, pos: [100.0 + k as f32 * 10.0, 0.0, 0.0], ..Default::default() }, 1.0);
         }
         let mut mix = EngineMix::default();
         let mut refs: Vec<&mut Game> = games.iter_mut().collect();
@@ -461,7 +461,8 @@ mod tests {
     #[test]
     fn each_local_car_fills_its_own_layers_and_only_its_players_menu_silences_them() {
         let (mut host, mut seat) = (moving_game(), moving_game());
-        host.systems.remote.entry("peer".into()).or_default().push(Pose { id: "peer".into(), rpm: 3200.0, ..Default::default() }, 1.0);
+        host.systems.enter_lobby(Lobby::host("CODE", "me"));
+        host.systems.remote_mut().unwrap().entry("peer".into()).or_default().push(Pose { id: "peer".into(), rpm: 3200.0, ..Default::default() }, 1.0);
         let mut mix = EngineMix::default();
         let up = mix.frame(&mut [&mut host, &mut seat], &[], false, 1.0);
         assert_eq!(cars_heard(&up), [0, 1]);
@@ -521,8 +522,8 @@ mod tests {
     #[test]
     fn a_seats_parked_car_is_left_behind_while_it_watches_a_distant_player() {
         let (mut host, mut seat) = (game(), game());
-        seat.systems.lobby = Some(Lobby::host("CODE", "seat"));
-        seat.systems.remote.entry("friend".into()).or_default().push(Pose { id: "friend".into(), pos: [900.0, 0.0, 0.0], ..Default::default() }, 1.0);
+        seat.systems.enter_lobby(Lobby::host("CODE", "seat"));
+        seat.systems.remote_mut().unwrap().entry("friend".into()).or_default().push(Pose { id: "friend".into(), pos: [900.0, 0.0, 0.0], ..Default::default() }, 1.0);
         seat.systems.net_now = 1.0;
         let mut chase = ChaseCamera::new(ChaseParams::from_config(&seat.config, 9.8));
         chase.transform.origin.x = 900.0;
@@ -538,12 +539,12 @@ mod tests {
     #[test]
     fn a_peer_keeps_its_voice_when_the_players_before_it_change() {
         let (mut host, mut seat, mut third) = (game(), game(), game());
-        host.systems.lobby = Some(Lobby::host("CODE", "host"));
+        host.systems.enter_lobby(Lobby::host("CODE", "host"));
         let sound_of = |g: &Game, car: &str| synth_config(&g.engine_config_for_model(car).unwrap());
         let first = car_id(&host, 0);
         let other = (1..host.catalogue.cars.len()).map(|i| car_id(&host, i)).find(|c| sound_of(&host, c) != sound_of(&host, &first)).expect("two cars that sound different");
         let theirs = sound_of(&host, &other);
-        let join = |host: &mut Game, id: &str, car: &str, rpm: f32| host.systems.remote.entry(id.into()).or_default().push(Pose { id: id.into(), car: car.into(), rpm, ..Default::default() }, 1.0);
+        let join = |host: &mut Game, id: &str, car: &str, rpm: f32| host.systems.remote_mut().unwrap().entry(id.into()).or_default().push(Pose { id: id.into(), car: car.into(), rpm, ..Default::default() }, 1.0);
         join(&mut host, "peer_b", &first, 3100.0);
         join(&mut host, "peer_c", &other, 3200.0);
         let mut mix = EngineMix::default();
@@ -551,7 +552,7 @@ mod tests {
         assert_eq!(up.frames[2].inputs.rpm, 3200.0);
         assert!(up.voices.contains(&(2, theirs.clone())));
 
-        host.systems.remote.remove("peer_b");
+        host.systems.remote_mut().unwrap().remove("peer_b");
         let up = mix.frame(&mut [&mut host], &[], false, 1.0);
         assert_eq!((up.frames[2].inputs.rpm, up.frames[1].silent), (3200.0, true), "after the player ahead of it leaves");
         assert!(up.voices.is_empty(), "nobody's engine restarts");
@@ -571,14 +572,14 @@ mod tests {
     #[test]
     fn a_peer_with_a_swapped_engine_sounds_like_the_car_the_engine_came_from() {
         let mut host = game();
-        host.systems.lobby = Some(Lobby::host("CODE", "host"));
+        host.systems.enter_lobby(Lobby::host("CODE", "host"));
         let sound_of = |g: &Game, car: &str| synth_config(&g.engine_config_for_model(car).unwrap());
         let car = car_id(&host, 0);
         let donor = (1..host.catalogue.cars.len()).map(|i| car_id(&host, i)).find(|c| sound_of(&host, c) != sound_of(&host, &car)).expect("two cars that sound different");
         let (own, swapped) = (sound_of(&host, &car), sound_of(&host, &donor));
         let mut mix = EngineMix::default();
         let mut hear = |t: f64, engine_from: &str| {
-            host.systems.remote.entry("peer".into()).or_default().push(Pose { id: "peer".into(), t, stage: t as usize, car: car.clone(), engine_from: engine_from.into(), rpm: 3200.0, ..Default::default() }, t);
+            host.systems.remote_mut().unwrap().entry("peer".into()).or_default().push(Pose { id: "peer".into(), t, stage: t as usize, car: car.clone(), engine_from: engine_from.into(), rpm: 3200.0, ..Default::default() }, t);
             mix.frame(&mut [&mut host], &[], false, t).voices.into_iter().find(|(slot, _)| *slot == 1).map(|(_, voice)| voice)
         };
         assert_eq!(hear(1.0, ""), Some(own.clone()));
@@ -590,9 +591,9 @@ mod tests {
     fn a_remote_peer_gets_a_voice_from_its_pose_and_a_local_ghost_does_not() {
         let (mut host, mut seat) = (game(), game());
         let (car, car2) = (car_id(&host, 0), car_id(&host, 1));
-        host.systems.lobby = Some(Lobby::host("CODE", "host"));
-        host.systems.remote.entry("peer".into()).or_default().push(Pose { id: "peer".into(), t: 1.0, car: car.clone(), rpm: 3200.0, throttle: 0.6, speed: 15.0, pos: [100.0, 0.0, 0.0], ..Default::default() }, 1.0);
-        host.systems.remote.entry("local2".into()).or_default().push(Pose { id: "local2".into(), t: 1.0, car: car.clone(), rpm: 1200.0, ..Default::default() }, 1.0);
+        host.systems.enter_lobby(Lobby::host("CODE", "host"));
+        host.systems.remote_mut().unwrap().entry("peer".into()).or_default().push(Pose { id: "peer".into(), t: 1.0, car: car.clone(), rpm: 3200.0, throttle: 0.6, speed: 15.0, pos: [100.0, 0.0, 0.0], ..Default::default() }, 1.0);
+        host.systems.remote_mut().unwrap().entry("local2".into()).or_default().push(Pose { id: "local2".into(), t: 1.0, car: car.clone(), rpm: 1200.0, ..Default::default() }, 1.0);
         let ids = vec!["local2".to_string()];
         let mut mix = EngineMix::default();
         let up = mix.frame(&mut [&mut host, &mut seat], &ids, false, 1.0);
@@ -600,7 +601,7 @@ mod tests {
         assert!(up.voices.iter().any(|(v, _)| *v == 2), "the peer gets its own synth voice");
         assert!(up.frames[3].silent, "the local seat's ghost is not a second voice");
         if car2 != car {
-            host.systems.remote.get_mut("peer").unwrap().push(Pose { id: "peer".into(), t: 2.0, car: car2, rpm: 3200.0, throttle: 0.6, speed: 15.0, pos: [100.0, 0.0, 0.0], ..Default::default() }, 2.0);
+            host.systems.remote_mut().unwrap().get_mut("peer").unwrap().push(Pose { id: "peer".into(), t: 2.0, car: car2, rpm: 3200.0, throttle: 0.6, speed: 15.0, pos: [100.0, 0.0, 0.0], ..Default::default() }, 2.0);
             let up = mix.frame(&mut [&mut host, &mut seat], &ids, false, 2.0);
             assert!(up.voices.iter().any(|(v, _)| *v == 2), "a new car gets a new voice");
         }
@@ -613,6 +614,7 @@ mod tests {
         chase.transform.origin.x = x;
         g.chase = Some(chase);
         g.cameras = Some(CameraManager::new(&g.config, None));
+        g.systems.enter_lobby(Lobby::host("CODE", "me"));
         g
     }
 
@@ -622,7 +624,7 @@ mod tests {
 
     fn join(host: &mut Game, pose: Pose) {
         let car = car_id(host, 0);
-        host.systems.remote.entry(pose.id.clone()).or_default().push(Pose { car, ..pose }, 1.0);
+        host.systems.remote_mut().unwrap().entry(pose.id.clone()).or_default().push(Pose { car, ..pose }, 1.0);
     }
 
     fn tyres(up: &EngineUpdate, slot: usize) -> LayerFrame {
@@ -730,7 +732,7 @@ mod tests {
         let mut mix = EngineMix::default();
         assert!(tyres(&mix.frame(&mut [&mut host], &[], false, 1.2), 1).amp > 0.0, "a late message holds it");
         assert_eq!(tyres(&mix.frame(&mut [&mut host], &[], false, 5.0), 1), LayerFrame::default());
-        host.systems.remote.clear();
+        host.systems.remote_mut().unwrap().clear();
         assert_eq!(tyres(&mix.frame(&mut [&mut host], &[], false, 1.0), 1), LayerFrame::default());
     }
 
@@ -741,7 +743,7 @@ mod tests {
         for i in 0..60 {
             let now = 1.0 + i as f64 / 60.0;
             let hp = if i < 20 { 1.0 } else { 0.5 };
-            host.systems.remote.entry("peer".into()).or_default().push(Pose { car: car.clone(), t: now, hp, speed: 0.0, ..driving_past(x) }, now);
+            host.systems.remote_mut().unwrap().entry("peer".into()).or_default().push(Pose { car: car.clone(), t: now, hp, speed: 0.0, ..driving_past(x) }, now);
             mix.frame(&mut [&mut *host], &[], host_menu_open, now);
             shots.extend(host.audio.take_commands().into_iter().filter_map(|c| match c {
                 Command::Shot(s) => {
@@ -784,7 +786,7 @@ mod tests {
         for i in 0..40 {
             let now = 1.0 + i as f64 / 60.0;
             let (car, hp) = if i < 20 { (&cars[0], 1.0) } else { (&cars[1], 0.4) };
-            host.systems.remote.entry("peer".into()).or_default().push(Pose { car: car.clone(), t: now, hp, ..driving_past(5.0) }, now);
+            host.systems.remote_mut().unwrap().entry("peer".into()).or_default().push(Pose { car: car.clone(), t: now, hp, ..driving_past(5.0) }, now);
             mix.frame(&mut [&mut host], &[], false, now);
         }
         assert!(!host.audio.take_commands().iter().any(|c| matches!(c, Command::Shot(_))));

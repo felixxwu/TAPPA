@@ -64,7 +64,7 @@ pub fn multiplayer_page(lobby: Option<(&str, usize)>, seats: &Seats) -> RunPage 
 impl Game {
     fn mp_screen(&self) -> Screen {
         match self.systems.run_screen {
-            Screen::JoinCode if self.systems.lobby.is_some() => Screen::Multiplayer,
+            Screen::JoinCode if self.systems.lobby().is_some() => Screen::Multiplayer,
             s => s,
         }
     }
@@ -73,36 +73,38 @@ impl Game {
         let s = &self.systems;
         let screen = self.mp_screen();
         let mut page = match screen {
-            Screen::Multiplayer => multiplayer_page(s.lobby.as_ref().map(|l| (l.code(), l.count())), &Seats { can_add: s.can_split && s.lobby.as_ref().is_none_or(|l| l.is_host()), slots: s.local_slots.clone(), joining: s.local_join, keyboard: s.keyboard_share }),
+            Screen::Multiplayer => multiplayer_page(s.lobby().map(|l| (l.code(), l.count())), &Seats { can_add: s.can_split && s.lobby().is_none_or(|l| l.is_host()), slots: s.local_slots.clone(), joining: s.local_join, keyboard: s.keyboard_share }),
             Screen::JoinCode => join_code::page(&s.join_code, s.join_cursor),
             _ => return None,
         };
         if screen == Screen::Multiplayer {
-            page.id = match (s.lobby.is_some(), s.local_join) {
+            page.id = match (s.lobby().is_some(), s.local_join) {
                 (true, true) => "Multiplayer:local".into(),
                 (true, false) => "Multiplayer:lobby".into(),
                 _ => page.id.clone(),
             };
         }
-        if let Some(p) = s.lobby_pending.as_ref().filter(|_| s.lobby.is_none() && s.lobby_error.is_none()) {
-            page.header = vec![p.clone()];
+        if let Some(what) = s.connecting() {
+            page.header = vec![what.to_string()];
             page.keypad.clear();
             page.footer = vec![Entry::new("back", "Cancel")];
         }
-        if let Some(e) = &s.lobby_error {
-            page.confirm = Some(ConfirmSpec { title: "Multiplayer".into(), body: e.clone(), stats: Vec::new(), actions: vec![Action::new("OK", "run:mp_ok")], default_index: 0, back_index: 0 });
+        if let Some(why) = s.lobby_error() {
+            page.confirm = Some(ConfirmSpec { title: "Multiplayer".into(), body: why.to_string(), stats: Vec::new(), actions: vec![Action::new("OK", "run:mp_ok")], default_index: 0, back_index: 0 });
         }
         Some(page)
     }
 
     pub(crate) fn mp_key(&mut self, key: &str) -> bool {
-        let in_lobby = self.systems.lobby.is_some();
+        let in_lobby = self.systems.lobby().is_some();
+        let connecting = self.systems.connecting().is_some();
+        let failed = self.systems.lobby_error().is_some();
         match (self.mp_screen(), key) {
             (Screen::Multiplayer, "back") if self.systems.local_join => {
                 self.systems.local_join = false;
                 self.run_bump();
             }
-            (Screen::Multiplayer, "local") if in_lobby && self.systems.can_split && self.systems.lobby.as_ref().is_some_and(|l| l.is_host()) => {
+            (Screen::Multiplayer, "local") if in_lobby && self.systems.can_split && self.systems.lobby().is_some_and(|l| l.is_host()) => {
                 self.systems.local_join = true;
                 self.run_bump();
             }
@@ -110,22 +112,21 @@ impl Game {
                 self.systems.local_remove = true;
                 self.run_bump();
             }
-            (Screen::Multiplayer | Screen::JoinCode, "back") if self.systems.lobby_pending.is_some() && !in_lobby => {
-                self.systems.lobby_pending = None;
+            (Screen::Multiplayer | Screen::JoinCode, "back") if connecting => {
+                self.systems.stop_connecting();
                 self.systems.net_cmd = Some(NetCmd::Leave);
                 self.run_bump();
             }
-            (Screen::Main, "mp") | (Screen::JoinCode, "back") => self.run_goto(Screen::Multiplayer),
-            (Screen::Multiplayer | Screen::JoinCode, "run:mp_ok") => {
-                self.systems.lobby_error = None;
-                self.systems.lobby_pending = None;
+            (Screen::Multiplayer | Screen::JoinCode, "run:mp_ok" | "back") if failed => {
+                self.systems.stop_connecting();
                 self.run_goto(Screen::Multiplayer);
             }
-            (Screen::JoinCode, _) if self.systems.lobby_pending.is_some() && !in_lobby => {}
+            (Screen::Main, "mp") | (Screen::JoinCode, "back") => self.run_goto(Screen::Multiplayer),
+            (Screen::JoinCode, _) if connecting || failed => {}
             (Screen::Multiplayer, "back") => self.run_goto(Screen::Main),
-            (Screen::Multiplayer, "create") if !in_lobby && self.systems.lobby_pending.is_none() => {
+            (Screen::Multiplayer, "create") if !in_lobby && !connecting && !failed => {
                 self.systems.net_cmd = Some(NetCmd::Create);
-                self.systems.lobby_pending = Some("Creating a lobby...".into());
+                self.systems.connect("Creating a lobby...".into());
                 self.run_bump();
             }
             (Screen::Multiplayer, "join") if !in_lobby => {
@@ -134,7 +135,7 @@ impl Game {
                 self.run_goto(Screen::JoinCode);
             }
             (Screen::Multiplayer, "leave") => {
-                if let Some(mut l) = self.systems.lobby.take() {
+                if let Some(mut l) = self.systems.leave_lobby() {
                     let out = l.leave();
                     self.systems.net_out.extend(out);
                 }
@@ -143,7 +144,7 @@ impl Game {
             }
             (Screen::JoinCode, "join") => match join_code::complete(&self.systems.join_code) {
                 Some(code) => {
-                    self.systems.lobby_pending = Some(format!("Joining lobby {code}..."));
+                    self.systems.connect(format!("Joining lobby {code}..."));
                     self.systems.net_cmd = Some(NetCmd::Join(code));
                     self.run_bump();
                 }

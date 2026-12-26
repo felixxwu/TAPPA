@@ -117,26 +117,96 @@ pub struct Lobby {
     host: String,
     bake: String,
     members: Vec<String>,
-    offer: Option<(String, u64)>,
+    poses: BTreeMap<String, Pose>,
+    step: Step,
+}
+
+#[derive(Clone, Debug, Default)]
+enum Step {
+    #[default]
+    Idle,
+    Inviting(Invite),
+    Racing(Box<Rally>),
+}
+
+#[derive(Clone, Debug)]
+struct Invite {
+    opponent: String,
+    seed: u64,
     accepted: BTreeSet<String>,
+    declined: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Rally {
     racers: Vec<String>,
     ready: BTreeSet<String>,
     ready_stage: usize,
     picks: BTreeMap<String, f64>,
     picks_stage: usize,
-    stage: usize,
-    driving: bool,
-    done: BTreeMap<String, bool>,
-    times: BTreeMap<String, Result<f64, Reason>>,
-    standings: Vec<Standing>,
-    first_finish: Option<f64>,
-    poses: BTreeMap<String, Pose>,
-    traces: BTreeMap<String, Trace>,
-    went_at: Option<f64>,
-    clock_s: f64,
     draft: Option<(usize, Vec<String>)>,
     draft_wait: Option<usize>,
+    stage: Option<Stage>,
+}
+
+#[derive(Clone, Debug)]
+struct Stage {
+    number: usize,
+    traces: BTreeMap<String, Trace>,
+    clock_s: f64,
     notice: Option<(String, f64)>,
+    play: Play,
+}
+
+#[derive(Clone, Debug)]
+enum Play {
+    Driving(Drive),
+    Over(Vec<Standing>),
+}
+
+#[derive(Clone, Debug, Default)]
+struct Drive {
+    went_at: Option<f64>,
+    first_finish: Option<f64>,
+    results: BTreeMap<String, Finish>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Finish {
+    beat: bool,
+    time: Result<f64, Reason>,
+}
+
+impl Rally {
+    fn has(&self, id: &str) -> bool {
+        self.racers.iter().any(|r| r == id)
+    }
+
+    fn lose(&mut self, id: &str) {
+        self.racers.retain(|r| r != id);
+        self.ready.remove(id);
+        self.picks.remove(id);
+    }
+
+    fn mark_ready(&mut self, id: &str, stage: usize) {
+        if stage != self.ready_stage {
+            self.ready.clear();
+            self.ready_stage = stage;
+        }
+        self.ready.insert(id.to_string());
+    }
+
+    fn is_ready(&self, id: &str, stage: usize) -> bool {
+        stage == self.ready_stage && self.ready.contains(id)
+    }
+
+    fn drive(&self) -> Option<(&Stage, &Drive)> {
+        let stage = self.stage.as_ref()?;
+        match &stage.play {
+            Play::Driving(d) => Some((stage, d)),
+            Play::Over(_) => None,
+        }
+    }
 }
 
 fn short_key(key: &str) -> &str {
@@ -184,8 +254,54 @@ impl Lobby {
 
     pub fn newly_ready(&self, from: &str, msg: &Msg) -> bool {
         let Msg::Ready { stage } = msg else { return false };
-        let known = *stage == self.ready_stage && self.ready.contains(from);
-        self.is_host() && from != self.me && !known && self.racers.iter().any(|r| r == from)
+        self.is_host() && from != self.me && self.rally().is_some_and(|r| r.has(from) && !r.is_ready(from, *stage))
+    }
+
+    pub fn pressed_ready(&self, stage: usize) -> bool {
+        self.rally().is_some_and(|r| r.is_ready(&self.me, stage))
+    }
+
+    pub fn invite(&self) -> Option<&str> {
+        match &self.step {
+            Step::Inviting(i) if !i.declined => Some(&i.opponent),
+            _ => None,
+        }
+    }
+
+    fn rally(&self) -> Option<&Rally> {
+        match &self.step {
+            Step::Racing(r) => Some(r),
+            _ => None,
+        }
+    }
+
+    fn rally_mut(&mut self) -> Option<&mut Rally> {
+        match &mut self.step {
+            Step::Racing(r) => Some(r),
+            _ => None,
+        }
+    }
+
+    fn stage(&self) -> Option<&Stage> {
+        self.rally()?.stage.as_ref()
+    }
+
+    fn stage_mut(&mut self) -> Option<&mut Stage> {
+        self.rally_mut()?.stage.as_mut()
+    }
+
+    fn drives(&self, id: &str, stage: usize) -> bool {
+        self.rally().is_some_and(|r| r.has(id) && r.drive().is_some_and(|(s, _)| s.number == stage))
+    }
+
+    fn stop_driving(&mut self, standings: Vec<Standing>) {
+        if let Some(s) = self.stage_mut() {
+            s.play = Play::Over(standings);
+        }
+    }
+
+    fn start_rally(&mut self) {
+        self.step = Step::Racing(Box::new(Rally { racers: self.members.clone(), ..Rally::default() }));
     }
 
     pub fn code(&self) -> &str {
@@ -210,12 +326,16 @@ impl Lobby {
         if !self.members.iter().any(|m| *m == peer) {
             return vec![];
         }
-        let mut out = self.record(peer, self.stage, false, Err(Reason::Quit), now);
+        let stage = self.stage().map_or(0, |s| s.number);
+        let mut out = self.record(peer, stage, false, Err(Reason::Quit), now);
         self.members.retain(|m| *m != peer);
-        self.racers.retain(|r| r != peer);
-        self.accepted.remove(peer);
-        self.ready.remove(peer);
-        self.picks.remove(peer);
+        match &mut self.step {
+            Step::Idle => {}
+            Step::Inviting(i) => {
+                i.accepted.remove(peer);
+            }
+            Step::Racing(r) => r.lose(peer),
+        }
         self.poses.remove(peer);
         out.push(send(None, Msg::Members(self.members.clone())));
         out.extend(self.check_start());
@@ -237,8 +357,9 @@ impl Lobby {
             }
         }
         if let Msg::Pose(Pose { id, stage, t, along_m: Some(m), .. }) = &msg {
-            if *stage == self.stage && *t <= self.latest_clock_s() {
-                self.traces.entry(id.clone()).or_default().add(*t, *m as f64);
+            let latest = self.latest_clock_s();
+            if let Some(s) = self.stage_mut().filter(|s| s.number == *stage && *t <= latest) {
+                s.traces.entry(id.clone()).or_default().add(*t, *m as f64);
             }
         }
         if self.is_host() {
@@ -264,7 +385,10 @@ impl Lobby {
                     return vec![send(Some(from), Msg::Refused("Lobby is full".into()))];
                 }
                 self.members.push(from.to_string());
-                let invite = self.offer.clone().map(|(opponent, seed)| send(Some(from), Msg::Propose { opponent, seed }));
+                let invite = match &self.step {
+                    Step::Inviting(i) => Some(send(Some(from), Msg::Propose { opponent: i.opponent.clone(), seed: i.seed })),
+                    _ => None,
+                };
                 std::iter::once(send(None, Msg::Members(self.members.clone()))).chain(invite).collect()
             }
             Msg::Accept { .. } => self.take_accept(from),
@@ -274,13 +398,11 @@ impl Lobby {
             Msg::Finished { stage, beat, time, .. } => self.record(from, stage, beat, Ok(time), now),
             Msg::GaveUp { stage, .. } => self.record(from, stage, false, Err(Reason::Quit), now),
             Msg::Wrecked { stage, .. } => {
-                if !self.driving || stage != self.stage || !self.racers.iter().any(|r| r == from) {
+                if !self.drives(from, stage) {
                     return vec![];
                 }
                 let id = from.to_string();
-                if id != self.me {
-                    self.notice = Some((id.clone(), now));
-                }
+                self.note_wreck(&id, now);
                 let mut out = vec![send(None, Msg::Wrecked { id: id.clone(), stage })];
                 out.extend(self.record(&id, stage, false, Err(Reason::Wrecked), now));
                 out
@@ -308,22 +430,27 @@ impl Lobby {
         let event = match msg {
             Msg::Members(members) => {
                 self.poses.retain(|id, _| members.contains(id));
-                self.racers.retain(|id| members.contains(id));
+                if let Some(r) = self.rally_mut() {
+                    r.racers.retain(|id| members.contains(id));
+                }
                 self.members = members;
                 return vec![];
             }
             Msg::Refused(reason) => Event::Ended(reason),
             Msg::Propose { opponent, seed } => {
-                self.offer = Some((opponent.clone(), seed));
+                self.open_invite(&opponent, seed);
                 Event::Proposed { opponent, seed }
             }
             Msg::Decline => {
-                self.offer = None;
+                if matches!(self.step, Step::Inviting(_)) {
+                    self.step = Step::Idle;
+                }
                 Event::Cancelled
             }
             Msg::Start => {
-                let Some((opponent, seed)) = self.offer.take() else { return vec![] };
-                self.racers = self.members.iter().map(|m| m.clone()).collect();
+                let Step::Inviting(Invite { opponent, seed, .. }) = &self.step else { return vec![] };
+                let (opponent, seed) = (opponent.clone(), *seed);
+                self.start_rally();
                 Event::Start { opponent, seed }
             }
             Msg::Go { stage } => {
@@ -339,32 +466,32 @@ impl Lobby {
                 return vec![];
             }
             Msg::Wrecked { id, stage } => {
-                if id != self.me && self.driving && stage == self.stage {
-                    self.notice = Some((id.clone(), now));
+                if id != self.me && self.rally().and_then(Rally::drive).is_some_and(|(s, _)| s.number == stage) {
+                    self.note_wreck(&id, now);
                     self.mark_done(&id, stage, false, Err(Reason::Wrecked), now);
                 }
                 return vec![];
             }
             Msg::Result { stage, cleared, standings } => {
-                self.standings = standings;
-                self.driving = false;
+                self.stop_driving(standings);
                 Event::Result { stage, cleared }
             }
             Msg::Draft { stage, cards } => {
-                self.draft = Some((stage, cards));
-                if self.draft_wait != Some(stage) {
+                let Some(r) = self.rally_mut() else { return vec![] };
+                r.draft = Some((stage, cards));
+                if r.draft_wait != Some(stage) {
                     return vec![];
                 }
-                self.draft_wait = None;
+                r.draft_wait = None;
                 return vec![Out::Event(Event::Draft { stage })];
             }
             Msg::AveragePi { stage, pi } => Event::AveragePi { stage, pi },
             Msg::Retry => {
-                self.driving = false;
+                self.stop_driving(vec![]);
                 Event::Retry
             }
             Msg::Over => {
-                self.end_rally();
+                self.step = Step::Idle;
                 Event::Over
             }
             Msg::Pose(pose) => {
@@ -372,7 +499,9 @@ impl Lobby {
                 return vec![];
             }
             Msg::QuitRally { id, .. } => {
-                self.racers.retain(|r| *r != id);
+                if let Some(r) = self.rally_mut() {
+                    r.racers.retain(|r| *r != id);
+                }
                 return vec![];
             }
             Msg::Leave => Event::Ended("The host left".into()),
@@ -382,13 +511,26 @@ impl Lobby {
     }
 
     pub fn latest_clock_s(&self) -> f64 {
-        self.clock_s + WAIT_S
+        self.stage().map_or(0.0, |s| s.clock_s) + WAIT_S
     }
 
     fn keep_clock(&mut self, now: f64) {
-        if self.driving {
-            self.clock_s = now - *self.went_at.get_or_insert(now);
+        if let Some(Stage { clock_s, play: Play::Driving(d), .. }) = self.stage_mut() {
+            *clock_s = now - *d.went_at.get_or_insert(now);
         }
+    }
+
+    fn note_wreck(&mut self, id: &str, now: f64) {
+        if id == self.me {
+            return;
+        }
+        if let Some(s) = self.stage_mut() {
+            s.notice = Some((id.to_string(), now));
+        }
+    }
+
+    fn open_invite(&mut self, opponent: &str, seed: u64) {
+        self.step = Step::Inviting(Invite { opponent: opponent.to_string(), seed, accepted: BTreeSet::new(), declined: false });
     }
 
     pub fn tick(&mut self, now: f64) -> Vec<Out> {
@@ -400,10 +542,7 @@ impl Lobby {
         if !self.is_host() {
             return vec![];
         }
-        self.offer = Some((opponent.to_string(), seed));
-        self.accepted.clear();
-        self.draft = None;
-        self.draft_wait = None;
+        self.open_invite(opponent, seed);
         self.broadcast(
             Msg::Propose { opponent: opponent.to_string(), seed },
             Event::Proposed { opponent: opponent.to_string(), seed },
@@ -420,19 +559,26 @@ impl Lobby {
 
     pub fn decline(&mut self) -> Vec<Out> {
         if !self.is_host() {
+            if let Step::Inviting(i) = &mut self.step {
+                i.declined = true;
+            }
             return vec![send(Some(&self.host), Msg::Decline)];
         }
-        if self.offer.take().is_none() {
+        if !matches!(self.step, Step::Inviting(_)) {
             return vec![];
         }
+        self.step = Step::Idle;
         self.broadcast(Msg::Decline, Event::Cancelled)
     }
 
     pub fn ready(&mut self, stage: usize) -> Vec<Out> {
+        let me = self.me.clone();
         if !self.is_host() {
+            if let Some(r) = self.rally_mut() {
+                r.mark_ready(&me, stage);
+            }
             return vec![send(Some(&self.host), Msg::Ready { stage })];
         }
-        let me = self.me.clone();
         self.take_ready(&me, stage)
     }
 
@@ -465,7 +611,7 @@ impl Lobby {
     pub fn wrecked(&mut self, stage: usize, now: f64) -> Vec<Out> {
         let me = self.me.clone();
         if self.is_host() {
-            if !self.driving || stage != self.stage || !self.racers.iter().any(|r| r == &me) {
+            if !self.drives(&me, stage) {
                 return vec![];
             }
             let mut out = vec![send(None, Msg::Wrecked { id: me.clone(), stage })];
@@ -477,7 +623,7 @@ impl Lobby {
     }
 
     pub fn wreck_notice(&self, now: f64) -> Option<String> {
-        let (id, at) = self.notice.as_ref()?;
+        let (id, at) = self.stage()?.notice.as_ref()?;
         if now >= at + WRECK_NOTICE_S {
             return None;
         }
@@ -489,7 +635,7 @@ impl Lobby {
         if !self.is_host() {
             return vec![];
         }
-        self.driving = false;
+        self.stop_driving(vec![]);
         self.broadcast(Msg::Retry, Event::Retry)
     }
 
@@ -497,7 +643,7 @@ impl Lobby {
         if !self.is_host() {
             return vec![];
         }
-        self.end_rally();
+        self.step = Step::Idle;
         self.broadcast(Msg::Over, Event::Over)
     }
 
@@ -510,41 +656,46 @@ impl Lobby {
     }
 
     pub fn traces(&self) -> impl Iterator<Item = (&str, &Trace)> {
-        self.traces.iter().map(|(id, t)| (id.as_str(), t))
+        self.stage().into_iter().flat_map(|s| &s.traces).map(|(id, t)| (id.as_str(), t))
     }
 
     pub fn standings(&self) -> &[Standing] {
-        &self.standings
+        match self.stage() {
+            Some(Stage { play: Play::Over(standings), .. }) => standings,
+            _ => &[],
+        }
     }
 
     pub fn send_draft(&mut self, stage: usize, cards: Vec<String>) -> Vec<Out> {
         if !self.is_host() {
             return vec![];
         }
-        self.draft = Some((stage, cards.clone()));
+        if let Some(r) = self.rally_mut() {
+            r.draft = Some((stage, cards.clone()));
+        }
         vec![send(None, Msg::Draft { stage, cards })]
     }
 
     pub fn draft_cards(&self, stage: usize) -> Option<Vec<String>> {
-        self.draft.as_ref().filter(|(s, _)| *s == stage).map(|(_, c)| c.clone())
+        self.rally()?.draft.as_ref().filter(|(s, _)| *s == stage).map(|(_, c)| c.clone())
     }
 
     pub fn await_draft(&mut self, stage: usize) -> Vec<Out> {
         if !self.is_host() {
-            self.draft_wait = Some(stage);
+            if let Some(r) = self.rally_mut() {
+                r.draft_wait = Some(stage);
+            }
         }
         vec![]
     }
 
     pub fn still_driving(&self) -> Vec<String> {
-        if !self.driving {
-            return vec![];
-        }
-        self.racers.iter().filter(|r| !self.done.contains_key(*r)).cloned().collect()
+        let Some((rally, (_, drive))) = self.rally().and_then(|r| Some((r, r.drive()?))) else { return vec![] };
+        rally.racers.iter().filter(|r| !drive.results.contains_key(*r)).cloned().collect()
     }
 
     pub fn wait_left(&self, now: f64) -> Option<f64> {
-        let first = self.first_finish.filter(|_| self.driving)?;
+        let first = self.rally()?.drive()?.1.first_finish?;
         Some((first + WAIT_S - now).max(0.0))
     }
 
@@ -557,97 +708,65 @@ impl Lobby {
     }
 
     fn take_accept(&mut self, id: &str) -> Vec<Out> {
-        if self.offer.is_some() {
-            self.accepted.insert(id.to_string());
+        if let Step::Inviting(i) = &mut self.step {
+            i.accepted.insert(id.to_string());
         }
         self.check_start()
     }
 
     fn check_start(&mut self) -> Vec<Out> {
-        if self.offer.is_none() || !self.members.iter().all(|m| self.accepted.contains(m)) {
+        let Step::Inviting(Invite { opponent, seed, accepted, .. }) = &self.step else { return vec![] };
+        if !self.members.iter().all(|m| accepted.contains(m)) {
             return vec![];
         }
-        let (opponent, seed) = self.offer.take().unwrap();
-        self.accepted.clear();
-        self.racers = self.members.iter().map(|m| m.clone()).collect();
+        let (opponent, seed) = (opponent.clone(), *seed);
+        self.start_rally();
         self.broadcast(Msg::Start, Event::Start { opponent, seed })
     }
 
     fn take_ready(&mut self, id: &str, stage: usize) -> Vec<Out> {
-        if !self.racers.iter().any(|r| r == id) {
-            return vec![];
-        }
-        if stage != self.ready_stage {
-            self.ready.clear();
-            self.ready_stage = stage;
-        }
-        self.ready.insert(id.to_string());
+        let Some(r) = self.rally_mut().filter(|r| r.has(id)) else { return vec![] };
+        r.mark_ready(id, stage);
         self.check_go()
     }
 
     fn check_go(&mut self) -> Vec<Out> {
-        if self.racers.is_empty() || !self.racers.iter().all(|r| self.ready.contains(r)) {
-            return vec![];
-        }
-        let stage = self.ready_stage;
-        self.ready.clear();
+        let Some(r) = self.rally().filter(|r| !r.racers.is_empty() && r.racers.iter().all(|id| r.ready.contains(id))) else { return vec![] };
+        let stage = r.ready_stage;
         self.begin_stage(stage);
         self.broadcast(Msg::Go { stage }, Event::Go { stage })
     }
 
     fn take_pick(&mut self, id: &str, stage: usize, pi: f64) -> Vec<Out> {
-        if !pi.is_finite() || !self.racers.iter().any(|r| r == id) {
-            return vec![];
+        let Some(r) = self.rally_mut().filter(|r| pi.is_finite() && r.has(id)) else { return vec![] };
+        if stage != r.picks_stage {
+            r.picks.clear();
+            r.picks_stage = stage;
         }
-        if stage != self.picks_stage {
-            self.picks.clear();
-            self.picks_stage = stage;
-        }
-        self.picks.insert(id.to_string(), pi);
+        r.picks.insert(id.to_string(), pi);
         self.check_picks()
     }
 
     fn check_picks(&mut self) -> Vec<Out> {
-        if self.racers.is_empty() || !self.racers.iter().all(|r| self.picks.contains_key(r)) {
-            return vec![];
-        }
-        let (stage, pi) = (self.picks_stage, self.picks.values().sum::<f64>() / self.picks.len() as f64);
-        self.picks.clear();
+        let Some(r) = self.rally_mut().filter(|r| !r.racers.is_empty() && r.racers.iter().all(|id| r.picks.contains_key(id))) else { return vec![] };
+        let (stage, pi) = (r.picks_stage, r.picks.values().sum::<f64>() / r.picks.len() as f64);
+        r.picks.clear();
         self.broadcast(Msg::AveragePi { stage, pi }, Event::AveragePi { stage, pi })
     }
 
-    fn begin_stage(&mut self, stage: usize) {
-        self.stage = stage;
-        self.driving = true;
-        self.traces.clear();
-        self.went_at = None;
-        self.clock_s = 0.0;
-        self.done.clear();
-        self.times.clear();
-        self.standings.clear();
-        self.first_finish = None;
-        self.draft = None;
-        self.draft_wait = None;
-        self.notice = None;
-    }
-
-    fn end_rally(&mut self) {
-        self.driving = false;
-        self.racers.clear();
-        self.ready.clear();
-        self.picks.clear();
-        self.offer = None;
-        self.draft = None;
-        self.draft_wait = None;
-        self.notice = None;
-        self.times.clear();
-        self.standings.clear();
+    fn begin_stage(&mut self, number: usize) {
+        let Some(r) = self.rally_mut() else { return };
+        r.ready.clear();
+        r.draft = None;
+        r.draft_wait = None;
+        r.stage = Some(Stage { number, traces: BTreeMap::new(), clock_s: 0.0, notice: None, play: Play::Driving(Drive::default()) });
     }
 
     fn drop_racer(&mut self, id: &str, stage: usize, now: f64) -> Vec<Out> {
         let mut out = self.record(id, stage, false, Err(Reason::Quit), now);
-        self.racers.retain(|r| r != id);
-        self.picks.remove(id);
+        if let Some(r) = self.rally_mut() {
+            r.lose(id);
+        }
         out.push(send(None, Msg::QuitRally { id: id.to_string(), stage }));
         out.extend(self.check_picks());
         out.extend(self.check_go());
@@ -656,19 +775,16 @@ impl Lobby {
     }
 
     fn mark_done(&mut self, id: &str, stage: usize, beat: bool, time: Result<f64, Reason>, now: f64) {
-        if !self.driving || stage != self.stage {
-            return;
-        }
-        self.done.insert(id.to_string(), beat);
-        self.times.insert(id.to_string(), time);
+        let Some(Stage { traces, play: Play::Driving(drive), .. }) = self.stage_mut().filter(|s| s.number == stage) else { return };
+        drive.results.insert(id.to_string(), Finish { beat, time });
         if let Ok(time) = time {
-            self.first_finish.get_or_insert(now);
-            self.traces.entry(id.to_string()).or_default().finish(time);
+            drive.first_finish.get_or_insert(now);
+            traces.entry(id.to_string()).or_default().finish(time);
         }
     }
 
     fn record(&mut self, id: &str, stage: usize, beat: bool, time: Result<f64, Reason>, now: f64) -> Vec<Out> {
-        if !self.driving || stage != self.stage || !self.racers.iter().any(|r| r == id) || self.done.contains_key(id) {
+        if !self.drives(id, stage) || !self.still_driving().iter().any(|r| r == id) {
             return vec![];
         }
         self.mark_done(id, stage, beat, time, now);
@@ -682,23 +798,21 @@ impl Lobby {
     }
 
     fn settle(&mut self, now: f64) -> Vec<Out> {
-        if !self.is_host() || !self.driving {
-            return vec![];
-        }
-        let all_in = self.racers.iter().all(|r| self.done.contains_key(r));
-        let timed_out = self.first_finish.is_some_and(|t| now >= t + WAIT_S);
+        let Some((rally, (stage, drive))) = self.rally().filter(|_| self.is_host()).and_then(|r| Some((r, r.drive()?))) else { return vec![] };
+        let results = &drive.results;
+        let all_in = rally.racers.iter().all(|r| results.contains_key(r));
+        let timed_out = drive.first_finish.is_some_and(|t| now >= t + WAIT_S);
         if !all_in && !timed_out {
             return vec![];
         }
-        self.driving = false;
-        let stage = self.stage;
-        let cleared = self.done.values().any(|b| *b);
-        let mut ids = self.racers.clone();
-        ids.extend(self.times.keys().filter(|id| !self.racers.contains(*id)).cloned());
-        let mut standings: Vec<Standing> = ids
+        let stage = stage.number;
+        let cleared = results.values().any(|r| r.beat);
+        let mut standings: Vec<Standing> = rally
+            .racers
             .iter()
+            .chain(results.keys().filter(|id| !rally.has(id)))
             .map(|id| {
-                let result = self.times.get(id).copied().unwrap_or(Err(Reason::OutOfTime));
+                let result = results.get(id).map_or(Err(Reason::OutOfTime), |r| r.time);
                 Standing { id: id.clone(), time: result.ok(), out: result.err() }
             })
             .collect();
@@ -708,7 +822,7 @@ impl Lobby {
             (None, Some(_)) => std::cmp::Ordering::Greater,
             (None, None) => std::cmp::Ordering::Equal,
         });
-        self.standings = standings.clone();
+        self.stop_driving(standings.clone());
         self.broadcast(Msg::Result { stage, cleared, standings }, Event::Result { stage, cleared })
     }
 }
@@ -811,6 +925,43 @@ mod tests {
 
     fn pose(id: &str) -> Pose {
         Pose { id: id.into(), car: "car".into(), stage: 0, t: 1.0, pos: [1.0, 2.0, 3.0], rot: [0.0, 0.0, 0.0, 1.0], speed: 5.0, steer: 0.1, ..Default::default() }
+    }
+
+    #[test]
+    fn a_new_rally_starts_without_anything_pressed_in_the_one_before() {
+        let mut room = Room::new(2);
+        let accept_all = |room: &mut Room| {
+            room.act("h", |l| l.propose("rival", 42));
+            room.pump(0.0);
+            for w in room.everyone() {
+                room.act(&w, |l| l.accept("car"));
+                room.pump(0.0);
+            }
+        };
+        accept_all(&mut room);
+        room.act("h", |l| l.ready(0));
+        room.act("h", |l| l.picked(0, 300.0));
+        room.pump(0.0);
+        assert!(room.lobby("h").pressed_ready(0));
+        accept_all(&mut room);
+        assert!(!room.lobby("h").pressed_ready(0));
+        room.act("g1", |l| l.ready(0));
+        room.act("g1", |l| l.picked(0, 300.0));
+        room.pump(0.0);
+        let went = |e: &Event| matches!(e, Event::Go { .. } | Event::AveragePi { .. });
+        assert!(!room.events("h").iter().any(went), "the host's press from the first rally counted in the second");
+    }
+
+    #[test]
+    fn a_guest_who_turns_an_invite_down_stops_seeing_it_but_still_starts_if_the_host_already_had() {
+        let mut room = Room::new(2);
+        room.act("h", |l| l.propose("rival", 42));
+        room.pump(0.0);
+        assert_eq!(room.lobby("g1").invite(), Some("rival"));
+        let g = room.lobby("g1");
+        g.decline();
+        assert_eq!(g.invite(), None);
+        assert_eq!(g.receive("h", Msg::Start, 0.0), vec![Out::Event(Event::Start { opponent: "rival".into(), seed: 42 })]);
     }
 
     #[test]

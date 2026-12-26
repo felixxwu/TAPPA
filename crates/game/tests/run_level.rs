@@ -931,10 +931,10 @@ fn the_crowds_beside_a_watched_player_react_to_that_players_car() {
     let def = game.spectators.as_ref().unwrap().defs[crowd];
     let watched_at = |g: &mut Game, x: f32, z: f32| {
         let y = g.ground_height(x as f64, z as f64) as f32 + 0.5;
-        g.systems.remote.insert("b".into(), Default::default());
-        g.systems.remote.get_mut("b").unwrap().push(Pose { id: "b".into(), t: 5.0, pos: [x, y, z], rot: [0.0, 0.0, 0.0, 1.0], ..Default::default() }, 5.0);
+        g.systems.remote_mut().unwrap().insert("b".into(), Default::default());
+        g.systems.remote_mut().unwrap().get_mut("b").unwrap().push(Pose { id: "b".into(), t: 5.0, pos: [x, y, z], rot: [0.0, 0.0, 0.0, 1.0], ..Default::default() }, 5.0);
     };
-    game.systems.lobby = Some(Lobby::host("ABCD", "me"));
+    game.systems.enter_lobby(Lobby::host("ABCD", "me"));
     game.systems.net_now = 5.0;
     watched_at(&mut game, def.x as f32, def.z as f32 + 40.0);
     let out_of_the_stage = |g: &Game| {

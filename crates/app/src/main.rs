@@ -348,7 +348,8 @@ mod native {
                     track.dents = game.car.damage.dents.clone();
                     let beside = game::world_systems::run::lobby::Pose { id: "friend".into(), car: game::fitting::car_id(game), pos: physics::vehicle::arr(t.xform(gdcompat::Vec3::new(2.6, 0.0, 0.0))), rot: physics::vehicle::quat_from_basis(&t.basis), ..Default::default() };
                     track.push(beside, platform::now_ms() / 1000.0 + 3600.0);
-                    game.systems.remote.insert("friend".into(), track);
+                    game.systems.enter_lobby(game::world_systems::run::lobby::Lobby::host("CRSH", "me"));
+                    game.systems.remote_mut().unwrap().insert("friend".into(), track);
                 }
                 let d = &game.car.damage;
                 println!("CRASH {scene} hp={:.0}/{:.0} toe_deg={:?} dampers_lost={:.2?} mounts={:?}", d.hp, d.max_hp, d.wheel_toe.map(|t| (t.to_degrees() * 10.0).round() / 10.0), d.damper_wear, d.mounts);

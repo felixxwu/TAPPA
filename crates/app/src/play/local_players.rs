@@ -51,7 +51,7 @@ impl Player {
     }
 
     pub(super) fn split_active(&self) -> bool {
-        !self.seats.is_empty() && self.play.as_ref().is_some_and(|p| p.game.systems.run().is_some() || p.game.systems.lobby_offer.is_some())
+        !self.seats.is_empty() && self.play.as_ref().is_some_and(|p| p.game.systems.run().is_some() || p.game.systems.invited())
     }
 
     pub(super) fn keyboard_shared(&self) -> bool {
@@ -91,8 +91,8 @@ impl Player {
     }
 
     pub(super) fn claim_seat(&mut self, ev: &DeviceEvent) -> bool {
-        let active = self.play.as_ref().is_some_and(|p| p.game.systems.local_join && p.game.systems.lobby.as_ref().is_some_and(|l| l.is_host()));
-        let lobby_count = self.play.as_ref().and_then(|p| p.game.systems.lobby.as_ref()).map(|l| l.count());
+        let active = self.play.as_ref().is_some_and(|p| p.game.systems.local_join && p.game.systems.lobby().is_some_and(|l| l.is_host()));
+        let lobby_count = self.play.as_ref().and_then(|p| p.game.systems.lobby()).map(|l| l.count());
         let can_add = seats::can_add_seat(self.seats.len(), lobby_count) && self.seat_rx.is_none();
         let loading = self.seat_rx.as_ref().map(|(d, _)| *d);
         let claimed = |d| self.primary_dev == Some(d) || loading == Some(d) || self.seats.iter().any(|s| s.device == d);
@@ -115,7 +115,7 @@ impl Player {
         let window = self.window_size();
         let (Some(play), Some(gfx)) = (self.play.as_mut(), self.gfx.as_ref()) else { return };
         play.game.systems.can_split = cfg!(not(any(target_os = "ios", target_os = "android")));
-        let host = play.game.systems.lobby.as_ref().is_some_and(|l| l.is_host());
+        let host = play.game.systems.lobby().is_some_and(|l| l.is_host());
         let mut changed = false;
         if !host {
             self.seat_rx = None;
@@ -137,9 +137,9 @@ impl Player {
             let id = format!("local{}", self.seats.len() + 2);
             match parts.and_then(|p| Seat::new(&gfx.gpu, gfx.format, p, id.clone(), device, &car, rects[rects.len() - 1])) {
                 Ok(mut seat) => {
-                    if let Some(l) = play.game.systems.lobby.as_ref() {
+                    if let Some(l) = play.game.systems.lobby() {
                         let (code, host_id) = (l.code().to_string(), l.me().to_string());
-                        seat.play.game.systems.lobby = Some(game::world_systems::run::lobby::Lobby::guest(&code, &id, &host_id));
+                        seat.play.game.systems.enter_lobby(game::world_systems::run::lobby::Lobby::guest(&code, &id, &host_id));
                         seat.play.game.lobby_joined(&host_id);
                         if self.sound.is_some() {
                             attach_seat(&mut seat.play.game);
@@ -154,7 +154,7 @@ impl Player {
         let joining = self.seat_rx.as_ref().map(|(d, _)| *d);
         let slots = slot_labels(self.primary_dev, self.seats.iter().map(|s| s.device), joining);
         let devices: Vec<_> = self.primary_dev.into_iter().chain(self.seats.iter().map(|s| s.device)).chain(joining).collect();
-        let can_add = joining.is_none() && seats::can_add_seat(self.seats.len(), play.game.systems.lobby.as_ref().map(|l| l.count()));
+        let can_add = joining.is_none() && seats::can_add_seat(self.seats.len(), play.game.systems.lobby().map(|l| l.count()));
         if update_local_slots(&mut play.game, slots, keyboard_share(&devices, can_add)) {
             changed = true;
         }
@@ -249,7 +249,7 @@ mod local_slot_tests {
         player.play = Some(Play::new(test_game()));
         let key = |code: &str, pressed| DeviceEvent::Key { code: code.into(), pressed };
         let offer = |player: &mut Player, on: bool| {
-            player.play.as_mut().unwrap().game.systems.lobby_offer = on.then(Default::default);
+            crate::play::offer_rally(&mut player.play.as_mut().unwrap().game, on);
             assert!(player.split_changed());
         };
         player.hear(key("KeyW", true));
@@ -274,7 +274,7 @@ mod local_slot_tests {
         player.play = Some(Play::new(game));
         let press = DeviceEvent::PadButton { pad: 1, button: PadButton::South, pressed: true };
         assert!(!player.claim_seat(&press), "no lobby yet, so the press is an ordinary one");
-        player.play.as_mut().unwrap().game.systems.lobby = Some(game::world_systems::run::lobby::Lobby::host("ABCD", "me"));
+        player.play.as_mut().unwrap().game.systems.enter_lobby(game::world_systems::run::lobby::Lobby::host("ABCD", "me"));
         assert!(player.claim_seat(&press));
         assert_eq!(player.primary_dev, Some(seats::Device::Pad(1)));
         assert!(player.claim_seat(&press), "a second press is still not an ordinary one");
@@ -290,7 +290,7 @@ mod local_slot_tests {
         player.seats.push(seat);
         player.play = Some(Play::new(test_game()));
         let offer = |player: &mut Player, on: bool| {
-            player.play.as_mut().unwrap().game.systems.lobby_offer = on.then(Default::default);
+            crate::play::offer_rally(&mut player.play.as_mut().unwrap().game, on);
             assert!(player.split_changed());
         };
         let key = |pressed| DeviceEvent::Key { code: "KeyW".into(), pressed };

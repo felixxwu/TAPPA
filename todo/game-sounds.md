@@ -721,7 +721,7 @@ tick in m/s. It only has to be passed on.
 | Tree falls | `Fell` (`crates/game/src/stage_replay.rs`), made in `Game::after_car` and replayed by `tick_playback`; size is `standing.basis.rows[1][1]` ÷ `level_tree_full_height_m`, as in `Trees::hit` | 0 to 1 |
 | Tree lands | `fall_curve::landing_s`: when the drawn fall (`fall_angle`) over `tree_fell_duration_s` (2 s) first lies level, about 1.1 s; the rest only tips it on into the ground | s |
 | Speed into the tree | `Car.approach_velocity`, flat | m/s |
-| Wreck | where `Game::after_car` sets `systems.wrecked`; overheating wrecks too, with no impact | |
+| Wreck | where `Game::after_car` starts `systems.wreck_s`; overheating wrecks too, with no impact | |
 | Landing | `Vehicle::wheels_in_contact()` rising from 0; hardness is `−approach_velocity · contact_normal` of a touching wheel | m/s |
 | Bottoming out | `rest_length − WheelState.suspension_length` passing `rest_length × WheelParams.bump_start` | share of the bump zone: 0 at its start, 1 fully in, below 0 while the spring is out of it |
 | Gear shift | `Drivetrain.engine.gear` changing | −1, 0, 1 and up |

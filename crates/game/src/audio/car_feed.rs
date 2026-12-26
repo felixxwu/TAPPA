@@ -66,13 +66,13 @@ impl Game {
 
     fn rattle_in(&self) -> RattleIn {
         let driving = self.driving_in(0.0);
-        let damage = if self.systems.wrecked { 0.0 } else { self.car.damage.damage_fraction() };
+        let damage = if self.systems.wrecked() { 0.0 } else { self.car.damage.damage_fraction() };
         RattleIn { loads: driving.wheels.map(|w| w.load), right: driving.wheels.map(|w| w.right), damage, speed_ms: driving.speed_ms }
     }
 
     pub(crate) fn hear_warnings(&mut self) {
         let between_stages = self.systems.run().is_some_and(|r| !matches!(r.phase, Phase::Countdown | Phase::Driving));
-        if between_stages || self.systems.wrecked || self.systems.spectating().is_some() || self.car.suppress_impact_frames > 0 {
+        if between_stages || self.systems.wrecked() || self.systems.spectating().is_some() || self.car.suppress_impact_frames > 0 {
             self.audio.alerts = Default::default();
             return;
         }
@@ -89,7 +89,7 @@ impl Game {
     }
 
     pub(crate) fn hear_driving(&mut self, id: &str) {
-        if !self.menu_up && !self.systems.wrecked {
+        if !self.menu_up && !self.systems.wrecked() {
             self.audio.play_message(id);
         }
     }
@@ -105,7 +105,7 @@ impl Game {
     }
 
     pub(crate) fn hear_loss(&mut self) {
-        if !self.systems.wrecked {
+        if !self.systems.wrecked() {
             self.audio.play_message("lost");
         }
     }

@@ -269,7 +269,7 @@ impl World {
         self.player_fx.clear();
         self.player_visuals.retain(|id, _| ids.iter().any(|i| i == id));
         for id in ids {
-            let pose = game.systems.remote.get(&id).and_then(|t| t.at(now).zip(t.rolling_speed(now)));
+            let pose = game.systems.remote().get(&id).and_then(|t| t.at(now).zip(t.rolling_speed(now)));
             let Some((p, rolling)) = pose else {
                 if let Some(car) = self.renderer.player_ghost_mut(&id) {
                     car.visible = false;
@@ -279,7 +279,7 @@ impl World {
             };
             let model = game::fitting::car_in_model_key(&p.car).to_string();
             let vis = self.player_visual_for(game, &id, &model);
-            let dents = &game.systems.remote[&id].dents;
+            let dents = &game.systems.remote()[&id].dents;
             let mounts = self.player_mounts.get(&id).cloned().unwrap_or_default();
             let bent: Vec<_> = mounts.iter().map(|m| bend_wheel(dents, m, &game.car.dcfg)).collect();
             let moved: Vec<(WheelMount, Vec3)> = mounts.iter().copied().zip(bent.iter().map(|(_, m)| physics::vehicle::arr(m.moved).into())).collect();

@@ -305,7 +305,7 @@ impl Game {
     fn add_surroundings(&mut self, layers: &mut [LayerFrame; LAYERS_PER_CAR], input: &driving::DrivingIn, dt_s: f64) {
         let damage = &self.car.damage;
         let heat = damage.engine_temp / self.car.dcfg.engine_temp_max_c;
-        layers[steam::STEAM] = steam::steam(damage.cooling_broken && !self.systems.wrecked, heat, input.volume_db, &self.fitted);
+        layers[steam::STEAM] = steam::steam(damage.cooling_broken && !self.systems.wrecked(), heat, input.volume_db, &self.fitted);
         if self.audio.seat {
             return;
         }

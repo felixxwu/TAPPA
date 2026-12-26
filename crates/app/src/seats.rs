@@ -529,8 +529,8 @@ mod tests {
         let mut seat = Seat::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, parts, "local2".into(), Device::Pad(0), &car, [640, 0, 640, 720]).unwrap();
         let shared = &host.shared.as_ref().unwrap().bake;
         assert!(std::sync::Arc::ptr_eq(shared, &seat.world.bake()), "the seat draws the host's level bake, not a copy");
-        host.systems.lobby = Some(Lobby::host("K7Q2", "host"));
-        seat.play.game.systems.lobby = Some(Lobby::guest("K7Q2", "local2", "host"));
+        host.systems.enter_lobby(Lobby::host("K7Q2", "host"));
+        seat.play.game.systems.enter_lobby(Lobby::guest("K7Q2", "local2", "host"));
         seat.play.game.lobby_joined("host");
         pump(&mut host, &mut seat.play.game);
         let mut host_shell = Shell::with_font(&gpu, font);
@@ -558,7 +558,7 @@ mod tests {
         host_shell.prepare(&gpu, Some(&host), (1280, 720), 1.0 / 60.0, 1.0);
         host_shell.input(&DeviceEvent::Key { code: "Enter".into(), pressed: true }, &mut host);
         pump(&mut host, &mut seat.play.game);
-        assert!(host.systems.lobby_offer.is_none() && seat.play.game.systems.lobby_offer.is_none(), "picking both cars starts the rally");
+        assert!(!host.systems.invited() && !seat.play.game.systems.invited(), "picking both cars starts the rally");
     }
 
     #[test]

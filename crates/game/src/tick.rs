@@ -228,7 +228,7 @@ impl Game {
             }
         }
         let on_stage = self.systems.run().is_some() && self.systems.run_screen == crate::world_systems::run::game::Screen::Stage;
-        self.paused = up && (on_stage || self.roaming()) && self.systems.lobby.is_none();
+        self.paused = up && (on_stage || self.roaming()) && self.systems.lobby().is_none();
     }
 
     pub fn cycle_camera(&mut self, now_s: f64) {
@@ -272,7 +272,7 @@ impl Game {
     }
 
     fn step_road_recovery(&mut self, input: &TickInput) {
-        if input.just_pressed(8) && !self.systems.wrecked {
+        if input.just_pressed(8) && !self.systems.wrecked() {
             self.reset_to_road();
         }
         if self.menu_up {

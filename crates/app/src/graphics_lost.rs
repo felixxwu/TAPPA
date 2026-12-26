@@ -10,7 +10,7 @@ pub fn message(game: Option<&Game>) -> String {
         if g.systems.run().is_some_and(|r| !matches!(r.phase, Phase::Over(_) | Phase::Victory)) {
             parts.push("The rally you were in has ended.");
         }
-        if let Some(lobby) = &g.systems.lobby {
+        if let Some(lobby) = g.systems.lobby() {
             parts.push(if lobby.is_host() { "Your lobby is closed." } else { "You have left the lobby." });
         }
     }
@@ -58,9 +58,9 @@ mod tests {
     #[test]
     fn a_host_closes_the_lobby_and_a_guest_leaves_it() {
         let mut g = test_game();
-        g.systems.lobby = Some(Lobby::host("ABCD", "me"));
+        g.systems.enter_lobby(Lobby::host("ABCD", "me"));
         assert!(message(Some(&g)).contains("Your lobby is closed."));
-        g.systems.lobby = Some(Lobby::guest("ABCD", "me", "them"));
+        g.systems.enter_lobby(Lobby::guest("ABCD", "me", "them"));
         assert!(message(Some(&g)).contains("You have left the lobby."));
     }
 }

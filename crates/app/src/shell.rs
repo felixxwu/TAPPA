@@ -273,7 +273,7 @@ impl Shell {
     }
 
     pub fn open_pause(&mut self, game: &mut Game) {
-        if game.systems.wrecked {
+        if game.systems.wrecked() {
             return;
         }
         self.offer_dev(game);
@@ -381,7 +381,7 @@ impl Shell {
         if self.typed(ev) {
             return;
         }
-        if !self.menus.is_open() && self.live.as_ref().is_some_and(|l| l.page.open || !game.systems.wrecked) {
+        if !self.menus.is_open() && self.live.as_ref().is_some_and(|l| l.page.open || !game.systems.wrecked()) {
             let resizing = match ev {
                 DeviceEvent::MouseButton { button: Button::Left, pressed: true } => self.fullscreen_button_hit(self.mouse),
                 DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => self.fullscreen_button_hit([*x, *y]),
@@ -639,7 +639,7 @@ impl Shell {
 
     fn wreck_step(&mut self, game: &Game) {
         if self.menus.wreck_up() {
-            if !game.systems.wrecked {
+            if !game.systems.wrecked() {
                 self.menus.close();
             }
         } else if game.driverless() && !self.menus.is_open() && !self.holds_input() && self.loading.is_none() {

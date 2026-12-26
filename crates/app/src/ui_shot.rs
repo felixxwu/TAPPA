@@ -468,7 +468,7 @@ pub fn damage_page() -> game::pages::run::RunPage {
 
 pub fn game_page(name: &str) -> Option<game::pages::run::RunPage> {
     use game::world_systems::run::game::Screen;
-    use game::world_systems::run::lobby::Lobby;
+    use game::world_systems::run::lobby::{Lobby, Msg};
     use game::world_systems::run::{Params, Phase, Reason, Run};
     let screen = match name {
         "resume" => Screen::Draft,
@@ -486,11 +486,15 @@ pub fn game_page(name: &str) -> Option<game::pages::run::RunPage> {
     run.k = 2;
     run.phase = Phase::Over(Reason::Wrecked);
     if name.starts_with("lobby") {
-        g.systems.lobby = Some(Lobby::guest(LOBBY.0, "guest", "host"));
-        g.systems.lobby_ready = Some(run.k);
-    }
-    if name == "lobby_offer" {
-        g.systems.lobby_offer = Some((rival, 3));
+        let mut lobby = Lobby::guest(LOBBY.0, "guest", "host");
+        if name == "lobby_offer" || name == "lobby_ready" {
+            lobby.receive("host", Msg::Propose { opponent: rival, seed: 3 }, 0.0);
+        }
+        if name == "lobby_ready" {
+            lobby.receive("host", Msg::Start, 0.0);
+            lobby.ready(run.k);
+        }
+        g.systems.enter_lobby(lobby);
     }
     g.systems.run_screen = screen;
     if name == "resume" {

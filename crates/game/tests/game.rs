@@ -455,14 +455,14 @@ fn a_car_at_zero_hp_wrecks_then_respawns_mended() {
     let hp = game.car.damage.hp;
     game.car.damage.apply_loss(hp);
     game.tick(&TickInput::default());
-    assert!(game.systems.wrecked && game.car.drivetrain.engine.killed);
+    assert!(game.systems.wrecked() && game.car.drivetrain.engine.killed);
     let delay = (game.config.f64("wreck_page_delay_s") * 60.0) as usize + 2;
     for _ in 0..delay {
         game.tick(&TickInput::default());
     }
-    assert!(game.driverless() && game.systems.wrecked);
+    assert!(game.driverless() && game.systems.wrecked());
     game.respawn();
     game.tick(&TickInput::default());
-    assert!(!game.systems.wrecked && !game.car.drivetrain.engine.killed);
+    assert!(!game.systems.wrecked() && !game.car.drivetrain.engine.killed);
     assert_eq!(game.car.damage.hp, game.car.damage.max_hp);
 }

@@ -73,6 +73,13 @@ pub enum Screen {
     Waiting,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Popup {
+    Repair,
+    TakeCard(String),
+    BuyPart(String),
+}
+
 pub use super::stats::Stats;
 
 pub const GROUP_KEY: &str = "group:";
@@ -390,7 +397,7 @@ impl Game {
     }
 
     pub fn can_enter(&self, car: &str, opponent: &str) -> bool {
-        self.owns(car) && self.is_opponent(opponent) && (self.systems.lobby.is_some() || self.meets_entry(car, opponent))
+        self.owns(car) && self.is_opponent(opponent) && (self.systems.lobby().is_some() || self.meets_entry(car, opponent))
     }
 
     pub fn owns(&self, id: &str) -> bool {
@@ -446,7 +453,7 @@ impl Game {
         let was_run = self.systems.end_run().is_some();
         self.clear_tapes();
         self.systems.forced_weather.clear();
-        self.systems.run_screen = Screen::Main;
+        self.show(Screen::Main);
         self.systems.knocked = 0;
         if was_run || self.systems.run_scenic.is_none() {
             self.run_scenic();
@@ -463,8 +470,7 @@ impl Game {
     }
 
     pub(crate) fn respawn_mend(&mut self) {
-        self.systems.wrecked = false;
-        self.car.drivetrain.engine.killed = false;
+        self.end_wreck();
         self.car.damage.repair();
         self.car.damage.engine_temp = 0.0;
     }
@@ -489,8 +495,6 @@ impl Game {
         let ranked = self.ranked_opponents();
         params.rally = ranked.iter().position(|(_, o)| o == opponent).unwrap_or(0);
         let pay_mult = self.pay_mult(ranked.get(params.rally).and_then(|r| r.0));
-        self.systems.run_confirm = None;
-        self.systems.repair_confirm = false;
         fitting::switch_to(self, id);
         fitting::drive(self, self.run_record(id));
         self.respawn_mend();
@@ -503,8 +507,7 @@ impl Game {
             return false;
         }
         self.stat(|s| s.runs += 1);
-        self.systems.run_screen = Screen::Roadmap;
-        self.run_bump();
+        self.run_goto(Screen::Roadmap);
         true
     }
 
@@ -746,7 +749,7 @@ impl Game {
         }
         match (self.systems.run_screen, key) {
             (Screen::Main, "roam") => self.roam_start(),
-            (Screen::Main, "start") if self.systems.lobby.is_none() && self.saved_run().is_some() => self.run_goto(Screen::Resume),
+            (Screen::Main, "start") if self.systems.lobby().is_none() && self.saved_run().is_some() => self.run_goto(Screen::Resume),
             (Screen::Main, "start") => {
                 self.systems.run_opponent.clear();
                 self.run_goto(Screen::Opponents);
@@ -767,7 +770,7 @@ impl Game {
             (Screen::Main, "quit_game") => self.systems.quit = self.systems.can_quit,
             (Screen::Opponents | Screen::Garage | Screen::Stats, "back") => self.run_goto(Screen::Main),
             (Screen::Cars, "back") => self.run_goto(Screen::Opponents),
-            (Screen::Parts, "back") if self.systems.part_confirm.is_none() => {
+            (Screen::Parts, "back") if self.systems.popup.is_none() => {
                 if !self.close_part_group() {
                     self.run_goto(self.systems.parts_from);
                 }
@@ -815,44 +818,38 @@ impl Game {
                 self.stop_stage_replay();
                 self.run_goto(Screen::Cleared);
             }
-            (Screen::Cleared, "continue") if self.systems.lobby.is_some() => self.run_goto(Screen::Leaderboard),
+            (Screen::Cleared, "continue") if self.systems.lobby().is_some() => self.run_goto(Screen::Leaderboard),
             (Screen::Cleared, "continue") => self.run_after_stage(),
             (Screen::Leaderboard, "continue") => self.leaderboard_continue(),
             (Screen::Damage, "damage:upgrade") => self.run_continue(),
             (Screen::Damage, "damage:repair") => {
-                if !self.systems.repair_confirm && self.hp_fraction() > 0.5 {
-                    self.systems.repair_confirm = true;
-                    self.run_bump();
+                if self.systems.popup.is_none() && self.hp_fraction() > 0.5 {
+                    self.open_popup(Popup::Repair);
                 } else {
-                    self.systems.repair_confirm = false;
+                    self.systems.popup = None;
                     self.run_damage_repair();
                 }
             }
-            (Screen::Damage, "run:cancel") => {
-                self.systems.repair_confirm = false;
+            (Screen::Damage | Screen::Draft, "run:cancel") => {
+                self.systems.popup = None;
                 self.run_bump();
             }
-            (Screen::Draft, "back") if self.systems.run_confirm.is_none() => self.run_goto(Screen::Damage),
+            (Screen::Draft, "back") if self.systems.popup.is_none() => self.run_goto(Screen::Damage),
             (Screen::Draft, "run:repair") => {
-                self.systems.run_confirm = None;
+                self.systems.popup = None;
                 self.run_damage_repair();
             }
             (Screen::Draft, "run:take") => {
-                if let Some(k) = self.systems.run_confirm.take() {
+                if let Some(Popup::TakeCard(k)) = self.systems.popup.take() {
                     self.run_pick(&k);
                 }
             }
-            (Screen::Draft, "run:cancel") => {
-                self.systems.run_confirm = None;
-                self.run_bump();
-            }
             (Screen::Draft, k) if k != REPAIR && self.systems.run().is_some_and(|r| r.offer.iter().any(|o| o == k)) => {
-                self.systems.run_confirm = Some(k.to_string());
-                self.run_bump();
+                self.open_popup(Popup::TakeCard(k.to_string()));
             }
             (Screen::Draft, k) => self.run_pick(k),
             (Screen::Failed, "retry") => self.run_retry(),
-            (Screen::Stage, RESTART_STAGE) if self.systems.lobby.is_none() => self.end_stage(StageEnd::Restart),
+            (Screen::Stage, RESTART_STAGE) if self.systems.lobby().is_none() => self.end_stage(StageEnd::Restart),
             (Screen::Failed, "give_up") => self.end_stage(StageEnd::GiveUp),
             (Screen::Over | Screen::Victory, "menu") => self.run_leave(),
             (Screen::Victory, "garage") if self.systems.run_gift.is_some() => {
@@ -877,7 +874,6 @@ impl Game {
         self.systems.parts_car = car.to_string();
         self.systems.parts_from = from;
         self.reset_part_group();
-        self.systems.part_confirm = None;
         self.run_goto(Screen::Parts);
     }
 
@@ -893,18 +889,18 @@ impl Game {
             } else if part == fitting::SWAP && self.swap_donors(&car).is_empty() {
                 return;
             } else if self.profile.money >= self.part_price(&car, part) {
-                self.systems.part_confirm = Some(part.to_string());
+                self.systems.popup = Some(Popup::BuyPart(part.to_string()));
             }
         } else if let Some(name) = key.strip_prefix(GROUP_KEY) {
             self.systems.part_group = Some(name.to_string());
         } else if key == "run:buy" {
-            if let Some(part) = self.systems.part_confirm.take() {
+            if let Some(Popup::BuyPart(part)) = self.systems.popup.take() {
                 if self.buy_part(&car, &part) && part == fitting::SWAP {
                     self.open_engines();
                 }
             }
         } else if key == "run:cancel" || key == "back" {
-            self.systems.part_confirm = None;
+            self.systems.popup = None;
         } else {
             return;
         }
@@ -1006,7 +1002,7 @@ impl Game {
         page.selected = page.entries.iter().position(|e| e.key == self.systems.part_cursor).unwrap_or(0);
         page.footer = vec![Entry::new("back", "Back")];
         page.back_key = Some("back".into());
-        if let Some(p) = &self.systems.part_confirm {
+        if let Some(Popup::BuyPart(p)) = &self.systems.popup {
             let (label, blurb) = fitting::shop_label(&self.catalogue, p);
             let drawback = fitting::drawback(&self.catalogue, p);
             let mut body = if drawback.is_empty() {
@@ -1023,15 +1019,22 @@ impl Game {
     }
 
     pub(crate) fn run_goto(&mut self, s: Screen) {
-        if s != Screen::Damage {
-            self.systems.repair_confirm = false;
-        }
+        self.show(s);
+        self.run_bump();
+    }
+
+    fn show(&mut self, s: Screen) {
+        self.systems.popup = None;
         self.systems.run_screen = s;
+    }
+
+    fn open_popup(&mut self, popup: Popup) {
+        self.systems.popup = Some(popup);
         self.run_bump();
     }
 
     fn run_continue(&mut self) {
-        let lobby = self.systems.run().and_then(|run| self.systems.lobby.as_ref().map(|l| (l.is_host(), l.draft_cards(run.k))));
+        let lobby = self.systems.run().and_then(|run| self.systems.lobby().map(|l| (l.is_host(), l.draft_cards(run.k))));
         let screen = self.with_run(|game, run| {
             let rolls = run.phase == Phase::Cleared;
             match lobby {
@@ -1136,7 +1139,7 @@ impl Game {
 
     fn run_next_stage(&mut self) {
         let player = self.raw_perf_of(&self.profile.owned).unwrap_or(f64::MIN);
-        let shared = self.systems.lobby.is_some();
+        let shared = self.systems.lobby().is_some();
         self.with_run(|game, run| {
             if shared {
                 run.rival_waits = true;
@@ -1178,14 +1181,14 @@ impl Game {
     }
 
     pub fn can_quit_run(&self) -> bool {
-        self.systems.lobby.as_ref().is_none_or(|l| l.is_host())
+        self.systems.lobby().is_none_or(|l| l.is_host())
     }
 
     pub fn run_quit(&mut self) {
         if !self.can_quit_run() {
             return;
         }
-        if self.systems.lobby.is_some() {
+        if self.systems.lobby().is_some() {
             self.lobby_do(|l| l.over());
         } else {
             self.end_stage(StageEnd::Quit);

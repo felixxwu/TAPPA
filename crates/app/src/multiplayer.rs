@@ -56,7 +56,7 @@ impl Mp {
                 }
                 Ok(None) => game.systems.net_cmd = Some(cmd),
                 Err(why) => {
-                    game.systems.lobby_error = Some(why);
+                    game.systems.fail_lobby(why);
                     game.systems.run_rev += 1;
                 }
             },
@@ -75,8 +75,7 @@ impl Mp {
             }
             match ev {
                 NetEvent::Ready { code, me, host } => {
-                    game.systems.lobby = Some(if me == host { Lobby::host(&code, &me) } else { Lobby::guest(&code, &me, &host) });
-                    game.systems.lobby_pending = None;
+                    game.systems.enter_lobby(if me == host { Lobby::host(&code, &me) } else { Lobby::guest(&code, &me, &host) });
                     self.me = me;
                 }
                 NetEvent::Joined(peer) => {
@@ -92,7 +91,7 @@ impl Mp {
                     deliver(game, &from, msg, now_s);
                 }
                 NetEvent::Failed(why) => {
-                    game.systems.lobby_error = Some(why);
+                    game.systems.fail_lobby(why);
                     self.net = None;
                     self.drop_lobby(game);
                     return;
@@ -116,7 +115,7 @@ impl Mp {
     }
 
     fn emit_dents(&mut self, game: &mut Game, now_s: f64) {
-        let Some(lobby) = &game.systems.lobby else { return };
+        let Some(lobby) = game.systems.lobby() else { return };
         if self.sent_dents.is_some() && now_s - self.last_dents_s < DENTS_EVERY_S {
             return;
         }
@@ -182,12 +181,11 @@ impl Mp {
     fn drop_lobby(&mut self, game: &mut Game) {
         self.peers.clear();
         self.sent_dents = None;
-        game.systems.lobby = None;
-        game.systems.remote.clear();
+        game.systems.leave_lobby();
     }
 
     pub fn sync_players(&mut self, game: &Game, world: &mut World, paths: &Paths) {
-        let remote = &game.systems.remote;
+        let remote = game.systems.remote();
         for id in world.player_ghost_ids().into_iter().filter(|id| !remote.contains_key(id)) {
             let _ = world.set_player_ghost_source(&id, None);
             self.shown.remove(&id);
@@ -217,12 +215,16 @@ impl Mp {
 }
 
 fn deliver(game: &mut Game, from: &str, msg: Msg, now_s: f64) {
-    let takes = |id: &str| game.systems.lobby.as_ref().is_some_and(|l| l.takes_car_update(from, id));
+    let takes = |id: &str| game.systems.lobby().is_some_and(|l| l.takes_car_update(from, id));
     match &msg {
-        Msg::Pose(pose) if takes(&pose.id) => game.systems.remote.entry(pose.id.clone()).or_default().push(pose.clone(), now_s),
+        Msg::Pose(pose) if takes(&pose.id) => {
+            if let Some(cars) = game.systems.remote_mut() {
+                cars.entry(pose.id.clone()).or_default().push(pose.clone(), now_s);
+            }
+        }
         Msg::Dents(d) if takes(&d.id) => {
-            if let Some(dents) = physics::dents::Dents::unpack(d.bounds, &d.cm) {
-                game.systems.remote.entry(d.id.clone()).or_default().dents = dents;
+            if let (Some(dents), Some(cars)) = (physics::dents::Dents::unpack(d.bounds, &d.cm), game.systems.remote_mut()) {
+                cars.entry(d.id.clone()).or_default().dents = dents;
             }
         }
         _ => {}
@@ -291,7 +293,7 @@ mod tests {
             persist.frame(&mut g, now);
             mp.step(&mut g, &mut persist, now, &mut []);
         }
-        assert!(g.systems.lobby_error.as_ref().is_some_and(|e| e.contains("No connection")), "{:?}", g.systems.lobby_error);
+        assert!(g.systems.lobby_error().is_some_and(|e| e.contains("No connection")), "{:?}", g.systems.lobby_error());
         assert!(g.systems.net_cmd.is_none(), "the player decides whether to try again");
     }
 
@@ -311,7 +313,7 @@ mod tests {
         }
         g.systems.net_cmd = Some(NetCmd::Create);
         mp.step(&mut g, &mut persist, 1001.0, &mut []);
-        assert_eq!(g.systems.lobby_error, None);
+        assert_eq!(g.systems.lobby_error(), None);
         assert_eq!(g.systems.net_cmd, Some(NetCmd::Create), "the new attempt is still waiting for its own sign-in");
     }
 
@@ -321,26 +323,26 @@ mod tests {
         let dents = || Msg::Dents(CarDents { id: "g1".into(), ..CarDents::default() });
 
         let mut host = game();
-        host.systems.lobby = Some(Lobby::host("K7Q2", "h"));
+        host.systems.enter_lobby(Lobby::host("K7Q2", "h"));
         deliver(&mut host, "g1", Msg::Hello { version: game::world_systems::run::lobby::PROTOCOL, bake: String::new() }, 0.0);
         deliver(&mut host, "g1", pose(), 0.0);
-        assert!(host.systems.remote.contains_key("g1"));
+        assert!(host.systems.remote().contains_key("g1"));
         deliver(&mut host, "g1", Msg::Leave, 0.1);
         deliver(&mut host, "g1", pose(), 0.2);
         deliver(&mut host, "g1", dents(), 0.2);
-        assert!(host.systems.remote.is_empty());
+        assert!(host.systems.remote().is_empty());
 
         let mut guest = game();
-        guest.systems.lobby = Some(Lobby::guest("K7Q2", "g2", "h"));
+        guest.systems.enter_lobby(Lobby::guest("K7Q2", "g2", "h"));
         let members = |ids: &[&str]| Msg::Members(ids.iter().map(|s| s.to_string()).collect());
         deliver(&mut guest, "h", members(&["h", "g1", "g2"]), 0.0);
         deliver(&mut guest, "h", pose(), 0.0);
-        assert!(guest.systems.remote.contains_key("g1"));
+        assert!(guest.systems.remote().contains_key("g1"));
         deliver(&mut guest, "h", members(&["h", "g2"]), 0.1);
         deliver(&mut guest, "h", pose(), 0.2);
         deliver(&mut guest, "h", dents(), 0.2);
-        assert!(guest.systems.remote.is_empty());
-        assert!(guest.systems.lobby.as_ref().unwrap().poses().is_empty(), "nor can it be spectated");
+        assert!(guest.systems.remote().is_empty());
+        assert!(guest.systems.lobby().unwrap().poses().is_empty(), "nor can it be spectated");
     }
 
     #[test]
@@ -378,7 +380,7 @@ mod tests {
     #[test]
     fn dents_are_sent_once_per_change_and_again_when_someone_joins() {
         let (mut g, mut mp) = (game(), Mp::local("h"));
-        g.systems.lobby = Some(Lobby::host("K7Q2", "h"));
+        g.systems.enter_lobby(Lobby::host("K7Q2", "h"));
         mp.emit_dents(&mut g, 0.0);
         assert_eq!(sent(&mut g).len(), 1);
         mp.emit_dents(&mut g, 1.0);
@@ -397,18 +399,18 @@ mod tests {
     #[test]
     fn a_players_dents_reach_the_other_games_copy_of_their_car() {
         let (mut a, mut b, mut mp) = (game(), game(), Mp::local("g1"));
-        a.systems.lobby = Some(Lobby::guest("K7Q2", "g1", "h"));
-        b.systems.lobby = Some(Lobby::host("K7Q2", "h"));
+        a.systems.enter_lobby(Lobby::guest("K7Q2", "g1", "h"));
+        b.systems.enter_lobby(Lobby::host("K7Q2", "h"));
         let hello = Msg::Hello { version: game::world_systems::run::lobby::PROTOCOL, bake: String::new() };
         deliver(&mut b, "g1", hello, 0.0);
         crumple(&mut a);
         mp.emit_dents(&mut a, 0.0);
         let msg: Msg = serde_json::from_slice(&serde_json::to_vec(&sent(&mut a)[0]).unwrap()).unwrap();
         deliver(&mut b, "stranger", msg.clone(), 0.0);
-        assert!(b.systems.remote.get("g1").is_none(), "only the player or the host may dent their car");
+        assert!(b.systems.remote().get("g1").is_none(), "only the player or the host may dent their car");
         deliver(&mut b, "g1", msg, 0.0);
         let at = gdcompat::Vec3::new(-0.7, 0.0, -1.5);
-        assert!(b.systems.remote["g1"].dents.sample(at).distance_to(a.car.damage.dents.sample(at)) < 0.01);
+        assert!(b.systems.remote()["g1"].dents.sample(at).distance_to(a.car.damage.dents.sample(at)) < 0.01);
     }
 
     #[test]

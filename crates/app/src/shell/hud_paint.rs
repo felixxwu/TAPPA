@@ -78,7 +78,7 @@ impl Shell {
             live.map_tick(pan, zoom, dt, screen);
         }
         let buttons_from = self.list.quads.len();
-        if !game.systems.wrecked {
+        if !game.systems.wrecked() {
             if !self.menus.is_open() && !map_open {
                 chrome::paint_pause_button(screen, &mut self.list);
             }
@@ -104,10 +104,10 @@ impl Shell {
 
     pub(super) fn paint_menu_corner(&mut self, game: &Game, screen: [f32; 2], start: [f32; 2]) {
         let from = self.list.quads.len();
-        if self.menus.model.can_fullscreen && !game.systems.wrecked {
+        if self.menus.model.can_fullscreen && !game.systems.wrecked() {
             chrome::paint_fullscreen_button(fullscreen_rect(true, screen), &mut self.list);
         }
-        let lobby = game.systems.lobby.as_ref().map(|l| (l.code(), l.count()));
+        let lobby = game.systems.lobby().map(|l| (l.code(), l.count()));
         let counting = self.menus.painted().and_then(|(p, _)| p.results.as_ref()).map(|r| r.purse_at(self.painted_t));
         let left = chrome::paint_money(screen, counting.unwrap_or(game.profile.money), lobby, &self.font, &mut self.list);
         self.menus.tree.corner = [screen[0] - left, chrome::menu_corner(screen).bottom()];

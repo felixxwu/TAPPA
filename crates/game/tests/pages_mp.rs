@@ -92,13 +92,12 @@ fn the_multiplayer_page_offers_create_and_join_then_leave_in_a_lobby() {
     g.run_key("create");
     assert_eq!(g.systems.net_cmd, Some(NetCmd::Create));
     assert_eq!(g.run_page().unwrap().header, ["Creating a lobby..."]);
-    g.systems.lobby_pending = None;
     g.systems.net_cmd = None;
-    g.systems.lobby = Some(Lobby::host("K7Q2", "me"));
+    g.systems.enter_lobby(Lobby::host("K7Q2", "me"));
     assert_eq!(keys(&g), ["leave", "back"]);
     assert!(g.run_page().unwrap().header[0].starts_with("Lobby K7Q2"));
     g.run_key("leave");
-    assert!(g.systems.lobby.is_none());
+    assert!(g.systems.lobby().is_none());
     assert_eq!(g.systems.net_cmd, Some(NetCmd::Leave));
     g.run_key("back");
     assert_eq!(g.systems.run_screen, Screen::Main);
@@ -108,12 +107,12 @@ fn the_multiplayer_page_offers_create_and_join_then_leave_in_a_lobby() {
 fn an_error_shows_and_returns_to_the_multiplayer_page() {
     let (Some(mut g), Some(font)) = (game(), font()) else { return };
     g.systems.run_screen = Screen::JoinCode;
-    g.systems.lobby_error = Some("No lobby with that code".into());
+    g.systems.fail_lobby("No lobby with that code".into());
     assert_eq!(g.run_page().unwrap().confirm.unwrap().body, "No lobby with that code");
     let mut m = Menus::default();
     show(&mut m, &g, &font);
     press(&mut m, &mut g, &font, Nav::Accept);
-    assert_eq!(g.systems.lobby_error, None);
+    assert_eq!(g.systems.lobby_error(), None);
     assert_eq!(g.systems.run_screen, Screen::Multiplayer);
     assert!(g.run_page().unwrap().confirm.is_none());
 }
@@ -125,7 +124,7 @@ fn split_screen_needs_a_lobby_then_shows_four_slots_that_fill_as_players_join() 
     g.systems.run_screen = Screen::Main;
     g.run_key("mp");
     assert_eq!(keys(&g), ["create", "join", "back"]);
-    g.systems.lobby = Some(Lobby::host("K7Q2", "me"));
+    g.systems.enter_lobby(Lobby::host("K7Q2", "me"));
     assert_eq!(keys(&g), ["local", "leave", "back"]);
     g.run_key("local");
     assert!(g.systems.local_join);
@@ -160,9 +159,8 @@ fn creating_a_lobby_focuses_the_first_entry() {
     show(&mut m, &g, &font);
     press(&mut m, &mut g, &font, Nav::Accept);
     assert_eq!(g.systems.net_cmd, Some(NetCmd::Create));
-    g.systems.lobby_pending = None;
     g.systems.net_cmd = None;
-    g.systems.lobby = Some(Lobby::host("K7Q2", "me"));
+    g.systems.enter_lobby(Lobby::host("K7Q2", "me"));
     show(&mut m, &g, &font);
     press(&mut m, &mut g, &font, Nav::Accept);
     assert!(g.systems.local_join, "Accept picks Local split screen, not Back");
@@ -173,7 +171,7 @@ fn a_guest_cannot_add_local_players() {
     let Some(mut g) = game() else { return };
     g.systems.can_split = true;
     g.systems.run_screen = Screen::Multiplayer;
-    g.systems.lobby = Some(Lobby::guest("K7Q2", "me", "host"));
+    g.systems.enter_lobby(Lobby::guest("K7Q2", "me", "host"));
     assert_eq!(keys(&g), ["leave", "back"]);
 }
 
@@ -190,7 +188,7 @@ fn the_leaderboard_shows_everyone_and_continue_is_reachable_by_keyboard_and_pad(
     l.receive("p", Msg::Ready { stage: 0 }, 0.0);
     l.finished(0, true, 12.5, 5.0);
     l.receive("p", Msg::Finished { id: "p".into(), stage: 0, beat: false, time: 14.25 }, 5.0);
-    g.systems.lobby = Some(l);
+    g.systems.enter_lobby(l);
     let mut run = Run::new(&car, "rival", 1.0, 6, Params::from_config(&g.config));
     run.k = 0;
     run.phase = Phase::Cleared;
@@ -225,7 +223,7 @@ fn a_leaderboard_row_for_a_player_who_has_left_says_so_instead_of_a_zero_number(
     l.finished(0, true, 12.5, 5.0);
     l.receive("p", Msg::Finished { id: "p".into(), stage: 0, beat: false, time: 14.25 }, 5.0);
     l.left("p", 6.0);
-    g.systems.lobby = Some(l);
+    g.systems.enter_lobby(l);
     let mut run = Run::new(&car, "rival", 1.0, 6, Params::from_config(&g.config));
     run.k = 0;
     run.phase = Phase::Cleared;
@@ -313,4 +311,41 @@ fn join_with_a_short_code_moves_the_cursor_to_the_first_empty_slot() {
     assert_eq!(g.systems.net_cmd, None, "a code with empty slots does not join");
     assert_eq!(g.systems.run_screen, Screen::JoinCode);
     assert_eq!(g.systems.join_cursor, 1, "Join points the cursor at the first empty slot");
+}
+
+#[test]
+fn back_on_a_failed_join_clears_the_message_and_nothing_else_can_be_started_behind_it() {
+    let Some(mut g) = game() else { return };
+    g.systems.run_screen = Screen::Multiplayer;
+    g.systems.fail_lobby("No connection".into());
+    g.run_key("create");
+    assert_eq!((g.systems.net_cmd.clone(), g.systems.lobby_error()), (None, Some("No connection")));
+    g.run_key("back");
+    assert_eq!((g.systems.lobby_error(), g.systems.run_screen), (None, Screen::Multiplayer));
+    g.run_key("create");
+    assert_eq!(g.systems.net_cmd, Some(NetCmd::Create));
+}
+
+#[test]
+fn leaving_a_lobby_takes_its_invite_ready_mark_and_cars_with_it() {
+    use game::world_systems::run::lobby::Msg;
+    let Some(mut g) = game() else { return };
+    let host = || Lobby::host("K7Q2", "me");
+    for fails in [false, true] {
+        g.systems.enter_lobby(host());
+        g.systems.lobby_mut().unwrap().propose("rival", 1);
+        g.systems.remote_mut().unwrap().insert("g1".into(), Default::default());
+        assert!(g.systems.invited());
+        if fails {
+            g.systems.fail_lobby("Lost".into());
+            assert!(g.systems.leave_lobby().is_none());
+            assert_eq!(g.systems.lobby_error(), Some("Lost"), "the network closing afterwards keeps the reason on screen");
+        } else {
+            g.systems.leave_lobby();
+        }
+        assert!(!g.systems.invited() && g.systems.remote().is_empty());
+        g.lobby_receive("g1", Msg::Leave);
+        g.systems.enter_lobby(host());
+        assert!(!g.systems.invited() && g.systems.remote().is_empty() && !g.systems.lobby().unwrap().pressed_ready(0));
+    }
 }

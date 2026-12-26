@@ -60,6 +60,15 @@ pub struct PlayOptions {
     pub wheel_script: bool,
 }
 
+#[cfg(test)]
+pub(crate) fn offer_rally(game: &mut Game, on: bool) {
+    game.systems.leave_lobby();
+    if on {
+        game.systems.enter_lobby(game::world_systems::run::lobby::Lobby::host("ABCD", "me"));
+        game.systems.lobby_mut().unwrap().propose("rival", 1);
+    }
+}
+
 pub(crate) fn test_game() -> Game {
     let setup = physics::testing::synthetic_setup(&physics::testing::baseline_car(), &physics::testing::template());
     let mut world = physics::world::GameWorld::new();
@@ -365,7 +374,7 @@ impl App for Player {
     }
 
     fn runs_hidden(&self) -> bool {
-        self.play.as_ref().is_some_and(|p| p.game.systems.lobby.is_some())
+        self.play.as_ref().is_some_and(|p| p.game.systems.lobby().is_some())
     }
 
     fn frame(&mut self) -> bool {

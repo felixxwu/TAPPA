@@ -43,7 +43,7 @@ instrument: pure black panels, thin lines, light tags, pixel type, a soft glow. 
    main button. Each has an icon, its name, what you gain in green ("Health 20% -> 100%, radiator fixed" / "Pick 1 of 3 upgrades")
    and what you give up in gold ("No upgrade this stage" / "Start stage 4 on 20% health"). Neither is solid green; the selected
    one has the usual highlight. The radiator is only mentioned when it is broken. The panels above are 400 high to make room.
-   The popup that confirms Repair above 50% health (`repair_confirm`) stays.
+   The popup that confirms Repair above 50% health (`Popup::Repair`) stays.
 12. The stage finished screen (`Screen::Finish`) is a timing board at the bottom left, clear of the car: a panel tagged "Stage 3
    finished" with a row each for the player and the opponent, fastest first and the player's highlighted, then the gap at title
    size ("Ahead by" in green, "Behind by" in red). The panel slides in, then the opponent's row and the gap appear. There is

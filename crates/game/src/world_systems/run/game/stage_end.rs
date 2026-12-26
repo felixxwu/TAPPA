@@ -130,7 +130,7 @@ impl Game {
 
     fn report_to_lobby(&mut self, run: &mut Run) -> Option<After> {
         let now = self.lobby_now();
-        let lobby = self.systems.lobby.as_mut()?;
+        let lobby = self.systems.lobby_mut()?;
         let out = match run.phase {
             Phase::Cleared => lobby.finished(run.k, true, run.total_s(), now),
             Phase::Over(Reason::TooSlow) => lobby.finished(run.k, false, run.total_s(), now),
@@ -167,7 +167,7 @@ impl Game {
             return After::Show(Screen::Leaderboard);
         }
         let after = self.settled(run);
-        if self.systems.lobby.as_ref().is_some_and(|l| l.is_host()) && run.k + 1 < run.params.stages {
+        if self.systems.lobby().is_some_and(|l| l.is_host()) && run.k + 1 < run.params.stages {
             let pool = self.run_pool(run);
             let cards = run.roll_draft(&pool);
             self.lobby_do(|l| l.send_draft(stage, cards));

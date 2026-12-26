@@ -150,7 +150,7 @@ fn wrecks_heard(g: &mut Game) -> usize {
 fn a_wreck_is_heard_once_and_never_after_the_finish() {
     let mut g = driving_into_a_wall(Screen::Stage);
     assert_eq!(wrecks_heard(&mut g), 1);
-    assert!(g.systems.wrecked);
+    assert!(g.systems.wrecked());
     let mut g = driving_into_a_wall(Screen::Finish);
     assert_eq!(wrecks_heard(&mut g), 0);
     assert!(g.car.vehicle.linear_velocity.length() < 5.0, "the wall stopped the car");

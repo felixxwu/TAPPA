@@ -122,10 +122,10 @@ fn a_loaded_cars_engine_gives_up_at_zero_hp_and_a_swapped_in_car_is_not_wrecked(
         let hp = game.car.damage.hp;
         game.car.damage.apply_loss(hp);
         game.tick(&Default::default());
-        assert!(game.systems.wrecked);
+        assert!(game.systems.wrecked());
         game.swap_car(&setup);
         game.tick(&Default::default());
-        assert!(!game.systems.wrecked);
+        assert!(!game.systems.wrecked());
     }
 }
 

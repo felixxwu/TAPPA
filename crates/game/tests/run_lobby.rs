@@ -64,8 +64,8 @@ fn link(h: &mut Game, g: &mut Game) {
         game::fitting::switch_to(x, &car);
         x.run_menu_boot();
     }
-    h.systems.lobby = Some(Lobby::host("K7Q2", "h"));
-    g.systems.lobby = Some(Lobby::guest("K7Q2", "g", "h"));
+    h.systems.enter_lobby(Lobby::host("K7Q2", "h"));
+    g.systems.enter_lobby(Lobby::guest("K7Q2", "g", "h"));
     h.lobby_joined("g");
     g.lobby_joined("h");
     pump(h, g);
@@ -111,7 +111,7 @@ fn a_local_seat_picks_its_car_before_the_host_starts() {
     let host_car = h.catalogue_ids()[0].clone();
     press(&mut h, &format!("car:{host_car}"));
     pump(&mut h, &mut g);
-    assert!(g.systems.lobby_offer.is_none(), "the host starts once everyone has picked a car");
+    assert!(!g.systems.invited(), "the host starts once everyone has picked a car");
 }
 
 #[test]
@@ -167,7 +167,7 @@ fn a_rally_proposed_to_a_guest_in_free_roam_can_be_joined() {
     pick_rally(&mut h, &mut g);
     assert!(!g.roaming());
     assert_eq!(game::fitting::car_id(&g), own, "the borrowed car stays in free roam");
-    assert!(g.systems.lobby_offer.is_none(), "everyone has picked a car, so the rally starts");
+    assert!(!g.systems.invited(), "everyone has picked a car, so the rally starts");
 }
 
 #[test]
@@ -245,8 +245,7 @@ fn to_draft(x: &mut Game) {
 
 fn wreck(x: &mut Game) {
     x.car.damage.hp = 0.0;
-    x.systems.wrecked = true;
-    x.systems.wrecked_s = x.config.f64("wreck_page_delay_s");
+    x.systems.wreck_s = Some(x.config.f64("wreck_page_delay_s"));
     x.tick(&TickInput::default());
 }
 
@@ -302,7 +301,7 @@ fn lobby_players_drive_the_same_stage_after_different_draft_picks() {
     press(&mut h, "go");
     assert!(h.run_page().unwrap().entries.iter().any(|e| e.key == "go" && e.greyed), "the stage can't start before the ghost is known");
     press(&mut h, "go");
-    assert!(h.systems.lobby_ready.is_none());
+    assert!(!h.systems.lobby().unwrap().pressed_ready(h.systems.run().unwrap().k));
     h.systems.run_screen = Screen::Roadmap;
     let card = keys(&g).into_iter().find(|k| k != REPAIR).expect("a card on offer");
     press(&mut g, &card);
@@ -327,7 +326,7 @@ fn a_guest_replaces_a_shared_card_it_cannot_take() {
     finish(&mut h);
     finish(&mut g);
     pump(&mut h, &mut g);
-    let host_cards = h.systems.lobby.as_ref().and_then(|l| l.draft_cards(0)).expect("the host rolled the draft");
+    let host_cards = h.systems.lobby().and_then(|l| l.draft_cards(0)).expect("the host rolled the draft");
     let blocked = host_cards[0].clone();
     g.systems.run_mut().unwrap().taken.push((blocked.clone(), 99));
     for x in [&mut h, &mut g] {
@@ -495,7 +494,7 @@ fn when_the_wait_ends_a_wreck_keeps_the_stunts_already_paid_but_not_the_one_unde
     }
     g.systems.stunts.earned += 40;
     g.profile.money += 40;
-    g.systems.wrecked = true;
+    g.systems.wreck_s = Some(0.0);
     h.tick_no += (WAIT_S * 60.0) as i64;
     h.tick(&TickInput::default());
     pump(&mut h, &mut g);
@@ -559,12 +558,12 @@ fn the_hosts_call_reaches_a_guest_still_reading_the_results() {
 fn a_dropped_host_ends_the_run_with_a_message() {
     let Some((_h, mut g)) = racing() else { return };
     g.lobby_left("h");
-    assert!(g.systems.lobby.is_none());
+    assert!(g.systems.lobby().is_none());
     assert!(g.systems.run().is_none(), "the run is left");
-    assert!(g.systems.lobby_error.is_some());
+    assert!(g.systems.lobby_error().is_some());
     assert_eq!(g.systems.run_screen, Screen::Multiplayer, "where the message shows");
     assert_eq!(g.systems.net_cmd, Some(NetCmd::Leave));
-    assert!(g.systems.remote.is_empty());
+    assert!(g.systems.remote().is_empty());
 }
 
 #[test]
@@ -637,7 +636,7 @@ fn a_rally_proposed_while_a_guest_still_reads_its_last_result_can_be_joined() {
     assert!(g.owns(&opponent), "the won car is not lost");
     assert_eq!(g.profile.money - money, due, "the stage and the win are paid once");
     assert_eq!(g.systems.run_gift, None, "the next win does not show this car again");
-    assert!(g.systems.lobby_offer.is_none(), "everyone has picked a car, so the rally starts");
+    assert!(!g.systems.invited(), "everyone has picked a car, so the rally starts");
 }
 
 #[test]
@@ -669,7 +668,7 @@ fn losing_the_host_after_losing_the_stage_still_ends_and_counts_the_run() {
         let after = g.run_stats();
         assert!(g.systems.run().is_none(), "the run is left, stage decided: {decided}");
         assert_eq!((after.stages - before.stages, after.earned - before.earned), (2, 700), "stage decided: {decided}");
-        assert!(!g.systems.wrecked && g.car.damage.hp > 0.0, "the car is mended for the menu");
+        assert!(!g.systems.wrecked() && g.car.damage.hp > 0.0, "the car is mended for the menu");
         assert_eq!(g.systems.run_screen, Screen::Multiplayer);
     }
 }
@@ -710,7 +709,7 @@ fn quitting_a_rally_stops_the_seat_and_makes_it_pick_a_car_again() {
     let seat_car = g.catalogue_ids()[0].clone();
     press(&mut g, &format!("car:{seat_car}"));
     pump(&mut h, &mut g);
-    assert!(h.systems.lobby_offer.is_none() && g.systems.lobby_offer.is_none(), "the new rally starts once both have picked");
+    assert!(!h.systems.invited() && !g.systems.invited(), "the new rally starts once both have picked");
 }
 
 #[test]
@@ -896,7 +895,7 @@ fn a_player_wrecked_in_one_stage_drives_the_next_one() {
         x.tick(&TickInput::default());
     }
     assert_eq!(g.systems.run().unwrap().phase, Phase::Driving, "the wrecked player is not wrecked again as the stage starts");
-    assert!(!g.systems.wrecked);
+    assert!(!g.systems.wrecked());
 }
 
 #[test]

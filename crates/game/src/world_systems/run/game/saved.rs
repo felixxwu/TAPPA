@@ -106,7 +106,7 @@ impl Game {
     }
 
     pub(crate) fn run_save_quit(&mut self) {
-        if self.systems.lobby.is_some() {
+        if self.systems.lobby().is_some() {
             return;
         }
         let Some(run) = self.systems.run().filter(|r| r.phase == Phase::Draft) else { return };
@@ -117,7 +117,6 @@ impl Game {
             self.discard_saved_run();
         }
         self.profile.set_setting(SAVED_KEY, value, 0.0);
-        self.systems.run_confirm = None;
         self.run_restore_car();
         self.run_go_main();
     }
@@ -134,7 +133,6 @@ impl Game {
         d.wheel_toe = saved.wheel_toe;
         d.damper_wear = saved.damper_wear;
         d.carry_hp(saved.hp);
-        self.systems.run_confirm = None;
         let mut run = saved.into_run(Params::from_config(&self.config));
         run.pay_mult = self.opponent_pay_mult(&run.opponent);
         self.systems.start_run(run);

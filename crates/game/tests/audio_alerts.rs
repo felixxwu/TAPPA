@@ -180,7 +180,7 @@ fn starting_to_overheat_warns_once() {
 #[test]
 fn a_wrecked_finished_or_watching_car_and_one_under_a_menu_do_not_warn() {
     let stops: [fn(&mut Game); 4] = [
-        |g| g.systems.wrecked = true,
+        |g| g.systems.wreck_s = Some(0.0),
         |g| {
             let mut run = run(g);
             run.phase = Phase::Cleared;
@@ -230,7 +230,7 @@ fn a_reset_in_a_stage_sounds_unless_the_car_is_wrecked_or_under_a_menu() {
     g.menu_up = true;
     g.reset_to_road();
     assert!(heard(&mut g).is_empty());
-    (g.menu_up, g.systems.wrecked) = (false, true);
+    (g.menu_up, g.systems.wreck_s) = (false, Some(0.0));
     g.reset_to_road();
     assert!(heard(&mut g).is_empty());
 }
@@ -255,8 +255,7 @@ fn a_finish_sounds_once_and_again_after_a_retry() {
 fn a_wreck_adds_no_race_message_or_warning() {
     let Some(mut g) = racing() else { return };
     health(&mut g, 0.0);
-    g.systems.wrecked = true;
-    g.systems.wrecked_s = g.config.f64("wreck_page_delay_s");
+    g.systems.wreck_s = Some(g.config.f64("wreck_page_delay_s"));
     assert_eq!(tick(&mut g, 30), [""; 0]);
     assert!(matches!(g.systems.run().unwrap().phase, Phase::Over(_)));
 }

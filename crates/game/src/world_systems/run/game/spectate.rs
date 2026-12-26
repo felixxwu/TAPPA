@@ -29,7 +29,7 @@ impl Game {
     }
 
     pub fn spectate_step(&mut self, dir: i32) {
-        let Some(lobby) = &self.systems.lobby else { return };
+        let Some(lobby) = self.systems.lobby() else { return };
         let driving = lobby.still_driving();
         if driving.is_empty() {
             return;
@@ -44,7 +44,7 @@ impl Game {
         let Some(target) = self.watched_car().map(|c| c.body) else { return false };
         let look = LookInput { stick: self.free_look_stick(), current: true };
         let Some(chase) = self.chase.as_mut() else { return false };
-        let times_moved = |id: &str| self.systems.remote.get(id).map_or(0, |t| t.times_moved);
+        let times_moved = |id: &str| self.systems.remote().get(id).map_or(0, |t| t.times_moved);
         chase.follow(self.systems.spectating().map(|id| (id, times_moved(id))));
         let shake = std::mem::replace(&mut chase.params.shake_max, 0.0);
         chase.tick(&target, look, 1.0 / 60.0);
@@ -53,7 +53,7 @@ impl Game {
     }
 
     pub fn spectate_hud(&self) -> Option<(String, Option<String>)> {
-        let (lobby, id) = (self.systems.lobby.as_ref()?, self.systems.spectating()?);
+        let (lobby, id) = (self.systems.lobby()?, self.systems.spectating()?);
         let label = format!("Spectating · Player {}", lobby.player_number(id));
         let wait = lobby.wait_left(self.lobby_now()).map(|s| format!("Waiting {}", clock(s)));
         Some((label, wait))
@@ -71,7 +71,7 @@ impl Game {
         if self.systems.spectating().is_some() || self.systems.run_screen != super::Screen::Stage {
             return None;
         }
-        let left = self.systems.lobby.as_ref()?.wait_left(self.lobby_now())?;
+        let left = self.systems.lobby()?.wait_left(self.lobby_now())?;
         Some(format!("A player finished · {} left", clock(left)))
     }
 
@@ -113,7 +113,7 @@ impl Game {
 
     fn watched_car(&self) -> Option<ShownCar> {
         let pose = self.spectate_pose()?;
-        let track = self.systems.remote.get(self.systems.spectating()?);
+        let track = self.systems.remote().get(self.systems.spectating()?);
         let [x, y, z] = pose.pos;
         let [vx, vy, vz] = track.map_or([0.0; 3], |t| t.velocity(self.systems.net_now));
         Some(ShownCar {
@@ -142,7 +142,7 @@ impl Game {
     }
 
     fn spectate_follow_on(&mut self) {
-        let (Some(lobby), Some(id)) = (&self.systems.lobby, self.systems.spectating()) else { return };
+        let (Some(lobby), Some(id)) = (self.systems.lobby(), self.systems.spectating()) else { return };
         let driving = lobby.still_driving();
         if driving.is_empty() || driving.iter().any(|d| d == id) {
             return;
@@ -154,8 +154,8 @@ impl Game {
 
     pub fn spectate_pose(&self) -> Option<Pose> {
         let id = self.systems.spectating()?;
-        self.systems.lobby.as_ref()?;
-        self.systems.remote.get(id).and_then(|t| t.at(self.systems.net_now)).or_else(|| self.systems.lobby.as_ref()?.poses().into_iter().find(|p| &p.id == id).cloned())
+        self.systems.lobby()?;
+        self.systems.remote().get(id).and_then(|t| t.at(self.systems.net_now)).or_else(|| self.systems.lobby()?.poses().into_iter().find(|p| &p.id == id).cloned())
     }
 }
 

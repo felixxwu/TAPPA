@@ -2530,7 +2530,7 @@ fn an_eight_member_lobby_leaderboard_fits_narrow_windows_without_overlap() {
         l.receive(id, Msg::Finished { id: id.clone(), stage: 0, beat: false, time: 12.0 + n as f64 }, 5.0);
     }
     assert_eq!(l.count(), 8);
-    g.systems.lobby = Some(l);
+    g.systems.enter_lobby(l);
     let mut run = Run::new(&car, "rival", 1.0, 6, Params::from_config(&g.config));
     run.k = 0;
     run.phase = Phase::Cleared;
@@ -2577,8 +2577,8 @@ fn runtime_menu_pages_fit_narrow_windows() {
     let car_id = g.catalogue.cars[0].get("id").and_then(|v| v.as_str()).unwrap().to_string();
     let other_id = g.catalogue.cars.get(1).and_then(|c| c.get("id")).and_then(|v| v.as_str()).unwrap_or(&car_id).to_string();
     g.systems.can_split = true;
-    g.systems.lobby = Some(Lobby::host("K7Q2", "me"));
-    if let Some(l) = g.systems.lobby.as_mut() {
+    g.systems.enter_lobby(Lobby::host("K7Q2", "me"));
+    if let Some(l) = g.systems.lobby_mut() {
         l.receive("p", Msg::Hello { version: PROTOCOL, bake: String::new() }, 0.0);
         l.propose("rival", 1);
         l.accept("car");
@@ -2609,10 +2609,13 @@ fn runtime_menu_pages_fit_narrow_windows() {
         cases.push((format!("Local split screen {keyboard:?}"), g.run_page().unwrap()));
     }
     g.systems.local_join = false;
-    g.systems.lobby_offer = Some((other_id.clone(), 1));
-    if let Some(page) = g.run_page() {
-        cases.push(("Invite offer".into(), page));
-    }
+    let mut invited = game::world_systems::run::lobby::Lobby::guest("K7Q2", "me", "h");
+    invited.receive("h", game::world_systems::run::lobby::Msg::Propose { opponent: other_id.clone(), seed: 1 }, 0.0);
+    let raced = g.systems.leave_lobby().unwrap();
+    g.systems.enter_lobby(invited);
+    g.systems.run_screen = Screen::Invite;
+    cases.push(("Invite offer".into(), g.run_page().unwrap()));
+    g.systems.enter_lobby(raced);
     for screen in [Screen::Roadmap, Screen::Ready, Screen::Finish, Screen::Replay, Screen::Cleared, Screen::Leaderboard, Screen::Damage, Screen::Failed, Screen::Over, Screen::Victory] {
         let mut run = Run::new(&car_id, &other_id, 1.0, 3, Params::from_config(&g.config));
         run.k = 0;
