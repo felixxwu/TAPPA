@@ -296,7 +296,7 @@ impl Frame {
     }
 }
 
-fn bar_button(tree: &mut Tree, page: &mut Page, row: NodeId, e: &Entry) -> NodeId {
+pub(super) fn bar_button(tree: &mut Tree, page: &mut Page, row: NodeId, e: &Entry) -> NodeId {
     let title = if e.title == "Back" { "< Back" } else { &e.title };
     let b = back_button(tree, row, title);
     tree.m(b).min = [BAR_BUTTON_MIN_W, BAR_BUTTON_H];

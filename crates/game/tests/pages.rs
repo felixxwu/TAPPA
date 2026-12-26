@@ -1630,6 +1630,95 @@ mod menus {
         assert!(m.is_typing());
     }
 
+    fn tap(m: &mut Menus, font: &FontMetrics, key: &str) {
+        laid_out(m, font);
+        let at = m.tree.n(m.page.as_ref().unwrap().node(key).unwrap()).rect.center();
+        m.pointer_down(at);
+        m.pointer_up(at);
+        laid_out(m, font);
+    }
+
+    fn typing_an_email_by_touch(font: &FontMetrics) -> Menus {
+        let mut m = Menus::default();
+        m.model.touch = true;
+        m.model.account.email = "old@a".into();
+        open_settings(&mut m, font);
+        focus(&mut m, "account");
+        m.press(Nav::Accept);
+        tap(&mut m, font, "email");
+        m
+    }
+
+    #[test]
+    fn a_tapped_text_field_opens_its_own_page_above_the_phone_keyboard() {
+        let Some(font) = font() else { return };
+        let mut m = typing_an_email_by_touch(&font);
+        assert!(m.text_page_up() && m.is_typing());
+        for key in ["email", "back", "done"] {
+            let r = m.tree.n(m.page.as_ref().unwrap().node(key).unwrap()).rect;
+            assert!(r.y + r.h < 720.0 * 0.35, "{key} sits under the keyboard: {r:?}");
+        }
+        tap(&mut m, &font, "email");
+        assert!(m.text_page_up() && m.is_typing(), "tapping the field again keeps typing");
+    }
+
+    #[test]
+    fn done_keeps_the_typed_text_and_cancel_brings_the_old_text_back() {
+        let Some(font) = font() else { return };
+        let ways: [(&str, fn(&mut Menus, &FontMetrics), &str); 4] = [
+            ("done", |m, f| tap(m, f, "done"), "new@b"),
+            ("enter", |m, _| drop(m.press(Nav::Accept)), "new@b"),
+            ("cancel", |m, f| tap(m, f, "back"), "old@a"),
+            ("escape", |m, _| drop(m.toggle()), "old@a"),
+        ];
+        for (name, leave, kept) in ways {
+            let mut m = typing_an_email_by_touch(&font);
+            m.set_typed("new@b\n");
+            m.set_typed("new@b");
+            assert_eq!(m.model.account.email, "new@b", "{name}");
+            leave(&mut m, &font);
+            assert!(!m.text_page_up() && !m.is_typing() && m.is_open(), "{name}");
+            assert_eq!(m.model.account.email, kept, "{name}");
+            assert_eq!(m.settings.page, SettingsPage::Account, "{name}");
+            assert_eq!(m.tree.focus, m.page.as_ref().unwrap().node("email"), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_unchanged_account_leaves_the_page_laid_out_for_the_next_tap() {
+        let Some(font) = font() else { return };
+        let mut m = typing_an_email_by_touch(&font);
+        m.set_typed("new@b");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        m.set_account(AccountModel::default());
+        let email = m.page.as_ref().unwrap().node("email").unwrap();
+        assert!(m.tree.n(email).rect.w > 0.0, "nothing changed, so nothing is rebuilt");
+        assert_eq!(m.model.account.email, "new@b");
+    }
+
+    #[test]
+    fn the_text_page_works_with_a_gamepad_and_outlives_a_cloud_change() {
+        let Some(font) = font() else { return };
+        let mut m = typing_an_email_by_touch(&font);
+        m.model.touch = false;
+        m.set_account(AccountModel { status: "Offline".into(), ..Default::default() });
+        assert!(m.text_page_up() && m.is_typing());
+        m.set_typed("pad@b");
+        m.press(Nav::Left);
+        assert!(m.is_typing(), "nothing to the left, so typing goes on");
+        m.press(Nav::Right);
+        assert!(!m.is_typing());
+        m.press(Nav::Left);
+        m.press(Nav::Accept);
+        assert!(m.is_typing(), "accept on the field types again");
+        m.press(Nav::Right);
+        m.press(Nav::Right);
+        assert_eq!(m.tree.focus, m.page.as_ref().unwrap().node("done"));
+        m.press(Nav::Accept);
+        assert_eq!((m.settings.page, m.model.account.email.as_str()), (SettingsPage::Account, "pad@b"));
+    }
+
     #[test]
     fn dragging_a_settings_list_scrolls_it_without_pressing_what_was_under_the_finger() {
         let Some(font) = font() else { return };

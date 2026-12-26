@@ -10,7 +10,7 @@ use game::hud::hud::{gauge_color, gear_text, Damage, Hud, HP_HUE_FULL};
 use game::hud::nav::route_left;
 use game::pages::common::Page;
 use game::pages::pause::{self, PauseModel};
-use game::pages::settings::{self, SettingsModel, SettingsPage};
+use game::pages::settings::{self, SettingsModel, SettingsPage, TextKey};
 use game::pages::wreck;
 use render::{Gpu, TextureTarget, UiPass};
 use serde::Deserialize;
@@ -22,12 +22,12 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 pub const FRAME: (u32, u32) = (1280, 720);
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 60] = [
+const PAGES: [&str; 61] = [
     "map", "touch_buttons", "touch_slider",
     "pause_car", "tune", "loading", "finish_behind", "finish_dnf", "replay",
     "stats", "leaderboard", "damage",
     "settings_controls", "settings_dev", "confirm", "results", "results_settled", "results_dnf", "results_multiplayer", "finish", "draft", "draft_confirm", "roadmap", "ready", "gift", "opponents", "list",
-    "settings_account", "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_stage", "restart_confirm", "pause_roam", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
+    "settings_account", "settings_text", "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_stage", "restart_confirm", "pause_roam", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
     "multiplayer", "local_players", "local_players_shared", "join_code", "main_in_lobby", "parts", "parts_group", "engines",
     "settings_bindings", "settings_wheel", "settings_devices",
     "resume", "failed", "lobby_wait_host", "lobby_offer", "lobby_wait_cars", "lobby_ready", "lobby_failed",
@@ -247,6 +247,11 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "leaderboard" => game::pages::run::build(tree, &game::pages::run::RunPage { id: "Leaderboard".into(), title: "Stage 3 results".into(), header: vec!["Target 1:58.0".into()], list: true, entries: sample_standings(), footer: vec![game::pages::common::Entry::new("continue", "Continue")], ..Default::default() }),
         "settings_audio" => settings::build(tree, SettingsPage::Audio, &SettingsModel { master: 0.5, music: 0.4, ..SettingsModel::default() }),
         "settings_account" => settings::build(tree, SettingsPage::Account, &SettingsModel::default()),
+        "settings_text" => {
+            let page = settings::build(tree, SettingsPage::Text(TextKey::Email), &SettingsModel { account: settings::AccountModel { email: "driver@example.com".into(), ..Default::default() }, ..SettingsModel::default() });
+            tree.editing = true;
+            page
+        }
         "settings_display" => settings::build(tree, SettingsPage::Display, &SettingsModel { fps: game::shell::fps::UNCAPPED, ..SettingsModel::default() }),
         "settings_framerate" => settings::build(tree, SettingsPage::FrameRate, &SettingsModel { fps: game::shell::fps::UNCAPPED, ..SettingsModel::default() }),
         "settings_camera" => settings::build(tree, SettingsPage::Camera, &SettingsModel::default()),

@@ -11,7 +11,7 @@ use crate::input::remap::{bindings_from_json, bindings_to_json, Remap, REBINDABL
 use serde_json::Value;
 use super::account::{self, Cmd, Driver};
 use super::conflict;
-use super::settings::{self, AccountModel, DeviceReport, Settings, SettingsModel, SettingsPage};
+use super::settings::{self, AccountModel, DeviceReport, Settings, SettingsModel, SettingsPage, TextKey};
 use super::tune;
 use crate::fitting::TUNE_AXES;
 use crate::world_systems::run::game::RESTART_STAGE;
@@ -109,6 +109,7 @@ pub struct Menus {
     pub tune_split: tune::Split,
     pub glide: Option<Glide>,
     pub account: Driver,
+    text_before: String,
     pub remap: Remap,
     run_page: Option<super::run::RunPage>,
     from_run: bool,
@@ -136,7 +137,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), popup: None, under_popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0, spin: None, spun: 0, sounds: vec![] };
+        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), text_before: String::new(), popup: None, under_popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0, spin: None, spun: 0, sounds: vec![] };
         m.refresh_binds();
         m
     }
@@ -230,6 +231,7 @@ impl Menus {
             }
         }
         self.page = Some(page);
+        self.tree.editing = self.text_page_up();
         self.turn_reels();
     }
 
@@ -315,7 +317,63 @@ impl Menus {
         }
     }
 
+    fn text_page(&self) -> Option<TextKey> {
+        match self.settings.page {
+            SettingsPage::Text(k) if self.is_open() && self.view == View::Settings => Some(k),
+            _ => None,
+        }
+    }
+
+    pub fn text_page_up(&self) -> bool {
+        self.text_page().is_some() && self.popup.is_none()
+    }
+
+    pub fn typed_text(&self) -> Option<(TextKey, &str)> {
+        let n = self.tree.focus.filter(|_| self.is_typing())?;
+        let Kind::TextField { text, .. } = &self.tree.n(n).kind else { return None };
+        Some((TextKey::of(&self.focused_key()?)?, text))
+    }
+
+    fn open_text_page(&mut self, k: TextKey) {
+        self.text_before = self.model.account.text_mut(k).clone();
+        self.settings.page = SettingsPage::Text(k);
+        self.show(None);
+        self.sounds.push(MenuSound::Confirm);
+    }
+
+    fn text_done(&mut self, k: TextKey) -> Vec<Effect> {
+        self.text_before = self.model.account.text_mut(k).clone();
+        self.back()
+    }
+
+    fn leave_text_field(&mut self, way: Action) -> Vec<Effect> {
+        let field = self.tree.focus;
+        self.tree.editing = false;
+        let fx = self.press(way);
+        self.tree.editing = self.tree.focus == field;
+        fx
+    }
+
     pub fn press(&mut self, a: Action) -> Vec<Effect> {
+        if let Some(k) = self.text_page().filter(|_| self.is_typing()) {
+            match a {
+                Action::Accept => {
+                    self.sounds.push(MenuSound::Confirm);
+                    return self.text_done(k);
+                }
+                Action::Back => {
+                    self.sounds.push(MenuSound::Back);
+                    return self.back();
+                }
+                _ => return self.leave_text_field(a),
+            }
+        }
+        if a == Action::Accept && self.model.touch && !self.is_typing() && self.popup.is_none() && self.view == View::Settings && self.settings.page == SettingsPage::Account {
+            if let Some(k) = self.focused_key().and_then(|k| TextKey::of(&k)) {
+                self.open_text_page(k);
+                return vec![];
+            }
+        }
         if a == Action::Accept && self.is_typing() {
             self.tree.editing = false;
             self.sounds.push(MenuSound::Confirm);
@@ -397,6 +455,9 @@ impl Menus {
             }
             View::Settings => {
                 let left = self.settings.key();
+                if let SettingsPage::Text(k) = self.settings.page {
+                    *self.model.account.text_mut(k) = std::mem::take(&mut self.text_before);
+                }
                 if !self.settings.go_back(self.model.touch) {
                     self.pause.leave_settings();
                     self.view = if self.from_run { View::Run } else { View::Pause };
@@ -551,7 +612,7 @@ impl Menus {
     }
 
     pub fn set_account(&mut self, a: AccountModel) {
-        let a = AccountModel { email: std::mem::take(&mut self.model.account.email), code: std::mem::take(&mut self.model.account.code), ..a };
+        let a = AccountModel { email: self.model.account.email.clone(), code: self.model.account.code.clone(), ..a };
         if a == self.model.account {
             return;
         }
@@ -580,11 +641,8 @@ impl Menus {
 
     fn edit_text(&mut self, f: impl FnOnce(&mut String)) {
         let (Some(n), Some(key)) = (self.tree.focus, self.focused_key()) else { return };
-        let field = match key.as_str() {
-            "email" => &mut self.model.account.email,
-            "code" => &mut self.model.account.code,
-            _ => return,
-        };
+        let Some(k) = TextKey::of(&key) else { return };
+        let field = self.model.account.text_mut(k);
         f(field);
         let text = field.clone();
         self.tree.set_text(n, &text);
@@ -596,6 +654,13 @@ impl Menus {
             self.type_text(text);
         }
         editing
+    }
+
+    pub fn set_typed(&mut self, text: &str) {
+        if self.is_typing() {
+            self.edit_text(String::clear);
+            self.type_text(text);
+        }
     }
 
     pub fn type_text(&mut self, text: &str) {
@@ -1089,6 +1154,7 @@ impl Menus {
                 vec![]
             }
             "email" | "code" | "send_link" | "sign_in" | "sync" | "sign_out" | "delete" | "confirm_delete" | "cancel_delete" | "conflict" if self.settings.page == SettingsPage::Account => self.account_key(key),
+            "done" => self.text_page().map_or_else(Vec::new, |k| self.text_done(k)),
             "reset_audio" if self.settings.page == SettingsPage::Audio => {
                 let d = SettingsModel::default();
                 (self.model.master, self.model.music, self.model.engine, self.model.effects) = (d.master, d.music, d.engine, d.effects);
@@ -1201,7 +1267,7 @@ impl Menus {
         let Some(n) = hit else { return vec![] };
         self.pressed_again = self.tree.focus == Some(n);
         self.tree.focus = Some(n);
-        self.tree.editing = false;
+        self.tree.editing &= self.text_page_up();
         if on_slider {
             self.slider = self.focused_key().map(|key| SliderDrag { key, track: self.tree.n(n).rect });
             let heard = self.sounds.len();
@@ -1309,6 +1375,10 @@ impl Menus {
             }
             if page.is_some_and(|pg| pg.steps.contains(&n)) {
                 return self.step_press(Action::Right).unwrap_or_default();
+            }
+            if self.text_page_up() && matches!(self.tree.n(n).kind, Kind::TextField { .. }) {
+                self.tree.editing = true;
+                return vec![];
             }
             return self.press(Action::Accept);
         }

@@ -108,7 +108,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `hidden_ticker`: A hidden tab gets no animation frames and its timers slow to once a second, but a worker's timer keeps going: its messages wake the loop for a frame whenever the page is hidden.
 - `can_fullscreen`: Whether the platform can put the game full-screen: false on iOS/Android native and on web when the browser exposes no Fullscreen API (iPhone Safari); `Shell::sync_fullscreen` gates the fullscreen button on it.
 - `safe_area`: The part of the window (x, y, w, h in pixels) that notches, rounded corners and system bars leave usable; all zeros means no limit is known.
-- `set_soft_keyboard`: Shows or hides the phone's on-screen keyboard (Android only; elsewhere keys come from hardware).
+- `only_the_text_box_took_focus`: The canvas loses focus to the web keyboard's text box while a field is edited; that is not the player leaving the game.
+
+## `crates/platform/src/soft_keyboard.rs`
+
+- `Agreed`: The text the browser and the game last shared, so the game only rewrites the browser's box when the text changed some other way (a paste); rewriting on every key would move the caret and break the phone's word suggestions.
+- `show`: Opens the keyboard on some text, or closes it on `None`.
+- `keep_text`: Passes on a change the game made to the text itself.
+- `soft_keyboard.js`: winit focuses the canvas on every touch, so the box takes the focus back on `touchend` and `click` while a field is edited. That is also how a tap brings back a keyboard the player dismissed. The 16 px font stops iPhone Safari zooming in.
 
 ## `crates/platform/src/worker_load.rs`
 

@@ -1,10 +1,44 @@
 //! The settings menu: the category list and its sub-pages, plus its back-stepping state.
 
-use super::common::{back_button, cover_button, row_panel, row_room, wrapped, Entry, Page, Rows, PANEL_GAP, ROW_PAD};
+use super::common::{back_button, bar_button, cover_button, frame, row_panel, row_room, wrapped, Entry, Page, Rows, PANEL_GAP, ROW_PAD};
 use crate::camera::manager::MODES;
 use ui::layout::{Align, Kind};
+use ui::nav::{Nav, Opts};
 use ui::theme::{self, BoxStyle, Role};
 use ui::{NodeId, Tree};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextKey {
+    Email,
+    Code,
+}
+
+impl TextKey {
+    pub fn of(key: &str) -> Option<TextKey> {
+        [TextKey::Email, TextKey::Code].into_iter().find(|k| k.key() == key)
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            TextKey::Email => "email",
+            TextKey::Code => "code",
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            TextKey::Email => "Email",
+            TextKey::Code => "Sign-in code",
+        }
+    }
+
+    fn hint(self) -> &'static str {
+        match self {
+            TextKey::Email => "Your email address",
+            TextKey::Code => "Code from the email",
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsPage {
@@ -20,6 +54,7 @@ pub enum SettingsPage {
     Device(usize),
     Schemes,
     Account,
+    Text(TextKey),
     Reset,
     Dev,
 }
@@ -40,7 +75,7 @@ impl Settings {
             SettingsPage::Bindings | SettingsPage::Wheel | SettingsPage::Devices => SettingsPage::Controls,
             SettingsPage::Schemes if !touch => SettingsPage::Controls,
             SettingsPage::FrameRate | SettingsPage::Camera => SettingsPage::Display,
-            SettingsPage::Reset => SettingsPage::Account,
+            SettingsPage::Reset | SettingsPage::Text(_) => SettingsPage::Account,
             _ => SettingsPage::List,
         };
         stepped
@@ -55,6 +90,7 @@ impl Settings {
     pub fn key(&self) -> String {
         match self.page {
             SettingsPage::Device(i) => format!("device:{i}"),
+            SettingsPage::Text(k) => k.key().into(),
             page => PAGES.iter().find(|p| p.1 == page).map_or("", |p| p.0).into(),
         }
     }
@@ -176,6 +212,22 @@ pub struct AccountModel {
     pub wiping: bool,
 }
 
+impl AccountModel {
+    fn text(&self, k: TextKey) -> &str {
+        match k {
+            TextKey::Email => &self.email,
+            TextKey::Code => &self.code,
+        }
+    }
+
+    pub fn text_mut(&mut self, k: TextKey) -> &mut String {
+        match k {
+            TextKey::Email => &mut self.email,
+            TextKey::Code => &mut self.code,
+        }
+    }
+}
+
 impl Default for SettingsModel {
     fn default() -> Self {
         SettingsModel { ffb: 0.3464, ffb_damper: 0.35, ffb_rumble: 1.0, ffb_invert: true, wheel_lock: 1.0, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, effects: crate::audio::DEFAULT_EFFECTS_VOLUME as f32, engine: crate::audio::DEFAULT_ENGINE_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, mirror: false, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, dev_teleport_anywhere: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
@@ -196,9 +248,12 @@ fn toggle(key: &str, name: &str, on: bool) -> Entry {
 }
 
 pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
+    if let SettingsPage::Text(k) = which {
+        return text_page(tree, k, m.account.text(k));
+    }
     let device = |i: usize| m.devices.get(i).map_or("Unplugged".to_string(), |d| d.name.clone());
     let note = match which {
-        SettingsPage::List => String::new(),
+        SettingsPage::List | SettingsPage::Text(_) => String::new(),
         SettingsPage::Audio => "Audio".into(),
         SettingsPage::Display => "Display".into(),
         SettingsPage::FrameRate => "Frame rate: pick a limit".into(),
@@ -220,6 +275,7 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
     let mut r = Rows::new(tree, "Settings", &note);
     let mut first = None;
     match which {
+        SettingsPage::Text(_) => {}
         SettingsPage::List => {
             let controls = if m.touch { SCHEMES_ROW } else { ("controls", "Controls") };
             for (key, name) in [("audio", "Audio"), ("display", "Display"), controls, ("account", "Account and progress")].into_iter().chain(m.dev.then_some(("dev", "Dev"))) {
@@ -332,11 +388,30 @@ fn bindings(r: &mut Rows, m: &SettingsModel) {
     r.row(Entry::new("reset_bindings", "Reset to defaults"));
 }
 
-fn field(r: &mut Rows, key: &str, text: &str, hint: &'static str) {
-    let f = r.tree.add(Some(r.list), Kind::TextField { text: text.to_string(), hint });
-    r.tree.m(f).min = [0.0, theme::MENU_ROW_H as f32];
-    r.page.key(f, key);
+fn text_field(tree: &mut Tree, parent: NodeId, k: TextKey, text: &str) -> NodeId {
+    let f = tree.add(Some(parent), Kind::TextField { text: text.to_string(), hint: k.hint() });
+    tree.m(f).min = [0.0, theme::MENU_ROW_H as f32];
+    f
+}
+
+fn field(r: &mut Rows, k: TextKey, a: &AccountModel) {
+    let f = text_field(r.tree, r.list, k, a.text(k));
+    r.page.key(f, k.key());
     r.stops(vec![f]);
+}
+
+fn text_page(tree: &mut Tree, k: TextKey, text: &str) -> Page {
+    let frame = frame(tree, k.title(), &[], None, true);
+    let content = frame.content(tree);
+    let mut page = Page::new(frame.root);
+    let line = tree.add(Some(content), Kind::HBox { sep: PANEL_GAP });
+    let f = text_field(tree, line, k, text);
+    tree.m(f).h_expand = true;
+    page.key(f, k.key());
+    let buttons = [Entry::new("back", "Cancel"), Entry::new("done", "Done").main()].map(|e| bar_button(tree, &mut page, line, &e));
+    page.back_key = Some("back".into());
+    Nav::attach(tree, page.root, Opts { first: Some(f), has_back: true, order: vec![vec![f, buttons[0], buttons[1]]], ..Default::default() });
+    page
 }
 
 fn account_note(a: &AccountModel) -> String {
@@ -364,7 +439,7 @@ fn account_page(r: &mut Rows, a: &AccountModel) {
     }
     if a.deleting {
         if a.needs_code {
-            field(r, "code", &a.code, "Code from the email");
+            field(r, TextKey::Code, a);
             r.row(Entry::new("confirm_delete", "Delete account").danger());
         }
         r.row(Entry::new("cancel_delete", "Cancel"));
@@ -376,9 +451,9 @@ fn account_page(r: &mut Rows, a: &AccountModel) {
         r.row(Entry::new("sign_out", "Sign out"));
         r.row(Entry::new("delete", "Delete account").danger());
     } else {
-        field(r, "email", &a.email, "Your email address");
+        field(r, TextKey::Email, a);
         r.row(Entry::new("send_link", "Email me a sign-in link"));
-        field(r, "code", &a.code, "Code from the email");
+        field(r, TextKey::Code, a);
         r.row(Entry::new("sign_in", "Sign in"));
     }
 }
@@ -483,6 +558,9 @@ pub fn build_schemes(tree: &mut Tree) -> NodeId {
 }
 pub fn build_account(tree: &mut Tree) -> NodeId {
     build(tree, SettingsPage::Account, &SettingsModel::default()).root
+}
+pub fn build_text(tree: &mut Tree) -> NodeId {
+    build(tree, SettingsPage::Text(TextKey::Email), &SettingsModel::default()).root
 }
 pub fn build_reset(tree: &mut Tree) -> NodeId {
     build(tree, SettingsPage::Reset, &SettingsModel::default()).root

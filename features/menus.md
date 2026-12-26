@@ -93,6 +93,11 @@ with a menu driven by letter keys like this:
 - **Esc / Back while typing only stops typing** (`Outcome::StoppedTyping`); a second Back
   leaves the page. **Enter stops typing** too; on a phone the on-screen keyboard can cover
   the button, so the form must still be submittable from there.
+- **With touch controls on, a field opens its own page** (`SettingsPage::Text`, `settings::text_page`): the
+  field, Cancel and Done in one row at the top of the screen, because a phone's landscape keyboard covers the lower
+  half and would hide the field. Done or the keyboard's Enter keeps the text; Cancel or Back brings the old text
+  back. Both return to the field on the account page. The keyboard comes from `platform::soft_keyboard`
+  ([rust-game.md](rust-game.md)). Look check: `--ui-shot=settings_text`.
 - `Shell::paint_caret` draws the blinking caret (`menus::caret_visible`).
 - Text longer than its field (a long email, a pasted sign-in link) is cut off at the field's margins. While
   typing it slides left so its end and the caret show; otherwise it shows from its start (`ui::draw::field_text_x`).

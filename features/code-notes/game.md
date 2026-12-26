@@ -687,6 +687,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `top`: The page that takes presses: the popup if one is up, else the main page.
 - `show`: Rebuilds the tree for the current view; the cursor lands on `focus` (a page key) when it still exists.
 - `refresh`: Rebuilds the page that is already up after a value on it changed, keeping its scroll; `show` starts a page at the top.
+- `text_before`: What the field held when its text page opened, for Cancel.
+- `leave_text_field`: Navigation ignores arrows while a field is edited, which would cut a gamepad off from Cancel and Done.
+- `set_typed`: Replaces the whole text, which is what a phone's keyboard hands over.
+- `set_account`: Runs every frame and must do nothing when nothing changed. A rebuild leaves the page without a layout until the next draw, so rebuilding each frame makes every tap miss.
 - `rebuild_in_place`: Rebuilds what is up when something the player didn't press changed it (cloud status, window width), keeping the cursor (also a popup's), typing and scroll.
 - `take_sounds`: What the presses since the last frame should sound like; the shell drains it even in photo mode, or the press that opened it would play on leaving.
 - `toggle`: Esc or Start: opens the menu from the drive screen, else steps back like Back does.

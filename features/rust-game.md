@@ -312,8 +312,9 @@ through `ui::DrawList`. The whole map shows from the start.
   presses the centred one (`Page::card_at`/`select_card`), and every nav move runs
   `Page::sync_carousel` so the row slides through `Glide`, stepped by `Shell::glide_tick`.
 - Slider rows: `pages/common.rs` `slider_row`.
-- Menu touch (`Menus::pointer_down/move/up/wheel`): a tap on a `Kind::TextField` starts
-  editing (so `Shell::wants_keyboard` raises the soft keyboard); a press inside a
+- Menu touch (`Menus::pointer_down/move/up/wheel`): a tap on a `Kind::TextField` opens
+  its text page ([menus.md](menus.md), "Text input"), and `Player::sync_keyboard` raises the on-screen keyboard for
+  `Shell::typed_text`; a press inside a
   `Kind::Scroll` starts a `ScrollDrag` that scrolls past 8 px and cancels the press; the
   wheel scrolls the first scroll list. `SettingsModel::touch` hides the keyboard-only "Key
   bindings" entry. Photo mode with touch controls shows `chrome::photo_exit` and
@@ -322,6 +323,10 @@ through `ui::DrawList`. The whole map shows from the start.
   `dragging_a_settings_list_scrolls_it_without_pressing_what_was_under_the_finger`,
   `key_bindings_entry_is_hidden_on_touch`); `chrome.rs`
   (`photo_buttons_sit_inside_the_safe_area_and_apart`).
+- On-screen keyboard (`platform::soft_keyboard`): Android native asks the OS. The web build draws its fields on a
+  canvas, which a phone browser never opens a keyboard for, so `soft_keyboard.js` keeps an invisible `<input>` that
+  takes the focus while a field is edited. Its whole text arrives as `DeviceEvent::SoftText` (phone keyboards send no
+  usable key events), its Enter as `SoftDone` and Escape as `SoftCancel`. Native iOS has no on-screen keyboard yet.
 - New players: everyone owns the default car (`level_car_id`, `persist::give_starter_car`)
   and `Game::respawn_at_spawn` puts it at the spawn.
 - Wipe progress (Settings > Account and progress > Reset progress): the confirm popup (default and Back = Cancel);

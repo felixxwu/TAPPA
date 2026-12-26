@@ -52,6 +52,9 @@ pub enum TouchKind {
 pub enum DeviceEvent {
     Key { code: String, pressed: bool },
     Text(String),
+    SoftText(String),
+    SoftDone,
+    SoftCancel,
     MouseMove { x: f32, y: f32 },
     MouseDelta { dx: f32, dy: f32 },
     MouseButton { button: Button, pressed: bool },

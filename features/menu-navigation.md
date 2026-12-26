@@ -93,6 +93,11 @@ edited (US layout, Shift, Ctrl/Cmd+V paste, Backspace), so W/A/S/D type letters 
 rather than move the cursor. A held Shift, Ctrl or Cmd counts as let go when the window loses
 focus (`Shell::set_away`), as its key-up goes to the other app. `Menus::caret_visible` blinks the caret.
 
+With touch controls on, Accept or a tap on a field opens the text page instead (`Menus::open_text_page`), which starts
+out typing. There Accept means Done, Back means Cancel, and an arrow leaves the field for the Cancel and Done
+buttons (`Menus::leave_text_field`). Tests: `the_text_page_works_with_a_gamepad_and_outlives_a_cloud_change`,
+`done_keeps_the_typed_text_and_cancel_brings_the_old_text_back`.
+
 ## Pointer and touch
 
 `Menus::pointer_down` / `pointer_move` / `pointer_up` focus the topmost widget under the

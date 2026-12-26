@@ -16,10 +16,12 @@ use game::pages::loading::{self, Loading, LoadingPage};
 use game::pages::menu_sound::{Gate, MenuSound};
 use game::pages::menus::{caret_visible, Menus};
 use game::pages::ready::Leaving;
+use game::pages::settings::TextKey;
 use game::shell::orbit::{FlyIn, IdleOrbit, Orbit};
 use game::Game;
 use gdcompat::Vec3;
 use platform::input::{Button, DeviceEvent, PadAxis, PadButton, TouchKind};
+use platform::soft_keyboard::TextKind;
 use render::{FrameStats, Gpu, Renderer, UiPass};
 use ui::nav::Action;
 use ui::{paint, DrawList, FontMetrics, Quad, Rect, Tree};
@@ -443,6 +445,7 @@ impl Shell {
                 self.menus.pointer_move(p)
             }
             DeviceEvent::Touch { kind: TouchKind::Up, x, y, .. } => {
+                self.menus.model.touch = true;
                 let p = self.logical([*x, *y]);
                 self.menus.pointer_up(p)
             }
@@ -455,6 +458,7 @@ impl Shell {
                 return;
             }
             DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => {
+                self.menus.model.touch = true;
                 let p = self.logical([*x, *y]);
                 self.menus.pointer_down(p)
             }
@@ -469,6 +473,8 @@ impl Shell {
                 }
                 vec![]
             }
+            DeviceEvent::SoftDone if self.menus.is_typing() => self.menus.press(Action::Accept),
+            DeviceEvent::SoftCancel if self.menus.is_typing() => self.menus.press(Action::Back),
             _ if is_toggle(ev) && !self.menus.is_open() => {
                 self.open_pause(game);
                 return;
@@ -513,6 +519,10 @@ impl Shell {
             if !self.shortcut() {
                 self.menus.type_if_editing(t);
             }
+            return true;
+        }
+        if let DeviceEvent::SoftText(t) = ev {
+            self.menus.set_typed(t);
             return true;
         }
         let DeviceEvent::Key { code, pressed } = ev else { return false };
@@ -740,6 +750,15 @@ impl Shell {
 
     pub fn wants_keyboard(&self) -> bool {
         self.menus.is_typing()
+    }
+
+    pub fn typed_text(&self) -> Option<(TextKind, &str)> {
+        let (key, text) = self.menus.typed_text()?;
+        let kind = match key {
+            TextKey::Email => TextKind::Email,
+            TextKey::Code => TextKind::Code,
+        };
+        Some((kind, text))
     }
 
     pub fn poll_paste(&mut self) {
@@ -1157,6 +1176,77 @@ mod tests {
         hold(&mut shell, &mut game, "ControlLeft", false);
         press(&mut shell, &mut game, "Numpad1", "1");
         assert_eq!(shell.menus.model.account.email, "a'@1");
+    }
+
+    #[test]
+    fn a_touch_on_the_email_opens_its_page_and_the_phone_keyboard_fills_it() {
+        let Some((_gpu, mut shell)) = shell() else { return };
+        let mut game = game();
+        shell.loading = None;
+        shell.menus.open_at("Settings");
+        for card in ["Settings", "account"] {
+            if let Some(n) = shell.menus.page.as_ref().unwrap().node(card) {
+                shell.menus.tree.focus = Some(n);
+                shell.menus.press(Action::Accept);
+            }
+        }
+        let open = |shell: &mut Shell| {
+            shell.menus.model.touch = true;
+            shell.menus.tree.focus = shell.menus.page.as_ref().unwrap().node("email");
+            shell.menus.press(Action::Accept);
+            assert!(shell.menus.text_page_up());
+        };
+        open(&mut shell);
+        assert_eq!(shell.typed_text(), Some((TextKind::Email, "")));
+        shell.input(&DeviceEvent::SoftText("a@b.co".into()), &mut game);
+        assert_eq!(shell.typed_text(), Some((TextKind::Email, "a@b.co")));
+        shell.input(&DeviceEvent::SoftDone, &mut game);
+        assert!(shell.typed_text().is_none() && !shell.menus.text_page_up());
+        open(&mut shell);
+        shell.input(&DeviceEvent::SoftText("wrong".into()), &mut game);
+        shell.input(&DeviceEvent::SoftCancel, &mut game);
+        assert!(!shell.menus.text_page_up());
+        shell.input(&DeviceEvent::SoftText("late".into()), &mut game);
+        assert_eq!(shell.menus.model.account.email, "a@b.co");
+    }
+
+    #[test]
+    fn the_email_opens_by_touch_again_after_the_keyboard_closed_it() {
+        let Some((gpu, mut shell)) = shell() else { return };
+        let mut game = game();
+        shell.loading = None;
+        shell.set_window((740, 360));
+        shell.menus.model.touch = true;
+        shell.menus.open_at("Settings");
+        for card in ["Settings", "account"] {
+            if let Some(n) = shell.menus.page.as_ref().unwrap().node(card) {
+                shell.menus.tree.focus = Some(n);
+                shell.menus.press(Action::Accept);
+            }
+        }
+        let tap = |shell: &mut Shell, game: &mut Game, key: &str| {
+            shell.prepare(&gpu, Some(game), (740, 360), 0.016, 0.0);
+            let n = shell.menus.page.as_ref().unwrap().node(key).unwrap();
+            let r = shell.menus.tree.n(n).rect;
+            let k = 740.0 / shell.screen[0];
+            let (x, y) = ((r.x + 20.0) * k, (r.y + 10.0) * k);
+            for kind in [TouchKind::Down, TouchKind::Up] {
+                shell.input(&DeviceEvent::Touch { id: 1, kind, x, y }, game);
+                shell.prepare(&gpu, Some(game), (740, 360), 0.016, 0.0);
+            }
+        };
+        for how in [DeviceEvent::SoftDone, DeviceEvent::SoftCancel] {
+            tap(&mut shell, &mut game, "email");
+            if !shell.menus.text_page_up() {
+                tap(&mut shell, &mut game, "email");
+            }
+            assert!(shell.menus.text_page_up(), "{how:?}");
+            shell.input(&DeviceEvent::SoftText("a@b.co".into()), &mut game);
+            shell.input(&how, &mut game);
+            assert!(!shell.menus.text_page_up());
+        }
+        tap(&mut shell, &mut game, "email");
+        assert!(shell.menus.text_page_up());
     }
 
     #[test]

@@ -25,7 +25,7 @@ use game::input::remap::Remap;
 use game::input::{CYCLE_CAMERA, LOOK_LEFT, LOOK_RIGHT};
 use game::persist::Persist;
 use game::Game;
-use platform::input::DeviceEvent;
+use platform::input::{DeviceEvent, TouchKind};
 use platform::lifecycle::Lifecycle;
 use platform::storage::Storage;
 use platform::window::{self, App, WindowConfig};
@@ -276,10 +276,18 @@ impl Player {
             g.shell.sync_fullscreen(w.fullscreen().is_some());
             g.shell.set_safe_areas(platform::window::current_safe_areas(w));
             g.shell.poll_paste();
-            let want = g.shell.wants_keyboard();
-            if std::mem::replace(&mut self.keyboard_up, want) != want {
-                platform::window::set_soft_keyboard(want);
-            }
+        }
+        self.sync_keyboard(false);
+    }
+
+    fn sync_keyboard(&mut self, tapped: bool) {
+        let Some(g) = &self.gfx else { return };
+        let want = g.shell.typed_text().filter(|_| platform::input::touchscreen());
+        let was_up = std::mem::replace(&mut self.keyboard_up, want.is_some());
+        if was_up != want.is_some() || (tapped && was_up && cfg!(target_os = "android")) {
+            platform::soft_keyboard::show(want);
+        } else if let Some((_, text)) = want {
+            platform::soft_keyboard::keep_text(text);
         }
     }
 
@@ -310,7 +318,9 @@ impl App for Player {
     }
 
     fn input(&mut self, ev: DeviceEvent) {
+        let tapped = matches!(ev, DeviceEvent::Touch { kind: TouchKind::Up, .. });
         self.hear(ev);
+        self.sync_keyboard(tapped);
     }
 
     fn lifecycle(&mut self, ev: Lifecycle) {

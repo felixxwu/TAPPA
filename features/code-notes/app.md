@@ -86,6 +86,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/app/src/play.rs`
 
+- `sync_keyboard`: Runs straight after each input as well as every frame, because a phone browser only opens its keyboard from inside the touch that asked for it.
 - `frames`: Quit after this many frames (0 = play until the window closes).
 - `autodrive`: Holds the throttle down, for unattended runs.
 - `inputs`: A snapshot's `inputs.txt`: replayed tick by tick in place of the keyboard.
@@ -213,7 +214,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_safe_area`: Sets the OS safe area in window pixels (x, y, w, h); menus and the HUD keep inside it while the 3D picture stays edge to edge.
 - `pedal_click`: Whether a mouse click at `p` falls on the drive screen itself, clear of menus and buttons.
 - `take_fullscreen_request`: The fullscreen state the settings button asked for since the last call.
-- `wants_keyboard`: Whether a text field has focus, so the phone's on-screen keyboard should be up.
+- `wants_keyboard`: Whether a text field is being edited, so letter keys mean text.
+- `typed_text`: The text being edited and what kind it is, which the phone's on-screen keyboard is opened for.
 - `poll_paste`: Types in text the browser's async clipboard read delivered since the last call.
 - `sync_fullscreen`: Tells the Display page whether the window is fullscreen right now (F11 and Esc change it behind the menu's back).
 - `set_window`: The real window's pixel size, which pointer positions are in.

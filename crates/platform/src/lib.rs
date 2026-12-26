@@ -16,6 +16,7 @@ pub mod lifecycle;
 pub mod memory;
 pub mod pads;
 pub mod pictures;
+pub mod soft_keyboard;
 pub mod window;
 pub mod worker_load;
 

@@ -28,7 +28,7 @@ pub struct WindowConfig {
 }
 
 #[cfg(target_os = "android")]
-static ANDROID_APP: std::sync::OnceLock<winit::platform::android::activity::AndroidApp> = std::sync::OnceLock::new();
+pub(crate) static ANDROID_APP: std::sync::OnceLock<winit::platform::android::activity::AndroidApp> = std::sync::OnceLock::new();
 
 #[cfg(target_os = "android")]
 pub fn set_android_app(app: winit::platform::android::activity::AndroidApp) {
@@ -45,6 +45,12 @@ struct Runner<A: App> {
 }
 
 impl<A: App> Runner<A> {
+    fn poll(&mut self) {
+        self.pads.poll(&mut self.buf);
+        #[cfg(target_arch = "wasm32")]
+        crate::soft_keyboard::drain(&mut self.buf);
+    }
+
     fn drain(&mut self) {
         for ev in self.buf.drain(..) {
             self.app.input(ev);
@@ -57,7 +63,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
         if !self.active {
             return;
         }
-        self.pads.poll(&mut self.buf);
+        self.poll();
         if !self.buf.is_empty() {
             self.drain();
             if let Some(w) = &self.window {
@@ -111,14 +117,14 @@ impl<A: App> ApplicationHandler for Runner<A> {
         if let Some(d) = input::translate_window_event(&ev) {
             self.app.input(d);
         }
-        if let Some(l) = lifecycle::translate_window_event(&ev) {
+        if let Some(l) = lifecycle::translate_window_event(&ev).filter(|&l| !only_the_text_box_took_focus(l)) {
             self.app.lifecycle(l);
         }
         match ev {
             WindowEvent::Resized(s) => self.app.resized(s.width, s.height),
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::RedrawRequested if self.active => {
-                self.pads.poll(&mut self.buf);
+                self.poll();
                 self.drain();
                 if !self.app.frame() {
                     el.exit();
@@ -140,6 +146,16 @@ impl<A: App> ApplicationHandler for Runner<A> {
         if let winit::event::DeviceEvent::MouseMotion { delta } = ev {
             self.app.input(DeviceEvent::MouseDelta { dx: delta.0 as f32, dy: delta.1 as f32 });
         }
+    }
+}
+
+fn only_the_text_box_took_focus(l: Lifecycle) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return matches!(l, Lifecycle::FocusLost | Lifecycle::FocusGained) && crate::soft_keyboard::is_up();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = l;
+        false
     }
 }
 
@@ -273,16 +289,4 @@ fn ios_safe_area(window: &Window) -> Option<[i32; 4]> {
     let (s, size) = (window.scale_factor(), window.inner_size());
     let (l, t) = ((i.left * s).round() as i32, (i.top * s).round() as i32);
     Some([l, t, size.width as i32 - l - (i.right * s).round() as i32, size.height as i32 - t - (i.bottom * s).round() as i32])
-}
-
-pub fn set_soft_keyboard(on: bool) {
-    #[cfg(target_os = "android")]
-    if let Some(app) = ANDROID_APP.get() {
-        if on {
-            app.show_soft_input(true);
-        } else {
-            app.hide_soft_input(true);
-        }
-    }
-    let _ = on;
 }

@@ -40,6 +40,7 @@ pub fn registry() -> Vec<PageDef> {
         PageDef { id: "settings.device", build: settings::build_device },
         PageDef { id: "settings.dev", build: settings::build_dev },
         PageDef { id: "settings.account", build: settings::build_account },
+        PageDef { id: "settings.text", build: settings::build_text },
         PageDef { id: "settings.reset", build: settings::build_reset },
         PageDef { id: "tune", build: tune::default_build },
         PageDef { id: "confirm", build: confirm::default_build },
