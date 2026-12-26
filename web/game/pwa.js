@@ -60,3 +60,26 @@ export function watchInstall({ win, now, standalone, byShare, workerReady, persi
     },
   };
 }
+
+// True in an Android browser tab when the game is also installed as an app on that phone.
+export async function appInstalled(nav, standalone) {
+  if (standalone || !/Android/.test(nav.userAgent) || !nav.getInstalledRelatedApps) return false;
+  try { return (await nav.getInstalledRelatedApps()).length > 0; } catch (e) { return false; }
+}
+
+// Asks Android, rather than the browser, to open this address, so the installed app can take it.
+export function openAppLink({ host, pathname, search }) {
+  return `intent://${host}${pathname}${search}#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
+}
+
+export function gateAction(key) {
+  if (key.startsWith('Arrow')) return 'move';
+  return key === 'Escape' ? 'back' : null;
+}
+
+export function padAction(pads) {
+  const down = (...buttons) => pads.some((pad) => pad && buttons.some((b) => pad.buttons[b]?.pressed));
+  if (down(12, 13, 14, 15)) return 'move';
+  if (down(0)) return 'enter';
+  return down(1) ? 'back' : null;
+}

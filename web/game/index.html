@@ -24,6 +24,7 @@ body{margin:0;background:#000;color:#ddd;font:14px monospace}pre{margin:16px;whi
 @media (prefers-reduced-motion:reduce){#gate .phone{animation:none;transform:rotate(-90deg)}}
 #boot h1,#gate h1{margin:0;font:inherit;font-size:36px;color:var(--ink);text-shadow:0 0 12px rgba(246,249,226,.4)}
 #gate p{margin:0;color:var(--dim)}
+#gate .choices{display:flex;flex-wrap:wrap;justify-content:center;gap:18px}
 #boot .bar{width:min(400px,100%);height:16px;background:repeating-linear-gradient(90deg,var(--line) 0 4px,transparent 4px 8px);overflow:hidden}
 #boot .fill{height:100%;width:0;background:repeating-linear-gradient(90deg,var(--green) 0 4px,transparent 4px 8px)}
 #boot.indeterminate .fill{width:32%;animation:boot-slide 1.6s steps(66) infinite}
@@ -34,9 +35,9 @@ body{margin:0;background:#000;color:#ddd;font:14px monospace}pre{margin:16px;whi
 #boot .err{color:var(--red);max-width:min(540px,100%);word-break:break-word}
 #install{position:fixed;left:16px;bottom:16px;z-index:15;display:none;align-items:center;gap:12px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:14px;color:var(--ink);font:18px/1 "Jersey 10",monospace;text-transform:uppercase}
 #install.show{display:flex}
-#install,#boot button,#install button{border:2px solid var(--line);background:var(--bg,#000)}
-#boot button,#install button{font:inherit;text-transform:inherit;color:var(--ink);min-height:44px;padding:0 22px;cursor:pointer}
-#boot button:hover,#boot button:focus-visible,#install button:hover,#install button:focus-visible{--bg:var(--tint);box-shadow:inset 0 -4px var(--green);outline:none}
+#install,#boot button,#gate button,#install button{border:2px solid var(--line);background:var(--bg,#000)}
+#boot button,#gate button,#install button{font:inherit;text-transform:inherit;color:var(--ink);min-height:44px;padding:0 22px;cursor:pointer}
+#boot button:hover,#boot button:focus-visible,#gate button:hover,#gate button:focus,#install button:hover,#install button:focus-visible{--bg:var(--tint);box-shadow:inset 0 -4px var(--green);outline:none}
 </style>
 </head>
 <body>
@@ -54,7 +55,7 @@ body{margin:0;background:#000;color:#ddd;font:14px monospace}pre{margin:16px;whi
 <script type="module">
 import init, { initThreadPool, run_jolt_trace, run_jolt_worker, run_gpu_probe, run_replay, run_game, run_state, graphics_lost } from './viewer.js';
 import { preload, serveFromCache } from './loader.js';
-import { watchInstall, installsByShare } from './pwa.js';
+import { watchInstall, installsByShare, appInstalled, openAppLink, gateAction, padAction } from './pwa.js';
 
 // Where the built files live; the deploy script points this at the build-unique folder.
 const ROOT = './';
@@ -90,7 +91,8 @@ function showInstall(offer) {
   installEl.querySelector('.msg').textContent = offer === 'share' ? 'To play offline, tap Share, then Add to Home Screen' : 'Install TAPPA to play offline';
   installEl.querySelector('.yes').hidden = offer === 'share';
 }
-const standaloneNow = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+// Android opens the installed app in fullscreen, and a browser tab is never fullscreen while its page is still loading.
+const standaloneNow = () => navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
 window.__gameReady = () => { boot.hidden = true; gameReady = true; showInstall(installWatch ? installWatch.offer() : null); };
 // The game calls this once it has saved and stopped because the browser took its graphics away; only a reload brings them back.
 window.__graphicsLost = (message) => {
@@ -168,6 +170,43 @@ function installGate() {
   document.body.appendChild(gate);
 }
 
+// Offers the installed app before a browser tab downloads the game, and resolves once the player chooses to play in the tab.
+function openAppGate() {
+  const gate = document.createElement('div');
+  gate.id = 'gate';
+  gate.style.display = 'flex';
+  gate.innerHTML = '<h1>TAPPA IS INSTALLED</h1><div class="choices"><button type="button" class="open">Open app</button><button type="button" class="here">Play here</button></div><p>If the app does not open, start TAPPA from your home screen</p>';
+  document.body.appendChild(gate);
+  const open = gate.querySelector('.open');
+  const here = gate.querySelector('.here');
+  open.onclick = () => { location.href = openAppLink(location); };
+  open.focus();
+  return new Promise((resolve) => {
+    const act = (action) => {
+      if (action === 'move') (document.activeElement === open ? here : open).focus();
+      else if (action === 'enter') (document.activeElement === here ? here : open).click();
+      else if (action === 'back') here.click();
+    };
+    const onKey = (e) => { const action = gateAction(e.key); if (action) { e.preventDefault(); act(action); } };
+    let held = null;
+    let frame = 0;
+    const pollPads = () => {
+      const action = padAction(navigator.getGamepads());
+      if (action !== held) act(action);
+      held = action;
+      if (gate.isConnected) frame = requestAnimationFrame(pollPads);
+    };
+    here.onclick = () => {
+      removeEventListener('keydown', onKey);
+      cancelAnimationFrame(frame);
+      gate.remove();
+      resolve();
+    };
+    addEventListener('keydown', onKey);
+    pollPads();
+  });
+}
+
 const runs = { jolt: run_jolt_trace, jolt_worker: run_jolt_worker, gpu: run_gpu_probe };
 const query = new URLSearchParams(location.search);
 const name = query.get('check');
@@ -178,13 +217,18 @@ try {
   const levels = query.get('levels') || 'levels';
   const state = query.get('state');
   const playing = !name && !query.get('replay') && !state;
-  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  const standalone = standaloneNow();
   if (!playing) boot.hidden = true;
   else if (iphoneInstallGate(navigator.userAgent, standalone)) {
     boot.hidden = true;
     out.hidden = true;
     installGate();
   } else {
+    if (await appInstalled(navigator, standalone)) {
+      boot.hidden = true;
+      await openAppGate();
+      boot.hidden = false;
+    }
     bootProgress({ total: 0, indeterminate: true });
     new MutationObserver(() => { if (out.textContent) bootFail(out.textContent, () => location.reload()); }).observe(out, { childList: true, characterData: true, subtree: true });
     const cache = new Map();

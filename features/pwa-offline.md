@@ -4,12 +4,13 @@ The deployed web build (https://tappa.felixwu.me) installs as an app and plays w
 
 Related: [release-pipeline.md](release-pipeline.md) (the deploy layout), [loading.md](loading.md) (the first-visit download).
 
-**Tests:** `node web/game/pwa.test.mjs` (install offer rules, and the worker run in a fake `self` with fake caches).
+**Tests:** `node web/game/pwa.test.mjs` (install offer rules, the "Open app" gate's rules, and the worker run in a fake `self` with fake caches).
 
 | Piece | Where |
 |---|---|
 | The worker | `web/game/sw.js`; `tools/deploy_pages.sh` writes it to `/sw.js` with `__BUILD_ID__` and `__FILES__` filled in |
 | The install offer | `web/game/pwa.js` (`shouldOffer`, `watchInstall`, `installsByShare`), wired in `web/game/index.html` (`#install`, `showInstall`) |
+| The "Open app" gate | `web/game/pwa.js` (`appInstalled`, `openAppLink`), `openAppGate` in `web/game/index.html` |
 | Manifest and icons | `web/game/manifest.webmanifest`; `icons/icon_192.png`, `icons/icon_512.png` (a smooth upscale of the 192 one, replace it with real art) |
 | `/sw.js` never cached | `cloudflare/_headers` |
 
@@ -25,6 +26,15 @@ Related: [release-pipeline.md](release-pipeline.md) (the deploy layout), [loadin
 `watchInstall` keeps the browser's `beforeinstallprompt` event, and `showInstall` shows the `#install` chip (bottom left) once all of these hold: the game is up (`__gameReady`), the worker is `ready`, the event arrived (not needed on an iPad), the app isn't already standalone, and "Not now" wasn't pressed in the last 7 days (`tappa.installPrompt.dismissedAt` in `localStorage`). "Install" calls `prompt()` from that click; a declined native dialog counts as "Not now". iPhone is already gated behind Add to Home Screen; iPad Safari and touch Macs have no install event, so there the chip shows the Share → Add to Home Screen hint instead (`installsByShare`), under the same conditions, "Not now" included. With site data blocked, reading `localStorage` throws: the game still starts, and "Not now" lasts until the page is closed. Firefox desktop has no install event and gets no chip.
 
 The chip is page DOM, not a game menu: it is mouse/touch only, and keyboard focus stays on the canvas.
+
+## Opening the installed app from a tab
+
+On Android, a browser tab that finds the game already installed shows "TAPPA IS INSTALLED" before the download starts, with **Open app** and **Play here** (`openAppGate` in `web/game/index.html`; rules in `web/game/pwa.js`: `appInstalled`, `openAppLink`, `gateAction`, `padAction`).
+
+- **Detecting.** `navigator.getInstalledRelatedApps()` only reports the app because the manifest names itself in `related_applications`. That URL is the deployed one, so dev builds never show the gate. Incognito tabs and browsers without the API skip it.
+- **Opening.** The web has no call that launches an installed app. "Open app" follows an `intent://` link, which Android may give to the app or back to the browser, so the gate always says to start the game from the home screen if nothing opens. The browser may ignore the link when it is pressed with a gamepad, because it wants a tap or a key.
+- **Choosing the tab.** "Play here" (also Escape, or B on a gamepad) carries on loading. It is not remembered, so each page load asks again. Arrows and the d-pad move between the buttons.
+- **Inside the app** the gate never shows: `standaloneNow` accepts `fullscreen` as well as `standalone`, since that is how Android opens the app.
 
 ## Fullscreen
 

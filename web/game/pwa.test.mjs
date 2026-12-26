@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
-import { shouldOffer, installsByShare, watchInstall } from './pwa.js';
+import { shouldOffer, installsByShare, watchInstall, appInstalled, openAppLink, gateAction, padAction } from './pwa.js';
 
 const DAY = 86400000;
 const base = { standalone: false, canPrompt: true, workerReady: true, dismissedAt: 0, now: 10 * DAY };
@@ -22,6 +22,30 @@ const manifest = JSON.parse(fs.readFileSync(new URL('./manifest.webmanifest', im
 assert.equal(manifest.display_override[0], 'fullscreen');
 assert.ok(manifest.display_override.includes('standalone'));
 assert.equal(manifest.display, 'standalone');
+assert.ok(manifest.related_applications.some((a) => a.platform === 'webapp' && a.url.endsWith('/manifest.webmanifest')), 'without this entry Chrome never reports the installed app');
+assert.ok(!manifest.prefer_related_applications, 'preferring related apps would turn off the install prompt');
+
+{
+  const android = (apps) => ({ userAgent: 'Mozilla/5.0 (Linux; Android 14)', getInstalledRelatedApps: async () => apps });
+  const app = [{ platform: 'webapp' }];
+  assert.equal(await appInstalled(android(app), false), true);
+  assert.equal(await appInstalled(android(app), true), false, 'the app itself never asks to open the app');
+  assert.equal(await appInstalled(android([]), false), false);
+  assert.equal(await appInstalled({ ...android(app), userAgent: 'Mozilla/5.0 (Windows NT 10.0)' }, false), false);
+  assert.equal(await appInstalled({ userAgent: 'Mozilla/5.0 (Linux; Android 14)' }, false), false);
+  assert.equal(await appInstalled({ ...android(app), getInstalledRelatedApps: async () => { throw new Error('no'); } }, false), false);
+  assert.equal(openAppLink(new URL('https://x.test/?a=1#b')), 'intent://x.test/?a=1#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end');
+}
+{
+  for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) assert.equal(gateAction(key), 'move');
+  assert.equal(gateAction('Escape'), 'back');
+  assert.equal(gateAction('Enter'), null, 'the browser already presses the focused button');
+  const pad = (...down) => ({ buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: down.includes(i) })) });
+  for (const b of [12, 13, 14, 15]) assert.equal(padAction([null, pad(b)]), 'move');
+  assert.equal(padAction([pad(0)]), 'enter');
+  assert.equal(padAction([pad(1)]), 'back');
+  assert.equal(padAction([null, pad()]), null);
+}
 
 const tick = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 const installEvent = (choice) => Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => {}, userChoice: choice });
