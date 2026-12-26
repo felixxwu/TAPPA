@@ -174,7 +174,7 @@
     {"delay_s":0.22,"length_s":0.24,"attack_s":0.008,"decay":8,"release_s":0.08,"tone_hz":739.99,"tone_amp":0.7},
     {"delay_s":0.22,"length_s":0.4,"attack_s":0.1,"decay":4,"release_s":0.18,"noise_hz":2200,"noise_q":0.8,"noise_amp":0.15}
   ]},
-  {"id":"weather_rain","amp":0.085,"hz":3000,"q":0.3,"grain_hz":900,"grain_attack_ms":6,"grain_release_ms":24},
+  {"id":"weather_rain","amp":0.045,"hz":3000,"q":0.3,"grain_hz":900,"grain_attack_ms":6,"grain_release_ms":24},
   {"id":"weather_sand","amp":0.065,"hz":4600,"q":0.45},
   {"id":"steam","amp":0.11,"hz":5200,"q":0.6},
   {"id":"forest","amp":0.07,"hz":2600,"q":0.45,"grain_hz":260,"grain_attack_ms":40,"grain_release_ms":160},
