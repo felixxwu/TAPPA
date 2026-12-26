@@ -8,5 +8,11 @@ publish = false
 assets = { path = "../assets" }
 bytemuck = { version = "=1.22.0", features = ["derive"] }
 
+[build-dependencies]
+config = { path = "../config" }
+
+[dev-dependencies]
+config = { path = "../config" }
+
 [lints]
 workspace = true

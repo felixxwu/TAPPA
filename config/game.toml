@@ -887,6 +887,33 @@ run_start_behind_ghost_cars = 1.5
 run_tape_half_m = 5.0
 run_tape_crowd_behind_m = 4.0
 
+# Menu and HUD colours as [red, green, blue, opacity], each 0 to 1. Drawn exactly as written; rebuild to see a change.
+# Darkening over the world behind a menu page, also used by a few HUD panels
+ui_color_panel_dim = [0.0, 0.0, 0.0, 0.5]
+# Darkening behind a popup
+ui_color_modal_dim = [0.0, 0.0, 0.0, 0.7]
+ui_color_surface_hover = [0.0904, 0.1174, 0.0849, 1.0]
+# Main text, and its dimmer version for descriptions
+ui_color_ink = [0.9643, 0.9752, 0.8862, 1.0]
+ui_color_ink_dim = [0.9643, 0.9752, 0.8862, 0.55]
+# Selected rows and main buttons
+ui_color_green = [0.3645, 0.866, 0.3681, 1.0]
+# Money and wins
+ui_color_gold = [0.9981, 0.816, 0.1639, 1.0]
+ui_color_accent = [0.45, 0.78, 1.0, 1.0]
+ui_color_red = [0.8824, 0.2685, 0.2101, 1.0]
+# Disabled and hint text
+ui_color_muted = [0.6016, 0.6664, 0.5261, 0.9]
+# Drop shadow under text
+ui_color_shadow = [0.0, 0.0, 0.0, 0.95]
+# Box outlines
+ui_color_line = [0.2465, 0.269, 0.2112, 1.0]
+# Multiplayer players; the others use gold, ink and red
+ui_color_player_blue = [0.08, 0.33, 1.0, 1.0]
+ui_color_player_pink = [1.0, 0.16, 0.62, 1.0]
+ui_color_player_cyan = [0.0, 0.72, 0.8, 1.0]
+ui_color_player_purple = [0.36, 0.14, 1.0, 1.0]
+
 # Window presenting: "fifo" is strict vsync (a late frame waits a whole refresh), "mailbox" keeps only the newest finished frame and never blocks (falls back to fifo where the display lacks it, as on macOS), "immediate" may tear. present_frame_latency (1-3) is how many frames may queue. Read once at start.
 present_mode = "fifo"
 present_frame_latency = 2

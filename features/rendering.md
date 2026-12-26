@@ -120,10 +120,8 @@ What is load-bearing:
   `crates/render/src/post.rs`), because WGSL's `smoothstep` is undefined when its two edges meet.
 - **The maths is in gamma space**, like the rest of the pipeline. Don't "correct" it.
 
-The UI is not graded. Instead its palette is graded offline by
-`tools/bake_ui_palette.sh` (`crates/bake/src/ui_palette.rs`), whose maths must stay in step
-with this shader; see [ui-design-system.md](ui-design-system.md), "The palette is
-grade-baked".
+The UI is not graded. Its colours are the `ui_color_*` values in `config/game.toml`, drawn as
+written; see [ui-design-system.md](ui-design-system.md), "The palette".
 
 ## The car: `ps1_models_lit.wgsl`
 

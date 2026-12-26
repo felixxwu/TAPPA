@@ -47,7 +47,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/bake/src/main.rs`
 
-- `(module)`: `bake <save.json>` writes the bake, `bake --key <save.json>` prints its neutral key, `bake --compare A B` diffs two bakes' decoded bytes, `bake --ui-palette` prints the graded UI palette (`ui_palette.rs`).
+- `(module)`: `bake <save.json>` writes the bake, `bake --key <save.json>` prints its neutral key, `bake --compare A B` diffs two bakes' decoded bytes.
 
 ## `crates/bake/src/visibility.rs`
 

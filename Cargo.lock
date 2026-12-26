@@ -4509,6 +4509,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "bytemuck",
+ "config",
 ]
 
 [[package]]

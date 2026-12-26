@@ -2,21 +2,11 @@
 
 pub type Color = [f32; 4];
 
+include!(concat!(env!("OUT_DIR"), "/colors.rs"));
+
 pub const BLACK: Color = [0.0, 0.0, 0.0, 1.0];
-pub const PANEL_DIM: Color = [0.0, 0.0, 0.0, 0.7];
-pub const MODAL_DIM: Color = [0.0, 0.0, 0.0, 0.7];
-pub const SURFACE_HOVER: Color = [0.0904, 0.1174, 0.0849, 1.0];
-pub const INK: Color = [0.9643, 0.9752, 0.8862, 1.0];
-pub const INK_DIM: Color = [0.9643, 0.9752, 0.8862, 0.55];
-pub const GREEN: Color = [0.3645, 0.8660, 0.3681, 1.0];
-pub const GOLD: Color = [0.9981, 0.8160, 0.1639, 1.0];
 pub const MONEY: Color = GOLD;
-pub const ACCENT: Color = [0.45, 0.78, 1.0, 1.0];
-pub const RED: Color = [0.8824, 0.2685, 0.2101, 1.0];
-pub const MUTED: Color = [0.6016, 0.6664, 0.5261, 0.9];
-pub const PLAYERS: [Color; 7] = [[0.08, 0.33, 1.0, 1.0], GOLD, [1.0, 0.16, 0.62, 1.0], INK, RED, [0.0, 0.72, 0.8, 1.0], [0.36, 0.14, 1.0, 1.0]];
-pub const SHADOW: Color = [0.0, 0.0, 0.0, 0.95];
-pub const LINE: Color = [0.2465, 0.2690, 0.2112, 1.0];
+pub const PLAYERS: [Color; 7] = [PLAYER_BLUE, GOLD, PLAYER_PINK, INK, RED, PLAYER_CYAN, PLAYER_PURPLE];
 
 pub const UI_SCALE: f32 = 720.0 / 400.0;
 pub const FONT_SIZE: i32 = (10.0 * UI_SCALE + 0.5) as i32;

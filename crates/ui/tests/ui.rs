@@ -1136,3 +1136,12 @@ fn a_text_longer_than_its_field_stays_inside_and_shows_its_end_while_typing() {
     let caret = x + font.width(&link, theme::BODY);
     assert!(caret <= w - margin[2] && caret > w - margin[2] - 8.0, "the caret at {caret} is just inside the right margin");
 }
+
+#[test]
+fn the_theme_colours_come_from_the_game_config() {
+    let config = config::Config::defaults();
+    let color = |name: &str| config.get(name).unwrap().as_list().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect::<Vec<_>>();
+    assert_eq!(color("ui_color_panel_dim"), theme::PANEL_DIM);
+    assert_eq!(color("ui_color_ink"), theme::role_color(Role::Ink));
+    assert_eq!(color("ui_color_player_blue"), theme::PLAYERS[0]);
+}

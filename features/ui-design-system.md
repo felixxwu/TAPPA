@@ -83,24 +83,16 @@ it, and long labels set `wrap`. `menu_pages_fit_narrow_windows` and
 page and every non-carousel run screen (multiplayer, parts, stats, results/roadmap/gift and the
 failed/over/victory lists) at 400×640 and 500×625, and the ready panels at 400 and 500 wide, 720 tall, and check nothing leaves the frame.
 
-## The palette is grade-baked
+## The palette
 
-The palette constants are derived, not authored: each has been run through the world's
-colour grade (`grade_*` keys in `config/game.toml`, see [rendering.md](rendering.md),
-"Colour grade") so menus sit in the same palette as the 3D under them. The UI is drawn
-after the post-process (`render::present`, the `ui` callback), so it is not shader-graded;
-grading the flat constants once offline gives the same cohesion for free.
+The colours are the `ui_color_*` values in `config/game.toml`, as `[red, green, blue, opacity]`.
+`crates/ui/build.rs` turns each into a constant in `theme.rs` (`ui_color_panel_dim` becomes
+`theme::PANEL_DIM`), so a new key is a new constant, and a change needs a rebuild. `BLACK` stays
+in code, and so do the dial's and map's own colours (`crates/game/src/hud/dial.rs`, `map.rs`).
 
-**Retuning the grade does not update the UI.** Re-bake and paste the output over the
-palette in `theme.rs`:
-
-```
-tools/bake_ui_palette.sh        # cargo run -p bake -- --ui-palette
-```
-
-`crates/bake/src/ui_palette.rs` holds the authored palette (`AUTHORED`) and grades from
-that, so running it twice never double-grades. Pure black stays black, and rendered content
-drawn into the UI (car previews) is not a palette entry and stays ungraded.
+The UI is drawn after the post-process (`render::present`, the `ui` callback), so the world's
+colour grade does not touch it: values are drawn as written. They were picked to sit with the
+graded world, so after retuning `grade_*` adjust them by eye.
 
 There are exactly two backdrop dims: `PANEL_DIM` (every menu page over the world except the ready screen, which shows the car on the road) and `MODAL_DIM` (behind a popup).
 Use one of those for any new dimmer rather than picking a fresh alpha.

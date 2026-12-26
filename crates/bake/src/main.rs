@@ -3,7 +3,6 @@
 mod build;
 mod compare;
 mod key;
-mod ui_palette;
 
 use bake::visibility;
 
@@ -47,7 +46,6 @@ fn run(args: &[String]) -> Result<(), String> {
             let same = compare::compare(&std::fs::read(a).map_err(|e| e.to_string())?, &std::fs::read(b).map_err(|e| e.to_string())?)?;
             if same { Ok(()) } else { Err("bakes differ".into()) }
         }
-        [f] if f == "--ui-palette" => ui_palette::run(),
         [f, save] if f == "--key" => {
             println!("{}", key::keys(&std::fs::read(save).map_err(|e| format!("{save}: {e}"))?)?.1);
             Ok(())
@@ -70,7 +68,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("wrote {} ({neutral_key})", out.display());
             Ok(())
         }
-        _ => Err("usage: bake <save.json> | --key <save.json> | --compare A B | --ui-palette".into()),
+        _ => Err("usage: bake <save.json> | --key <save.json> | --compare A B".into()),
     }
 }
 
