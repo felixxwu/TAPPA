@@ -36,6 +36,8 @@ pub struct Rig {
     pub pose: Arc<PoseRig>,
 }
 
+const PLAYERS_CAR_ALPHA: f32 = 0.0;
+
 #[derive(Default)]
 pub struct CarSource {
     pub parts: Vec<CarPart>,
@@ -552,6 +554,7 @@ pub struct Car {
     ghost: Option<f32>,
     pub min_y: f32,
     space_above_wheels: Option<[Vec3; 2]>,
+    alpha: f32,
     pub label: Option<&'static str>,
     pipes: Arc<CarPipes>,
     flare_buffer: wgpu::Buffer,
@@ -686,7 +689,7 @@ impl CarPipes {
         ];
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
-            alpha: wgpu::BlendComponent::OVER,
+            alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
         };
         let flare = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("car flare"),
@@ -715,19 +718,18 @@ impl CarPipes {
 
 impl Car {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, pipes: &Arc<CarPipes>, source: &CarSource) -> Result<Car, String> {
-        Car::build(device, queue, pipes, source, None, false)
+        Car::build(device, queue, pipes, source, None, 1.0, false)
     }
 
-    pub fn bendable(device: &wgpu::Device, queue: &wgpu::Queue, pipes: &Arc<CarPipes>, source: &CarSource) -> Result<Car, String> {
-        Car::build(device, queue, pipes, source, None, true)
+    pub fn players(device: &wgpu::Device, queue: &wgpu::Queue, pipes: &Arc<CarPipes>, source: &CarSource, bends: bool) -> Result<Car, String> {
+        Car::build(device, queue, pipes, source, None, PLAYERS_CAR_ALPHA, bends)
     }
 
     pub fn ghost(device: &wgpu::Device, queue: &wgpu::Queue, pipes: &Arc<CarPipes>, source: &CarSource, alpha: f32, bends: bool) -> Result<Car, String> {
-        Car::build(device, queue, pipes, source, Some(alpha), bends)
+        Car::build(device, queue, pipes, source, Some(alpha), alpha, bends)
     }
 
-    fn build(device: &wgpu::Device, queue: &wgpu::Queue, pipes: &Arc<CarPipes>, source: &CarSource, ghost: Option<f32>, bends: bool) -> Result<Car, String> {
-        let opacity = ghost.unwrap_or(1.0);
+    fn build(device: &wgpu::Device, queue: &wgpu::Queue, pipes: &Arc<CarPipes>, source: &CarSource, ghost: Option<f32>, alpha: f32, bends: bool) -> Result<Car, String> {
         let frame = uniform_buffer(device, "car frame", std::mem::size_of::<FrameUniform>());
         let frame_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("car frame"),
@@ -769,7 +771,7 @@ impl Car {
             let buffer = uniform_buffer(device, "car part", std::mem::size_of::<PartUniform>());
             let wheel = p.wheel.then_some(p.wheel_index);
             let local = wheel.and_then(|w| source.wheels.get(w)).map_or(Mat4::IDENTITY, |m| wheel_matrix(&WheelPose { hub: m.hub, steer: 0.0, spin: 0.0, lean: 0.0 }));
-            queue.write_buffer(&buffer, 0, cast_slice(&[PartUniform { color: p.color, flags: [p.wheel as u32 as f32, opacity, 0.0, 0.0], local: local.to_cols_array_2d() }]));
+            queue.write_buffer(&buffer, 0, cast_slice(&[PartUniform { color: p.color, flags: [p.wheel as u32 as f32, alpha, 0.0, 0.0], local: local.to_cols_array_2d() }]));
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("car part"),
                 layout: &pipes.part_bgl,
@@ -819,6 +821,7 @@ impl Car {
             ghost,
             min_y: source.lowest(),
             space_above_wheels: source.space_above_wheels(),
+            alpha,
             label: None,
             wheels_hidden: false,
             lamps: Lamps::default(),
@@ -890,7 +893,7 @@ impl Car {
         let wheels = settled.as_ref().unwrap_or(&self.wheels);
         for d in self.parts.iter().filter(|d| d.wheel.is_some()) {
             let local = d.wheel.and_then(|w| wheels.get(w)).map_or(Mat4::IDENTITY, wheel_matrix);
-            queue.write_buffer(&d.buffer, 0, cast_slice(&[PartUniform { color: d.color, flags: [1.0, self.ghost.unwrap_or(1.0), 0.0, 0.0], local: local.to_cols_array_2d() }]));
+            queue.write_buffer(&d.buffer, 0, cast_slice(&[PartUniform { color: d.color, flags: [1.0, self.alpha, 0.0, 0.0], local: local.to_cols_array_2d() }]));
         }
         if let Some(s) = &self.shadow {
             let u = ShadowUniform {

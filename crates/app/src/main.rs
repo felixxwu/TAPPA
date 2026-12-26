@@ -54,7 +54,7 @@ mod native {
             return pollster::block_on(state_shot(&args, &path));
         }
         if !args.flag("replay") && args.value("game-shot").is_none() {
-            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--wheel-script] [--inputs=file] [--spikes] [--fullscreen] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] | --game-shot=<tick>,... [--rec=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--drive=lock_brake] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped|crash-front|crash-corner|crash-side|crash-rear] [--label=name] [--software] [--ui=hud|pause|loading|damage|ready] | --ui-shot=<name|all> [--out=dir] [--size=WxH] | --state=state.json [--out=dir] [--size=WxH]".into());
+            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--wheel-script] [--inputs=file] [--spikes] [--fullscreen] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] | --game-shot=<tick>,... [--rec=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--drive=lock_brake] [--blur] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped|crash-front|crash-corner|crash-side|crash-rear] [--label=name] [--software] [--ui=hud|pause|loading|damage|ready] | --ui-shot=<name|all> [--out=dir] [--size=WxH] | --state=state.json [--out=dir] [--size=WxH]".into());
         }
         pollster::block_on(drive(&args))
     }
@@ -130,6 +130,9 @@ mod native {
             for tick in ticks {
                 while args.value("drive").is_none() && (game.tick_no as usize) < tick && game.tick_replay() {}
                 world.settle_game(&gpu, &game);
+                if args.flag("blur") && game.tick_replay() {
+                    world.draw_moving(&gpu, &game);
+                }
                 if let Some(shell) = &mut shell {
                     match ui.as_deref() {
                         Some("pause") => shell.open_pause(&mut game),

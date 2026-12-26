@@ -134,6 +134,7 @@ pub struct World {
     pub alpha: f32,
     pub mirror_away: f32,
     smooth: crate::smooth::Smooth,
+    shutter: render::motion::Shutter,
     pub size: (u32, u32),
     inp: Kept,
     layout: Layout,
@@ -218,7 +219,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, alpha: 1.0, mirror_away: 0.0, smooth: Default::default(), size: (width, height), inp, layout, live, params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, tree_cell: [i64::MIN; 2], cover_shown: CoverShown::new(), game_terrain: Keys::default(), clip, row: -2, road_trees: RoadTrees::default(), trees: 0 })
+        Ok(World { renderer, alpha: 1.0, mirror_away: 0.0, smooth: Default::default(), shutter: Default::default(), size: (width, height), inp, layout, live, params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, tree_cell: [i64::MIN; 2], cover_shown: CoverShown::new(), game_terrain: Keys::default(), clip, row: -2, road_trees: RoadTrees::default(), trees: 0 })
     }
 
     pub fn bake(&self) -> std::sync::Arc<level::Bake> {
@@ -416,6 +417,8 @@ impl World {
         let mirror = (game::hud::live::mirror_shown(game) && self.eye.is_none() && self.cam.is_none())
             .then(|| rear_camera(&pose, game.half_length, &mirror_cfg, self.clip, self.renderer.batch_count()));
         self.renderer.set_mirror(mirror, mirror_cfg);
+        let open_s = if self.eye.is_none() { game.config.f64("motion_blur_shutter_s") as f32 } else { 0.0 };
+        self.renderer.set_motion(self.shutter.frame(&cam, seconds, open_s));
         self.renderer.frame(&cam, &changes, enc);
     }
 
@@ -487,6 +490,12 @@ impl World {
         }
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         self.draw_game(game, 0.0, &mut enc);
+        gpu.queue.submit([enc.finish()]);
+    }
+
+    pub fn draw_moving(&mut self, gpu: &Gpu, game: &Game) {
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        self.draw_game(game, 1.0 / 60.0, &mut enc);
         gpu.queue.submit([enc.finish()]);
     }
 

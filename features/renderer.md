@@ -121,7 +121,7 @@ tufts last, and counts the rest in `dropped`.
   direction comes from `ray_matrix` (rotation and projection only, f64), so a camera far from
   the origin does not jitter the sky. `set_sky`, `set_night_sky`, `set_sky_look(night_mix, fog)`. The pipeline alpha-blends: the day panorama is drawn opaque and the night panorama over it with `night_mix` (0..1, `Look::night_sky`) as its alpha, so day and night crossfade over the weather fade; the second sky draw only happens while the mix is between 0 and 1 (the P overlay "sky" entry counts 1 or 2 draws).
 - `post.rs` (`Post`, `Grade`, `ps1_post_process.wgsl`): the scene renders into `Post::view()`,
-  then grade (desaturate, contrast, split-tone, vignette) and a 4×4 dither plus 5-bit quantise
+  then motion blur ([rendering.md](rendering.md), "Motion blur"; it also reads the scene's depth), grade (desaturate, contrast, split-tone, vignette) and a 4×4 dither plus 5-bit quantise
   on the `virtual_resolution` grid. `Grade::default()` equals the authored config
   (`default_grade_is_the_authored_config`). `Renderer::set_post`.
 - The frame is `render_height` tall and as wide as the window's stretch allows

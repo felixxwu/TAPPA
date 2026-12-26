@@ -5,6 +5,7 @@ use crate::buffers::Buffers;
 use crate::car::{Car, CarPipes, CarSource};
 use crate::cull::Camera;
 use crate::effects::EffectsPass;
+use crate::motion::Motion;
 use crate::post::{Grade, Post};
 use crate::props::{Props, PropsSource};
 use crate::sky::Sky;
@@ -453,7 +454,7 @@ impl Renderer {
     }
 
     pub fn set_car(&mut self, source: &CarSource) -> Result<(), String> {
-        let car = Car::bendable(&self.device, &self.queue, &self.car_pipes, source)?;
+        let car = Car::players(&self.device, &self.queue, &self.car_pipes, source, true)?;
         self.car = Some(car);
         Ok(())
     }
@@ -470,7 +471,7 @@ impl Renderer {
     }
 
     pub fn set_cockpit(&mut self) -> Result<(), String> {
-        let mut c = Car::new(&self.device, &self.queue, &self.car_pipes, &crate::cockpit::source())?;
+        let mut c = Car::players(&self.device, &self.queue, &self.car_pipes, &crate::cockpit::source(), false)?;
         (c.visible, c.label) = (false, Some("cockpit"));
         self.cockpit = Some(c);
         Ok(())
@@ -549,7 +550,7 @@ impl Renderer {
         }
         (self.color, self.color_view, self.depth_view) = frame_targets(&self.device, size);
         if let Some(p) = &mut self.post {
-            p.resize(&self.device, size);
+            p.resize(&self.device, &self.depth_view, size);
         }
     }
 
@@ -558,7 +559,7 @@ impl Renderer {
             Some(p) => p.set(&self.queue, virtual_resolution, grade),
             None => {
                 let size = (self.color.width(), self.color.height());
-                self.post = Some(Post::new(&self.device, &self.queue, size, virtual_resolution, grade));
+                self.post = Some(Post::new(&self.device, &self.queue, &self.depth_view, size, virtual_resolution, grade));
             }
         }
     }
@@ -698,6 +699,12 @@ impl Renderer {
             (args[c.batch * 5], args[c.batch * 5 + 2]) = (count, first);
         }
         args
+    }
+
+    pub fn set_motion(&self, motion: Option<Motion>) {
+        if let Some(post) = &self.post {
+            post.set_motion(&self.queue, &motion.unwrap_or(Motion::STILL));
+        }
     }
 
     pub fn set_mirror(&mut self, camera: Option<Camera>, cfg: crate::mirror::Config) {

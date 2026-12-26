@@ -1,6 +1,7 @@
 //! The PS1 post-process (colour grade, vignette, 5-bit ordered dither) and the stretch maths for the logical frame.
 
 use crate::frame::COLOR;
+use crate::motion::Motion;
 use bytemuck::{cast_slice, Pod, Zeroable};
 
 #[derive(Clone, Copy, Debug)]
@@ -37,6 +38,13 @@ struct Uniform {
     highlight_tint: [f32; 4],
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct MotionUniform {
+    to_last: [[f32; 4]; 4],
+    share: [f32; 4],
+}
+
 const CORNER_DIST: f32 = std::f32::consts::SQRT_2;
 
 fn uniform(virtual_resolution: [f32; 2], g: &Grade) -> Uniform {
@@ -68,13 +76,15 @@ fn scene_view(device: &wgpu::Device, size: (u32, u32)) -> wgpu::TextureView {
     texture.create_view(&Default::default())
 }
 
-fn bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::Buffer, scene: &wgpu::TextureView) -> wgpu::BindGroup {
+fn bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::Buffer, motion: &wgpu::Buffer, scene: &wgpu::TextureView, depth: &wgpu::TextureView) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("post"),
         layout,
         entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(scene) },
+            wgpu::BindGroupEntry { binding: 2, resource: motion.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(depth) },
         ],
     })
 }
@@ -84,41 +94,36 @@ pub struct Post {
     layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     uniform: wgpu::Buffer,
+    motion: wgpu::Buffer,
     scene: wgpu::TextureView,
 }
 
 impl Post {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, size: (u32, u32), virtual_resolution: [f32; 2], grade: &Grade) -> Post {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, depth: &wgpu::TextureView, size: (u32, u32), virtual_resolution: [f32; 2], grade: &Grade) -> Post {
         let scene = scene_view(device, size);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("post"),
-            size: std::mem::size_of::<Uniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let uniform_buffer = |label, size: usize| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: size as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        let buffer = uniform_buffer("post", std::mem::size_of::<Uniform>());
+        let motion = uniform_buffer("motion blur", std::mem::size_of::<MotionUniform>());
         queue.write_buffer(&buffer, 0, cast_slice(&[uniform(virtual_resolution, grade)]));
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None };
+        let uniform_type = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
+        let texture_type = |filterable| wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("post"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-            ],
+            entries: &[entry(0, uniform_type), entry(1, texture_type(true)), entry(2, uniform_type), entry(3, texture_type(false))],
         });
-        let bind_group = bind_group(device, &layout, &buffer, &scene);
+        let bind_group = bind_group(device, &layout, &buffer, &motion, &scene, depth);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("post"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/ps1_post_process.wgsl").into()),
@@ -144,16 +149,20 @@ impl Post {
             multiview: None,
             cache: None,
         });
-        Post { pipeline, layout, bind_group, uniform: buffer, scene }
+        Post { pipeline, layout, bind_group, uniform: buffer, motion, scene }
     }
 
-    pub fn resize(&mut self, device: &wgpu::Device, size: (u32, u32)) {
+    pub fn resize(&mut self, device: &wgpu::Device, depth: &wgpu::TextureView, size: (u32, u32)) {
         self.scene = scene_view(device, size);
-        self.bind_group = bind_group(device, &self.layout, &self.uniform, &self.scene);
+        self.bind_group = bind_group(device, &self.layout, &self.uniform, &self.motion, &self.scene, depth);
     }
 
     pub fn set(&self, queue: &wgpu::Queue, virtual_resolution: [f32; 2], grade: &Grade) {
         queue.write_buffer(&self.uniform, 0, cast_slice(&[uniform(virtual_resolution, grade)]));
+    }
+
+    pub fn set_motion(&self, queue: &wgpu::Queue, m: &Motion) {
+        queue.write_buffer(&self.motion, 0, cast_slice(&[MotionUniform { to_last: m.to_last, share: [m.share, 0.0, 0.0, 0.0] }]));
     }
 
     pub fn view(&self) -> &wgpu::TextureView {

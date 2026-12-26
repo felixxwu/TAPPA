@@ -413,6 +413,71 @@ fn the_rear_mirror_draws_a_second_view_and_insets_it_top_centre() {
 }
 
 #[test]
+fn scenery_smears_only_when_the_camera_moves() {
+    use render::motion::Motion;
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    for gl in [false, true] {
+        let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), Config { width: 64, height: 64, max_instances: 64, gl, ..Default::default() }).unwrap();
+        r.set_post([64.0, 64.0], &render::post::Grade::default());
+        let see = |x: f32| camera(Vec3::new(x, 0.5, 4.0), Vec3::new(x, 0.5, 0.0), r.batch_count());
+        let (last, now) = (see(-0.3), see(0.0));
+        let one = Instance { rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], mesh_id: r.batches.mesh_id(1), draw_distance: 100.0, lod_range: 0.0, custom: 0.0 };
+        let mut shot = |motion: Option<Motion>| {
+            r.set_motion(motion);
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            r.frame(&now, &[InstanceChange::Set(0, one)], &mut enc);
+            gpu.queue.submit([enc.finish()]);
+            pollster::block_on(r.read_color())
+        };
+        let sharp = shot(None);
+        assert!(sharp.chunks(4).any(|p| p != &sharp[..4]), "the triangle is not in view, gl {gl}");
+        assert_eq!(shot(Some(Motion::between(&now, &now, 1.0))), sharp, "a still camera, gl {gl}");
+        assert_ne!(shot(Some(Motion::between(&last, &now, 1.0))), sharp, "a moving camera, gl {gl}");
+    }
+}
+
+#[test]
+fn the_players_car_stays_sharp_but_dust_in_front_of_it_and_other_cars_blur() {
+    use render::{emitters::Puff, motion::Motion};
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [1.0; 4], ..Default::default() };
+    let panel = render::car::CarPart { vertices: vec![corner(-1.0, -1.0), corner(1.0, -1.0), corner(0.0, 1.0)], indices: vec![0, 1, 2], texture: None, color: [1.0; 4], wheel: false, wheel_index: 0 };
+    let source = render::CarSource { parts: vec![panel], ..Default::default() };
+    let blurs = |players: bool, dusty: bool| {
+        let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), Config { width: 64, height: 64, ..Default::default() }).unwrap();
+        r.set_post([64.0, 64.0], &render::post::Grade::default());
+        if players {
+            r.set_car(&source).unwrap();
+        } else {
+            r.set_ghost(Some(&source), 1.0).unwrap();
+        }
+        let car = if players { r.car_mut() } else { r.ghost_mut() }.unwrap();
+        car.pose = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+        car.visible = true;
+        if dusty {
+            r.set_effects();
+            let shape = glam::Mat3::from_diagonal(Vec3::splat(2.0));
+            r.effects_mut().unwrap().fx.dust.pool.emit(Puff { pos: Vec3::Z, vel: Vec3::ZERO, life: 1.0, max_life: 1.0, shape, color: Vec3::ONE });
+        }
+        let see = |x: f32| camera(Vec3::new(x, 0.0, 8.0), Vec3::new(x, 0.0, 0.0), r.batch_count());
+        let (last, now) = (see(-0.6), see(0.0));
+        let mut shot = |last: &Camera| {
+            r.set_motion(Some(Motion::between(last, &now, 1.0)));
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            r.frame(&now, &[], &mut enc);
+            gpu.queue.submit([enc.finish()]);
+            pollster::block_on(r.read_color())
+        };
+        let sharp = shot(&now);
+        assert!(sharp.chunks(4).any(|p| p[0] > 40), "nothing in view");
+        shot(&last) != sharp
+    };
+    assert!(!blurs(true, false), "the player's car");
+    assert!(blurs(true, true), "dust in front of it");
+    assert!(blurs(false, false), "another car");
+}
+
+#[test]
 fn the_mirror_drops_detail_too_small_for_its_own_height() {
     let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let draw = |place: bool, gl: bool| {

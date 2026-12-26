@@ -82,6 +82,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `a`: xy virtual resolution, z grade amount, w saturation
 - `b`: x contrast, y vignette strength, z vignette radius
 - `DITHER`: Columns of the PS1's 4x4 ordered dither matrix.
+- `Motion`: `to_last` takes this frame's clip space to the last frame's, `share.x` is the part of the frame's move to blur over (0 = off).
+- `LONGEST_BLUR`: The longest streak, as a share of the frame's height.
+- `on_players_car`: The player's car and cockpit write alpha 0 (`PLAYERS_CAR_ALPHA` in `car.rs`), every other solid thing writes 1.
+- `scene_colour`: Averages the scene along the way each pixel moved. Taps that land on the car are left out, so it does not smear onto the road.
 
 ## `crates/render/shaders/sky.wgsl`
 
@@ -148,7 +152,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/render/src/car.rs`
 
-- `bendable`: The player's car: its body is split so it can dent. Other players' cars are split too (`ghost` with `bends`); the pace ghost keeps the authored triangles.
+- `players`: The player's own car (`bends`: its body is split so it can dent) and the cockpit. Its pixels carry `PLAYERS_CAR_ALPHA`, so the motion blur keeps them sharp; the lamp flares leave alpha as it is for the same reason. Other players' cars are split too (`ghost` with `bends`); the pace ghost keeps the authored triangles.
 - `set_dents`: Rewrites the body vertices from the undented copy (`crumple::Body`); `None` puts it back.
 - `CarPart`: One draw: every triangle of the car that shares a texture, colour and kind, already posed in car space. A wheel part keeps its pre-pose normal's y in `Vertex::color[3]`, which is how the shader finds the flat caps.
 - `wheel_index`: Which `CarSource::wheels` entry a wheel part belongs to; its vertices sit around that wheel's hub.
@@ -349,6 +353,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Look`: Per-level inputs; everything else in the table is a tuning default of the game.
 - `trees`: Per tree sheet in the array: tint, and the share of the padded width the sheet fills.
 - `set_weather`: Writes the weather's world light, fog and tree sway into the table, plus the deep snow's height and road whitening.
+
+## `crates/render/src/motion.rs`
+
+- `Motion::between`: Works in f64, because world coordinates in the thousands of metres would make the blur shake.
+- `Shutter::frame`: Gives no motion after a camera cut, a stall or a pause, so none of those smear the screen.
 
 ## `crates/render/src/post.rs`
 

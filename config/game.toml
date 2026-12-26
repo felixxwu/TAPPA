@@ -484,6 +484,8 @@ grade_shadow_tint = [0.75, 0.72, 0.66, 1.0]
 grade_highlight_tint = [1.0, 0.97, 0.9, 1.0]
 grade_vignette_strength = 0.6
 grade_vignette_radius = 0.6
+# How long the camera shutter stays open, in seconds: longer streaks the scenery more at speed (0 turns motion blur off)
+motion_blur_shutter_s = 0.007
 # Glow round bright things, menus included (0 strength turns it off)
 bloom_threshold = 0.6
 bloom_strength = 0.3

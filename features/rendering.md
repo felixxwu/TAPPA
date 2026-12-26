@@ -73,6 +73,25 @@ gradient where filtering is wanted, and so does the props sampler (`render::prop
 Algorithm: sample the frame → **colour grade** → 4×4 ordered (Bayer) dither on the
 `virtual_resolution` grid → truncate to 5 bits per channel (32 levels).
 
+### Motion blur
+
+The same pass blurs the scene first, so it adds no draw. Each pixel's depth gives its place in the world, the last
+frame's camera gives where it was then, and six samples along that path are averaged (`scene_colour`;
+`render::motion`). The player's car stays sharp: it moves with the camera, so the camera's move says
+nothing about it. The car and the cockpit mark their pixels with alpha 0 in the scene (`Car::players`), which the pass leaves alone.
+Every other solid thing must write alpha 1. The UI and the mirror inset are drawn later, so they stay sharp too.
+
+- `motion_blur_shutter_s` in `config/game.toml` is how long the shutter is open; 0 turns it off. It is a time, not a share
+  of the frame, so the streaks are as long at 30 fps as at 120.
+- Only the camera's movement counts: other cars blur as if they stood still.
+- Photo mode and other fixed cameras (`World::eye`) have none.
+- Cost at 1113x720 on an M5 Pro, with every pixel blurred: about 0.15 ms against 0.03 ms without (measured on an earlier version that read more depth). Not measured on a phone.
+- **Tests:** `crates/render/src/motion.rs`, `crates/render/tests/renderer.rs`
+  (`scenery_smears_only_when_the_camera_moves`,
+  `the_players_car_stays_sharp_but_dust_in_front_of_it_and_other_cars_blur`).
+- **Look check:** `viewer --game-shot=<tick> --blur` plays one more tick after settling and draws it with blur;
+  without `--blur` the pictures are sharp.
+
 ### Colour grade
 
 A desaturate + contrast + warm-brown **split tone** + vignette, in the same pass ahead of
