@@ -5,7 +5,7 @@ mod catalogue;
 mod toml;
 mod value;
 
-pub use car::{CarSetup, GEOMETRY_KEYS};
+pub use car::{engine_pos, CarSetup, GEOMETRY_KEYS};
 pub use catalogue::Catalogue;
 pub use config_derive::Tunables;
 pub use value::{Tunable, Value};

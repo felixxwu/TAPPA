@@ -570,6 +570,8 @@ fn a_cleared_stage_opens_the_damage_report_and_repair_skips_the_draft() {
     assert_eq!(keys(&g), ["damage:repair", "damage:upgrade"]);
     let page = g.run_page().unwrap();
     assert!(page.damage.is_some(), "the report carries the health timeline");
+    assert_eq!(page.entries[0].title, "Repair to 100%");
+    assert!(page.entries.iter().all(|e| e.desc.is_empty() && !e.note.is_empty()), "each card has one line under its title");
     g.car.damage.hp = g.car.damage.max_hp * 0.5;
     g.car.damage.engine_temp = 100.0;
     let k = g.systems.run.as_ref().unwrap().k;
@@ -578,23 +580,6 @@ fn a_cleared_stage_opens_the_damage_report_and_repair_skips_the_draft() {
     assert_eq!(g.car.damage.engine_temp, 0.0, "and cools the engine");
     assert_eq!(g.systems.run.as_ref().unwrap().k, k + 1, "and goes straight to the next stage");
     assert_ne!(g.systems.run_screen, Screen::Draft, "Repair skips the upgrade screen");
-}
-
-#[test]
-fn the_damage_report_counts_the_upgrades_the_draft_will_offer() {
-    let Some(mut g) = game() else { return };
-    let car = first_car(&g);
-    game::fitting::switch_to(&mut g, &car);
-    cleared_run(&mut g, &car);
-    g.run_key("continue");
-    let promised = |g: &Game| g.run_page().unwrap().entries.into_iter().find(|e| e.key == "damage:upgrade").unwrap().desc;
-    let before = promised(&g);
-    g.run_key("damage:upgrade");
-    let dealt = g.run_page().unwrap().entries.len();
-    assert!(dealt > 0);
-    assert_eq!(before, format!("Pick 1 of {dealt} upgrades"));
-    g.run_key("back");
-    assert_eq!(promised(&g), before, "coming back from the draft says the same");
 }
 
 #[test]
@@ -663,7 +648,6 @@ fn the_damage_report_never_calls_a_scratched_car_perfect_or_a_running_one_dead()
         g.car.damage.hp = g.car.damage.max_hp * health;
         let page = g.run_page().unwrap();
         assert_eq!(page.damage.unwrap().percent(), shown);
-        assert_eq!(page.entries[0].desc, format!("Health {shown}% -> 100%"));
         assert_eq!(page.entries[1].note, format!("Start stage 2 on {next}% health"), "a wreck that rolled over the line limps into the next stage");
     }
 }
@@ -678,6 +662,7 @@ fn the_damage_report_grades_the_corner_and_radiator_the_car_has_lost() {
     g.car.damage.cooling_broken = true;
     g.systems.run_screen = Screen::Damage;
     let report = g.run_page().unwrap().damage.expect("a damage report");
+    assert_eq!(report.engine_pos, config::engine_pos(&g.catalogue.cars[0]) as f32);
     assert_eq!(report.tyres[3], game::pages::damage::Grade::Severe);
     assert_eq!(report.radiator, game::pages::damage::Grade::Severe);
 }

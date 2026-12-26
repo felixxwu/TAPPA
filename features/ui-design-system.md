@@ -117,7 +117,7 @@ only the darkening. The cost on a phone has not been measured.
   A greyed button is skipped by navigation.
 
 Two kinds of page leave the bottom bar out. The damage report has two equal **choice cards** in its place (`choice_card`:
-icon, name, what you gain in green, what it costs in gold). The finish screen and the replay only have Continue at the
+icon, name, and one line for what it costs in gold). The finish screen and the replay only have Continue at the
 bottom right, over the clear world.
 
 The screens between stages (`roadmap`, `ready`, `finish`, `results`, `damage`, `gift`) paint their panels themselves into

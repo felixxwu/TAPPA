@@ -353,10 +353,8 @@ pub fn choice_card(tree: &mut Tree, page: &mut Page, parent: NodeId, e: &Entry) 
     if let Kind::Label { center, wrap, .. } = &mut tree.m(name).kind {
         (*center, *wrap) = (false, true);
     }
-    for (text, role) in [(&e.desc, Role::Green), (&e.note, Role::Gold)] {
-        let l = tree.label(words, text, role);
-        wrapped(tree, l);
-    }
+    let note = tree.label(words, &e.note, Role::Gold);
+    wrapped(tree, note);
     cover_button(tree, page, panel, e)
 }
 

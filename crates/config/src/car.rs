@@ -52,6 +52,10 @@ pub const GEOMETRY_KEYS: [&str; 12] = [
     "caster_gain_deg_per_m2",
 ];
 
+pub fn engine_pos(car: &Value) -> f64 {
+    car.get("engine_pos").or_else(|| car.get("weight_front")).and_then(Value::as_f64).unwrap_or(0.5)
+}
+
 impl Catalogue {
     pub fn apply_engine(&self, cfg: &mut Config, authored: &Config, engine: &Value) {
         let layout = engine.get("layout").and_then(Value::as_str).expect("engine has a layout");
@@ -158,7 +162,7 @@ impl Catalogue {
         CarSetup {
             id: spec.get("id").and_then(Value::as_str).unwrap_or("").to_string(),
             wheelbase: spec.get("wheelbase").and_then(Value::as_f64).unwrap_or(2.5),
-            engine_pos: spec.get("engine_pos").or_else(|| spec.get("weight_front")).and_then(Value::as_f64).unwrap_or(0.5),
+            engine_pos: engine_pos(spec),
             name: spec.get("name").and_then(Value::as_str).unwrap().to_string(),
             max_hp: spec.get("max_hp").and_then(Value::as_f64),
             drive_mode,

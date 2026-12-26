@@ -13,6 +13,8 @@ const FULL_CAR_H: f32 = 348.0;
 const WORDS_GAP: f32 = 6.0;
 const TABLE_MIN_H: f32 = 210.0;
 const BIG: u32 = theme::BODY * 4;
+const AXLE_Y: f32 = 92.0;
+const ENGINE: [f32; 2] = [52.0, 38.0];
 const TYRE: [f32; 2] = [22.0, 54.0];
 const TYRE_DEG: [f32; 4] = [0.0, 3.0, 9.0, 18.0];
 const LABEL_X: f32 = 124.0;
@@ -78,6 +80,7 @@ pub struct DamageReport {
     pub stage: usize,
     pub timeline: Vec<f32>,
     pub health: f32,
+    pub engine_pos: f32,
     pub radiator: Grade,
     pub tyres: [Grade; 4],
     pub nose_left: [bool; 4],
@@ -85,12 +88,13 @@ pub struct DamageReport {
 }
 
 impl DamageReport {
-    pub fn new(stage: usize, timeline: Vec<f32>, damage: &Damage, grading: &Grading) -> DamageReport {
+    pub fn new(stage: usize, timeline: Vec<f32>, damage: &Damage, engine_pos: f64, grading: &Grading) -> DamageReport {
         let health = damage.health_fraction() as f32;
         DamageReport {
             stage,
             timeline: if timeline.is_empty() { vec![health] } else { timeline },
             health,
+            engine_pos: engine_pos as f32,
             radiator: if damage.cooling_broken { Grade::Severe } else { Grade::Ok },
             tyres: std::array::from_fn(|i| grading.grade(damage.wheel_toe[i], grading.toe_max)),
             nose_left: damage.wheel_toe.map(|toe| toe > 0.0),
@@ -193,7 +197,7 @@ pub fn paint(r: &DamageReport, stages: usize, t: f32, area: Rect, font: &FontMet
 fn paint_table(r: &DamageReport, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
     let inner = panel(out, font, area, "Car");
     let mut rows = vec![
-        Line::new("Health", format!("{}%", counted_percent(r, t)), health_color(r.health), 0.0),
+        Line::new("Engine", format!("{}%", counted_percent(r, t)), health_color(r.health), 0.0),
         Line::new("Radiator", radiator_word(r.radiator), severity_color(r.radiator), 0.1),
     ];
     for (i, name) in CORNERS.iter().enumerate() {
@@ -274,12 +278,25 @@ fn paint_car(r: &DamageReport, t: f32, area: Rect, font: &FontMetrics, out: &mut
     out.text(font, &theme::caps("Radiator"), words_x, radiator_y, theme::BODY, fade(theme::INK, shown));
     out.text(font, &theme::caps(radiator_word(r.radiator)), words_x, radiator_y + body, theme::BODY, fade(radiator, shown));
 
+    let engine = health_color(r.health);
+    let engine_y = AXLE_Y * (1.0 - 2.0 * r.engine_pos);
+    let [x, y] = at([-ENGINE[0] * 0.5, engine_y - ENGINE[1] * 0.5]).map(f32::round);
+    out.checker(Rect::new(x, y, (ENGINE[0] * k).round(), (ENGINE[1] * k).round()), fade(engine, shown), [1.0, 1.0]);
+    let words_right = (cx - LABEL_X * k).round();
+    let beside_the_cabin = [-54.0, -126.0];
+    line(out, &[[-ENGINE[0] * 0.5 - 2.0, engine_y], [beside_the_cabin[0], engine_y], beside_the_cabin], fade(engine, shown));
+    stroke(out, at(beside_the_cabin), [words_right + 10.0, radiator_y + 12.0], fade(engine, shown));
+    for (j, (word, color)) in [("Engine".to_string(), theme::INK), (format!("{}%", counted_percent(r, t)), engine)].iter().enumerate() {
+        let word = theme::caps(word);
+        out.text(font, &word, words_right - font.width(&word, theme::BODY), radiator_y + j as f32 * body, theme::BODY, fade(*color, shown));
+    }
+
     for (i, name) in CORNERS.iter().enumerate() {
         let (sx, sy) = (if i % 2 == 0 { -1.0 } else { 1.0 }, if i < 2 { -1.0 } else { 1.0 });
         let (tyre, damper) = (r.tyres[i] as usize, r.dampers[i] as usize);
         let shown = ease(t, 0.25 + i as f32 * 0.1, 0.25);
         let c = severity_color(r.tyres[i]);
-        paint_tyre(out, at([sx * 76.0, sy * 92.0]), k, r.tyre_degrees_clockwise(i), fade(c, shown));
+        paint_tyre(out, at([sx * 76.0, sy * AXLE_Y]), k, r.tyre_degrees_clockwise(i), fade(c, shown));
         let words = [(name.to_string(), theme::INK), (TYRE_WORDS[tyre].into(), c), (format!("Damper {}", crate::fitting::mid_sentence(DAMPER_WORDS[damper])), severity_color(r.dampers[i]))];
         let y = if sy < 0.0 { front_y } else { rear_y };
         for (j, (word, color)) in words.iter().enumerate() {
@@ -290,7 +307,7 @@ fn paint_car(r: &DamageReport, t: f32, area: Rect, font: &FontMetrics, out: &mut
 }
 
 fn paint_health(r: &DamageReport, t: f32, card: Rect, font: &FontMetrics, out: &mut DrawList) {
-    let inner = panel(out, font, card, "Health");
+    let inner = panel(out, font, card, "Engine health");
     centred(out, font, &format!("{}%", counted_percent(r, t)), inner, inner.y, BIG, fade(health_color(r.health), ease(t, 0.1, 0.25)));
     let line = font.height(theme::BODY);
     centred(out, font, "Over the stage", inner, inner.bottom() - line, theme::BODY, theme::MUTED);
@@ -365,7 +382,7 @@ mod tests {
 
     #[test]
     fn the_percentage_is_the_final_health_rounded() {
-        let r = |hp| DamageReport::new(1, Vec::new(), &car(hp, 1.0), &grading());
+        let r = |hp| DamageReport::new(1, Vec::new(), &car(hp, 1.0), 0.5, &grading());
         assert_eq!(r(0.5).percent(), 50);
         assert_eq!(r(0.0).percent(), 0);
         assert_eq!(r(1.0).percent(), 100);
@@ -374,7 +391,7 @@ mod tests {
 
     #[test]
     fn the_count_up_lands_on_the_exact_percentage() {
-        let r = DamageReport::new(1, Vec::new(), &car(0.634, 1.0), &grading());
+        let r = DamageReport::new(1, Vec::new(), &car(0.634, 1.0), 0.5, &grading());
         assert_eq!(counted_percent(&r, 0.0), 0);
         assert!(counted_percent(&r, SCAN_S * 0.5) < 63);
         assert_eq!(counted_percent(&r, 1e6), 63);
@@ -382,7 +399,7 @@ mod tests {
 
     #[test]
     fn an_empty_timeline_falls_back_to_the_final_health() {
-        let r = DamageReport::new(1, Vec::new(), &car(0.4, 1.0), &grading());
+        let r = DamageReport::new(1, Vec::new(), &car(0.4, 1.0), 0.5, &grading());
         assert_eq!(r.timeline, vec![0.4]);
     }
 
@@ -398,9 +415,9 @@ mod tests {
     #[test]
     fn the_radiator_is_damaged_only_once_its_cooling_has_failed() {
         let mut d = car(1.0, 1.0);
-        assert_eq!(DamageReport::new(1, Vec::new(), &d, &grading()).radiator, Grade::Ok);
+        assert_eq!(DamageReport::new(1, Vec::new(), &d, 0.5, &grading()).radiator, Grade::Ok);
         d.cooling_broken = true;
-        assert_eq!(DamageReport::new(1, Vec::new(), &d, &grading()).radiator, Grade::Severe);
+        assert_eq!(DamageReport::new(1, Vec::new(), &d, 0.5, &grading()).radiator, Grade::Severe);
     }
 
     #[test]
@@ -410,7 +427,7 @@ mod tests {
             dents.push(Hit { at: Vec3::new(side * 0.8, 0.3, -2.0), push: Vec3::new(-side, 0.0, 0.0) }, 0.4, 0.8, 0.4);
             let mut d = car(1.0, 1.0);
             d.wheel_toe[i] = dents.bend(Hub { at: Vec3::new(side * 0.7, 0.3, -1.4), radius: 0.3 }, 1.0, 1.0).0;
-            let turned = DamageReport::new(1, Vec::new(), &d, &Grading { toe_max: 0.1, ..grading() }).tyre_degrees_clockwise(i);
+            let turned = DamageReport::new(1, Vec::new(), &d, 0.5, &Grading { toe_max: 0.1, ..grading() }).tyre_degrees_clockwise(i);
             assert!(turned * side < 0.0, "corner {i}: {turned}");
         }
     }
@@ -420,7 +437,7 @@ mod tests {
         let mut d = car(1.0, 1.0);
         d.wheel_toe[2] = -1.0;
         d.damper_wear[1] = 1.0;
-        let r = DamageReport::new(1, Vec::new(), &d, &grading());
+        let r = DamageReport::new(1, Vec::new(), &d, 0.5, &grading());
         assert_eq!(r.tyres, [Grade::Ok, Grade::Ok, Grade::Severe, Grade::Ok]);
         assert_eq!(r.dampers, [Grade::Ok, Grade::Severe, Grade::Ok, Grade::Ok]);
     }

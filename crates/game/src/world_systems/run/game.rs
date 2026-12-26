@@ -640,17 +640,6 @@ impl Game {
         fitting::systems(&self.catalogue).into_iter().chain(kit).filter(|k| run.level(k) < fitting::max_level(&self.catalogue, k, run.params.level_max)).collect()
     }
 
-    fn upgrades_to_offer(&self, run: &Run) -> usize {
-        if run.phase == Phase::Draft {
-            return run.offer.iter().filter(|k| *k != REPAIR).count();
-        }
-        let pool = self.run_pool(run);
-        match self.systems.lobby.as_ref().and_then(|l| l.draft_cards(run.k)) {
-            Some(cards) => run.shared_draft(&cards, &pool).len(),
-            None => pool.len().min(run.params.cards),
-        }
-    }
-
     pub(crate) fn tick_run(&mut self) {
         if matches!(self.systems.run_screen, Screen::Roadmap | Screen::Ready) {
             return;

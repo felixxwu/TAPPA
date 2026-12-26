@@ -407,7 +407,7 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
         if let Some(new) = Catalogue::by_id(&cat.engines, &engine) {
             cat.apply_engine(&mut cfg, authored, new);
             let m = |id: &str| Catalogue::by_id(&cat.engines, id).map(|e| num(e.get("mass"))).unwrap_or(0.0);
-            let (mass, wf, pos) = (num(spec.get("mass")), spec.get("weight_front").and_then(C::as_f64).unwrap_or(0.5), spec.get("engine_pos").and_then(C::as_f64).unwrap_or_else(|| spec.get("weight_front").and_then(C::as_f64).unwrap_or(0.5)));
+            let (mass, wf, pos) = (num(spec.get("mass")), spec.get("weight_front").and_then(C::as_f64).unwrap_or(0.5), config::engine_pos(spec));
             put(&mut cfg, "mass", loot::recompute_mass(mass, m(&stock), m(&engine)));
             put(&mut cfg, "weight_front", loot::recompute_weight_front(mass, wf, m(&stock), m(&engine), pos));
             cat.refit_mass_layout(&mut setup, &cfg, index);
