@@ -104,7 +104,7 @@ fn ground(b: &LevelBake, x: f32, z: f32) -> f32 {
 
 type Chunks = HashMap<(u8, [i64; 2]), terrain::Chunk>;
 
-fn camera_at(f: &[f32], aspect: f32, batches: u32) -> (Camera, [f32; 3]) {
+pub(crate) fn camera_at(f: &[f32], aspect: f32, batches: u32) -> (Camera, [f32; 3]) {
     let col = |i: usize, w: f32| Vec3::new(f[i], f[i + 1], f[i + 2]).extend(w);
     let eye = Vec3::new(f[9], f[10], f[11]);
     let view = Mat4::from_cols(col(0, 0.0), col(3, 0.0), col(6, 0.0), col(9, 1.0)).inverse();
@@ -418,7 +418,8 @@ impl World {
             .then(|| rear_camera(&pose, game.half_length, &mirror_cfg, self.clip, self.renderer.batch_count()));
         self.renderer.set_mirror(mirror, mirror_cfg);
         let open_s = if self.eye.is_none() { game.config.f64("motion_blur_shutter_s") as f32 } else { 0.0 };
-        self.renderer.set_motion(self.shutter.frame(&cam, seconds, open_s));
+        let drawn_s = self.smooth.drawn_s(if blend { self.alpha } else { 1.0 });
+        self.renderer.set_motion(self.shutter.frame(&cam, drawn_s, open_s));
         self.renderer.frame(&cam, &changes, enc);
     }
 

@@ -83,10 +83,13 @@ Every other solid thing must write alpha 1. The UI and the mirror inset are draw
 
 - `motion_blur_shutter_s` in `config/game.toml` is how long the shutter is open; 0 turns it off. It is a time, not a share
   of the frame, so the streaks are as long at 30 fps as at 120.
+- The time between frames is the game time drawn (`Smooth::drawn_s` in `crates/app/src/smooth.rs`), not the wall clock. The camera moves on
+  smoothed frame times, so against the wall clock a frame arriving 1 ms after the last looks like a camera cut and loses its blur.
 - Only the camera's movement counts: other cars blur as if they stood still.
 - Photo mode and other fixed cameras (`World::eye`) have none.
 - Cost at 1113x720 on an M5 Pro, with every pixel blurred: about 0.15 ms against 0.03 ms without (measured on an earlier version that read more depth). Not measured on a phone.
-- **Tests:** `crates/render/src/motion.rs`, `crates/render/tests/renderer.rs`
+- **Tests:** `crates/render/src/motion.rs`, `crates/app/src/smooth.rs`
+  (`frames_that_arrive_unevenly_all_blur_by_the_same_length`), `crates/render/tests/renderer.rs`
   (`scenery_smears_only_when_the_camera_moves`,
   `the_players_car_stays_sharp_but_dust_in_front_of_it_and_other_cars_blur`).
 - **Look check:** `viewer --game-shot=<tick> --blur` plays one more tick after settling and draws it with blur;

@@ -1,6 +1,6 @@
 //! Draws the car, camera, wheels and steering part-way between the last two drawn physics steps so motion stays smooth when frames and 60 Hz steps drift apart.
 
-use crate::game_loop::MAX_TICKS_PER_FRAME;
+use crate::game_loop::{MAX_TICKS_PER_FRAME, TICK_S};
 use glam::{Mat3, Mat4, Quat, Vec3};
 use std::f32::consts::{PI, TAU};
 
@@ -99,6 +99,10 @@ impl Smooth {
         blend_pose(&self.prev.view, &self.cur.view, self.share(alpha))
     }
 
+    pub fn drawn_s(&self, alpha: f32) -> f64 {
+        (self.tick.unwrap_or(0) as f64 - 1.0 + alpha as f64) * TICK_S
+    }
+
     pub fn steering(&self, alpha: f32) -> f32 {
         self.prev.steering + (self.cur.steering - self.prev.steering) * self.share(alpha)
     }
@@ -111,6 +115,7 @@ impl Smooth {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_loop::Clock;
 
     fn at(x: f32) -> [f32; 12] {
         [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, x, 0.0, 0.0]
@@ -203,5 +208,29 @@ mod tests {
         s.push(2, at(1.0), at(1.0), 0.0);
         s.push(2, at(1.0), at(1.0), 0.0);
         assert!((s.car(0.5)[9] - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn frames_that_arrive_unevenly_all_blur_by_the_same_length() {
+        const SPEED_MPS: f64 = 40.0;
+        const OPEN_S: f32 = 0.007;
+        let (mut clock, mut smooth, mut shutter) = (Clock::default(), Smooth::default(), render::motion::Shutter::default());
+        let (mut tick, mut last_x) = (100u64, 0.0);
+        for i in 0..200 {
+            let dt = [0.0149, 0.0167, 0.0013, 0.0153, 0.0167][i % 5];
+            tick += clock.advance(dt) as u64;
+            let alpha = clock.alpha() as f32;
+            let pose = at((tick as f64 * TICK_S * SPEED_MPS) as f32);
+            smooth.push(tick, pose, pose, 0.0);
+            let view = smooth.view(alpha);
+            let x = view[9];
+            let (cam, _) = crate::viewer::camera_at(&[&view[..], &[60.0, 0.1, 4000.0]].concat(), 1.5, 0);
+            let motion = shutter.frame(&cam, smooth.drawn_s(alpha), OPEN_S);
+            if i > 10 {
+                let blurred_m = motion.unwrap_or_else(|| panic!("frame {i} is sharp")).share * (x - last_x);
+                assert!((blurred_m - SPEED_MPS as f32 * OPEN_S).abs() < 0.01, "frame {i} blurs {blurred_m} m");
+            }
+            last_x = x;
+        }
     }
 }

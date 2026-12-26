@@ -24,13 +24,13 @@ impl Motion {
 
 #[derive(Default)]
 pub struct Shutter {
-    last: Option<(Camera, f32)>,
+    last: Option<(Camera, f64)>,
 }
 
 impl Shutter {
-    pub fn frame(&mut self, now: &Camera, seconds: f32, open_s: f32) -> Option<Motion> {
+    pub fn frame(&mut self, now: &Camera, seconds: f64, open_s: f32) -> Option<Motion> {
         let (last, then) = self.last.replace((*now, seconds))?;
-        let dt = seconds - then;
+        let dt = (seconds - then) as f32;
         if open_s <= 0.0 || dt <= 0.0 || dt > LONGEST_FRAME_S {
             return None;
         }
@@ -67,7 +67,7 @@ mod tests {
         let share = |dt: f32| {
             let mut s = Shutter::default();
             assert!(s.frame(&at(Vec3::ZERO, 0.0), 0.0, 0.01).is_none(), "the first frame has nothing to compare with");
-            s.frame(&at(Vec3::Z * -30.0 * dt, 0.0), dt, 0.01).unwrap().share
+            s.frame(&at(Vec3::Z * -30.0 * dt, 0.0), dt as f64, 0.01).unwrap().share
         };
         assert!((share(0.02) - 0.5).abs() < 1e-4);
         assert!((share(0.01) - 1.0).abs() < 1e-4);
@@ -78,7 +78,7 @@ mod tests {
         let step = |eye: Vec3, yaw: f32, dt: f32, open_s: f32| {
             let mut s = Shutter::default();
             s.frame(&at(Vec3::ZERO, 0.0), 1.0, open_s);
-            s.frame(&at(eye, yaw), 1.0 + dt, open_s).is_some()
+            s.frame(&at(eye, yaw), 1.0 + dt as f64, open_s).is_some()
         };
         assert!(step(Vec3::X * 0.5, 0.02, 0.016, 0.01));
         assert!(!step(Vec3::X * 50.0, 0.0, 0.016, 0.01), "a reset");

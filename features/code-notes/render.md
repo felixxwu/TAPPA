@@ -363,7 +363,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/render/src/motion.rs`
 
 - `Motion::between`: Works in f64, because world coordinates in the thousands of metres would make the blur shake.
-- `Shutter::frame`: Gives no motion after a camera cut, a stall or a pause, so none of those smear the screen.
+- `Shutter::frame`: Gives no motion after a camera cut, a stall or a pause, so none of those smear the screen. `seconds` must be the time the camera was moved by, not the wall clock.
 
 ## `crates/render/src/glare.rs`
 
