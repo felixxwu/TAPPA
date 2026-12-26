@@ -98,7 +98,7 @@ pub fn box_surface(size: [f32; 3]) -> Surface {
     s
 }
 
-pub fn cylinder_surface(top: f32, bottom: f32, height: f32) -> Surface {
+pub fn cylinder_surface(top: f32, bottom: f32, height: f32, chamfer: f32) -> Surface {
     const SEGMENTS: u32 = 64;
     const RINGS: u32 = 4;
     let mut s = Surface::default();
@@ -107,31 +107,41 @@ pub fn cylinder_surface(top: f32, bottom: f32, height: f32) -> Surface {
         s.normal.push(n);
         s.uv.push(uv);
     };
-    let side_y = (bottom - top) / height;
-    let (mut this, mut prev) = (0u32, 0u32);
-    for j in 0..=RINGS + 1 {
-        let v = j as f32 / (RINGS + 1) as f32;
-        let radius = top + (bottom - top) * v;
-        let y = height * 0.5 - height * v;
-        for i in 0..=SEGMENTS {
-            let u = i as f32 / SEGMENTS as f32;
-            let (x, z) = ((u * TAU).sin(), (u * TAU).cos());
-            let n = crate::mesh::normalized([x, side_y, z]);
-            add(&mut s, [x * radius, y, z * radius], n, [u, v * 0.5]);
-            if i > 0 && j > 0 {
-                s.index.extend([prev + i - 1, prev + i, this + i - 1, prev + i, this + i, this + i - 1]);
+    let half = height * 0.5;
+    let mut band = |[r0, y0]: [f32; 2], [r1, y1]: [f32; 2], rings: u32| {
+        let slope = (r1 - r0) / (y0 - y1);
+        for j in 0..=rings {
+            let along = j as f32 / rings as f32;
+            let (radius, y) = (r0 + (r1 - r0) * along, y0 + (y1 - y0) * along);
+            let this = s.vertex.len() as u32;
+            for i in 0..=SEGMENTS {
+                let u = i as f32 / SEGMENTS as f32;
+                let (x, z) = ((u * TAU).sin(), (u * TAU).cos());
+                let n = crate::mesh::normalized([x, slope, z]);
+                add(&mut s, [x * radius, y, z * radius], n, [u, (half - y) / height * 0.5]);
+                if i > 0 && j > 0 {
+                    let prev = this - SEGMENTS - 1;
+                    s.index.extend([prev + i - 1, prev + i, this + i - 1, prev + i, this + i, this + i - 1]);
+                }
             }
         }
-        prev = this;
-        this = s.vertex.len() as u32;
+    };
+    if chamfer > 0.0 {
+        band([top - chamfer, half], [top, half - chamfer], 1);
     }
-    for (radius, y, normal, centre_uv, flip) in [(top, height * 0.5, 1.0f32, [0.25f32, 0.75f32], false), (bottom, height * -0.5, -1.0, [0.75, 0.75], true)] {
+    band([top, half - chamfer], [bottom, chamfer - half], RINGS + 1);
+    if chamfer > 0.0 {
+        band([bottom, chamfer - half], [bottom - chamfer, -half], 1);
+    }
+    for (full, y, normal, centre_uv, flip) in [(top, half, 1.0f32, [0.25f32, 0.75f32], false), (bottom, -half, -1.0, [0.75, 0.75], true)] {
+        let radius = full - chamfer;
+        let shown = if full > 0.0 { radius / full } else { 1.0 };
         let centre = s.vertex.len() as u32;
         add(&mut s, [0.0, y, 0.0], [0.0, normal, 0.0], centre_uv);
         for i in 0..=SEGMENTS {
             let r = i as f32 / SEGMENTS as f32;
             let (x, z) = ((r * TAU).sin(), (r * TAU).cos());
-            let uv = if flip { [0.5 + (x + 1.0) * 0.25, 1.0 - (z + 1.0) * 0.25] } else { [(x + 1.0) * 0.25, 0.5 + (z + 1.0) * 0.25] };
+            let uv = [centre_uv[0] + x * shown * 0.25, centre_uv[1] + normal * z * shown * 0.25];
             add(&mut s, [x * radius, y, z * radius], [0.0, normal, 0.0], uv);
             if i > 0 {
                 let at = s.vertex.len() as u32;
@@ -153,7 +163,12 @@ fn primitive(node: &Value) -> Result<Surface, String> {
     if height <= 0.0 {
         return Err("cylinder height must be above 0".into());
     }
-    Ok(cylinder_surface(f("top_radius")?, f("bottom_radius")?, height))
+    let (top, bottom) = (f("top_radius")?, f("bottom_radius")?);
+    let chamfer = if c.get("chamfer").is_some() { f("chamfer")? } else { 0.0 };
+    if chamfer < 0.0 || chamfer > 0.0 && chamfer >= top.min(bottom).min(height * 0.5) {
+        return Err("cylinder chamfer must be 0 or more, and less than its radii and half its height".into());
+    }
+    Ok(cylinder_surface(top, bottom, height, chamfer))
 }
 
 pub fn import(root: &Path, out: &mut Out) -> Result<(), String> {
@@ -202,8 +217,41 @@ mod tests {
 
     #[test]
     fn a_cylinder_indexes_only_its_own_vertices() {
-        let c = cylinder_surface(0.5, 0.5, 1.0);
+        let c = cylinder_surface(0.5, 0.5, 1.0, 0.0);
         assert!(c.index.len() % 3 == 0 && c.index.iter().all(|&i| (i as usize) < c.vertex.len()));
+    }
+
+    #[test]
+    fn a_chamfered_cylinder_keeps_its_size_and_bevels_both_rims_facing_outwards() {
+        let (radius, height, chamfer) = (0.4f32, 0.3f32, 0.05f32);
+        let c = cylinder_surface(radius, radius, height, chamfer);
+        let radial = |p: [f32; 3]| p[0].hypot(p[2]);
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
+        assert!(near(c.vertex.iter().map(|&p| radial(p)).fold(0.0, f32::max), radius));
+        assert!(near(c.vertex.iter().map(|p| p[1]).fold(0.0, f32::max), height / 2.0));
+        assert!(c.vertex.iter().all(|&p| radial(p) - (radius - chamfer) <= height / 2.0 - p[1].abs() + 1e-5), "a corner sticks out past the bevel");
+        for side in [1.0, -1.0] {
+            assert!(c.normal.iter().any(|n| near(n[1], side * std::f32::consts::FRAC_1_SQRT_2)), "no bevel on side {side}");
+        }
+        let winding = |c: &Surface, t: &[u32]| {
+            let [a, b, d] = [t[0], t[1], t[2]].map(|i| c.vertex[i as usize]);
+            let (u, v) = ([0, 1, 2].map(|k| b[k] - a[k]), [0, 1, 2].map(|k| d[k] - a[k]));
+            let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            let n = c.normal[t[0] as usize];
+            (0..3).map(|k| cross[k] * n[k]).sum::<f32>()
+        };
+        let first = winding(&c, &c.index[..3]);
+        assert!(c.index.chunks_exact(3).all(|t| winding(&c, t) * first > 0.0), "a face is wound the other way");
+    }
+
+    #[test]
+    fn a_chamfer_trims_the_face_picture_without_shrinking_it() {
+        let faces = |chamfer: f32| {
+            let c = cylinder_surface(0.4, 0.4, 0.3, chamfer);
+            let i = (0..c.vertex.len()).rfind(|&i| c.normal[i][1] == -1.0 && c.vertex[i][2] > 0.1).unwrap();
+            (c.uv[i][1] - 0.75) / c.vertex[i][2]
+        };
+        assert!((faces(0.0) - faces(0.05)).abs() < 1e-5);
     }
 
     #[test]
@@ -229,6 +277,10 @@ mod tests {
             json!({"box": [1, "2", 3]}),
             json!({"cylinder": {"radius": 1, "height": 1}}),
             json!({"cylinder": {"top_radius": 1, "bottom_radius": 1, "height": 0}}),
+            json!({"cylinder": {"top_radius": 1, "bottom_radius": 1, "height": 1, "chamfer": "0.1"}}),
+            json!({"cylinder": {"top_radius": 1, "bottom_radius": 1, "height": 1, "chamfer": -0.1}}),
+            json!({"cylinder": {"top_radius": 1, "bottom_radius": 1, "height": 1, "chamfer": 0.5}}),
+            json!({"cylinder": {"top_radius": 0.1, "bottom_radius": 1, "height": 1, "chamfer": 0.1}}),
         ] {
             assert!(primitive(&bad).is_err(), "{bad}");
         }

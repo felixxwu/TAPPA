@@ -367,7 +367,8 @@
    "cylinder": {
     "top_radius": 0.35,
     "bottom_radius": 0.35,
-    "height": 0.25
+    "height": 0.25,
+    "chamfer": 0.03
    },
    "material": "tire"
   },
@@ -406,7 +407,8 @@
    "cylinder": {
     "top_radius": 0.35,
     "bottom_radius": 0.35,
-    "height": 0.25
+    "height": 0.25,
+    "chamfer": 0.03
    },
    "material": "tire"
   },
@@ -445,7 +447,8 @@
    "cylinder": {
     "top_radius": 0.35,
     "bottom_radius": 0.35,
-    "height": 0.25
+    "height": 0.25,
+    "chamfer": 0.03
    },
    "material": "tire"
   },
@@ -484,7 +487,8 @@
    "cylinder": {
     "top_radius": 0.35,
     "bottom_radius": 0.35,
-    "height": 0.25
+    "height": 0.25,
+    "chamfer": 0.03
    },
    "material": "tire"
   }
