@@ -87,7 +87,8 @@ buttons or the mirror is too short for it, the usual gap goes under the mirror. 
 buttons sit top-right (`chrome::paint_pause_button`, `fullscreen_button`).
 
 The minimap (bottom-left) turns with the camera (`LiveHud::paint_minimap_image`) and only its
-car arrow follows the car (`minimap::on_map`), so a drift swings the arrow. During a stage
+car arrow follows the car (`minimap::on_map`), so a drift swings the arrow. Your car (or the one you are spectating) is green and every opponent,
+the ghost and lobby players alike, is red, as on the versus screen (`minimap_paint::PLAYER`, `OPPONENT`). During a stage
 the distance left is a light tag at the bottom middle of the minimap
 (`chrome::paint_minimap_readout`, `distance_text`); stunt messages sit just above the
 minimap (`chrome::paint_stunt`). `banner.rs` draws the "State sent" / "Photo saved" band.

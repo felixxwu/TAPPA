@@ -328,8 +328,9 @@ pub fn paint_picture(data: &MapData, cfg: &MinimapCfg, frame: &Frame, at: V, siz
     p.pix
 }
 
-const GHOST: [u8; 4] = [90, 200, 255, 255];
-const GHOST_RIM: f32 = 0.45;
+pub const PLAYER: ui::theme::Color = ui::theme::GREEN;
+const OPPONENT: ui::theme::Color = ui::theme::RED;
+const ARROW_RIM: f32 = 0.45;
 
 struct Pixel {
     at: usize,
@@ -372,7 +373,7 @@ impl Lens {
         self.side
     }
 
-    pub fn warp(&self, pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, arrow: V, ghost: Option<(V, V)>) -> Vec<u8> {
+    pub fn warp(&self, pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, arrow: V, opponents: &[(V, V)]) -> Vec<u8> {
         let px = cfg.texture_px as usize;
         let (c, s) = (frame.turn.cos(), frame.turn.sin());
         let mut out = self.blank.clone();
@@ -396,25 +397,22 @@ impl Lens {
             }
         }
         let (d, df) = (self.side, self.side as f32);
-        if let Some((offset, dir)) = ghost {
-            rim_arrow(&mut out, cfg, frame, d, offset, dir, GHOST);
+        for &(offset, dir) in opponents {
+            rim_arrow(&mut out, cfg, frame, d, offset, dir, rgba(OPPONENT));
         }
-        fill_triangle(&mut out, d, car_arrow([(df * 0.5).round(), (df * cfg.car_y).round()], arrow, df), [255; 4]);
+        fill_triangle(&mut out, d, car_arrow([(df * 0.5).round(), (df * cfg.car_y).round()], arrow, df), rgba(PLAYER));
         out
     }
 }
 
-pub fn paint_players(out: &mut [u8], cfg: &MinimapCfg, frame: &Frame, d: usize, players: &[(V, V)]) {
-    let color = ui::theme::ACCENT.map(|c| (c * 255.0 + 0.5) as u8);
-    for &(offset, dir) in players {
-        rim_arrow(out, cfg, frame, d, offset, dir, color);
-    }
+fn rgba(color: ui::theme::Color) -> [u8; 4] {
+    color.map(|c| (c * 255.0 + 0.5) as u8)
 }
 
 fn rim_arrow(out: &mut [u8], cfg: &MinimapCfg, frame: &Frame, d: usize, offset: V, dir: V, color: [u8; 4]) {
     let (uv, df) = (map_uv(cfg, frame, offset), d as f32);
     let (ox, oy) = (uv[0] - 0.5, uv[1] - 0.5);
-    let k = (GHOST_RIM / ox.hypot(oy).max(1e-6)).min(1.0);
+    let k = (ARROW_RIM / ox.hypot(oy).max(1e-6)).min(1.0);
     fill_triangle(out, d, car_arrow([(0.5 + ox * k) * df, (0.5 + oy * k) * df], dir, df), color);
 }
 
@@ -503,7 +501,7 @@ pub(super) mod tests {
                 pic = paint_picture(&data, &cfg, &frame, at, 216.0, &[]);
             }
             let frame = Frame { car_uv: [0, 1].map(|i| 0.5 + (pos[i] - at[i]) / frame.pic_m), ..frame };
-            let img = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], None);
+            let img = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], &[]);
             let first = (-cfg.texture_px as i64 / 2).rem_euclid(DOT_PITCH);
             let dot = |i: i64| ((i * DOT_PITCH + first) as f32 + DOT as f32 / 2.0) / frame.xf[0];
             for (i, j) in (-20..20).flat_map(|i| (-45..8).map(move |j| (i, j))) {
@@ -523,18 +521,31 @@ pub(super) mod tests {
         let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
         let pic = paint_picture(&blank(), &cfg, &frame, [0.0, 0.0], 216.0, &[]);
         let lens = Lens::new(&cfg, 216);
-        let img = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], None);
-        let near = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], Some(([0.0, -60.0], [0.0, -1.0])));
-        let far = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], Some(([0.0, 5000.0], [0.0, -1.0])));
-        let ghost_rows = |i: &[u8]| (0..216 * 216).filter(|p| i[p * 4..p * 4 + 4] == GHOST).map(|p| p / 216).collect::<Vec<_>>();
+        let img = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], &[]);
+        let near = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], &[([0.0, -60.0], [0.0, -1.0])]);
+        let far = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], &[([0.0, 5000.0], [0.0, -1.0])]);
+        let opponent_rows = |i: &[u8]| (0..216 * 216).filter(|p| i[p * 4..p * 4 + 4] == rgba(OPPONENT)).map(|p| p / 216).collect::<Vec<_>>();
         let car_row = (216.0 * cfg.car_y) as usize;
-        assert!(ghost_rows(&img).is_empty());
-        assert!(!ghost_rows(&near).is_empty() && ghost_rows(&near).iter().all(|&y| y < car_row), "a ghost ahead is above the car");
-        assert!(!ghost_rows(&far).is_empty() && ghost_rows(&far).iter().all(|&y| y > car_row), "one far behind waits on the bottom rim");
+        assert!(opponent_rows(&img).is_empty());
+        assert!(!opponent_rows(&near).is_empty() && opponent_rows(&near).iter().all(|&y| y < car_row), "an opponent ahead is above the car");
+        assert!(!opponent_rows(&far).is_empty() && opponent_rows(&far).iter().all(|&y| y > car_row), "one far behind waits on the bottom rim");
         assert_eq!(img[3], 0, "corner is outside the circle");
         let row = (216.0 * cfg.car_y) as usize - 20;
         let o = (row * 216 + 108) * 4;
         assert_eq!(&img[o..o + 3], &[(TARMAC[0] * 255.0 + 0.5) as u8, (TARMAC[1] * 255.0 + 0.5) as u8, (TARMAC[2] * 255.0 + 0.5) as u8]);
+    }
+
+    #[test]
+    fn the_player_is_green_on_top_of_red_opponents() {
+        let cfg = MinimapCfg::default();
+        let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
+        let pic = paint_picture(&blank(), &cfg, &frame, [0.0, 0.0], 216.0, &[]);
+        let north = [0.0, -1.0];
+        let img = Lens::new(&cfg, 216).warp(&pic, &cfg, &frame, north, &[([0.0, 0.0], north), ([0.0, -60.0], north), ([5000.0, 0.0], north)]);
+        let count = |color| img.chunks(4).filter(|p| *p == rgba(color)).count();
+        let arrow = count(ui::theme::GREEN);
+        assert!(arrow > 0, "an opponent on the same spot hides the player");
+        assert!(count(ui::theme::RED) > arrow, "both opponents elsewhere are drawn red");
     }
 
     #[test]

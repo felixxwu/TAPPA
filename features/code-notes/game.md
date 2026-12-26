@@ -453,10 +453,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Picture`: The north-up picture, `px` square, centred on world `at` and `pic_m` metres across.
 - `paint_picture`: Paints the picture for the frame (`frame.xf` = scale, origin) and returns it as `px` x `px` RGB floats; `route` is the sat-nav line (empty for none).
 - `snap_road`: The nearest road sample to a world spot, or the spot itself with no roads.
-- `GHOST_RIM`: How far from the middle, in image widths, an off-map ghost is held.
+- `ARROW_RIM`: How far from the middle, in image widths, an off-map opponent is held.
 - `Lens`: What of the round image depends only on its size: each pixel's place on the ground from the car, its rim shade and its alpha. `LiveHud` keeps one until the minimap changes size, because working it out every frame cost more than the rest of the HUD.
-- `warp`: The round heading-up image, `side` pixels square (RGBA bytes): the picture scrolled, turned and tilted, cut to a circle with its black rim and the car's arrow, pointing `arrow` on the image (up is [0, -1]). `ghost` is the pace ghost's arrow: metres from the car on the ground, and the way it points on the image.
-- `paint_players`: The other players' arrows over a `warp`ed image, each as metres from the car and the way it points on the image.
+- `warp`: The round heading-up image, `side` pixels square (RGBA bytes): the picture scrolled, turned and tilted, cut to a circle with its black rim and the car's arrow, pointing `arrow` on the image (up is [0, -1]). `opponents` are the arrows of the pace ghost and the other players, each as metres from the car on the ground and the way it points on the image; the car's own arrow is drawn over them.
 - `rim_arrow`: An arrow off the map waits on its rim, on the side it is.
 - `map_uv`: Where a ground spot `offset` metres from the car lands on the round image, in 0..1 across it: `warp`'s mapping run backwards. The tilted view has no place for a spot far behind the car, so such a spot is first pulled straight towards the car, which keeps its bearing.
 - `car_arrow`: The car's arrow on both maps: its tip and two tail corners, at `c` and pointing along `fwd` (a unit vector); `d` is the minimap's side.

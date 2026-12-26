@@ -307,7 +307,8 @@ async fn spawn_minimap(screen: [f32; 2], levels: &str, at_teleport: bool, with_r
     let route: Vec<[f32; 2]> = if with_route { (0..=4).rev().map(node).collect() } else { vec![] };
     let pic = minimap_paint::paint_picture(&data, &cfg, &frame, pos, d as f32, &route);
     let left_m = route.last().map(|&end| route_left(pos, &route, end));
-    Ok(MinimapShot { rgba: Lens::new(&cfg, d).warp(&pic, &cfg, &frame, [0.0, -1.0], None), side: d, left_m })
+    let opponents: &[_] = if with_route { &[([12.0, -60.0], [0.0, -1.0]), ([-5000.0, 0.0], [0.6, -0.8])] } else { &[] };
+    Ok(MinimapShot { rgba: Lens::new(&cfg, d).warp(&pic, &cfg, &frame, [0.0, -1.0], opponents), side: d, left_m })
 }
 
 fn paint_corner(frame: [f32; 2], lobby: Option<(&str, usize)>, font: &ui::FontMetrics, list: &mut DrawList) {

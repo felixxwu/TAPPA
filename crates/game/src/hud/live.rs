@@ -241,20 +241,13 @@ impl LiveHud {
         let car_uv = [0.5 + (pos[0] - at[0]) / pic_m, 0.5 + (pos[1] - at[1]) / pic_m];
         let frame = Frame { car_uv, pic_m: *pic_m, ..frame };
         let ghost = crate::world_systems::run::game::ghost_motion(game).map(|(_, m)| ([m.at[0] - pos[0], m.at[1] - pos[1]], minimap::on_map([-m.yaw.sin(), -m.yaw.cos()], frame.turn)));
+        let players = game.systems.lobby.iter().flat_map(|l| l.poses()).filter(|p| game.systems.spectate.as_ref() != Some(&p.id)).map(|p| {
+            let z = physics::vehicle::basis_from_quat(p.rot).column(2);
+            ([p.pos[0] - pos[0], p.pos[2] - pos[1]], minimap::on_map(car_arrow_dir([-z.x, -z.z]), frame.turn))
+        });
+        let opponents: Vec<(V, V)> = ghost.into_iter().chain(players).collect();
         let lens = lens_of(&mut self.lens, &self.cfg, d as usize);
-        let mut image = lens.warp(pix, &self.cfg, &frame, minimap::on_map(car_arrow_dir(fwd), frame.turn), ghost);
-        let players: Vec<(V, V)> = game
-            .systems
-            .lobby
-            .iter()
-            .flat_map(|l| l.poses())
-            .filter(|p| game.systems.spectate.as_ref() != Some(&p.id))
-            .map(|p| {
-                let z = physics::vehicle::basis_from_quat(p.rot).column(2);
-                ([p.pos[0] - pos[0], p.pos[2] - pos[1]], minimap::on_map(car_arrow_dir([-z.x, -z.z]), frame.turn))
-            })
-            .collect();
-        minimap_paint::paint_players(&mut image, &self.cfg, &frame, d as usize, &players);
+        let image = lens.warp(pix, &self.cfg, &frame, minimap::on_map(car_arrow_dir(fwd), frame.turn), &opponents);
         self.image = Some((image, d as u32));
     }
 
@@ -356,7 +349,7 @@ impl LiveHud {
             out.image_scaled(r, scale);
         }
         let d = minimap::home_rect(screen, self.cfg.size_frac, HUD_GAP)[2];
-        out.triangle(minimap_paint::car_arrow(v.to_screen(car), car_arrow_dir(fwd), d), [1.0; 4]);
+        out.triangle(minimap_paint::car_arrow(v.to_screen(car), car_arrow_dir(fwd), d), minimap_paint::PLAYER);
         let aim = self.page.aim(screen);
         let aim_world = v.to_world(aim);
         let target = v.to_screen(if self.page.anywhere { aim_world } else { self.data.snap_road(aim_world) });
