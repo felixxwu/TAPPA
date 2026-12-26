@@ -3,6 +3,7 @@
 use super::car_noises::CarNow;
 use super::falls::Falling;
 use super::impacts::{ImpactIn, Material};
+use super::rattle::RattleIn;
 use super::scrape::ScrapeIn;
 use crate::stage_replay::Fell;
 use crate::tick::{TickInput, TICK_DT};
@@ -44,20 +45,29 @@ impl Game {
         let hits: Vec<ImpactIn> = hits.iter().map(|i| ImpactIn { dv_ms: i.dv_ms, side: self.side_of(i.at), material: material(i.struck) }).collect();
         let touch = self.car.scrape.map(|s| ScrapeIn { speed_ms: s.speed_ms, side: self.side_of(s.at), material: material(s.struck) });
         let now = self.car_now(input);
+        let shaken = self.rattle_in();
         let just_placed = self.car.suppress_impact_frames > 0 || self.systems.playback.as_ref().is_some_and(|p| p.at == 0);
         let (audio, cfg) = (&mut self.audio, &self.fitted);
         let mut noises = audio.falls.step(TICK_DT, cfg);
         if just_placed {
             audio.car_noises.settle(&now);
             audio.scraping.clear();
+            audio.rattle.settle();
         } else {
             noises.extend(audio.impacts.step(&hits, TICK_DT, cfg));
             noises.extend(audio.car_noises.step(&now, TICK_DT, cfg));
             audio.scraping.step(touch, TICK_DT, cfg);
+            noises.extend(audio.rattle.step(&shaken, TICK_DT, cfg));
         }
         for noise in noises {
             audio.note(noise);
         }
+    }
+
+    fn rattle_in(&self) -> RattleIn {
+        let driving = self.driving_in(0.0);
+        let damage = if self.systems.wrecked { 0.0 } else { self.car.damage.damage_fraction() };
+        RattleIn { loads: driving.wheels.map(|w| w.load), right: driving.wheels.map(|w| w.right), damage, speed_ms: driving.speed_ms }
     }
 
     pub(crate) fn hear_warnings(&mut self) {

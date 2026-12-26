@@ -2,7 +2,10 @@
 use app::link::{EngineMix, EngineUpdate};
 use engine_sim::surface::Surface;
 use game::audio::driving::{ROLL_LEFT, SKID, WIND};
+use game::audio::forest::FOREST;
 use game::audio::scrape::SCRAPE;
+use game::audio::steam::STEAM;
+use game::audio::weather::WEATHER;
 use game::audio::{sounds, Audio};
 use game::{Game, TickInput};
 use level::SurfaceMix;
@@ -20,7 +23,7 @@ const PER_TICK: usize = RATE as usize / 60;
 const SETTLE_S: f64 = 2.0;
 const UNLIMITED_DB: f32 = -24.0;
 const RINGING_S: f64 = 0.5;
-const GROUPS: [&str; 8] = ["engine", "rolling", "skids", "wind", "stones", "impacts", "scrape", "car"];
+const GROUPS: [&str; 12] = ["engine", "rolling", "skids", "wind", "stones", "impacts", "scrape", "car", "weather", "steam", "forest", "rattle"];
 const CAR_ROWS: [&str; 4] = ["land", "bottom_out", "gear_shift", "handbrake"];
 const IMPACT_ROWS: [&str; 13] =
     ["hit_small", "hit_medium", "hit_big", "struck_ground", "struck_stone", "struck_wood", "struck_metal", "struck_tree", "struck_fence", "tree_crack", "tree_land", "wreck", "knock_person"];
@@ -71,6 +74,8 @@ struct Scene {
     blocks: Vec<Block>,
     trees: Vec<([f32; 2], f32)>,
     launches: Vec<Launch>,
+    weather: Vec<(f64, &'static str)>,
+    hurt: f64,
 }
 
 const ON_WHEELS_M: f32 = 0.5;
@@ -116,6 +121,20 @@ fn crash_scenes() -> Vec<Scene> {
     ]
 }
 
+fn surroundings_scene() -> Scene {
+    let wood = (0..400).map(|i| ([if i % 2 == 0 { -9.0 } else { 9.0 } - (i % 5) as f32, -(i / 2) as f32], 12.0)).collect();
+    Scene {
+        name: "weather_and_damage",
+        bands: vec![(f64::MIN, GRAVEL)],
+        ramp_at: Some(90.0),
+        script: vec![(5.0, COAST), (9.0, GAS), (4.0, COAST), (4.0, GAS), (4.0, COAST)],
+        trees: wood,
+        weather: vec![(0.0, "dry"), (6.0, "storm"), (13.0, "sandstorm"), (20.0, "dry")],
+        hurt: 0.6,
+        ..Default::default()
+    }
+}
+
 fn scenes() -> Vec<Scene> {
     let flat = |name, surface, script| Scene { name, bands: vec![(f64::MIN, surface)], script, ..Default::default() };
     let turn = |gas, steer, handbrake| Pedals { gas, brake: 0.0, steer, handbrake };
@@ -150,6 +169,7 @@ fn scenes() -> Vec<Scene> {
         },
     ];
     scenes.extend(crash_scenes());
+    scenes.push(surroundings_scene());
     scenes
 }
 
@@ -244,6 +264,13 @@ fn drive(scene: &Scene, car_id: &str, abs: bool, master: Option<f64>) -> Drive {
     for i in 0..(seconds * 60.0).round() as usize {
         let t = i as f64 / 60.0 - SETTLE_S;
         let p = if t < 0.0 { COAST } else { pedals_at(&scene.script, t) };
+        if let Some((_, weather)) = scene.weather.iter().find(|w| (w.0 - t).abs() < 1e-6) {
+            game.show_weather(weather);
+        }
+        if scene.hurt > 0.0 {
+            game.car.damage.hp = game.car.damage.max_hp * (1.0 - scene.hurt);
+            game.car.damage.cooling_broken = true;
+        }
         if let Some(launch) = scene.launches.iter().find(|l| (l.at_s - t).abs() < 1e-6) {
             place(&mut game, launch);
         }
@@ -289,7 +316,10 @@ fn drive(scene: &Scene, car_id: &str, abs: bool, master: Option<f64>) -> Drive {
                 "wind" => car.speed_ms > 20.0,
                 "stones" => car.speed_ms > 5.0 && car.wheels.iter().any(|w| w.live && w.road - w.tarmac > 0.5),
                 "scrape" => update.layers[SCRAPE].amp > 0.0,
-                "impacts" | "car" => ringing(GROUPS[g]),
+                "impacts" | "car" | "rattle" => ringing(GROUPS[g]),
+                "weather" => update.layers[WEATHER].amp > 0.0,
+                "steam" => update.layers[STEAM].amp > 0.0,
+                "forest" => update.layers[FOREST].amp > 0.0,
                 _ => true,
             }));
         }
@@ -303,7 +333,7 @@ fn drive(scene: &Scene, car_id: &str, abs: bool, master: Option<f64>) -> Drive {
 
 fn group_of_shot(shot: &Shot) -> Option<usize> {
     let is = |id: &&str| sounds::shot(id).is_some_and(|s| s.parts == shot.parts);
-    let named = [("stones", &["stone"][..]), ("impacts", &IMPACT_ROWS), ("car", &CAR_ROWS)];
+    let named = [("stones", &["stone"][..]), ("impacts", &IMPACT_ROWS), ("car", &CAR_ROWS), ("rattle", &["rattle"][..])];
     named.iter().find(|(_, rows)| rows.iter().any(|id| is(id))).map(|(name, _)| group(name))
 }
 
@@ -313,6 +343,9 @@ fn group_of_layer(index: usize) -> Option<usize> {
         SKID..WIND => "skids",
         WIND => "wind",
         SCRAPE => "scrape",
+        WEATHER => "weather",
+        STEAM => "steam",
+        FOREST => "forest",
         _ => return None,
     };
     Some(group(name))

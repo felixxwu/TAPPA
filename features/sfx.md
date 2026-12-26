@@ -65,7 +65,7 @@ Wind, rolling, skids, stones and lobby cars' rolling are built. Their levels are
 page ([sound-lab.md](sound-lab.md)), and `crates/synth/examples/mix_cost.rs` measures what they cost.
 
 1. Once a drawn frame `Game::update_engine_audio` reads the car into a `DrivingIn` and turns it into the car's 12 layers
-   (`driving::layers`), with scraping in slot `scrape::SCRAPE`. They stay in `Audio` until taken, and a headless game keeps none.
+   (`driving::layers`), with scraping in slot `scrape::SCRAPE` and the layers under "Weather, steam, forest and rattle". They stay in `Audio` until taken, and a headless game keeps none.
 2. `EngineMix::frame` copies them into that car's block (`layers_of`), or leaves the block silent while that player's
    menu, photo mode, live page or a loading screen is up. A dead engine doesn't silence them.
 3. `Sound::frame` publishes all the blocks with the engine frames. The mixer fades each change over 5 ms, so stopping
@@ -204,6 +204,32 @@ All are shots at `sfx_gearbox_volume_db`, and are heard under a menu.
 In split screen the fitting player's sound plays, and counting and lobby sounds play once, from the host; a local seat joining or getting
 ready counts as another player. A guest hears no ready sound, since the host doesn't pass ready flags on.
 
+## Weather, steam, forest and rattle
+
+**Source:** `crates/game/src/audio/weather.rs`, `steam.rs`, `forest.rs`, `rattle.rs`; `Game::add_surroundings` in `mod.rs`,
+`Game::rattle_in` in `car_feed.rs`. **Tests:** `crates/game/tests/audio_weather.rs`, `audio_steam.rs`, `audio_forest.rs`,
+`audio_rattle.rs`. The `weather_and_damage` scene of `drive_wav` plays all four ([debug-tools.md](debug-tools.md)).
+
+| Slot | Rows | When | Whose |
+|---|---|---|---|
+| 8 | `steam` | cooling is broken and the car isn't wrecked; louder the hotter the engine | each car |
+| 9 | `weather_rain`, `weather_sand` | the weather shown is `storm` or `sandstorm` | host only |
+| 10 | `forest` | trees stand within `sfx_forest_reach_m` of the car | host only |
+| shot | `rattle` | a damaged car's wheel load jumps | each car |
+
+**Weather** follows `weather_fade` and never changes faster than `level_weather_fade_s`, so a weather set all at once
+still fades, and rain turns into sand without a gap. It is the same from every camera.
+
+**Forest** counts the standing trees every `sfx_forest_look_s`, saplings left out, is full at `sfx_forest_full_trees`
+of them, halves at `sfx_forest_half_ms`, and eases over `sfx_forest_ease_s`. It isn't lowered by camera distance.
+
+**Rattle** needs `damage_fraction` over `sfx_rattle_from_damage`, at least 2 m/s, and a wheel's load rising by
+`sfx_rattle_jolt` in one tick, in quarters of the car's weight. It is louder with more damage and a bigger jolt, at
+most one each `sfx_rattle_gap_s`, at `priority` 0 so anything else takes its voice. A reset is silent.
+
+All are silent under that player's menu and while loading. Weather and forest sit in the host's block, so in split
+screen the host opening a menu silences them for the players still driving.
+
 ## Buses
 
 `crates/game/src/audio/buses.rs` holds four buses: Master, Music, Engine, SFX. Every sound
@@ -216,6 +242,10 @@ headless too (only playback is skipped), so the bus layout holds in tests.
 |---|---|
 | `sfx_alert_rearm_s` | How long a warning condition must be clear before it sounds again |
 | `sfx_count_gap_s` | Least time between two money-counting ticks |
+| `sfx_forest_reach_m`, `sfx_forest_full_trees` | How near a tree counts, and how many make the rustle full |
+| `sfx_forest_half_ms`, `sfx_forest_ease_s`, `sfx_forest_look_s` | Speed that halves the rustle, time to change from none to full, time between counts |
+| `sfx_rattle_from_damage`, `sfx_rattle_jolt`, `sfx_rattle_full` | Least damage, least and loudest rise in a wheel's load |
+| `sfx_rattle_gap_s` | Least time between two rattles |
 | `sfx_enabled` | Master switch; false makes every call silent (still logged) |
 | `sfx_beep_frequency_hz` | Default cue pitch |
 | `sfx_beep_duration_sec` | Default cue length |

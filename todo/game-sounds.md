@@ -1157,10 +1157,10 @@ warnings first, then weather; warnings sound once until they clear; counting tic
 1. **Groundwork** (built). Rows in `sounds.json`, the `config/game.toml` keys and `audio/alerts.rs`.
 2. **Race messages** (built). Wrong way, penalty, reset, finish, won, lost. Depends on 1.
 3. **Warnings** (built). Low health, overheating. Depends on 1.
-4. **Weather.** Rain, storm, sandstorm in layer 9, host only, faded by `weather_fade`. Depends on 1.
+4. **Weather** (built). Rain, storm, sandstorm in layer 9, host only, faded by `weather_fade`. Depends on 1.
 5. **Menus** (built). Fitting a part, counting ticks, lobby join, leave, ready (ready on the host only). Depends on 1.
-6. **Rattle and steam** (layer 8).
-7. **Forest** (layer 10, host only, quieter with speed).
+6. **Rattle and steam** (built; layer 8).
+7. **Forest** (built; layer 10, host only, quieter with speed).
 8. **Cockpit muffling.** One low-pass over engine and layers, after 4, 6 and 7.
 9. **Levels, sound page, `mix_cost`, docs.**
 

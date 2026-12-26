@@ -30,7 +30,7 @@ pub struct CarNoises {
     shift_wait_s: f64,
 }
 
-fn level_db(range_db: f64, share: f64) -> f64 {
+pub fn level_db(range_db: f64, share: f64) -> f64 {
     -range_db * (1.0 - share.clamp(0.0, 1.0).sqrt())
 }
 

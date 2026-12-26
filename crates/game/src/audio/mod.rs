@@ -8,18 +8,22 @@ pub mod driving;
 mod driving_feed;
 pub mod engine_feed;
 pub mod falls;
+pub mod forest;
 pub mod impacts;
 pub mod library;
 pub mod lobby_hits;
 pub mod music_director;
 pub mod noise;
+pub mod rattle;
 pub mod rolling;
 pub mod schedule;
 pub mod scrape;
 pub mod skids;
 pub mod sounds;
+pub mod steam;
 pub mod stones;
 mod synth_config;
+pub mod weather;
 
 pub(crate) use car_feed::largest;
 
@@ -29,6 +33,7 @@ pub const MASTER_VOLUME_KEY: &str = "master_volume";
 pub const MUSIC_VOLUME_KEY: &str = "music_volume";
 pub const EFFECTS_VOLUME_KEY: &str = "effects_volume";
 pub const DEFAULT_EFFECTS_VOLUME: f64 = 1.0;
+const LONGEST_EASE_S: f64 = 0.1;
 pub const ENGINE_VOLUME_KEY: &str = "engine_volume";
 pub use buses::DEFAULT_ENGINE_VOLUME;
 use buses::Buses;
@@ -65,7 +70,10 @@ pub struct Audio {
     engine_cues: Vec<synth::mix::Cue>,
     layers: Option<[LayerFrame; LAYERS_PER_CAR]>,
     stones: stones::Stones,
-    stones_tick: i64,
+    drawn_tick: i64,
+    weather: weather::Weather,
+    forest: forest::Forest,
+    rattle: rattle::Rattle,
     noises: Vec<Noise>,
     impacts: impacts::Impacts,
     pub(crate) falls: falls::Falls,
@@ -94,7 +102,10 @@ impl Audio {
             engine_cues: Vec::new(),
             layers: None,
             stones: stones::Stones::new(seed),
-            stones_tick: 0,
+            drawn_tick: 0,
+            weather: Default::default(),
+            forest: Default::default(),
+            rattle: Default::default(),
             noises: Vec::new(),
             impacts: Default::default(),
             falls: Default::default(),
@@ -258,8 +269,11 @@ impl Game {
         let input = self.driving_in(engine_feed::distance_db(dist_sq, &self.fitted));
         let mut layers = driving::layers(&input, &self.fitted);
         layers[scrape::SCRAPE] = self.audio.scraping.layer(input.volume_db, &self.fitted);
+        let dt_s = (self.tick_no - self.audio.drawn_tick) as f64 * crate::tick::TICK_DT;
+        self.audio.drawn_tick = self.tick_no;
+        self.add_surroundings(&mut layers, &input, dt_s.clamp(0.0, LONGEST_EASE_S));
         self.audio.publish_layers(layers);
-        self.throw_stones(&input);
+        self.throw_stones(&input, dt_s);
         self.play_noises(camera, input.volume_db);
     }
 
@@ -280,9 +294,21 @@ impl Game {
         (engine_feed::distance_db(Some(away.length_squared() as f64), &self.fitted), side * self.fitted.f64("sfx_side_pan") as f32)
     }
 
-    fn throw_stones(&mut self, input: &driving::DrivingIn) {
-        let dt_s = (self.tick_no - self.audio.stones_tick) as f64 * crate::tick::TICK_DT;
-        self.audio.stones_tick = self.tick_no;
+    fn add_surroundings(&mut self, layers: &mut [LayerFrame; LAYERS_PER_CAR], input: &driving::DrivingIn, dt_s: f64) {
+        let damage = &self.car.damage;
+        let heat = damage.engine_temp / self.car.dcfg.engine_temp_max_c;
+        layers[steam::STEAM] = steam::steam(damage.cooling_broken && !self.systems.wrecked, heat, input.volume_db, &self.fitted);
+        if self.audio.seat {
+            return;
+        }
+        let fade = self.weather_fade() as f64;
+        layers[weather::WEATHER] = self.audio.weather.step(&self.systems.shown, fade, dt_s, &self.fitted);
+        let (trees, at, reach) = (self.trees.as_ref(), self.car.vehicle.transform.origin, self.fitted.f64("sfx_forest_reach_m") as f32);
+        let near = || trees.map_or(0, |t| t.standing_near(at.x, at.z, reach).len());
+        layers[forest::FOREST] = self.audio.forest.step(near, input.speed_ms, dt_s, &self.fitted);
+    }
+
+    fn throw_stones(&mut self, input: &driving::DrivingIn, dt_s: f64) {
         if self.menu_up || input.volume_db <= self.fitted.f64("engine_audio_max_attenuation_db") {
             return;
         }

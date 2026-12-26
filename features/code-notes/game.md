@@ -41,6 +41,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `update`: One frame of music: the director's decisions become commands, and the engine bus mutes while a loading screen is up or the engine volume is 0.
 - `publish_engine`: Hands the engine state to the audio side: the frame replaces the slot's value, the cues each play once.
 - `row`: The tick's `audio` row for the replay trace.
+- `LONGEST_EASE_S`: The most time one drawn frame may ease the weather and forest by, so a long stall doesn't make them jump.
+- `add_surroundings`: Weather and forest stay out of a seat's block, or split screen would play them once a player.
 - `update_engine_audio`: Frame side: reads the engine's audio state and queues it. `camera` is where the player listens from.
 - `note`: Queues a tick's noise for the next drawn frame. A gain that isn't finite is dropped.
 - `play_noises`: Empties the queue even under a menu, so nothing old sounds when it closes.
@@ -62,9 +64,26 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `settle`: Takes in the car's state after it was put somewhere. The landing that follows is the drop onto its wheels, so it stays silent.
 
+## `crates/game/src/audio/weather.rs`
+
+- `Weather`: Keeps each noisy weather's own level, because `show_weather` changes the weather all at once outside free roam and `weather_fade` alone would let the old sound stop dead.
+
+## `crates/game/src/audio/steam.rs`
+
+- `COLD_SHARE`: A broken cooling system is heard even before the engine warms.
+
+## `crates/game/src/audio/forest.rs`
+
+- `Forest::step`: `count` is only called now and then, since searching the trees every frame is wasted work: the car moves little between counts and the level is eased anyway.
+
+## `crates/game/src/audio/rattle.rs`
+
+- `RattleIn`: `loads` are in quarters of the car's weight, 0 for a wheel in the air, so a landing is a jolt.
+- `Rattle::step`: Runs once a tick, not once a frame, as a jolt lasts one tick.
+
 ## `crates/game/src/audio/driving.rs`
 
-- `driving.rs`, `rolling.rs`, `skids.rs`, `stones.rs`, `sounds.rs`, `noise.rs`, `impacts.rs`, `falls.rs`, `scrape.rs`, `car_noises.rs` and `lobby_hits.rs` may use only `config`, `synth` and each other (through `super::`), so that `crates/labs` can compile them in.
+- `driving.rs`, `rolling.rs`, `skids.rs`, `stones.rs`, `sounds.rs`, `noise.rs`, `impacts.rs`, `falls.rs`, `scrape.rs`, `car_noises.rs`, `lobby_hits.rs`, `weather.rs`, `steam.rs`, `forest.rs` and `rattle.rs` may use only `config`, `synth` and each other (through `super::`), so that `crates/labs` can compile them in.
 - `heard`: The last step of every layer. Pass the layer before distance; it applies `volume_db`.
 
 ## `crates/game/src/audio/rolling.rs`
