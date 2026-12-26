@@ -785,7 +785,7 @@ fn wrecked_on_a_stage(g: &mut Game, car: &str, retries: i64) {
     g.car.damage.hp = 0.0;
     g.car.damage.wheel_toe = [0.1; 4];
     g.car.damage.engine_temp = 100.0;
-    g.systems.wreck_s = Some(g.config.f64("wreck_page_delay_s"));
+    g.systems.attempt.wreck_s = Some(g.config.f64("wreck_page_delay_s"));
     g.tick(&TickInput::default());
 }
 
@@ -798,7 +798,7 @@ fn a_wreck_is_watched_for_a_while_before_the_stage_is_lost_unless_it_rolls_over_
     wrecked_on_a_stage(&mut g, &car, 1);
     g.run_key("retry");
     g.systems.run_mut().unwrap().phase = Phase::Driving;
-    g.systems.wreck_s = Some(0.0);
+    g.systems.attempt.wreck_s = Some(0.0);
     for _ in 0..20 {
         g.tick(&TickInput::default());
     }
@@ -817,7 +817,7 @@ fn a_wreck_is_watched_for_a_while_before_the_stage_is_lost_unless_it_rolls_over_
     run.progress = run.stage.as_ref().unwrap().line.len() - 2;
     let finish = *run.stage.as_ref().unwrap().line.last().unwrap();
     g.place_car_facing([finish[0] as f64, finish[1] as f64], [1.0, 0.0]);
-    g.systems.wreck_s = Some(0.0);
+    g.systems.attempt.wreck_s = Some(0.0);
     for _ in 0..40 {
         g.tick(&TickInput::default());
     }
@@ -844,6 +844,7 @@ fn a_wrecked_stage_with_a_retry_left_is_driven_again_from_the_start_fully_repair
     game::fitting::switch_to(&mut g, &car);
     let runs = g.run_stats().runs;
     wrecked_on_a_stage(&mut g, &car, 1);
+    g.systems.attempt.off_road_s = 2.0;
     assert_eq!(g.systems.run_screen, Screen::Failed);
     assert_eq!(keys(&g), vec!["retry".to_string(), "give_up".to_string()]);
     g.run_key("retry");
@@ -853,6 +854,7 @@ fn a_wrecked_stage_with_a_retry_left_is_driven_again_from_the_start_fully_repair
     let d = &g.car.damage;
     assert_eq!((d.hp, d.wheel_toe, d.engine_temp), (d.max_hp, [0.0; 4], 0.0), "damage is all mended");
     assert!(!g.systems.wrecked());
+    assert_eq!(g.systems.attempt.off_road_s, 0.0, "the failed try's off-road countdown is gone");
     let o = g.car.vehicle.transform.origin;
     let line = &g.systems.run().unwrap().stage.as_ref().unwrap().line;
     let (a, b) = (line[0], *line.last().unwrap());
@@ -1691,7 +1693,7 @@ fn the_replay_shows_the_whole_car_even_from_the_cockpit() {
 fn past_the_line_the_car_brakes_to_a_stop_under_the_margin_and_continue_starts_the_replay() {
     let Some(mut g) = game() else { return };
     drive_stage(&mut g, 120);
-    let frames = g.systems.tape.frames.len();
+    let frames = g.systems.attempt.tape.frames.len();
     assert!(g.car.vehicle.linear_velocity.length() > 3.0, "moving at the line");
     {
         let run = g.systems.run_mut().unwrap();
@@ -1714,7 +1716,7 @@ fn past_the_line_the_car_brakes_to_a_stop_under_the_margin_and_continue_starts_t
         g.tick(&throttle);
     }
     assert_eq!(g.car.damage.hp, hp, "a hard landing past the line costs nothing");
-    assert_eq!(g.systems.tape.frames.len(), frames, "the run-off past the line isn't part of the replay");
+    assert_eq!(g.systems.attempt.tape.frames.len(), frames, "the run-off past the line isn't part of the replay");
     g.run_key("continue");
     assert_eq!(g.systems.run_screen, Screen::Replay);
     assert!(g.replaying());
@@ -1749,17 +1751,17 @@ fn a_stage_lost_by_less_than_the_shown_tenth_still_says_by_how_much() {
 fn a_retried_stage_replays_the_attempt_that_cleared_it() {
     let Some(mut g) = game() else { return };
     drive_stage(&mut g, 90);
-    assert_eq!(g.systems.tape.frames.len(), 90);
+    assert_eq!(g.systems.attempt.tape.frames.len(), 90);
     g.systems.run_mut().unwrap().phase = Phase::Over(game::world_systems::run::Reason::Wrecked);
     g.systems.run_screen = Screen::Failed;
     g.run_key("retry");
-    assert!(g.systems.tape.frames.is_empty(), "the failed attempt is dropped");
+    assert!(g.systems.attempt.tape.frames.is_empty(), "the failed attempt is dropped");
     let throttle = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
     g.systems.run_mut().unwrap().phase = Phase::Driving;
     for _ in 0..40 {
         g.tick(&throttle);
     }
-    assert_eq!(g.systems.tape.frames.len(), 40, "only the retry is on the tape");
+    assert_eq!(g.systems.attempt.tape.frames.len(), 40, "only the retry is on the tape");
 }
 
 #[test]

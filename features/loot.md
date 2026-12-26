@@ -79,4 +79,4 @@ car tick; trees come from `physics` `Trees::standing_near`. Tuning: `stunt_*` in
   restarting drops what is under way, and a wreck pays nothing for it. Nothing scores after it until the next stage.
 - Pay goes straight into `profile.money` with a beep (`stunt_sfx_*`) and "Drift +£n" above the
   minimap (`hud/live.rs` → `chrome::paint_stunt`). `Stunts::earned` lets a run count the stunt
-  money made on a stage (`systems.stunt_base`), and `Stunts::ended` feeds the Stats page.
+  money made on a stage (`systems.attempt.stunt_base`), and `Stunts::ended` feeds the Stats page.

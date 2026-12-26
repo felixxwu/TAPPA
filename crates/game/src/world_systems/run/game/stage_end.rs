@@ -109,7 +109,7 @@ impl Game {
         if std::mem::replace(&mut run.paid, true) {
             return;
         }
-        let mut history = self.systems.tape.hp_timeline();
+        let mut history = self.systems.attempt.tape.hp_timeline();
         let end = self.hp_fraction();
         if history.last().is_none_or(|last| (last - end).abs() > 1e-4) {
             history.push(end);

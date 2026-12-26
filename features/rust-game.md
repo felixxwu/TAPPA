@@ -198,7 +198,7 @@ within `REACH_M`); no shadow. Fence banners and gazebo valances with a designed 
   counts as stuck, but not with the brake also held, which is a burnout, nor in neutral or with the clutch
   pressed (`Engine::in_gear`), nor while a stage's countdown holds the car; a car that is done with its
   stage is never put back, by the timers, the button or the pause menu). `LiveHud::paint`
-  shows `chrome::off_road_text` once `systems.off_road_s` passes `off_road_warning_after_s`
+  shows `chrome::off_road_text` once `systems.attempt.off_road_s` passes `off_road_warning_after_s`
   (`Game::off_road_hud`; nothing while wrecked or spectating).
 - `Game::respawn_at_spawn` puts the car on the bake's spawn pose (`level::Bake::spawn_pose`:
   the first spawn node, facing the second).
@@ -206,7 +206,7 @@ within `REACH_M`); no shadow. Fence banners and gazebo valances with a designed 
 ### Wreck
 
 `Game::load` and `swap_car` turn `Damage::thermal` on, so 0 HP (impact or overheating)
-counts a give-up; `after_car` then kills the engine and starts `systems.wreck_s`, the seconds since the wreck (`None` when not wrecked). Once the
+counts a give-up; `after_car` then kills the engine and starts `systems.attempt.wreck_s`, the seconds since the wreck (`None` when not wrecked). Once the
 car is driverless (`wreck_page_delay_s`), `Shell::wreck_step` opens `Menus::open_wreck`
 (`pages/wreck.rs`); it closes the page when the car is no longer wrecked. That page does not
 pause the game. See [damage.md](damage.md).

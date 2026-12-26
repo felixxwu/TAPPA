@@ -384,11 +384,11 @@ fn the_off_road_countdown_is_only_shown_to_a_player_driving_their_own_car() {
     let Some(mut g) = game() else { return };
     g.config.set_num("off_road_warning_after_s", 1.0).unwrap();
     g.config.set_num("off_road_reset_timeout_s", 5.0).unwrap();
-    g.systems.off_road_s = 2.0;
+    g.systems.attempt.off_road_s = 2.0;
     assert!(g.off_road_hud().unwrap().ends_with("3.0"));
-    g.systems.wreck_s = Some(0.0);
+    g.systems.attempt.wreck_s = Some(0.0);
     assert_eq!(g.off_road_hud(), None, "a wreck is never put back on the road, so its countdown would stay up frozen");
-    g.systems.wreck_s = None;
+    g.systems.attempt.wreck_s = None;
     g.systems.enter_lobby(lobby());
     watch(&mut g, "b");
     assert_eq!(g.off_road_hud(), None, "the countdown belongs to the parked car, not the watched one");

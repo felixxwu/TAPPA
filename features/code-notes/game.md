@@ -1110,6 +1110,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pending_m`: Metres driven and the top speed since the stats were last written.
 - `run`: The rally run under way (or just ended, its result on screen); `None` at the menus.
 - `popup`: The one open confirm popup on a run page (`Popup`): repair, take a card or buy a part. `show` closes it with every page change.
+- `Attempt`: What belongs to one try at a stage: the wreck, the stuck and off-road clocks, the tape, and where stunt money is counted from. `Game::stand_at_start` replaces it whole, so nothing in it can carry over. Free roam uses the wreck and the clocks too.
 - `wreck_s`: Seconds since the car was wrecked; `None` when it isn't.
 - `run_opponent`: The opponent picked, whom the car pick and the run are against.
 - `run_gift`: The car a won run just handed over, for the gift screen, and the one it showed last.
@@ -1262,7 +1263,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_strip_parts`: The driven car back to stock.
 - `run_build_stage`: Builds the stage `run.k`, puts the car on its line and starts the countdown.
 - `run_place_stage`: A snow stage turns the whole map snowy before anything is built or timed (and a stage after one turns it back).
-- `stand_at_start`: Everything a stage's start puts right, for its first try and a retry alike: the car in its place with fresh dampers and a cool engine, no wreck, trees and people standing, an empty tape, stunt money counted from here. Anything new a stage must not inherit goes here, not in the callers.
+- `stand_at_start`: Everything a stage's start puts right, for its first try and a retry alike: the car in its place with fresh dampers and a cool engine, no wreck, trees and people standing, and a new `Attempt`. Anything new a stage must not inherit goes in `Attempt`, or here if it lives elsewhere, not in the callers.
 - `run_place_stage`: The ghost sets off just behind the line, the car a little further back.
 - `set_tapes`: Tape across every road the route leaves untaken, with a crowd behind each; the crowd is the level's extra spectator groups.
 - `stage_lines`: A start line where the stage starts and one where it finishes, each facing along the route.
@@ -1464,7 +1465,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `left_route`: While the car is off the route: the sample it left at and the clock then.
 - `pace`: Seconds into the stage the target pace reaches each route sample (the last is `target_s`): the delta and the ghost.
 - `ghost_grip`: The ghost car's cornering limit in g.
-- `at`: Where the car was last tick.
+- `at`: Where the car was last tick; the start of the ghost's line until the first one.
 - `ghost_line`: The ghost's racing line, one point abreast of each route sample.
 - `shown_line`: The racing line drawn on the road: like the ghost's, but staying further from the edges.
 - `shown_here_m`: How far along `shown_line` the player is: its point nearest the road node reached, looked for only around the road distance so a looping stage cannot jump.
@@ -1486,7 +1487,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `end_driving`: The one way out of `Phase::Driving`, quitting and restarting included. It takes the stage's stunt money, already in the purse, so no ending can leave it out of `earned`.
 - `begin_stage`: Stage `k` starts on `stage`, `pace` being the ghost's seconds to each of its samples (the last is the target): the clock is zero and the countdown is running.
 - `set_coins`: The stage's coins: they stand again if the stage is retried.
-- `restart`: The clock back to zero and the countdown running, on the stage already built.
+- `restart`: The clock back to zero, the coins back and the countdown running, on the stage already built. It unpacks the run with every field named and no `..`, so a new field doesn't compile until someone decides whether it starts over (`Car::stop_driving` does the same). What the run keeps (`retries_left`, `earned`, `stats_counted`) stays; `paid` must be cleared or the retried stage pays nothing.
 - `can_retry`: Whether the stage just lost can be driven again: wrecked or too slow, with a retry left.
 - `retry`: Spends a retry on the failed stage: the same route, ghost and coins, from the start. False when none can be used.
 - `delta_s`: How far ahead (negative) or behind (positive) the target pace the run is at this point of the route, in seconds.

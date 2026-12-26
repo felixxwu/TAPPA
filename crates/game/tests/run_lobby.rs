@@ -245,7 +245,7 @@ fn to_draft(x: &mut Game) {
 
 fn wreck(x: &mut Game) {
     x.car.damage.hp = 0.0;
-    x.systems.wreck_s = Some(x.config.f64("wreck_page_delay_s"));
+    x.systems.attempt.wreck_s = Some(x.config.f64("wreck_page_delay_s"));
     x.tick(&TickInput::default());
 }
 
@@ -494,7 +494,7 @@ fn when_the_wait_ends_a_wreck_keeps_the_stunts_already_paid_but_not_the_one_unde
     }
     g.systems.stunts.earned += 40;
     g.profile.money += 40;
-    g.systems.wreck_s = Some(0.0);
+    g.systems.attempt.wreck_s = Some(0.0);
     h.tick_no += (WAIT_S * 60.0) as i64;
     h.tick(&TickInput::default());
     pump(&mut h, &mut g);
@@ -735,17 +735,17 @@ fn a_car_that_is_done_with_the_stage_stays_put_while_its_player_watches_the_othe
     let at = g.car.vehicle.transform.origin;
     g.place_car_on([at.x as f64 + 60.0, at.z as f64 + 60.0]);
     g.tick(&TickInput::default());
-    assert!(g.systems.off_road_s > 0.0, "the car is off the road");
+    assert!(g.systems.attempt.off_road_s > 0.0, "the car is off the road");
     g.systems.run_screen = Screen::Waiting;
     let parked = g.car.vehicle.transform.origin;
     let moved = |g: &Game| {
         let o = g.car.vehicle.transform.origin;
         (o.x - parked.x).hypot(o.z - parked.z)
     };
-    g.systems.off_road_s = g.config.f64("off_road_reset_timeout_s");
+    g.systems.attempt.off_road_s = g.config.f64("off_road_reset_timeout_s");
     g.tick(&TickInput::default());
     assert!(moved(&g) < 1.0, "the off-road clock moved it {} m", moved(&g));
-    assert_eq!(g.systems.off_road_s, 0.0, "nothing is counted down to");
+    assert_eq!(g.systems.attempt.off_road_s, 0.0, "nothing is counted down to");
     g.tick(&TickInput::pack(&[0.0; 10], &[game::tick::TICK_RESET]));
     assert!(moved(&g) < 1.0, "the reset button moved it {} m", moved(&g));
     g.reset_to_road();

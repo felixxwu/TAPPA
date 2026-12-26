@@ -18,6 +18,21 @@ use serde_json::json;
 
 const DT: f64 = 1.0 / 60.0;
 
+#[derive(Default)]
+pub struct Attempt {
+    pub wreck_s: Option<f64>,
+    pub(crate) stuck_s: f64,
+    pub off_road_s: f64,
+    pub(crate) stunt_base: i64,
+    pub tape: crate::stage_replay::Tape,
+}
+
+impl Attempt {
+    pub(crate) fn after_earning(stunt_base: i64) -> Attempt {
+        Attempt { stunt_base, ..Default::default() }
+    }
+}
+
 pub struct WorldSystems {
     pub weather_seed: i64,
     pub forced_weather: String,
@@ -28,9 +43,7 @@ pub struct WorldSystems {
     lights: String,
     look: (weather::Look, weather::Look),
     fade: f32,
-    pub wreck_s: Option<f64>,
-    pub(crate) stuck_s: f64,
-    pub off_road_s: f64,
+    pub attempt: Attempt,
     gave_up_seen: u32,
     impact_seen: f64,
     weather_rows: Vec<Cv>,
@@ -61,10 +74,8 @@ pub struct WorldSystems {
     pub run_booted: bool,
     pub can_quit: bool,
     pub quit: bool,
-    pub(crate) stunt_base: i64,
     pub run_scenic: Option<[f32; 2]>,
     pub run_tapes: Vec<run::stage::Tape>,
-    pub tape: crate::stage_replay::Tape,
     connection: connection::Connection,
     pub net_out: Vec<run::lobby::Out>,
     pub net_cmd: Option<NetCmd>,
@@ -89,7 +100,7 @@ pub enum NetCmd {
 
 impl WorldSystems {
     pub fn wrecked(&self) -> bool {
-        self.wreck_s.is_some()
+        self.attempt.wreck_s.is_some()
     }
 
     pub fn new() -> WorldSystems {
@@ -103,9 +114,7 @@ impl WorldSystems {
             lights: String::new(),
             look: Default::default(),
             fade: 1.0,
-            wreck_s: None,
-            stuck_s: 0.0,
-            off_road_s: 0.0,
+            attempt: Default::default(),
             gave_up_seen: 0,
             impact_seen: 0.0,
             weather_rows: Vec::new(),
@@ -136,10 +145,8 @@ impl WorldSystems {
             can_quit: false,
             quit: false,
             run_booted: false,
-            stunt_base: 0,
             run_scenic: None,
             run_tapes: Vec::new(),
-            tape: Default::default(),
             connection: Default::default(),
             net_out: Vec::new(),
             net_cmd: None,
@@ -382,12 +389,12 @@ impl Game {
         self.systems.hit_last = loss > 0.0;
         if self.car.damage.gave_up_count != self.systems.gave_up_seen {
             self.systems.gave_up_seen = self.car.damage.gave_up_count;
-            self.systems.wreck_s = Some(0.0);
+            self.systems.attempt.wreck_s = Some(0.0);
             self.audio.note(crate::audio::noise::Noise { id: "wreck", gain_db: 0.0, pan: 0.0, at: None });
             self.stat(|s| s.add("wrecks", 1.0));
             self.car.drivetrain.engine.killed = true;
         }
-        if let Some(s) = &mut self.systems.wreck_s {
+        if let Some(s) = &mut self.systems.attempt.wreck_s {
             *s += DT;
         }
         self.tick_stunts();
@@ -428,7 +435,7 @@ impl Game {
     }
 
     pub(crate) fn stage_stunts(&self) -> i64 {
-        self.systems.stunts.earned - self.systems.stunt_base
+        self.systems.stunts.earned - self.systems.attempt.stunt_base
     }
 
     fn pay_stunts(&mut self, paid: Vec<stunts::Payout>) {
@@ -445,7 +452,7 @@ impl Game {
     }
 
     pub fn driverless(&self) -> bool {
-        self.systems.wreck_s.is_some_and(|s| s >= self.config.f64("wreck_page_delay_s"))
+        self.systems.attempt.wreck_s.is_some_and(|s| s >= self.config.f64("wreck_page_delay_s"))
     }
 
     pub(crate) fn new_car_unwrecked(&mut self) {
@@ -455,7 +462,7 @@ impl Game {
     }
 
     pub(crate) fn end_wreck(&mut self) {
-        self.systems.wreck_s = None;
+        self.systems.attempt.wreck_s = None;
         self.car.drivetrain.engine.killed = false;
     }
 
@@ -529,8 +536,8 @@ impl Game {
     }
 
     pub fn reset_to_road(&mut self) {
-        self.systems.stuck_s = 0.0;
-        self.systems.off_road_s = 0.0;
+        self.systems.attempt.stuck_s = 0.0;
+        self.systems.attempt.off_road_s = 0.0;
         if self.run_finishing() || self.car.damage.thermal && self.car.damage.hp <= 0.0 {
             return;
         }
@@ -552,17 +559,17 @@ impl Game {
             return None;
         }
         let c = &self.config;
-        crate::hud::chrome::off_road_text(self.systems.off_road_s, c.f64("off_road_warning_after_s"), c.f64("off_road_reset_timeout_s"))
+        crate::hud::chrome::off_road_text(self.systems.attempt.off_road_s, c.f64("off_road_warning_after_s"), c.f64("off_road_reset_timeout_s"))
     }
 
     pub(crate) fn tick_road_recovery(&mut self, throttling: bool) {
         if self.run_finishing() {
-            self.systems.stuck_s = 0.0;
-            self.systems.off_road_s = 0.0;
+            self.systems.attempt.stuck_s = 0.0;
+            self.systems.attempt.off_road_s = 0.0;
             return;
         }
         if self.car.damage.thermal && self.car.damage.hp <= 0.0 {
-            self.systems.stuck_s = 0.0;
+            self.systems.attempt.stuck_s = 0.0;
             return;
         }
         let (p, up) = (self.car_pos(), self.car.vehicle.transform.basis.column(1).y as f64);
@@ -574,18 +581,18 @@ impl Game {
             slow && ((p.y as f64) < ground - c.f64("recovery_depth_m") || up < c.f64("recovery_upright_dot") || throttling)
         };
         let stuck = if stuck_now {
-            self.systems.stuck_s += DT;
-            self.systems.stuck_s >= c.f64("recovery_timeout_s")
+            self.systems.attempt.stuck_s += DT;
+            self.systems.attempt.stuck_s >= c.f64("recovery_timeout_s")
         } else {
-            self.systems.stuck_s = 0.0;
+            self.systems.attempt.stuck_s = 0.0;
             false
         };
         let off = c.bool("off_track_reset_enabled") && self.is_off_road(p.x as f64, p.z as f64);
         let off_done = if off {
-            self.systems.off_road_s += DT;
-            self.systems.off_road_s >= c.f64("off_road_reset_timeout_s")
+            self.systems.attempt.off_road_s += DT;
+            self.systems.attempt.off_road_s >= c.f64("off_road_reset_timeout_s")
         } else {
-            self.systems.off_road_s = 0.0;
+            self.systems.attempt.off_road_s = 0.0;
             false
         };
         let fell = enabled && (p.y as f64) < ground - c.f64("recovery_void_depth_m");

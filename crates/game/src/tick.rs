@@ -336,7 +336,7 @@ mod tests {
         for _ in 0..30 {
             game.tick(&held);
         }
-        game.systems.stuck_s
+        game.systems.attempt.stuck_s
     }
 
     fn stuck_after(throttle: f32, brake: f32, handbrake: f32) -> f64 {

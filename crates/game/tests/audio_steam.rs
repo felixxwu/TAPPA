@@ -43,7 +43,7 @@ fn every_car_hisses_for_itself_until_it_is_wrecked() {
         assert_eq!(layers(&mut g, None, 2)[STEAM], LayerFrame::default());
         g.car.damage.cooling_broken = true;
         assert!(layers(&mut g, None, 2)[STEAM].amp > 0.0, "{seat}");
-        g.systems.wreck_s = Some(0.0);
+        g.systems.attempt.wreck_s = Some(0.0);
         assert_eq!(layers(&mut g, None, 2)[STEAM], LayerFrame::default(), "{seat}");
     }
 }

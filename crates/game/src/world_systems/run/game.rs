@@ -9,6 +9,7 @@ use crate::pages::common::{Entry, Row};
 use crate::pages::confirm::{Action, ConfirmSpec};
 use crate::pages::run::RunPage;
 use crate::world_systems::roads::RoadMap;
+use crate::world_systems::Attempt;
 use crate::Game;
 use config::Value as Cv;
 use serde_json::{json, Value};
@@ -663,8 +664,7 @@ impl Game {
         self.car.damage.damper_wear = [0.0; 4];
         self.car.damage.engine_temp = 0.0;
         self.course_afresh();
-        self.systems.tape = Default::default();
-        self.systems.stunt_base = self.systems.stunts.earned;
+        self.systems.attempt = Attempt::after_earning(self.systems.stunts.earned);
     }
 
     fn stage_lines(&self, stage: &stage::Stage) -> Vec<(i64, f64, f64, f64)> {

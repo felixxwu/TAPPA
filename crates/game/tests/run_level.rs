@@ -756,7 +756,7 @@ fn the_replay_starts_with_the_trees_and_people_of_the_stage_standing() {
     game.run_key("go");
     let people_down = |g: &Game| g.spectators.as_ref().unwrap().fallen(&g.world).len();
     let people_up = |g: &Game| g.spectators.as_ref().unwrap().figures(&|_, _| 0.0);
-    while game.systems.tape.frames.is_empty() {
+    while game.systems.attempt.tape.frames.is_empty() {
         game.tick(&TickInput::default());
     }
     let start = game.car.vehicle.transform.origin;
@@ -770,7 +770,7 @@ fn the_replay_starts_with_the_trees_and_people_of_the_stage_standing() {
     for _ in 0..20 {
         game.tick(&TickInput::default());
     }
-    let felled_at = game.systems.tape.frames.len();
+    let felled_at = game.systems.attempt.tape.frames.len();
     fell(&mut game, on_stage);
     let near = |p: &[f32; 3]| (p[0] - start.x).hypot(p[2] - start.z);
     let someone = people_up(&game).into_iter().map(|f| f.pos).min_by(|a, b| near(a).total_cmp(&near(b))).expect("a crowd lines the start");
@@ -779,7 +779,7 @@ fn the_replay_starts_with_the_trees_and_people_of_the_stage_standing() {
         game.tick(&TickInput::default());
     }
     assert!(people_down(&game) > 0, "the car lands among the crowd");
-    let ticks = game.systems.tape.frames.len();
+    let ticks = game.systems.attempt.tape.frames.len();
     game.systems.run_mut().unwrap().phase = Phase::Cleared;
     fell(&mut game, past_the_line);
     let lying = |g: &Game| [on_stage, past_the_line].map(|id| g.felled.pose(id).map(|t| t.basis.rows));
@@ -840,7 +840,7 @@ fn a_restarted_stage_drives_exactly_like_its_first_try() {
                     people.figures(&|_, _| 0.0).len(),
                     people.fallen(&game.world).len(),
                     game.trees.as_ref().unwrap().standing_near(body[0], body[2], 150.0).len(),
-                    game.systems.tape.frames.len()
+                    game.systems.attempt.tape.frames.len()
                 )
             })
             .collect::<Vec<_>>()

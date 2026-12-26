@@ -208,6 +208,7 @@ const PACE_SPAN: usize = 10;
 const SHOWN_MIN_SHARE: f32 = 0.8;
 const SHOWN_SLACK_M: f32 = 50.0;
 
+#[cfg_attr(test, derive(Clone, Debug))]
 pub struct Run {
     pub car: String,
     pub opponent: String,
@@ -299,7 +300,6 @@ impl Run {
             cum.push(cum.last().copied().unwrap_or(0.0) + d);
         }
         self.set_pace(pace);
-        self.coins.clear();
         self.start_coins.clear();
         self.cum = cum;
         self.stage = Some(stage);
@@ -317,18 +317,64 @@ impl Run {
     }
 
     fn restart(&mut self) {
-        self.coins_got = 0;
-        self.progress = 0;
-        self.elapsed_s = 0.0;
-        self.penalty_s = 0.0;
-        self.left_route = None;
-        self.stopped_by = None;
-        self.countdown_s = self.params.countdown_s;
-        self.pay = Payout::default();
-        self.paid = false;
-        self.hp_history.clear();
-        self.trace = Trace::default();
-        self.phase = Phase::Countdown;
+        let Run {
+            car: _,
+            opponent: _,
+            pay_mult: _,
+            k: _,
+            phase,
+            stage: _,
+            progress,
+            elapsed_s,
+            penalty_s,
+            left_route,
+            stopped_by,
+            countdown_s,
+            target_s: _,
+            pace: _,
+            ghost_grip: _,
+            rival_pi: _,
+            rival_gain: _,
+            rival_waits: _,
+            at,
+            ghost_line,
+            ghost_height: _,
+            shown_line: _,
+            brake_limit: _,
+            cue_car: _,
+            pay,
+            earned: _,
+            victory_bonus: _,
+            offer: _,
+            hp_history,
+            taken: _,
+            params,
+            coins,
+            coins_got,
+            start_coins,
+            retries_left: _,
+            spent: _,
+            cum: _,
+            trace,
+            stats_counted: _,
+            paid,
+            rng: _,
+            seed: _,
+        } = self;
+        *phase = Phase::Countdown;
+        *progress = 0;
+        *elapsed_s = 0.0;
+        *penalty_s = 0.0;
+        *left_route = None;
+        *stopped_by = None;
+        *countdown_s = params.countdown_s;
+        *at = ghost_line.first().copied().unwrap_or_default();
+        *pay = Payout::default();
+        hp_history.clear();
+        coins.clone_from(start_coins);
+        *coins_got = 0;
+        *trace = Trace::default();
+        *paid = false;
     }
 
     pub fn can_retry(&self) -> bool {
@@ -356,7 +402,6 @@ impl Run {
 
     fn spend_retry(&mut self) -> bool {
         self.retries_left -= 1;
-        self.coins = self.start_coins.clone();
         self.restart();
         true
     }
@@ -1037,6 +1082,31 @@ mod tests {
         assert_eq!(r.phase, Phase::Over(Reason::Wrecked));
         assert!(!r.can_retry() && !r.retry(), "no retries left");
         assert_eq!(r.phase, Phase::Over(Reason::Wrecked));
+    }
+
+    #[test]
+    fn a_retried_stage_is_the_fresh_one_again_apart_from_what_the_run_keeps() {
+        let mut p = params();
+        p.retries = 1;
+        let mut r = Run::new("x", "o", 1.0, 1, p);
+        r.ghost_line = straight(12).line;
+        r.begin_stage(straight(11), steady(12));
+        r.set_coins(vec![[30.0, 0.0], [70.0, 0.0]]);
+        let fresh = r.clone();
+        r.countdown_s = 0.0;
+        for x in [0.0, 30.0, 50.0] {
+            r.tick(0.1, [x, 0.0], false, || 0);
+        }
+        r.tick(0.1, [50.0, 90.0], false, || 0);
+        r.penalty_s = 2.0;
+        r.tick(0.1, [50.0, 90.0], true, || 300);
+        assert_eq!((r.phase, r.coins_got, r.off_route(), r.left_route.is_some()), (Phase::Over(Reason::Wrecked), 1, false, true));
+        (r.paid, r.stats_counted) = (true, true);
+        r.hp_history.push(0.5);
+        assert!(r.retry());
+        assert_eq!((r.retries_left, r.earned, r.stats_counted), (0, 300, true), "a spent retry, stunt money and the counted run stay");
+        (r.retries_left, r.earned, r.stats_counted) = (fresh.retries_left, fresh.earned, fresh.stats_counted);
+        assert_eq!(format!("{r:#?}"), format!("{fresh:#?}"));
     }
 
     #[test]

@@ -111,20 +111,20 @@ impl Game {
         if !self.run_driving() {
             return;
         }
-        if self.systems.tape.frames.len() % KEY_EVERY == 0 {
+        if self.systems.attempt.tape.frames.len() % KEY_EVERY == 0 {
             let key = CarState::of(self);
-            self.systems.tape.keys.push(key);
+            self.systems.attempt.tape.keys.push(key);
         }
         let body = self.world.world.body_state(self.car.id);
         let vehicle = vehicle_of(self);
-        self.systems.tape.frames.push(Frame { body, vehicle, input: *input, direct_steering: self.car.direct_steering, steer_assist: self.car.steer_assist });
+        self.systems.attempt.tape.frames.push(Frame { body, vehicle, input: *input, direct_steering: self.car.direct_steering, steer_assist: self.car.steer_assist });
     }
 
     pub(crate) fn record_stage_fell(&mut self, fell: Fell) {
         if !self.run_driving() {
             return;
         }
-        let tape = &mut self.systems.tape;
+        let tape = &mut self.systems.attempt.tape;
         tape.fells.push((tape.frames.len().saturating_sub(1), fell));
     }
 
@@ -132,7 +132,7 @@ impl Game {
         if self.systems.run().is_none() {
             return false;
         }
-        let tape = std::mem::take(&mut self.systems.tape);
+        let tape = std::mem::take(&mut self.systems.attempt.tape);
         if tape.keys.is_empty() || tape.frames.is_empty() {
             return false;
         }
@@ -418,12 +418,12 @@ mod tests {
         let mut g = Game::new(gw, car);
         g.audio = Audio::new(&g.config, 0, false, false);
         let key = CarState::of(&g);
-        g.systems.tape.keys.push(key);
+        g.systems.attempt.tape.keys.push(key);
         let body = g.world.world.body_state(g.car.id);
         let vehicle = vehicle_of(&g);
         let frame = Frame { body, vehicle, input: TickInput::default(), direct_steering: false, steer_assist: false };
-        g.systems.tape.frames = vec![frame; frames];
-        g.systems.tape.fells.extend(felled_at_the_start.map(|f| (0, f)));
+        g.systems.attempt.tape.frames = vec![frame; frames];
+        g.systems.attempt.tape.fells.extend(felled_at_the_start.map(|f| (0, f)));
         g.systems.start_run(crate::world_systems::run::Run::new("car", "rival", 1.0, 1, crate::world_systems::run::Params::from_config(&g.config)));
         assert!(g.start_stage_replay());
         g

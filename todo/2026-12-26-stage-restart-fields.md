@@ -1,6 +1,6 @@
 # Nothing carries over into a restarted stage unnoticed
 
-**Status:** 2026-12-26. Not started.
+**Status:** 2026-12-26. Done. `at` starts at the ghost line's start, `restart` puts the coins back, and `Attempt` (`crates/game/src/world_systems/mod.rs`) also holds the stuck and off-road clocks.
 
 **Depends on:** nothing.
 
