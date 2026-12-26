@@ -22,13 +22,13 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 pub const FRAME: (u32, u32) = (1280, 720);
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 58] = [
+const PAGES: [&str; 60] = [
     "map", "touch_buttons", "touch_slider",
     "pause_car", "tune", "loading", "finish_behind", "finish_dnf", "replay",
     "stats", "leaderboard", "damage",
     "settings_controls", "settings_dev", "confirm", "results", "results_settled", "results_dnf", "results_multiplayer", "finish", "draft", "draft_confirm", "roadmap", "ready", "gift", "opponents", "list",
     "settings_account", "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_stage", "restart_confirm", "pause_roam", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
-    "multiplayer", "join_code", "main_in_lobby", "parts", "parts_group", "engines",
+    "multiplayer", "local_players", "local_players_shared", "join_code", "main_in_lobby", "parts", "parts_group", "engines",
     "settings_bindings", "settings_wheel", "settings_devices",
     "resume", "failed", "lobby_wait_host", "lobby_offer", "lobby_wait_cars", "lobby_ready", "lobby_failed",
 ];
@@ -258,7 +258,12 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "confirm" => settings::build(tree, SettingsPage::Reset, &SettingsModel::default()),
         "settings_schemes" => settings::build(tree, SettingsPage::Schemes, &SettingsModel::default()),
         "wreck" => wreck::build(tree),
-        "multiplayer" => game::pages::run::build(tree, &game::world_systems::run::game::mp_menu::multiplayer_page(Some(LOBBY), &game::world_systems::run::game::mp_menu::Seats { can_add: true, slots: vec!["Keyboard".into(), "Controller 1".into()], joining: false })),
+        "multiplayer" => game::pages::run::build(tree, &game::world_systems::run::game::mp_menu::multiplayer_page(Some(LOBBY), &game::world_systems::run::game::mp_menu::Seats { can_add: true, slots: vec!["Keyboard".into(), "Controller 1".into()], joining: false, keyboard: Default::default() })),
+        "local_players" | "local_players_shared" => {
+            use game::world_systems::run::game::mp_menu::{multiplayer_page, KeyboardShare, Seats};
+            let (slots, keyboard) = if name == "local_players" { (vec!["Keyboard".into()], KeyboardShare::Offered) } else { (vec!["Keyboard (right)".into(), "Keyboard (left)".into()], KeyboardShare::Shared) };
+            game::pages::run::build(tree, &multiplayer_page(Some(LOBBY), &Seats { can_add: true, slots, joining: true, keyboard }))
+        }
         "join_code" => game::pages::run::build(tree, &game::pages::join_code::page("QWS ", 3)),
         "main_in_lobby" => {
             use game::pages::common::Entry;

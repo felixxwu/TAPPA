@@ -1,6 +1,7 @@
 //! The Multiplayer menu and the room-code page: what they offer, what they ask the network for, and how errors come back.
 
 use game::pages::menus::{Effect, Menus};
+use game::world_systems::run::game::mp_menu::KeyboardShare;
 use game::world_systems::run::game::Screen;
 use game::world_systems::run::lobby::{Lobby, Msg, PROTOCOL};
 use game::world_systems::run::{Params, Phase, Run};
@@ -134,6 +135,13 @@ fn split_screen_needs_a_lobby_then_shows_four_slots_that_fill_as_players_join() 
     g.systems.local_slots = vec!["Keyboard".into(), "Controller 2".into()];
     let slots = g.run_page().unwrap().header;
     assert!(slots[0].ends_with("Keyboard") && slots[1].ends_with("Controller 2") && slots[2].contains("Press A or Enter"));
+    g.systems.keyboard_share = KeyboardShare::Offered;
+    let slots = g.run_page().unwrap().header;
+    assert!(slots[2].contains("E to share the keyboard") && !slots[3].contains("E to share"), "only the next free slot offers it");
+    g.systems.keyboard_share = KeyboardShare::Shared;
+    let shared = g.run_page().unwrap().header;
+    assert!(!shared.iter().any(|s| s.contains("E to share") || s.contains("Enter")), "nobody can join with a keyboard that is full");
+    assert!(["Left:", "Right:"].iter().all(|half| shared.iter().any(|s| s.starts_with(half))), "both players are told their keys");
     assert!(!slots.iter().any(|s| s.contains("Left / Right") || s.to_lowercase().contains("car")), "the join page asks for no car: cars are picked when a rally starts");
     assert_eq!(keys(&g), ["local_remove", "back"]);
     g.run_key("local_remove");

@@ -29,7 +29,27 @@ pub fn can_add_seat(local_seats: usize, lobby_count: Option<usize>) -> bool {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Device {
     Keyboard,
+    KeyboardLeft,
     Pad(usize),
+}
+
+const LEFT_HALF: [&str; 12] = ["KeyW", "KeyA", "KeyS", "KeyD", "Space", "ShiftLeft", "KeyQ", "KeyX", "KeyC", "KeyR", "KeyE", "Escape"];
+const RIGHT_HALF_MEANS: [(&str, &str); 7] = [("Slash", "Space"), ("Period", "ShiftLeft"), ("Semicolon", "KeyQ"), ("Quote", "KeyX"), ("KeyL", "KeyC"), ("KeyP", "KeyR"), ("Backspace", "Escape")];
+
+pub fn source(ev: &DeviceEvent, shared: bool) -> Option<Device> {
+    match ev {
+        DeviceEvent::Key { code, .. } if shared && LEFT_HALF.contains(&code.as_str()) => Some(Device::KeyboardLeft),
+        _ => Device::of(ev),
+    }
+}
+
+pub fn right_half_key(ev: DeviceEvent, typing: bool) -> Option<DeviceEvent> {
+    let DeviceEvent::Key { code, pressed } = ev else { return Some(ev) };
+    if code == "ShiftRight" {
+        return None;
+    }
+    let means = RIGHT_HALF_MEANS.iter().find(|(from, _)| *from == code && !(typing && code == "Backspace"));
+    Some(DeviceEvent::Key { code: means.map_or(code, |(_, to)| (*to).into()), pressed })
 }
 
 impl Device {
@@ -41,9 +61,15 @@ impl Device {
         }
     }
 
-    pub fn label(self) -> String {
+    pub fn is_keyboard(self) -> bool {
+        matches!(self, Device::Keyboard | Device::KeyboardLeft)
+    }
+
+    pub fn label(self, shared: bool) -> String {
         match self {
+            Device::Keyboard if shared => "Keyboard (right)".into(),
             Device::Keyboard => "Keyboard".into(),
+            Device::KeyboardLeft => "Keyboard (left)".into(),
             Device::Pad(n) => format!("Controller {}", n + 1),
         }
     }
@@ -53,6 +79,7 @@ pub fn join_request(ev: &DeviceEvent, active: bool, claimed: impl Fn(Device) -> 
     let dev = match ev {
         DeviceEvent::PadButton { pad, button: PadButton::South, pressed: true } => Device::Pad(*pad),
         DeviceEvent::Key { code, pressed: true } if code == "Enter" || code == "NumpadEnter" => Device::Keyboard,
+        DeviceEvent::Key { code, pressed: true } if code == "KeyE" && claimed(Device::Keyboard) => Device::KeyboardLeft,
         _ => return None,
     };
     active.then_some((dev, !claimed(dev) && can_add))
@@ -73,7 +100,7 @@ pub fn first_player_holds_wheel(first: Option<Device>, wheel: &Wheel) -> bool {
     match first {
         None => true,
         Some(Device::Pad(pad)) => wheel.is_on(pad),
-        Some(Device::Keyboard) => false,
+        Some(_) => false,
     }
 }
 
@@ -209,10 +236,6 @@ impl Seat {
         self.shell.set_window(window);
     }
 
-    pub fn owns(&self, ev: &DeviceEvent) -> bool {
-        Device::of(ev) == Some(self.device)
-    }
-
     pub fn input(&mut self, ev: &DeviceEvent) {
         let mut pause_pulled = false;
         match ev {
@@ -247,9 +270,9 @@ impl Seat {
         self.shell.run_step(&mut self.play.game);
     }
 
-    pub fn sync(&mut self, gpu: &Gpu, paths: &Paths, now_s: f64) {
+    pub fn sync(&mut self, gpu: &Gpu, paths: &Paths, now_s: f64, shared: bool) {
         self.play.game.systems.net_now = now_s;
-        self.sync_bindings();
+        self.sync_bindings(shared);
         self.mp.sync_players(&self.play.game, &mut self.world, paths);
         sync_car(&mut self.play.game, &mut self.world, &mut self.car_id, &mut self.car_rx, paths);
         sync_ghost(&self.play.game, &mut self.world, &mut self.ghost_id, &mut self.ghost_rx, paths);
@@ -257,8 +280,8 @@ impl Seat {
         pump_streaming(&mut self.play.game, &mut self.jobs);
     }
 
-    fn sync_bindings(&mut self) {
-        let saved = self.play.game.profile.get_setting(BINDINGS_KEY);
+    fn sync_bindings(&mut self, shared: bool) {
+        let saved = self.play.game.profile.get_setting(BINDINGS_KEY).filter(|_| !(shared && self.device.is_keyboard()));
         if saved != self.bound.as_ref() {
             self.bound = saved.cloned();
             self.controls.set_bindings(&Remap::new(saved.map(bindings_from_json).unwrap_or_default()));
@@ -612,6 +635,57 @@ mod tests {
     #[test]
     fn typed_text_belongs_to_the_player_on_the_keyboard() {
         assert_eq!(Device::of(&DeviceEvent::Text("a".into())), Some(Device::Keyboard));
+    }
+
+    fn key(code: &str, pressed: bool) -> DeviceEvent {
+        DeviceEvent::Key { code: code.into(), pressed }
+    }
+
+    #[test]
+    fn a_shared_keyboard_is_split_down_the_middle_and_a_whole_one_is_not() {
+        for code in ["KeyW", "KeyA", "KeyS", "KeyD", "Space", "ShiftLeft", "KeyQ", "KeyX", "KeyC", "KeyR", "KeyE", "Escape"] {
+            assert_eq!(source(&key(code, true), true), Some(Device::KeyboardLeft), "{code}");
+            assert_eq!(source(&key(code, false), false), Some(Device::Keyboard), "{code}");
+        }
+        for code in ["ArrowUp", "ArrowLeft", "Slash", "Period", "Semicolon", "Quote", "KeyL", "KeyP", "Enter", "NumpadEnter", "Backspace", "F11", "KeyM"] {
+            assert_eq!(source(&key(code, true), true), Some(Device::Keyboard), "{code}");
+        }
+        let pad = DeviceEvent::PadButton { pad: 1, button: PadButton::South, pressed: true };
+        assert_eq!(source(&pad, true), Some(Device::Pad(1)));
+    }
+
+    #[test]
+    fn the_right_half_reaches_every_driving_action_with_the_default_bindings() {
+        for (code, action) in [
+            ("ArrowUp", ACCELERATE), ("ArrowDown", BRAKE_REVERSE), ("ArrowLeft", STEER_LEFT), ("ArrowRight", STEER_RIGHT), ("Slash", HANDBRAKE), ("Period", NITROUS),
+            ("Semicolon", SHIFT_DOWN), ("Quote", SHIFT_UP), ("KeyL", CYCLE_CAMERA), ("KeyP", RESET_TO_ROAD), ("Backspace", PAUSE),
+        ] {
+            let mut controls = Input::new(&Remap::default());
+            for pressed in [true, false] {
+                let Some(DeviceEvent::Key { code: sent, pressed: p }) = right_half_key(key(code, pressed), false) else { panic!("{code} is dropped") };
+                controls.key(&sent, p);
+                assert_eq!(controls.pressed(action), pressed, "{code}");
+            }
+        }
+    }
+
+    #[test]
+    fn right_shift_does_nothing_on_a_shared_keyboard_and_backspace_still_deletes_while_typing() {
+        assert_eq!(right_half_key(key("ShiftRight", true), false), None, "Windows can lose its release while the other shift is held");
+        assert_eq!(right_half_key(key("Backspace", true), true), Some(key("Backspace", true)));
+        let text = DeviceEvent::Text("a".into());
+        assert_eq!(right_half_key(text.clone(), false), Some(text));
+    }
+
+    #[test]
+    fn e_asks_to_share_the_keyboard_only_once_someone_holds_it() {
+        let e = key("KeyE", true);
+        let keyboard = |d| d == Device::Keyboard;
+        assert_eq!(join_request(&e, true, |_| false, true), None, "E is still Back");
+        assert_eq!(join_request(&e, true, keyboard, true), Some((Device::KeyboardLeft, true)));
+        assert_eq!(join_request(&e, true, keyboard, false), Some((Device::KeyboardLeft, false)));
+        assert_eq!(join_request(&e, true, |_| true, true), Some((Device::KeyboardLeft, false)), "both halves are taken");
+        assert_eq!(join_request(&e, false, keyboard, true), None);
     }
 
     #[test]

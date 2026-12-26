@@ -85,6 +85,7 @@ pub struct WorldSystems {
     pub can_split: bool,
     pub local_seat: bool,
     pub local_slots: Vec<String>,
+    pub keyboard_share: run::game::mp_menu::KeyboardShare,
     pub local_join: bool,
     pub local_remove: bool,
 }
@@ -167,6 +168,7 @@ impl WorldSystems {
             can_split: false,
             local_seat: false,
             local_slots: Vec::new(),
+            keyboard_share: Default::default(),
             local_join: false,
             local_remove: false,
         }

@@ -4,16 +4,24 @@ use super::Player;
 use crate::link::attach_seat;
 use crate::present;
 use crate::seats::{self, Seat};
+use game::world_systems::run::game::mp_menu::KeyboardShare;
 use game::Game;
 use platform::input::DeviceEvent;
 
-fn slot_label(device: &seats::Device) -> String {
-    device.label()
+fn slot_labels(first: Option<seats::Device>, seated: impl Iterator<Item = seats::Device>, joining: Option<seats::Device>) -> Vec<String> {
+    let settled: Vec<_> = first.into_iter().chain(seated).collect();
+    let shared = settled.iter().chain(&joining).any(|d| *d == seats::Device::KeyboardLeft);
+    settled.iter().map(|d| d.label(shared)).chain(joining.map(|d| format!("{} · joining", d.label(shared)))).collect()
 }
 
-fn slot_labels(first: Option<seats::Device>, seated: impl Iterator<Item = seats::Device>, joining: Option<seats::Device>) -> Vec<String> {
-    let settled = first.into_iter().chain(seated).map(|d| slot_label(&d));
-    settled.chain(joining.map(|d| format!("{} · joining", slot_label(&d)))).collect()
+fn keyboard_share(devices: &[seats::Device], can_add: bool) -> KeyboardShare {
+    if devices.contains(&seats::Device::KeyboardLeft) {
+        KeyboardShare::Shared
+    } else if can_add && devices.contains(&seats::Device::Keyboard) {
+        KeyboardShare::Offered
+    } else {
+        KeyboardShare::Unavailable
+    }
 }
 
 fn remove_last_player(game: &mut Game, joining: &mut seats::SeatLoad, seated: &mut Vec<Seat>, first: &mut Option<seats::Device>) -> bool {
@@ -28,11 +36,12 @@ fn remove_last_player(game: &mut Game, joining: &mut seats::SeatLoad, seated: &m
     true
 }
 
-fn update_local_slots(game: &mut Game, slots: Vec<String>) -> bool {
-    if game.systems.local_slots == slots {
+fn update_local_slots(game: &mut Game, slots: Vec<String>, share: KeyboardShare) -> bool {
+    if game.systems.local_slots == slots && game.systems.keyboard_share == share {
         return false;
     }
     game.systems.local_slots = slots;
+    game.systems.keyboard_share = share;
     true
 }
 
@@ -45,14 +54,25 @@ impl Player {
         !self.seats.is_empty() && self.play.as_ref().is_some_and(|p| p.game.systems.run.is_some() || p.game.systems.lobby_offer.is_some())
     }
 
+    pub(super) fn keyboard_shared(&self) -> bool {
+        self.split_active() && self.seats.iter().any(|s| s.device == seats::Device::KeyboardLeft)
+    }
+
     fn split_changed(&mut self) -> bool {
-        let split = self.split_active();
-        if split == self.was_split {
+        let (split, shared) = (self.split_active(), self.keyboard_shared());
+        if (split, shared) == (self.was_split, self.was_shared) {
             return false;
         }
-        self.was_split = split;
+        if shared != self.was_shared && self.primary_dev.is_none_or(seats::Device::is_keyboard) {
+            self.controls.release_all();
+            if let Some(g) = &mut self.gfx {
+                g.shell.let_go_of_keys();
+            }
+        }
+        (self.was_split, self.was_shared) = (split, shared);
         for s in &mut self.seats {
             s.controls.release_all();
+            s.shell.let_go_of_keys();
         }
         true
     }
@@ -74,7 +94,9 @@ impl Player {
         let active = self.play.as_ref().is_some_and(|p| p.game.systems.local_join && p.game.systems.lobby.as_ref().is_some_and(|l| l.is_host()));
         let lobby_count = self.play.as_ref().and_then(|p| p.game.systems.lobby.as_ref()).map(|l| l.count());
         let can_add = seats::can_add_seat(self.seats.len(), lobby_count) && self.seat_rx.is_none();
-        let Some((dev, claim)) = seats::join_request(ev, active, |d| self.primary_dev == Some(d) || self.seats.iter().any(|s| s.device == d), can_add) else { return false };
+        let loading = self.seat_rx.as_ref().map(|(d, _)| *d);
+        let claimed = |d| self.primary_dev == Some(d) || loading == Some(d) || self.seats.iter().any(|s| s.device == d);
+        let Some((dev, claim)) = seats::join_request(ev, active, claimed, can_add) else { return false };
         if !claim {
             return true;
         }
@@ -129,12 +151,16 @@ impl Player {
                 Err(e) => platform::warn(&format!("local player: {e}")),
             }
         }
-        let slots = slot_labels(self.primary_dev, self.seats.iter().map(|s| s.device), self.seat_rx.as_ref().map(|(d, _)| *d));
-        if update_local_slots(&mut play.game, slots) {
+        let joining = self.seat_rx.as_ref().map(|(d, _)| *d);
+        let slots = slot_labels(self.primary_dev, self.seats.iter().map(|s| s.device), joining);
+        let devices: Vec<_> = self.primary_dev.into_iter().chain(self.seats.iter().map(|s| s.device)).chain(joining).collect();
+        let can_add = joining.is_none() && seats::can_add_seat(self.seats.len(), play.game.systems.lobby.as_ref().map(|l| l.count()));
+        if update_local_slots(&mut play.game, slots, keyboard_share(&devices, can_add)) {
             changed = true;
         }
+        let shared = self.was_shared;
         for s in &mut self.seats {
-            s.sync(&gfx.gpu, &self.opts.paths, now_s);
+            s.sync(&gfx.gpu, &self.opts.paths, now_s, shared);
         }
         if self.split_changed() || changed {
             if let Some(p) = self.play.as_mut() {
@@ -177,15 +203,16 @@ mod local_slot_tests {
     #[test]
     fn the_first_slot_marks_the_menu_changed() {
         let mut game = test_game();
-        assert!(update_local_slots(&mut game, vec!["Keyboard".into()]));
+        assert!(update_local_slots(&mut game, vec!["Keyboard".into()], KeyboardShare::Unavailable));
         assert_eq!(game.systems.local_slots, ["Keyboard"]);
-        assert!(!update_local_slots(&mut game, vec!["Keyboard".into()]));
+        assert!(!update_local_slots(&mut game, vec!["Keyboard".into()], KeyboardShare::Unavailable));
+        assert!(update_local_slots(&mut game, vec!["Keyboard".into()], KeyboardShare::Offered), "room to share the keyboard changes the page too");
     }
 
     #[test]
     fn a_slot_label_names_only_the_device() {
-        assert_eq!(slot_label(&seats::Device::Keyboard), "Keyboard");
-        assert_eq!(slot_label(&seats::Device::Pad(1)), "Controller 2");
+        assert_eq!(seats::Device::Keyboard.label(false), "Keyboard");
+        assert_eq!(seats::Device::Pad(1).label(false), "Controller 2");
     }
 
     #[test]
@@ -193,6 +220,50 @@ mod local_slot_tests {
         use seats::Device::{Keyboard, Pad};
         assert_eq!(slot_labels(Some(Keyboard), [Pad(0)].into_iter(), Some(Pad(1))), ["Keyboard", "Controller 1", "Controller 2 · joining"]);
         assert_eq!(slot_labels(Some(Keyboard), [].into_iter(), None), ["Keyboard"]);
+    }
+
+    #[test]
+    fn sharing_the_keyboard_names_the_halves_from_the_moment_the_second_player_joins() {
+        use seats::Device::{Keyboard, KeyboardLeft, Pad};
+        assert_eq!(slot_labels(Some(Keyboard), [].into_iter(), Some(KeyboardLeft)), ["Keyboard (right)", "Keyboard (left) · joining"]);
+        assert_eq!(slot_labels(Some(Pad(0)), [Keyboard, KeyboardLeft].into_iter(), None), ["Controller 1", "Keyboard (right)", "Keyboard (left)"]);
+    }
+
+    #[test]
+    fn the_keyboard_is_offered_for_sharing_while_one_player_holds_it_and_a_slot_is_free() {
+        use seats::Device::{Keyboard, KeyboardLeft, Pad};
+        assert_eq!(keyboard_share(&[], true), KeyboardShare::Unavailable);
+        assert_eq!(keyboard_share(&[Pad(0)], true), KeyboardShare::Unavailable);
+        assert_eq!(keyboard_share(&[Pad(0), Keyboard], true), KeyboardShare::Offered);
+        assert_eq!(keyboard_share(&[Pad(0), Keyboard], false), KeyboardShare::Unavailable);
+        assert_eq!(keyboard_share(&[Keyboard, KeyboardLeft], true), KeyboardShare::Shared);
+    }
+
+    #[test]
+    fn two_players_on_one_keyboard_each_drive_their_own_car_and_the_first_gets_it_all_back_after_the_rally() {
+        use game::input::{ACCELERATE, HANDBRAKE};
+        let Some((_gpu, seat)) = seats::test_seat(seats::Device::KeyboardLeft) else { return };
+        let mut player = idle_player();
+        player.primary_dev = Some(seats::Device::Keyboard);
+        player.seats.push(seat);
+        player.play = Some(Play::new(test_game()));
+        let key = |code: &str, pressed| DeviceEvent::Key { code: code.into(), pressed };
+        let offer = |player: &mut Player, on: bool| {
+            player.play.as_mut().unwrap().game.systems.lobby_offer = on.then(Default::default);
+            assert!(player.split_changed());
+        };
+        player.hear(key("KeyW", true));
+        assert_eq!(player.controls.strength(ACCELERATE), 1.0, "the whole keyboard is the first player's until the split");
+        offer(&mut player, true);
+        assert_eq!(player.controls.strength(ACCELERATE), 0.0, "a key held across the split does not stick");
+        player.hear(key("KeyW", true));
+        player.hear(key("Slash", true));
+        let read = |p: &Player| [ACCELERATE, HANDBRAKE].map(|a| (p.controls.strength(a), p.seats[0].controls.strength(a)));
+        assert_eq!(read(&player), [(0.0, 1.0), (1.0, 0.0)]);
+        offer(&mut player, false);
+        assert_eq!(read(&player), [(0.0, 0.0), (0.0, 0.0)]);
+        player.hear(key("KeyW", true));
+        assert_eq!(read(&player)[0], (1.0, 0.0));
     }
 
     #[test]

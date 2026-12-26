@@ -2513,6 +2513,13 @@ fn runtime_menu_pages_fit_narrow_windows() {
             }
         }
     }
+    use game::world_systems::run::game::mp_menu::KeyboardShare;
+    (g.systems.run_screen, g.systems.local_join) = (Screen::Multiplayer, true);
+    for keyboard in [KeyboardShare::Offered, KeyboardShare::Shared] {
+        g.systems.keyboard_share = keyboard;
+        cases.push((format!("Local split screen {keyboard:?}"), g.run_page().unwrap()));
+    }
+    g.systems.local_join = false;
     g.systems.lobby_offer = Some((other_id.clone(), 1));
     if let Some(page) = g.run_page() {
         cases.push(("Invite offer".into(), page));
@@ -2534,7 +2541,7 @@ fn runtime_menu_pages_fit_narrow_windows() {
     g.systems.run_screen = Screen::Victory;
     g.systems.run_gift = Some(other_id);
     cases.push(("Victory gift".into(), g.run_page().unwrap()));
-    assert_eq!(cases.len(), 19, "covered {} runtime screens", cases.len());
+    assert_eq!(cases.len(), 21, "covered {} runtime screens", cases.len());
     assert!(group_cases.len() >= 2, "both parts screens open their groups");
     cases.extend(group_cases);
     for (w, h) in [(400.0, 640.0), (500.0, 625.0), (1200.0, 540.0)] {

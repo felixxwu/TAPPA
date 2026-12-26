@@ -9,10 +9,24 @@ use crate::world_systems::run::lobby::MAX_LOCAL_PLAYERS;
 use crate::world_systems::NetCmd;
 use crate::Game;
 
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub enum KeyboardShare {
+    #[default]
+    Unavailable,
+    Offered,
+    Shared,
+}
+
+const HALVES: [&str; 2] = [
+    "Left: WASD drive, Space handbrake, Shift nitrous, Esc pause",
+    "Right: Arrows drive, / handbrake, . nitrous, Backspace pause",
+];
+
 pub struct Seats {
     pub can_add: bool,
     pub slots: Vec<String>,
     pub joining: bool,
+    pub keyboard: KeyboardShare,
 }
 
 pub fn multiplayer_page(lobby: Option<(&str, usize)>, seats: &Seats) -> RunPage {
@@ -22,7 +36,7 @@ pub fn multiplayer_page(lobby: Option<(&str, usize)>, seats: &Seats) -> RunPage 
             page.header = vec![format!("Lobby {code} · {n} player{}", if n == 1 { "" } else { "s" })];
             page.entries = Vec::new();
             if seats.can_add {
-                page.entries.push(Entry::new("local", "Local split screen").desc("Share this screen: controllers join in 4 slots"));
+                page.entries.push(Entry::new("local", "Local split screen").desc("Share this screen: up to 4 on controllers and keyboard"));
             }
             page.entries.push(Entry::new("leave", "Leave lobby"));
         }
@@ -32,7 +46,15 @@ pub fn multiplayer_page(lobby: Option<(&str, usize)>, seats: &Seats) -> RunPage 
     }
     if seats.joining {
         page.title = "Local split screen".into();
-        page.header = (0..MAX_LOCAL_PLAYERS).map(|i| format!("Slot {} · {}", i + 1, seats.slots.get(i).map_or("Press A or Enter to join", |d| d.as_str()))).collect();
+        let empty = |i: usize| match seats.keyboard {
+            KeyboardShare::Unavailable => "Press A or Enter to join",
+            KeyboardShare::Offered if i == seats.slots.len() => "Press A to join or E to share the keyboard",
+            KeyboardShare::Offered | KeyboardShare::Shared => "Press A to join",
+        };
+        page.header = (0..MAX_LOCAL_PLAYERS).map(|i| format!("Slot {} · {}", i + 1, seats.slots.get(i).map_or(empty(i), |d| d.as_str()))).collect();
+        if seats.keyboard == KeyboardShare::Shared {
+            page.header.extend(HALVES.map(String::from));
+        }
         page.entries = if seats.slots.is_empty() { Vec::new() } else { vec![Entry::new("local_remove", "Remove last player")] };
         page.footer = vec![Entry::new("back", "Done")];
     }
@@ -51,7 +73,7 @@ impl Game {
         let s = &self.systems;
         let screen = self.mp_screen();
         let mut page = match screen {
-            Screen::Multiplayer => multiplayer_page(s.lobby.as_ref().map(|l| (l.code(), l.count())), &Seats { can_add: s.can_split && s.lobby.as_ref().is_none_or(|l| l.is_host()), slots: s.local_slots.clone(), joining: s.local_join }),
+            Screen::Multiplayer => multiplayer_page(s.lobby.as_ref().map(|l| (l.code(), l.count())), &Seats { can_add: s.can_split && s.lobby.as_ref().is_none_or(|l| l.is_host()), slots: s.local_slots.clone(), joining: s.local_join, keyboard: s.keyboard_share }),
             Screen::JoinCode => join_code::page(&s.join_code, s.join_cursor),
             _ => return None,
         };

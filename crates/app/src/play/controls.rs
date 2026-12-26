@@ -67,9 +67,13 @@ fn pad_button_of(b: game::input::wheel::WheelButton) -> Option<PadButton> {
 
 impl Player {
     pub(super) fn hear(&mut self, ev: DeviceEvent) {
-        let split = self.split_active();
-        if let Some(seat) = self.seats.iter_mut().filter(|_| split).find(|s| s.owns(&ev)) {
-            seat.input(&ev);
+        let (split, shared) = (self.split_active(), self.keyboard_shared());
+        let from = seats::source(&ev, shared);
+        if let Some(seat) = self.seats.iter_mut().filter(|_| split).find(|s| Some(s.device) == from) {
+            let ev = if shared && seat.device == seats::Device::Keyboard { seats::right_half_key(ev, seat.shell.wants_keyboard()) } else { Some(ev) };
+            if let Some(ev) = ev {
+                seat.input(&ev);
+            }
             return;
         }
         if self.claim_seat(&ev) {
@@ -78,6 +82,8 @@ impl Player {
         if !seats::first_player_hears(&ev, self.primary_dev, |d| self.seats.iter().any(|s| s.device == d), &self.wheel) {
             return;
         }
+        let typing = self.gfx.as_ref().is_some_and(|g| g.shell.wants_keyboard());
+        let Some(ev) = (if shared { seats::right_half_key(ev, typing) } else { Some(ev) }) else { return };
         if let DeviceEvent::PadRawButton { pad, code, pressed } = &ev {
             if let (Some(g), Some(p)) = (&mut self.gfx, &mut self.play) {
                 if g.shell.wheel_setup_takes_button(*pressed) {
@@ -165,8 +171,9 @@ impl Player {
     }
 
     pub(super) fn sync_bindings(&mut self) {
+        let whole_keyboard = !(self.keyboard_shared() && self.primary_dev.is_some_and(seats::Device::is_keyboard));
         let Some(p) = &self.play else { return };
-        let saved = p.game.profile.get_setting(BINDINGS_KEY);
+        let saved = p.game.profile.get_setting(BINDINGS_KEY).filter(|_| whole_keyboard);
         if saved != self.bound.as_ref() {
             self.bound = saved.cloned();
             self.controls.set_bindings(&Remap::new(saved.map(bindings_from_json).unwrap_or_default()));
@@ -332,6 +339,31 @@ mod trigger_tests {
     }
 
     #[test]
+    fn a_shared_keyboard_drives_with_the_default_keys_and_the_saved_ones_return_afterwards() {
+        use crate::seats::{test_seat, Device};
+        let Some((_gpu, seat)) = test_seat(Device::KeyboardLeft) else { return };
+        let mut remap = Remap::default();
+        assert!(remap.rebind(ACCELERATE, "keyboard", raw_binding(&DeviceEvent::Key { code: "KeyT".into(), pressed: true }).unwrap()));
+        let mut game = test_game();
+        game.profile.set_setting(BINDINGS_KEY, game::input::remap::bindings_to_json(&remap.bindings), 0.0);
+        let mut player = idle_player();
+        player.primary_dev = Some(Device::Keyboard);
+        player.seats.push(seat);
+        player.play = Some(Play::new(game));
+        let mut drives = |shared: bool, code: &str| {
+            player.play.as_mut().unwrap().game.systems.lobby_offer = shared.then(Default::default);
+            player.sync_bindings();
+            player.controls.key(code, true);
+            let strength = player.controls.strength(ACCELERATE);
+            player.controls.key(code, false);
+            strength
+        };
+        assert_eq!((drives(false, "KeyT"), drives(false, "ArrowUp")), (1.0, 0.0));
+        assert_eq!((drives(true, "KeyT"), drives(true, "ArrowUp")), (0.0, 1.0));
+        assert_eq!((drives(false, "KeyT"), drives(false, "ArrowUp")), (1.0, 0.0));
+    }
+
+    #[test]
     fn pause_on_a_trigger_fires_once_per_pull() {
         let mut remap = Remap::default();
         assert!(remap.rebind(PAUSE, "controller", Ev::Motion { axis: 5, value: 1.0 }));
@@ -417,7 +449,7 @@ mod first_player_wheel_tests {
             player.primary_dev = Some(first);
             assert_eq!(steer_throttle_handbrake(&mut player), (0.0, 0.0, 0.0), "{first:?}: the wheel's last readings are nobody's");
             match first {
-                seats::Device::Keyboard => player.hear(DeviceEvent::Key { code: "KeyD".into(), pressed: true }),
+                seats::Device::Keyboard | seats::Device::KeyboardLeft => player.hear(DeviceEvent::Key { code: "KeyD".into(), pressed: true }),
                 seats::Device::Pad(pad) => player.hear(DeviceEvent::PadAxis { pad, axis: platform::input::PadAxis::LeftX, value: 1.0 }),
             }
             assert_eq!(steer_throttle_handbrake(&mut player).0, 1.0, "{first:?} steers");

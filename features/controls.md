@@ -33,7 +33,29 @@ Menus don't use the action table: `crates/app/src/shell/keys.rs` `action` maps a
 Enter / Space, Backspace / E and the D-pad, A and B straight to nav actions, and Esc /
 Start toggle the pause menu ([menu-navigation.md](menu-navigation.md)).
 
-When the window loses focus, `App::lifecycle` in `crates/app/src/play.rs` calls `Input::release_all` on the primary controls and every split-screen seat, because key-up events sent while unfocused never arrive and would leave the action held. The seats are released again whenever the split starts or ends (`Player::split_changed` in `play/local_players.rs`): between rallies they hear nothing, so a key let go there would still be held at the next start.
+When the window loses focus, `App::lifecycle` in `crates/app/src/play.rs` calls `Input::release_all` on the primary controls and every split-screen seat, because key-up events sent while unfocused never arrive and would leave the action held. The seats are released again whenever the split starts or ends (`Player::split_changed` in `play/local_players.rs`): between rallies they hear nothing, so a key let go there would still be held at the next start. The first player is released too when the keyboard starts or stops being shared, because their keys change meaning.
+
+## Shared keyboard
+
+Two local players can split one keyboard ([multiplayer.md](multiplayer.md), "Local split screen").
+`seats::source` in `crates/app/src/seats.rs` says whose key it is, and `seats::right_half_key` turns the right half's
+keys into the default ones, so the action table and menus need no second layout.
+
+| | Left half | Right half |
+|---|---|---|
+| Drive | WASD | Arrows |
+| Handbrake | Space | / |
+| Nitrous | Left Shift | . |
+| Shift down / up | Q / X | ; / ' |
+| Camera / reset | C / R | L / P |
+| Menu accept / back | Space / Esc or E | Enter / Backspace |
+| Pause | Esc | Backspace |
+
+- It applies only while the screen is split (`Player::keyboard_shared`). Between rallies the first player has the whole keyboard.
+- Both halves use the default bindings; the saved ones come back when sharing ends (`Player::sync_bindings`, `Seat::sync_bindings`).
+- Every other key (M, H, F-keys, typed letters outside the left half) goes to the right half. The left player has no map key, and photo mode's WASD does not reach the right player.
+- Right Shift does nothing, and P resets instead of opening the perf overlay. Backspace still deletes while a text field is open.
+- No key uses Ctrl or Alt, which browsers and the OS claim. Cheap keyboards may drop some three-key combinations; a controller avoids that.
 
 All actions use a 0.2 deadzone. Triggers and the stick give proportional throttle,
 brake and steering (`Input::strength`). Steering input is a demand on the front tyres'

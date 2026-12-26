@@ -53,6 +53,10 @@ impl MapTouch {
         }
     }
 
+    pub fn let_go(&mut self) {
+        self.held.clear();
+    }
+
     fn set(&mut self, name: String, down: bool) {
         if down {
             self.held.insert(name);
@@ -130,6 +134,9 @@ mod tests {
         t.track(&key("ArrowDown", true));
         let d = t.pan_dir();
         assert!(d[0] > 0.0 && d[1] > 0.0 && d[0].hypot(d[1]) <= 1.0 + 1e-6);
+        t.let_go();
+        assert_eq!(t.pan_dir(), [0.0, 0.0], "keys held when the window loses focus stop panning");
+        t.track(&key("KeyD", true));
         t.track(&key("KeyD", false));
         t.track(&key("ArrowDown", false));
         assert_eq!(t.pan_dir(), [0.0, 0.0]);

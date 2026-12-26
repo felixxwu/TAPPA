@@ -135,6 +135,16 @@ fn pick(len: usize) -> usize {
     platform::now_ms() as usize % len.max(1)
 }
 
+fn spectate_key(ev: &DeviceEvent) -> Option<&'static str> {
+    match ev {
+        DeviceEvent::Key { code, pressed: true } if code == "ArrowLeft" || code == "KeyA" => Some("spec:prev"),
+        DeviceEvent::Key { code, pressed: true } if code == "ArrowRight" || code == "KeyD" => Some("spec:next"),
+        DeviceEvent::PadButton { button: PadButton::DPadLeft, pressed: true, .. } => Some("spec:prev"),
+        DeviceEvent::PadButton { button: PadButton::DPadRight, pressed: true, .. } => Some("spec:next"),
+        _ => None,
+    }
+}
+
 impl Shell {
     pub async fn load(gpu: &Gpu, assets: &str) -> Result<Shell, String> {
         Ok(Shell::with_font(gpu, load_font(assets).await?))
@@ -343,14 +353,7 @@ impl Shell {
             }
         }
         if game.systems.run_screen == game::world_systems::run::game::Screen::Waiting && !self.menus.is_open() {
-            let way = match ev {
-                DeviceEvent::Key { code, pressed: true } if code == "ArrowLeft" => Some("spec:prev"),
-                DeviceEvent::Key { code, pressed: true } if code == "ArrowRight" => Some("spec:next"),
-                DeviceEvent::PadButton { button: PadButton::DPadLeft, pressed: true, .. } => Some("spec:prev"),
-                DeviceEvent::PadButton { button: PadButton::DPadRight, pressed: true, .. } => Some("spec:next"),
-                _ => None,
-            };
-            if let Some(k) = way {
+            if let Some(k) = spectate_key(ev) {
                 game.run_key(k);
                 return;
             }
@@ -658,10 +661,15 @@ impl Shell {
     pub fn set_away(&mut self, away: bool) {
         self.idle.set_away(away);
         if away {
-            (self.command, self.alt) = (false, false);
-            if let Some(p) = &mut self.photo {
-                p.let_go();
-            }
+            self.let_go_of_keys();
+        }
+    }
+
+    pub fn let_go_of_keys(&mut self) {
+        (self.command, self.alt) = (false, false);
+        self.map_touch.let_go();
+        if let Some(p) = &mut self.photo {
+            p.let_go();
         }
     }
 
@@ -950,6 +958,14 @@ pub fn window_to_logical(p: [f32; 2], window: (u32, u32), screen: [f32; 2]) -> [
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn either_half_of_a_shared_keyboard_can_switch_who_it_watches() {
+        let way = |code: &str| spectate_key(&DeviceEvent::Key { code: code.into(), pressed: true });
+        assert_eq!(["KeyA", "ArrowLeft"].map(way), [Some("spec:prev"); 2]);
+        assert_eq!(["KeyD", "ArrowRight"].map(way), [Some("spec:next"); 2]);
+        assert_eq!(way("KeyW"), None);
+    }
+
     #[test]
     fn window_points_scale_per_axis() {
         assert_eq!(window_to_logical([1000.0, 200.0], (2000, 400), [1280.0, 720.0]), [640.0, 360.0]);

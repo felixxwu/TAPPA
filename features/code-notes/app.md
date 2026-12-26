@@ -109,6 +109,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `play_sound`: Called after `drive_cloud`, so the main screen is already open when the loading page lifts; both count as menus.
 - `run`: Opens the window and plays until it is closed (or `opts.frames` frames have run).
 
+## `crates/app/src/seats.rs`
+
+- `Device`: `Keyboard` means the right half only while someone holds `KeyboardLeft`. That is worked out from who is seated, so removing the sharer or a failed load needs no hand-back.
+
 ## `crates/app/src/play/controls.rs`
 
 - `MOUSE_FINGER`: The finger id the forced-mouse stand-in uses; real touch ids are small.
