@@ -5,7 +5,8 @@ use crate::car::BodyBox;
 use assets::texture::Texture;
 
 pub const PARAM_VEC4S: usize = 32;
-const HEADLIGHT_VEC4S: usize = 5;
+const HEADLIGHT_VEC4S: usize = 10;
+pub type LightRows = [[f32; 4]; HEADLIGHT_VEC4S];
 const MAX_BODY_BOXES: usize = 4;
 const NO_BODY_BOX: [[f32; 4]; 3] = [[0.0, 0.0, 0.0, 2.0]; 3];
 
@@ -141,7 +142,7 @@ impl Materials {
         }
     }
 
-    pub fn set_headlights(&self, queue: &wgpu::Queue, headlights: &[[f32; 4]; HEADLIGHT_VEC4S]) {
+    pub fn set_headlights(&self, queue: &wgpu::Queue, headlights: &LightRows) {
         queue.write_buffer(&self.params, (PARAM_VEC4S * 16) as u64, bytemuck::cast_slice(headlights));
     }
 

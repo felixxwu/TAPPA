@@ -108,6 +108,13 @@ pub struct Params {
     pub flame_tint: [f32; 4],
     pub flame_hot: [f32; 4],
     pub flame_cool: [f32; 4],
+    pub flame_nitrous_hot: [f32; 4],
+    pub flame_nitrous_cool: [f32; 4],
+    pub flash_color: [f32; 4],
+    pub flash_nitrous: [f32; 4],
+    pub flash_strength: f32,
+    pub flash_range: f32,
+    pub flash_seconds: f64,
 }
 
 impl Params {
@@ -186,6 +193,13 @@ impl Params {
             flame_tint: color(c, "exhaust_flame_tint"),
             flame_hot: color(c, "exhaust_flame_color_hot"),
             flame_cool: color(c, "exhaust_flame_color_cool"),
+            flame_nitrous_hot: color(c, "exhaust_flame_nitrous_color_hot"),
+            flame_nitrous_cool: color(c, "exhaust_flame_nitrous_color_cool"),
+            flash_color: color(c, "exhaust_flash_color"),
+            flash_nitrous: color(c, "exhaust_flash_nitrous_color"),
+            flash_strength: f("exhaust_flash_strength"),
+            flash_range: f("exhaust_flash_range_m"),
+            flash_seconds: n("exhaust_flash_s"),
         }
     }
 
@@ -666,13 +680,14 @@ impl EngineSmoke {
     }
 }
 
-pub fn flame_frame(p: &Params, index: usize) -> Vec<[u8; 4]> {
+pub fn flame_frame(p: &Params, index: usize, nitrous: bool) -> Vec<[u8; 4]> {
     let size = p.flame_texture_px;
     let mut rng = make_stream_raw(&format!("exhaust_flame_{index}"));
     let reach = rng.randf_range(0.82, 1.0) as f64;
     let phase = rng.randf_range(0.0, TAU) as f64;
     let freq = rng.randf_range(1.6, 3.2) as f64;
-    let (hot, cool) = (p.flame_hot.map(f64::from), p.flame_cool.map(f64::from));
+    let (hot, cool) = if nitrous { (p.flame_nitrous_hot, p.flame_nitrous_cool) } else { (p.flame_hot, p.flame_cool) };
+    let (hot, cool) = (hot.map(f64::from), cool.map(f64::from));
     let core = p.flame_core_fraction;
     let mut px = vec![[0u8; 4]; size * size];
     let last = (size - 1) as f64;
@@ -728,6 +743,8 @@ pub struct Flames {
     pub pipes: Vec<Vec4>,
     pub lit: bool,
     pub burn: f64,
+    pub nitrous: bool,
+    pub flash: f64,
     pub frame: usize,
     frame_timer: f64,
     last_cuts: i64,
@@ -736,12 +753,12 @@ pub struct Flames {
 
 impl Flames {
     pub fn new(seed: i64, pipes: Vec<Vec4>, cuts: i64) -> Flames {
-        Flames { pipes, lit: false, burn: 0.0, frame: 0, frame_timer: 0.0, last_cuts: cuts, rng: make_stream(seed, "exhaust_flames", 0) }
+        Flames { pipes, lit: false, burn: 0.0, nitrous: false, flash: 0.0, frame: 0, frame_timer: 0.0, last_cuts: cuts, rng: make_stream(seed, "exhaust_flames", 0) }
     }
 
     pub fn tick(&mut self, p: &Params, dt: f64, car: &CarIn) {
         if !p.flames_enabled {
-            self.lit = false;
+            (self.lit, self.flash) = (false, 0.0);
             return;
         }
         let fresh = cuts_since(self.last_cuts, car.limiter_cuts) > 0;
@@ -753,6 +770,10 @@ impl Flames {
         }
         let lit = self.burn > 0.0 || car.nitrous;
         self.lit = lit;
+        if lit {
+            self.nitrous = car.nitrous;
+        }
+        self.flash = if fresh || car.nitrous { 1.0 } else { (self.flash - dt / p.flash_seconds.max(1e-4)).max(0.0) };
         if lit && p.flame_frames >= 2 {
             self.frame_timer += dt;
             if self.frame_timer >= p.flame_frame_seconds.max(1e-4) {
@@ -786,6 +807,34 @@ mod tests {
         assert_eq!(g, 2);
         assert!(rpm > rd, "top gear over the redline stays in top gear and shows the limiter");
         assert_eq!(gear_rpm(20.0, &[], 2.0, 0.4, rd), (0, 0.0));
+    }
+
+    #[test]
+    fn the_flash_fades_after_a_backfire_and_holds_while_nitrous_flows() {
+        let mut p = Params::defaults();
+        (p.flames_enabled, p.flash_seconds, p.flame_pop_seconds) = (true, 0.1, 0.02);
+        let mut flames = Flames::new(1, Vec::new(), 0);
+        let mut car = CarIn::at_rest(Vec3::ZERO);
+        flames.tick(&p, 0.05, &car);
+        assert_eq!(flames.flash, 0.0);
+        car.limiter_cuts = 1;
+        flames.tick(&p, 0.05, &car);
+        assert_eq!(flames.flash, 1.0);
+        flames.tick(&p, 0.05, &car);
+        assert!((flames.flash - 0.5).abs() < 1e-9);
+        flames.tick(&p, 0.06, &car);
+        assert_eq!(flames.flash, 0.0);
+        car.nitrous = true;
+        for _ in 0..5 {
+            flames.tick(&p, 0.05, &car);
+            assert_eq!(flames.flash, 1.0);
+        }
+        car.nitrous = false;
+        flames.tick(&p, 0.05, &car);
+        assert!(flames.nitrous && flames.flash > 0.0, "nitrous light fades out in its own colour");
+        p.flames_enabled = false;
+        flames.tick(&p, 0.01, &car);
+        assert_eq!(flames.flash, 0.0);
     }
 
     #[test]

@@ -180,7 +180,9 @@ and car shaders, and each adds `headlight(...)` to its light term.
   big triangles would snap a per-vertex edge; per vertex on trees, props and the car. The
   car multiplies in a facing term so its rear panels don't light up from behind.
 
-Exhaust flames have no light of their own.
+Two small lights ride along in the same rows and are added the same way: the exhaust flame's flash
+([exhaust-flames.md](exhaust-flames.md)) and the brake lamps' red glow ([car-lamps.md](car-lamps.md)).
+Both fade out as the weather's world light rises, and both work with the headlights off.
 
 ## Performance
 

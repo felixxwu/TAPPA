@@ -42,7 +42,7 @@ fn car_visual(game: &Game, model: &str) -> CarVisual {
 fn ghost_lamps(game: &Game, vis: &CarVisual, brake: f32, dents: &physics::dents::Dents, wheels: &[(WheelMount, Vec3)], wear: &mut LampWear, now_s: f64) -> render::Lamps {
     let shown = wear.show((&vis.head, &vis.tail), dents, &LampBreaking::from_config(&game.config), now_s);
     let levels = game::car_visual::lamp_levels(game.headlight_amount(), brake, game.config.f64("lamp_tail_running") as f32);
-    render::Lamps { head: on_body(&shown.head, dents, wheels), tail: on_body(&shown.tail, dents, wheels), head_level: levels.head, tail_level: levels.tail, look: render::LampLook::from_config(&game.config) }
+    render::Lamps { head: on_body(&shown.head, dents, wheels), tail: on_body(&shown.tail, dents, wheels), head_level: levels.head, tail_level: levels.tail, brake, look: render::LampLook::from_config(&game.config) }
 }
 
 fn chunks_near(chunks: &Chunks, at: [f64; 2], reach: f64) -> Vec<&terrain::Chunk> {
@@ -125,6 +125,7 @@ impl World {
             tail: on_body(&shown.tail, dents, &wheels),
             head_level: levels.head,
             tail_level: levels.tail,
+            brake: game.car.brake_lamp as f32,
             look: render::LampLook::from_config(&game.config),
         };
         car.width = width;

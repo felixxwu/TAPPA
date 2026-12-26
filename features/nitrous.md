@@ -108,7 +108,7 @@ with nitrous shows two readable gauges. See [hud.md](hud.md).
 While nitrous delivers, the chase camera (`crates/game/src/camera/chase.rs`) adds a fixed
 `chase_fov_nitrous_boost` degrees of field of view and `shake_nitrous_gain` of shake. Both read
 `nitrous_delivering`, not the button, so the view only reacts when torque is really made. See
-[camera.md](camera.md). The exhaust flames stay lit while it fires (`crates/render/src/emitters.rs`,
+[camera.md](camera.md). The exhaust flames stay lit and burn blue while it fires (`crates/render/src/emitters.rs`,
 `CarIn::nitrous`).
 
 ## Audio

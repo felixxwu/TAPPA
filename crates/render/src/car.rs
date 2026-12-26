@@ -331,6 +331,8 @@ pub struct LampLook {
     pub halo: f32,
     pub streak: f32,
     pub depth_bias: f32,
+    pub glow_strength: f32,
+    pub glow_range: f32,
 }
 
 impl Default for LampLook {
@@ -354,6 +356,8 @@ impl LampLook {
             halo: c.f64("lamp_halo") as f32,
             streak: c.f64("lamp_streak") as f32,
             depth_bias: c.f64("lamp_depth_bias_m") as f32,
+            glow_strength: c.f64("lamp_brake_glow_strength") as f32,
+            glow_range: c.f64("lamp_brake_glow_range_m") as f32,
         }
     }
 }
@@ -364,6 +368,7 @@ pub struct Lamps {
     pub tail: Vec<[f32; 4]>,
     pub head_level: f32,
     pub tail_level: f32,
+    pub brake: f32,
     pub look: LampLook,
 }
 
@@ -379,6 +384,19 @@ impl Lamps {
         out.extend(one(&self.tail, l.tail_color, 1.0, self.tail_level));
         out.truncate(MAX_LAMPS);
         out
+    }
+
+    fn brake_glow(&self, pose: &[f32; 12], world_light: [f32; 3]) -> [[f32; 4]; 3] {
+        let lit: Vec<&[f32; 4]> = self.tail.iter().filter(|p| p[3] > 0.0).collect();
+        let (Some(left), Some(right)) = (lit.iter().min_by(|a, b| a[0].total_cmp(&b[0])), lit.iter().max_by(|a, b| a[0].total_cmp(&b[0]))) else { return Default::default() };
+        let strength = self.look.glow_strength * self.brake.clamp(0.0, 1.0) * lit.iter().map(|p| p[3]).sum::<f32>() / self.tail.len() as f32;
+        if strength <= 0.0 {
+            return Default::default();
+        }
+        let model = pose_matrix(pose);
+        let [a, b] = [left, right].map(|p| model.transform_point3(Vec3::new(p[0], p[1], p[2])));
+        let color = [0, 1, 2].map(|i| self.look.tail_color[i] * strength * (1.0 - world_light[i]).max(0.0));
+        [pad(((a + b) * 0.5).to_array(), self.look.glow_range), pad(((b - a) * 0.5).to_array(), 0.0), pad(color, 0.0)]
     }
 }
 
@@ -475,7 +493,7 @@ struct FrameUniform {
     sky: [f32; 4],
     ground: [f32; 4],
     world_light: [f32; 4],
-    headlights: [[f32; 4]; 5],
+    headlights: crate::material::LightRows,
 }
 
 #[repr(C)]
@@ -891,7 +909,7 @@ impl Car {
         }
     }
 
-    pub fn upload(&self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4], eye: [f32; 3], headlights: &[[f32; 4]; 5]) {
+    pub fn upload(&self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4], eye: [f32; 3], headlights: &crate::material::LightRows) {
         let l = &self.light;
         let u = FrameUniform {
             view_proj: *view_proj,
@@ -948,8 +966,10 @@ impl Car {
         Some(shown.1.clone())
     }
 
-    pub fn headlights(&self) -> [[f32; 4]; 5] {
-        self.cone.filter(|_| self.visible).map_or_else(Default::default, |c| [pad(c.apex, c.amount), pad(c.dir, c.range), pad(c.right, c.separation), pad(c.color, c.cos_inner), [c.cos_outer, c.sides[0], c.sides[1], 0.0]])
+    pub fn headlights(&self, flash: [[f32; 4]; 2]) -> crate::material::LightRows {
+        let [apex, dir, right, color, extra] = self.cone.filter(|_| self.visible).map_or_else(Default::default, |c| [pad(c.apex, c.amount), pad(c.dir, c.range), pad(c.right, c.separation), pad(c.color, c.cos_inner), [c.cos_outer, c.sides[0], c.sides[1], 0.0]]);
+        let brake = if self.visible { self.lamps.brake_glow(&self.pose, self.light.world) } else { Default::default() };
+        [apex, dir, right, color, extra, flash[0], flash[1], brake[0], brake[1], brake[2]]
     }
 
     pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {
@@ -1139,6 +1159,22 @@ mod tests {
         assert_eq!((on.len(), on[0][1][3], on[2][1][3]), (3, -1.0, 1.0));
         l.head[0][3] = 0.0;
         assert_eq!(l.instances().len(), 2);
+    }
+
+    #[test]
+    fn braking_at_night_glows_red_between_the_working_tail_lamps() {
+        let mut look = LampLook::default();
+        (look.tail_color, look.glow_strength, look.glow_range) = ([1.0, 0.5, 0.0], 0.5, 3.0);
+        let pose = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 10.0, 0.0, 0.0];
+        let mut l = Lamps { tail: vec![[-0.5, 0.2, 1.8, 1.0], [0.5, 0.2, 1.8, 1.0]], tail_level: 0.35, look, ..Default::default() };
+        assert_eq!(l.brake_glow(&pose, [0.0; 3]), [[0.0; 4]; 3], "running lamps alone cast nothing");
+        l.brake = 1.0;
+        assert_eq!(l.brake_glow(&pose, [0.0; 3]), [[10.0, 0.2, 1.8, 3.0], [0.5, 0.0, 0.0, 0.0], [0.5, 0.25, 0.0, 0.0]]);
+        assert_eq!(l.brake_glow(&pose, [1.0; 3])[2], [0.0; 4], "nothing in full day");
+        l.tail[0][3] = 0.0;
+        assert_eq!(l.brake_glow(&pose, [0.0; 3]), [[10.5, 0.2, 1.8, 3.0], [0.0; 4], [0.25, 0.125, 0.0, 0.0]], "only the working lamp glows");
+        l.tail[1][3] = 0.0;
+        assert_eq!(l.brake_glow(&pose, [0.0; 3]), [[0.0; 4]; 3]);
     }
 
     #[test]

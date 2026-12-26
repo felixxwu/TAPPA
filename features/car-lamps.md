@@ -7,7 +7,9 @@ pipeline), `crates/render/shaders/car_lamps.wgsl` (`flare_vs`, `flare_fs`),
 
 **Tests:** `crates/game/src/car_visual.rs` (`tail_lamps_follow_the_brake_or_run_dim_at_night`,
 `headlight_amount_reads_the_rows_named_field`), `crates/render/src/car.rs`
-(`only_glowing_lamps_are_drawn_and_tail_lamps_face_backwards`).
+(`only_glowing_lamps_are_drawn_and_tail_lamps_face_backwards`,
+`braking_at_night_glows_red_between_the_working_tail_lamps`), `crates/render/tests/renderer.rs`
+(`an_exhaust_flash_and_the_brake_lamps_light_the_cars_at_night_but_not_by_day`).
 
 Glowing head and tail lamps on the player's car. Each lamp is a **generic point of light**:
 one camera-facing quad at the lamp's centre, drawing a hot core, a soft halo and a thin
@@ -40,6 +42,14 @@ resumed run or a stage replay doesn't fade old damage again. Tests: `a_crushed_l
 - The brake signal is `physics::car::Car::brake_lamp`, set in the car's input step: the
   brake pedal, but **not** the automatic hold that parks a stopped car with no pedal
   pressed (nobody's foot is on the pedal). The stage replay records it per frame.
+
+## The glow around the brake lamps
+
+Braking in the dark throws a subtle red light on the ground, plants and bodywork around the tail
+(`Lamps::brake_glow`, `brake_glow` in `headlight.wgsl`). It is one light stretched between the outermost
+working tail lamps, `lamp_brake_glow_range_m` far and `lamp_brake_glow_strength` strong, scaled by the
+pedal, by the share of tail lamps still working and by one minus the weather's world light (none in full
+day). The dim running lamps cast nothing. Only the player's own car casts it, and it adds no draw call.
 
 ## Where the lamps are
 

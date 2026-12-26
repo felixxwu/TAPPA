@@ -737,7 +737,10 @@ impl Renderer {
         if let Some(sky) = &self.night_sky {
             sky.set_camera(&self.queue, &cam, self.sky_fog, self.night_mix);
         }
-        let headlights = self.car.as_ref().map_or_else(Default::default, |c| c.headlights());
+        let headlights = self.car.as_ref().map_or_else(Default::default, |c| {
+            let flash = self.effects.as_ref().map_or_else(Default::default, |fx| fx.fx.flash(c.light.world));
+            c.headlights(flash)
+        });
         self.materials.set_headlights(&self.queue, &headlights);
         if let Some(props) = &mut self.props {
             props.upload(&self.queue, &cam, headlights);

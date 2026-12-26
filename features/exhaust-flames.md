@@ -7,7 +7,11 @@
 
 **Tests:** `crates/engine_sim/src/engine.rs` (`limiter_cut_count_counts_onsets_not_ticks_and_survives_reset`),
 `crates/render/src/emitters.rs` (`gear_and_rpm_follow_speed_from_first_to_top`),
-`crates/render/src/effects.rs` (`ghost_cars_keep_their_own_dust_smoke_and_flames`).
+`crates/render/src/effects.rs` (`ghost_cars_keep_their_own_dust_smoke_and_flames`,
+`a_flame_lights_the_world_from_between_its_pipes_only_as_far_as_the_weather_is_dark`,
+`a_nitrous_flame_and_its_light_are_blue_and_a_backfires_are_not`), `emitters.rs`
+(`the_flash_fades_after_a_backfire_and_holds_while_nitrous_flows`), `crates/render/tests/renderer.rs`
+(`an_exhaust_flash_and_the_brake_lamps_light_the_cars_at_night_but_not_by_day`).
 
 Flame drawn at each of the car's exhaust pipes: a visual companion to the
 [exhaust crackle](engine-audio.md) pop, plus a continuous flame while nitrous is
@@ -58,6 +62,22 @@ direction.
 
 `exhaust_flames_enabled` is the master switch. A limiter count that drops (a new engine or a replay seek back) is read as a restart from zero, so its cut still lights the flame (`cuts_since` in `crates/render/src/emitters.rs`).
 
+## The light it throws
+
+A flame also lights the ground, plants, props, dust and cars around the pipes: one soft point light
+midway between the pipes (`Effects::flash`), reaching `exhaust_flash_range_m`. It jumps to
+`exhaust_flash_strength` on a bang, fades over `exhaust_flash_s`, and holds at full while nitrous flows.
+It is scaled by one minus the weather's world light, so there is none in full day and the most at night.
+
+It travels with the headlights (`exhaust_flash` in `headlight.wgsl`, the extra rows of `LightRows`), so it
+adds no draw call or light pass. Only the player's own car throws it; other cars' flames don't.
+
+## Nitrous burns blue
+
+While nitrous flows, the flame uses `exhaust_flame_nitrous_color_hot` / `_cool` and its light
+`exhaust_flash_nitrous_color`. `Effects` generates both sets of frames; `Flames::nitrous` picks one, on
+ghost cars too. A limiter bang with no nitrous keeps the yellow set.
+
 ## Where the pipes are
 
 Emission is **per pipe**: `exhaust_locals(config, car_id, wheelbase)` returns car-local
@@ -88,7 +108,7 @@ aim it. If a car flames everywhere except one pipe, check this first.
 The frames are **generated** from config, not loaded from disk, so the shape stays
 tunable. `flame_frame(params, index)` draws one `exhaust_flame_texture_px` square image,
 seeded on its index (`gdcompat::fnv1a32("exhaust_flame_<i>")`), so the same config always
-yields the same frames. `Effects` makes `exhaust_flame_frames` of them on first use.
+yields the same frames. `Effects` makes `exhaust_flame_frames` of them in each colour set on first use.
 
 Image **top is the flame tip**, the bottom row the pipe mouth. Each row's half-width
 follows a teardrop profile: a real mouth width at the root, widest about a third along,

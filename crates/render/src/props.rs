@@ -13,7 +13,7 @@ pub use props::{big_parts, clear_of_road, fences, PropMesh, PropVertex, Surface,
 use props::{leaf_pixels, net_pixels, vertex};
 
 const BEAM_TINT: [f32; 3] = [1.0, 0.95, 0.7];
-const FRAME_BYTES: usize = 96 + 64 + 80;
+const FRAME_BYTES: usize = std::mem::size_of::<FrameUniform>();
 
 #[derive(Default)]
 pub struct PropsSource {
@@ -184,7 +184,7 @@ struct FrameUniform {
     eye_fog_end: [f32; 4],
     fog: [f32; 4],
     light: [f32; 4],
-    headlights: [[f32; 4]; 5],
+    headlights: crate::material::LightRows,
 }
 
 #[repr(C)]
@@ -428,7 +428,7 @@ impl Props {
         }
     }
 
-    pub fn upload(&mut self, queue: &wgpu::Queue, camera: &Camera, headlights: [[f32; 4]; 5]) {
+    pub fn upload(&mut self, queue: &wgpu::Queue, camera: &Camera, headlights: crate::material::LightRows) {
         let eye = Vec3::new(camera.pos_radius[0], camera.pos_radius[1], camera.pos_radius[2]);
         let fog = self.fog.get();
         let u = FrameUniform {

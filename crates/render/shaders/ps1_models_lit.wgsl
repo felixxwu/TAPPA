@@ -36,7 +36,7 @@ fn vs(@location(0) a: vec4<f32>, @location(1) b: vec4<f32>, @location(2) c: vec4
     let ndl = max(dot(wn, normalize(f.light_dir.xyz)), 0.0);
     let lit = ambient + f.sun.rgb * ndl;
     let facing = smoothstep(-0.15, 0.4, dot(wn, normalize(f.headlights.apex.xyz - world.xyz)));
-    let light = mix(vec3<f32>(1.0), lit, f.light_dir.w) * f.world_light.rgb + headlight(f.headlights, world.xyz) * facing;
+    let light = mix(vec3<f32>(1.0), lit, f.light_dir.w) * f.world_light.rgb + headlight(f.headlights, world.xyz) * facing + car_glow(f.headlights, world.xyz);
     return VOut(f.view_proj * world, vec2<f32>(a.w, b.w), light, c.rgb, c.w);
 }
 

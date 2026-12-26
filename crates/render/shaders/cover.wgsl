@@ -26,10 +26,11 @@ struct Batch {
 @group(0) @binding(2) var<storage, read> visible: array<u32>;
 //#endif
 @group(1) @binding(0) var<uniform> batch: Batch;
-@group(2) @binding(0) var<uniform> P: array<vec4<f32>, 49>;
+@group(2) @binding(0) var<uniform> P: array<vec4<f32>, 54>;
 
 fn lamps(world: vec3<f32>) -> vec3<f32> {
-    return headlight(Headlights(P[32], P[33], P[34], P[35], P[36]), world);
+    let h = Headlights(P[32], P[33], P[34], P[35], P[36], P[37], P[38], P[39], P[40], P[41]);
+    return headlight(h, world) + car_glow(h, world);
 }
 @group(2) @binding(8) var samp: sampler;
 
@@ -50,7 +51,7 @@ const CAR_CHECK_M = 40.0;
 
 fn inside_a_car(world: vec3<f32>) -> bool {
     let q = vec4<f32>(world, 1.0);
-    for (var i = 37; i < 49; i += 3) {
+    for (var i = 42; i < 54; i += 3) {
         let p = abs(vec3<f32>(dot(P[i], q), dot(P[i + 1], q), dot(P[i + 2], q)));
         if (max(p.x, max(p.y, p.z)) < 1.0) {
             return true;

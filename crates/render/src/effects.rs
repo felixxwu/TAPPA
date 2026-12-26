@@ -125,7 +125,7 @@ pub struct Effects {
     seed: i64,
     time: f32,
     car_pose: Option<(Mat3, Vec3)>,
-    frames: Vec<Vec<[u8; 4]>>,
+    frames: [Vec<Vec<[u8; 4]>>; 2],
     blob: Vec<Facet>,
     pub opaque: Vec<Vert>,
     pub blend: Vec<Vert>,
@@ -197,7 +197,7 @@ impl Effects {
             seed,
             time: 0.0,
             car_pose: None,
-            frames: Vec::new(),
+            frames: Default::default(),
             blob: blob(),
             opaque: Vec::new(),
             blend: Vec::new(),
@@ -266,6 +266,18 @@ impl Effects {
         self.ghosts.retain(|g| ids.iter().any(|id| *id == g.id));
     }
 
+    pub fn flash(&self, world_light: [f32; 3]) -> [[f32; 4]; 2] {
+        let (Some(flames), Some((basis, origin)), p) = (&self.flames, self.car_pose, &self.params) else { return Default::default() };
+        if flames.flash <= 0.0 || flames.pipes.is_empty() {
+            return Default::default();
+        }
+        let middle = flames.pipes.iter().map(|p| p.truncate()).sum::<Vec3>() / flames.pipes.len() as f32;
+        let color = if flames.nitrous { p.flash_nitrous } else { p.flash_color };
+        let strength = p.flash_strength * flames.flash as f32;
+        let [r, g, b] = [0, 1, 2].map(|i| color[i] * strength * (1.0 - world_light[i]).max(0.0));
+        [(basis * middle + origin).extend(p.flash_range).to_array(), [r, g, b, 0.0]]
+    }
+
     pub fn build(&mut self, camera: &Camera, light: &Light) {
         let eye = camera.eye();
         self.opaque.clear();
@@ -278,8 +290,8 @@ impl Effects {
         self.weather_drawn = (self.blend.len() - marks) / 6;
         let lit = |f: &Flames| f.lit && !f.pipes.is_empty();
         let need_frames = self.flames.as_ref().is_some_and(lit) || self.ghosts.iter().any(|g| lit(&g.flames));
-        if need_frames && self.frames.is_empty() {
-            self.frames = (0..self.params.flame_frames).map(|i| flame_frame(&self.params, i)).collect();
+        if need_frames && self.frames[0].is_empty() {
+            self.frames = [false, true].map(|nitrous| (0..self.params.flame_frames).map(|i| flame_frame(&self.params, i, nitrous)).collect());
         }
         push_dust(&mut self.opaque, &self.params, &self.dust, &self.blob, camera, light, &self.no_dust);
         self.build_debris(eye, light);
@@ -409,7 +421,8 @@ fn push_smoke(blend: &mut Vec<Vert>, p: &Params, smoke: &EngineSmoke, blob: &[Fa
     }
 }
 
-fn push_flames(blend: &mut Vec<Vert>, p: &Params, frames: &[Vec<[u8; 4]>], flames: &Flames, car: (Mat3, Vec3)) {
+fn push_flames(blend: &mut Vec<Vert>, p: &Params, frames: &[Vec<Vec<[u8; 4]>>; 2], flames: &Flames, car: (Mat3, Vec3)) {
+    let frames = &frames[flames.nitrous as usize];
     if !flames.lit || flames.pipes.is_empty() || frames.is_empty() {
         return;
     }
@@ -471,7 +484,7 @@ impl EffectsPass {
     pub fn new(device: &wgpu::Device) -> EffectsPass {
         let buffer = |label: &str, size: u64, usage| device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let stride = std::mem::size_of::<Vert>() as u64;
-        let uniform = buffer("effects", 64 + 80, wgpu::BufferUsages::UNIFORM);
+        let uniform = buffer("effects", 64 + std::mem::size_of::<crate::material::LightRows>() as u64, wgpu::BufferUsages::UNIFORM);
         let opaque_buf = buffer("effects opaque", OPAQUE_CAP as u64 * stride, wgpu::BufferUsages::VERTEX);
         let blend_buf = buffer("effects blend", BLEND_CAP as u64 * stride, wgpu::BufferUsages::VERTEX);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -527,7 +540,7 @@ impl EffectsPass {
         }
     }
 
-    pub fn upload(&mut self, queue: &wgpu::Queue, camera: &Camera, light: &Light, headlights: &[[f32; 4]; 5]) {
+    pub fn upload(&mut self, queue: &wgpu::Queue, camera: &Camera, light: &Light, headlights: &crate::material::LightRows) {
         self.fx.build(camera, light);
         let cap = |buf: &wgpu::Buffer| (buf.size() / std::mem::size_of::<Vert>() as u64) as usize;
         let opaque = &self.fx.opaque[..self.fx.opaque.len().min(cap(&self.opaque_buf))];
@@ -747,6 +760,42 @@ mod tests {
         assert!(g.flames.lit, "a limiter cut lights the exhaust flame");
         fx.build(&seeing_all(Vec3::new(0.0, 2.0, 4.0)), &Light::default());
         assert!(fx.ghost_opaque > 0 && fx.ghost_blend > 0, "ghost particles join the shared vertex lists");
+    }
+
+    fn flaming(nitrous: bool) -> Effects {
+        let mut fx = Effects::new();
+        let p = &mut fx.params;
+        (p.flames_enabled, p.flame_frames, p.flame_pop_seconds, p.flame_tint) = (true, 2, 0.05, [1.0; 4]);
+        (p.flame_hot, p.flame_cool) = ([1.0, 0.5, 0.0, 1.0], [1.0, 0.5, 0.0, 1.0]);
+        (p.flame_nitrous_hot, p.flame_nitrous_cool) = ([0.0, 0.5, 1.0, 1.0], [0.0, 0.5, 1.0, 1.0]);
+        (p.flash_color, p.flash_nitrous) = ([1.0, 0.5, 0.0, 1.0], [0.0, 0.5, 1.0, 1.0]);
+        (p.flash_strength, p.flash_range, p.flash_seconds) = (0.5, 6.0, 0.1);
+        fx.pipes = vec![Vec4::new(-0.5, 0.3, 2.0, 0.0), Vec4::new(0.5, 0.3, 2.0, 0.0)];
+        let mut car = CarIn::at_rest(Vec3::new(10.0, 0.0, 0.0));
+        fx.tick(0.01, &[], &car, false);
+        (car.nitrous, car.limiter_cuts) = (nitrous, !nitrous as i64);
+        fx.tick(0.01, &[], &car, false);
+        fx
+    }
+
+    #[test]
+    fn a_flame_lights_the_world_from_between_its_pipes_only_as_far_as_the_weather_is_dark() {
+        let fx = flaming(false);
+        assert_eq!(fx.flash([0.0; 3]), [[10.0, 0.3, 2.0, 6.0], [0.5, 0.25, 0.0, 0.0]]);
+        assert_eq!(fx.flash([0.5; 3])[1], [0.25, 0.125, 0.0, 0.0]);
+        assert_eq!(fx.flash([1.0; 3])[1], [0.0; 4], "no flash in full day");
+    }
+
+    #[test]
+    fn a_nitrous_flame_and_its_light_are_blue_and_a_backfires_are_not() {
+        for nitrous in [false, true] {
+            let mut fx = flaming(nitrous);
+            fx.build(&seeing_all(Vec3::new(10.0, 2.0, 8.0)), &Light::default());
+            let sum = fx.blend.iter().fold([0.0; 3], |s, v| [s[0] + v.color[0], s[1] + v.color[1], s[2] + v.color[2]]);
+            let light = fx.flash([0.0; 3])[1];
+            assert_eq!(sum[2] > sum[0], nitrous, "flame {sum:?}");
+            assert_eq!(light[2] > light[0], nitrous, "light {light:?}");
+        }
     }
 
     #[test]

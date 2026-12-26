@@ -54,7 +54,7 @@ mod native {
             return pollster::block_on(state_shot(&args, &path));
         }
         if !args.flag("replay") && args.value("game-shot").is_none() {
-            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--wheel-script] [--inputs=file] [--spikes] [--fullscreen] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] | --game-shot=<tick>,... [--rec=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--drive=lock_brake] [--blur] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped|crash-front|crash-corner|crash-side|crash-rear] [--label=name] [--software] [--ui=hud|pause|loading|damage|ready] | --ui-shot=<name|all> [--out=dir] [--size=WxH] | --state=state.json [--out=dir] [--size=WxH]".into());
+            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--wheel-script] [--inputs=file] [--spikes] [--fullscreen] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] | --game-shot=<tick>,... [--rec=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--drive=lock_brake] [--blur] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped|lights|crash-front|crash-corner|crash-side|crash-rear] [--label=name] [--software] [--ui=hud|pause|loading|damage|ready] | --ui-shot=<name|all> [--out=dir] [--size=WxH] | --state=state.json [--out=dir] [--size=WxH]".into());
         }
         pollster::block_on(drive(&args))
     }
@@ -239,12 +239,12 @@ mod native {
         let mut game_replay_backup = game.replay.take();
         let drive = |throttle: f32, brake: f32, left: f32, right: f32, handbrake: f32| game::TickInput::pack(&[throttle, brake, left, right, handbrake, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
         let idle = game::TickInput::default();
-        if !matches!(scene, "dive" | "corner" | "slide") {
+        if !matches!(scene, "dive" | "corner" | "slide" | "lights") {
             for _ in 0..std::env::var("WHEEL_SETTLE").ok().and_then(|v| v.parse().ok()).unwrap_or(400) {
                 game.tick(&idle);
             }
         }
-        if matches!(scene, "dive" | "corner" | "slide") {
+        if matches!(scene, "dive" | "corner" | "slide" | "lights") {
             let from = std::env::var("WHEEL_REPLAY_TICK").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(if scene == "dive" { 2100 } else { 500 });
             game.replay = game_replay_backup.take();
             while (game.tick_no as usize) < from && game.tick_replay() {}
@@ -365,7 +365,28 @@ mod native {
                     }
                 }
             }
-            other => return Err(format!("--wheel-scene: unknown scene {other} (rest, dive, corner, slide, air, landing, flipped, crash-front, crash-corner, crash-side, crash-rear, crash-wreck)")),
+            "lights" => {
+                let weather = std::env::var("CRASH_WEATHER").unwrap_or_else(|_| "night".into());
+                game.systems.forced_weather = weather.clone();
+                game.show_weather(&weather);
+                for (view, eye) in [("oncoming", [0.0, 1.1, -14.0]), ("oncoming-near", [0.6, 1.1, -7.0]), ("oncoming-far", [0.0, 1.4, -40.0]), ("oncoming-edge", [6.0, 1.3, -12.0]), ("coast", [-2.4, 1.6, 6.0]), ("brake", [-2.4, 1.6, 6.0]), ("backfire", [-2.4, 1.6, 6.0]), ("nitrous", [-2.4, 1.6, 6.0])] {
+                    game.tick(&idle);
+                    world.eye = Some(car_cam(game, eye));
+                    world.settle_game(gpu, game);
+                    game.tick(&idle);
+                    game.car.brake_lamp = if view == "brake" { 1.0 } else { 0.0 };
+                    game.car.drivetrain.engine.nitrous_delivering = view == "nitrous";
+                    if view == "backfire" {
+                        game.car.drivetrain.engine.limiter_cut_count += 1;
+                    }
+                    world.eye = Some(car_cam(game, eye));
+                    world.draw_moving(gpu, game);
+                    let rgba = world.renderer.read_color().await;
+                    let file = out.join(format!("scene-lights-{view}.png"));
+                    std::fs::write(&file, app::shot::encode_png(world.size.0, world.size.1, &rgba)).map_err(|e| format!("{}: {e}", file.display()))?;
+                }
+            }
+            other => return Err(format!("--wheel-scene: unknown scene {other} (rest, dive, corner, slide, air, landing, flipped, lights, crash-front, crash-corner, crash-side, crash-rear, crash-wreck)")),
         }
         Ok(())
     }

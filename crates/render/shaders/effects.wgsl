@@ -22,7 +22,7 @@ fn vs(v: VIn) -> VOut {
 }
 
 fn lamp(v: VOut) -> vec3<f32> {
-    return headlight(u.headlights, v.world) * 0.5;
+    return (headlight(u.headlights, v.world) + car_glow(u.headlights, v.world)) * 0.5;
 }
 
 const BAYER = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);

@@ -50,6 +50,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `right`: xyz car right, w distance between the lamps
 - `color`: rgb light added, w cos of the inner angle
 - `extra`: x cos of the outer angle
+- `flash_pos`: xyz middle of the exhaust pipes, w range (0 is off). `flash_color` already holds strength, fade and darkness.
+- `brake_pos`: xyz midpoint between the working tail lamps, w range (0 is off); `brake_half` runs from there to one lamp.
 
 ## `crates/render/shaders/labels.wgsl`
 

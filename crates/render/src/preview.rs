@@ -88,7 +88,7 @@ impl CarPreview {
             e.car.shadow = None;
             e.car.cone = None;
             e.car.visible = true;
-            e.car.upload(queue, &view_proj.to_cols_array_2d(), eye.to_array(), &e.car.headlights());
+            e.car.upload(queue, &view_proj.to_cols_array_2d(), eye.to_array(), &e.car.headlights(Default::default()));
         }
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("car preview"),

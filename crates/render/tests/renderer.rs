@@ -334,6 +334,62 @@ fn the_headlight_beam_lights_the_pace_ghost_and_the_other_players_cars() {
 }
 
 #[test]
+fn an_exhaust_flash_and_the_brake_lamps_light_the_cars_at_night_but_not_by_day() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let cfg = Config { width: 64, height: 64, ..Default::default() };
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
+    let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [1.0; 4], ..Default::default() };
+    let wall = render::car::CarPart {
+        vertices: vec![corner(-4.0, -4.0), corner(4.0, -4.0), corner(4.0, 4.0), corner(-4.0, 4.0)],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        texture: None,
+        color: [0.5, 0.5, 0.5, 1.0],
+        wheel: false,
+        wheel_index: 0,
+    };
+    let source = render::CarSource { parts: vec![wall], ..Default::default() };
+    let at_x = |x: f32| [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, x, 0.0, 0.0];
+    r.set_car(&source).unwrap();
+    r.set_ghost(Some(&source), 1.0).unwrap();
+    r.set_effects();
+    let fx = &mut r.effects_mut().unwrap().fx;
+    let p = &mut fx.params;
+    (p.flames_enabled, p.flash_color, p.flash_strength, p.flash_range, p.flash_seconds) = (true, [1.0; 4], 0.8, 20.0, 0.1);
+    fx.pipes = vec![glam::Vec4::new(0.0, 0.0, 1.0, 0.0)];
+    let cam = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
+    let mut cuts = 0;
+    let mut brightness = |player: bool, world: f32, flash: bool, brake: f32| {
+        let light = render::Light { world: [world; 3], ..Default::default() };
+        let (car, ghost) = if player { (0.0, 50.0) } else { (50.0, 0.0) };
+        let c = r.car_mut().unwrap();
+        (c.pose, c.visible, c.light) = (at_x(car), true, light);
+        let look = render::LampLook { tail_color: [1.0, 0.0, 0.0], glow_strength: 0.8, glow_range: 20.0, ..Default::default() };
+        c.lamps = render::Lamps { tail: vec![[-car, 0.0, 1.0, 1.0]], brake, look, ..Default::default() };
+        let g = r.ghost_mut().unwrap();
+        (g.pose, g.visible, g.light) = (at_x(ghost), true, light);
+        cuts += flash as i64;
+        let fx = &mut r.effects_mut().unwrap().fx;
+        let mut car = render::emitters::CarIn::at_rest(Vec3::ZERO);
+        car.limiter_cuts = cuts;
+        fx.tick(1.0, &[], &car, false);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.frame(&cam, &[], &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        let px = (44 * 64 + 40) * 4;
+        let color = pollster::block_on(r.read_color());
+        [color[px], color[px + 1]]
+    };
+    for player in [true, false] {
+        brightness(player, 0.1, false, 0.0);
+        let [off, flash, brake] = [(false, 0.0), (true, 0.0), (false, 1.0)].map(|(flash, brake)| brightness(player, 0.1, flash, brake));
+        assert!(flash[0] > off[0] + 40, "player car: {player}, no flash {off:?}, flash {flash:?}");
+        assert!(brake[0] > off[0] + 40 && brake[1] <= off[1] + 2, "player car: {player}, no brake {off:?}, brake {brake:?}");
+        let day = [(false, 0.0), (true, 0.0), (false, 1.0)].map(|(flash, brake)| brightness(player, 1.0, flash, brake));
+        assert_eq!(day, [day[0]; 3], "player car: {player}, by day");
+    }
+}
+
+#[test]
 fn a_tyre_mark_stays_darker_than_the_ground_in_the_headlight_beam() {
     let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let cfg = Config { width: 64, height: 64, ..Default::default() };
@@ -609,7 +665,7 @@ fn grass_under_a_car_stays_below_its_body_whichever_car_it_is() {
         wheel: false,
         wheel_index: 0,
     };
-    let wheel = render::car::WheelMount { hub: [0.8, 0.3, 1.2], radius: 0.3, width: 0.2, front: false };
+    let wheel = render::car::WheelMount { hub: [0.8, 0.3, 1.2], radius: 0.3, width: 0.2, front: false, room: f32::INFINITY };
     let source = render::CarSource { parts: vec![corners(Vec3::new(-0.8, 0.2, -2.0), Vec3::new(0.8, 2.5, 2.0))], wheels: vec![wheel], rig: None };
     r.set_car(&source).unwrap();
     r.set_ghost(Some(&source), 1.0).unwrap();

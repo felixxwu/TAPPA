@@ -575,6 +575,14 @@ exhaust_flame_core_fraction = 0.45
 exhaust_flame_tint = [1.0, 1.0, 1.0, 1.0]
 exhaust_flame_color_hot = [1.0, 0.86, 0.45, 1.0]
 exhaust_flame_color_cool = [1.0, 0.3, 0.06, 1.0]
+exhaust_flame_nitrous_color_hot = [0.45, 0.72, 1.0, 1.0]
+exhaust_flame_nitrous_color_cool = [0.08, 0.25, 1.0, 1.0]
+# Light a flame throws on the world around the pipes; only shows as far as the weather is dark.
+exhaust_flash_color = [1.0, 0.55, 0.2, 1.0]
+exhaust_flash_nitrous_color = [0.2, 0.5, 1.0, 1.0]
+exhaust_flash_strength = 0.6
+exhaust_flash_range_m = 6.0
+exhaust_flash_s = 0.12
 lamp_offsets = { "clio" = { "head" = [[-0.63, 0.223, -1.78], [0.63, 0.223, -1.78]], "tail" = [[-0.64, 0.203, 1.66], [0.64, 0.203, 1.66]] }, "mx5" = { "head" = [[-0.5, 0.16, -1.71], [0.5, 0.16, -1.71]], "tail" = [[-0.52, 0.22, 1.81], [0.52, 0.22, 1.81]] }, "focus" = { "head" = [[-0.7, 0.2, -1.79], [0.7, 0.2, -1.78]], "tail" = [[-0.67, 0.55, 1.86], [0.67, 0.55, 1.86]] }, "f150" = { "head" = [[-0.74, 0.42, -2.1], [0.74, 0.42, -2.1]], "tail" = [[-0.9, 0.43, 2.6], [0.9, 0.43, 2.6]] }, "xjs" = { "head" = [[-0.67, 0.11, -2.06], [0.67, 0.11, -2.06]], "tail" = [[-0.62, 0.17, 2.58], [0.62, 0.17, 2.58]] }, "acty" = { "head" = [[-0.52, 0.36, -1.71], [0.52, 0.36, -1.71]], "tail" = [[-0.52, 0.11, 1.53], [0.52, 0.11, 1.53]] }, "charger" = { "head" = [[-0.47, 0.09, -2.34], [0.47, 0.09, -2.34]], "tail" = [[-0.43, 0.21, 2.65], [0.43, 0.21, 2.65]] }, "twingo" = { "head" = [[-0.55, 0.27, -1.6], [0.55, 0.27, -1.59]], "tail" = [[-0.69, 0.36, 1.51], [0.69, 0.36, 1.52]] }, "a6" = { "head" = [[-0.7, 0.085, -2.27], [0.7, 0.085, -2.27]], "tail" = [[-0.72, 0.295, 2.26], [0.72, 0.295, 2.26]] }, "yaris" = { "head" = [[-0.5, 0.141, -2.0], [0.5, 0.141, -2.0]], "tail" = [[-0.615, 0.361, 1.69], [0.615, 0.361, 1.69]] }, "porsche911" = { "head" = [[-0.66, 0.15, -1.74], [0.66, 0.15, -1.75]], "tail" = [[-0.62, 0.08, 2.08], [0.62, 0.08, 2.08]] }, "viper" = { "head" = [[-0.62, 0.11, -1.74], [0.62, 0.11, -1.74]], "tail" = [[-0.61, 0.14, 2.15], [0.61, 0.14, 2.15]] }, "beast" = { "head" = [[-0.84, 0.24, -2.68], [-0.5, 0.24, -2.75], [0.5, 0.24, -2.75], [0.84, 0.24, -2.68]], "tail" = [[-0.79, 0.22, 3.08], [-0.38, 0.22, 3.08], [0.38, 0.22, 3.08], [0.79, 0.22, 3.08]] } }
 car_shadow_alpha = 0.55
 car_shadow_soft_m = 0.3
@@ -587,6 +595,9 @@ lamp_core_radius = 0.12
 lamp_halo = 0.35
 lamp_streak = 0.4
 lamp_depth_bias_m = 0.3
+# Red light the brake lamps throw on what is around them; only shows as far as the weather is dark.
+lamp_brake_glow_strength = 0.35
+lamp_brake_glow_range_m = 3.0
 # How far a lamp can be pushed in by a dent before it stops working.
 lamp_breaks_at_m = 0.12
 # How long a broken lamp takes to flicker out, and how long each on or off blink holds (s).

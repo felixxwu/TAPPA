@@ -26,10 +26,11 @@ struct Batch {
 @group(0) @binding(2) var<storage, read> visible: array<u32>;
 //#endif
 @group(1) @binding(0) var<uniform> batch: Batch;
-@group(2) @binding(0) var<uniform> P: array<vec4<f32>, 37>;
+@group(2) @binding(0) var<uniform> P: array<vec4<f32>, 42>;
 
 fn lamps(world: vec3<f32>) -> vec3<f32> {
-    return headlight(Headlights(P[32], P[33], P[34], P[35], P[36]), world);
+    let h = Headlights(P[32], P[33], P[34], P[35], P[36], P[37], P[38], P[39], P[40], P[41]);
+    return headlight(h, world) + car_glow(h, world);
 }
 @group(2) @binding(8) var samp: sampler;
 
