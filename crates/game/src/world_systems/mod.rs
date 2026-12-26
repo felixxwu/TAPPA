@@ -35,7 +35,7 @@ pub struct WorldSystems {
     weather_rows: Vec<Cv>,
     pub(crate) road_map: std::sync::OnceLock<std::sync::Arc<roads::RoadMap>>,
     pub(crate) perf_route: std::sync::OnceLock<run::perf::Benchmark>,
-    pub(crate) pi_cache: std::sync::Mutex<std::collections::HashMap<String, i64>>,
+    pub(crate) pi_cache: std::sync::Mutex<std::collections::HashMap<String, f64>>,
     pub(crate) perf_job: std::sync::Mutex<Option<std::thread::JoinHandle<Option<run::garage::PerfLine>>>>,
     pub yard: crate::yard::Yard,
     pub stunts: stunts::Stunts,

@@ -75,8 +75,8 @@ pub struct Params {
     pub clear_m: f32,
     pub tail_m: f32,
     pub countdown_s: f64,
-    pub efforts: Vec<f64>,
-    pub effort_mult: f64,
+    pub effort_start: f64,
+    pub catch_up: f64,
     pub pay_base: f64,
     pub pay_growth: f64,
     pub fast_per_s: f64,
@@ -106,8 +106,8 @@ impl Params {
             clear_m: c.f64("run_route_clear_m") as f32,
             tail_m: c.f64("run_route_tail_m") as f32,
             countdown_s: c.f64("run_countdown_s"),
-            efforts: c.get("run_effort").and_then(config::Value::as_list).into_iter().flatten().map(|v| v.as_f64().expect("run_effort entries must be numbers")).collect(),
-            effort_mult: c.get("run_effort_scale").and_then(config::Value::as_f64).unwrap_or(1.0),
+            effort_start: c.f64("run_effort_start"),
+            catch_up: c.f64("run_catch_up"),
             pay_base: c.f64("run_stage_pay_base"),
             pay_growth: c.f64("run_stage_pay_growth"),
             fast_per_s: c.f64("run_fast_bonus_per_s"),
@@ -131,8 +131,8 @@ impl Params {
         (self.first_m + self.rally_step_m * self.rally as f64) * self.growth.powi(k as i32)
     }
 
-    pub fn effort(&self, k: usize) -> f64 {
-        self.efforts.get(k).or_else(|| self.efforts.last()).copied().unwrap_or(1.0) * self.effort_mult
+    pub fn catch_up(&self, rival: f64, player: f64) -> f64 {
+        rival + self.catch_up * (player - rival).max(0.0)
     }
 
     pub fn weather_for(&self, k: usize) -> &str {
@@ -224,8 +224,12 @@ pub struct Run {
     pub target_s: f64,
     pub pace: Vec<f64>,
     pub ghost_grip: f64,
+    pub rival_pi: Option<f64>,
+    pub rival_gain: i64,
+    pub rival_waits: bool,
     at: [f32; 2],
     pub ghost_line: Vec<[f32; 2]>,
+    pub ghost_height: Vec<f32>,
     pub shown_line: Vec<[f32; 2]>,
     pub brake_limit: Vec<f64>,
     pub pay: Payout,
@@ -250,7 +254,7 @@ pub struct Run {
 impl Run {
     pub fn new(car: &str, opponent: &str, pay_mult: f64, seed: u64, mut params: Params) -> Run {
         params.weather = draw_weather(&params, &mut Rng::new(seed ^ WEATHER_SEED));
-        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, stopped_by: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, offer: Vec::new(), hp_history: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), trace: Trace::default(), stats_counted: false, rng: Rng::new(seed), seed, params }
+        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, stopped_by: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, rival_pi: None, rival_gain: 0, rival_waits: false, at: [0.0; 2], ghost_line: Vec::new(), ghost_height: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, offer: Vec::new(), hp_history: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), trace: Trace::default(), stats_counted: false, rng: Rng::new(seed), seed, params }
     }
 
     pub fn rng(&mut self) -> &mut Rng {
@@ -292,13 +296,17 @@ impl Run {
             let d = ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt();
             cum.push(cum.last().copied().unwrap_or(0.0) + d);
         }
-        self.target_s = pace.last().copied().unwrap_or(0.0);
-        self.pace = pace;
+        self.set_pace(pace);
         self.coins.clear();
         self.start_coins.clear();
         self.cum = cum;
         self.stage = Some(stage);
         self.restart();
+    }
+
+    pub fn set_pace(&mut self, pace: Vec<f64>) {
+        self.target_s = pace.last().copied().unwrap_or(0.0);
+        self.pace = pace;
     }
 
     pub fn set_coins(&mut self, coins: Vec<[f32; 2]>) {
@@ -1125,21 +1133,11 @@ mod tests {
     }
 
     #[test]
-    fn effort_is_looked_up_by_stage_and_holds_on_the_last_entry() {
-        let mut p = params();
-        p.efforts = vec![0.5, 0.6];
-        p.effort_mult = 1.0;
-        assert_eq!((p.effort(0), p.effort(1), p.effort(7)), (0.5, 0.6, 0.6));
-        p.effort_mult = 0.5;
-        assert_eq!(p.effort(1), 0.3, "the global scale multiplies every entry");
-    }
-
-    #[test]
-    #[should_panic(expected = "run_effort")]
-    fn a_non_number_in_the_effort_table_is_refused_rather_than_shifting_the_stages() {
-        let mut c = Config::defaults();
-        c.set("run_effort", config::Value::List(vec![config::Value::Float(0.5), config::Value::Str("x".into()), config::Value::Float(0.7)])).unwrap();
-        Params::from_config(&c);
+    fn the_rival_closes_its_share_of_the_gap_and_holds_when_it_is_ahead() {
+        let p = Params { catch_up: 0.65, ..params() };
+        assert_eq!(p.catch_up(200.0, 300.0), 265.0);
+        assert_eq!(p.catch_up(-100.0, 100.0), 30.0);
+        assert_eq!((p.catch_up(300.0, 300.0), p.catch_up(300.0, 200.0)), (300.0, 300.0));
     }
 
     #[test]

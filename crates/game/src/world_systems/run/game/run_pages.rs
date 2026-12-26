@@ -6,7 +6,7 @@ use crate::pages::common::{Row, Strip};
 use crate::pages::confirm::{Action, ConfirmSpec};
 use crate::pages::ready::{self, Ready};
 use crate::pages::roadmap::{Roadmap, Side};
-use crate::world_systems::run::{compare, lobby, Params, Phase, Reason, Run, REPAIR};
+use crate::world_systems::run::{compare, lobby, perf, Params, Phase, Reason, Run, REPAIR};
 use crate::Game;
 use ui::number::money;
 use ui::theme::Role;
@@ -181,14 +181,34 @@ impl Game {
         page.back_key = Some("back".into());
     }
 
+    fn rival_side(&self, run: &Run) -> Side {
+        let (perf, gain) = match self.rival_pi(run) {
+            _ if run.rival_waits => ("Waiting for others".into(), String::new()),
+            Some(pi) => (format!("PI {}", perf::shown(pi)), if run.rival_gain > 0 { format!("Increased by {}", run.rival_gain) } else { String::new() }),
+            None => Default::default(),
+        };
+        Side { car: run.opponent.clone(), name: self.car_name(&run.opponent), perf, gain }
+    }
+
+    fn rival_now(&self, run: &Run) -> Option<String> {
+        self.rival_pi(run).map(|pi| format!("Rival PI {}", perf::shown(pi)))
+    }
+
+    fn rival_answer(&self, run: &Run, owned: &serde_json::Value) -> Option<String> {
+        if self.systems.lobby.is_some() {
+            return None;
+        }
+        self.rival_gain(run, owned).map(|gain| if gain > 0 { format!("increase by {gain}") } else { "no increase".into() })
+    }
+
     fn roadmap_page(&self, run: &Run, page: &mut RunPage) {
         page.roadmap = Some(Roadmap {
             stages: run.params.stages,
             done: run.k,
             retries: run.retries_left,
-            you: Side { car: fitting::drawn_car(self), name: self.car_name(&run.car), perf: self.perf_of(&self.profile.owned).map_or(String::new(), |p| format!("PI {p}")) },
-            opponent: Side { car: run.opponent.clone(), name: self.car_name(&run.opponent), perf: self.perf_of_opponent(&run.opponent, run.k).map_or(String::new(), |p| format!("PI {p}")) },
-            target: time_text(run.target_s),
+            you: Side { car: fitting::drawn_car(self), name: self.car_name(&run.car), perf: self.perf_of(&self.profile.owned).map_or(String::new(), |p| format!("PI {p}")), gain: String::new() },
+            opponent: self.rival_side(run),
+            target: if run.rival_waits { "-".into() } else { time_text(run.target_s) },
             length_m: run.stage.as_ref().map_or(0.0, |s| s.length_m),
             weather: run.params.weather_for(run.k).into(),
             pay: run.params.stage_pay(run.pay_mult, run.k),
@@ -219,7 +239,11 @@ impl Game {
         page.entries = damage_choices(run, &self.car.damage);
         page.selected = 1;
         if self.systems.repair_confirm {
-            page.confirm = Some(ConfirmSpec { title: "Repair?".into(), body: "Repairing skips your upgrade for this stage.".into(), stats: Vec::new(), actions: vec![Action::new("Cancel", "run:cancel"), Action::new("Repair", "damage:repair")], default_index: 0, back_index: 0 });
+            let rival = self.rival_now(run).map(|now| match self.rival_answer(run, &self.profile.owned) {
+                Some(answer) => format!("{now}, {answer}"),
+                None => now,
+            });
+            page.confirm = Some(ConfirmSpec { title: "Repair?".into(), body: [Some("Repairing skips your upgrade for this stage.".to_string()), rival].into_iter().flatten().collect::<Vec<_>>().join("\n"), stats: Vec::new(), actions: vec![Action::new("Cancel", "run:cancel"), Action::new("Repair", "damage:repair")], default_index: 0, back_index: 0 });
         }
     }
 
@@ -259,7 +283,7 @@ impl Game {
     fn draft_page(&self, run: &Run, page: &mut RunPage) {
         page.title = "Pick one".into();
         page.strip = Some(strip(run, run.k + 1, None));
-        page.header = vec!["Levels last for this run".into()];
+        page.header = std::iter::once("Levels last for this run".to_string()).chain(self.rival_now(run)).collect();
         page.back_key = Some("back".into());
         page.entries = run.offer.iter().filter(|k| *k != REPAIR).map(|k| self.upgrade_card(run, k)).collect();
         page.deal = self.systems.run_deal;

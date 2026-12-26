@@ -2695,7 +2695,7 @@ fn a_card_paints_its_icon_in_the_asked_colour_and_its_pay_in_money_gold() {
 }
 
 fn sample_roadmap(opponent: &str) -> game::pages::roadmap::Roadmap {
-    game::pages::roadmap::Roadmap { stages: 6, done: 0, retries: 3, you: game::pages::roadmap::Side { car: "mine".into(), name: "Mine".into(), perf: "PI 205".into() }, opponent: game::pages::roadmap::Side { car: "rival".into(), name: opponent.into(), perf: "PI 210".into() }, route: vec![[0.0, 0.0], [300.0, 40.0], [420.0, 500.0]], target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }
+    game::pages::roadmap::Roadmap { stages: 6, done: 0, retries: 3, you: game::pages::roadmap::Side { car: "mine".into(), name: "Mine".into(), perf: "PI 205".into(), gain: String::new() }, opponent: game::pages::roadmap::Side { car: "rival".into(), name: opponent.into(), perf: "PI 210".into(), gain: String::new() }, route: vec![[0.0, 0.0], [300.0, 40.0], [420.0, 500.0]], target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }
 }
 
 fn sample_ready(upgrades: usize) -> game::pages::ready::Ready {

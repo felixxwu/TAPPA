@@ -289,15 +289,29 @@ fn lobby_players_drive_the_same_stage_after_different_draft_picks() {
     assert_eq!(cards(&h), cards(&g), "both players get the host's upgrade choices");
     press(&mut h, "back");
     assert_eq!(h.systems.run_screen, Screen::Damage, "back from the draft returns to the damage report");
+    let before = h.rival_pi(h.systems.run.as_ref().unwrap()).unwrap();
     press(&mut h, "damage:repair");
     press(&mut h, "damage:repair");
+    let waiting = |x: &Game| x.run_page().unwrap().roadmap.unwrap().opponent.perf;
+    assert_eq!(waiting(&h), "Waiting for others", "the ghost depends on everyone's pick");
+    press(&mut h, "go");
+    assert!(h.run_page().unwrap().entries.iter().any(|e| e.key == "go" && e.greyed), "the stage can't start before the ghost is known");
+    press(&mut h, "go");
+    assert!(h.systems.lobby_ready.is_none());
+    h.systems.run_screen = Screen::Roadmap;
     let card = keys(&g).into_iter().find(|k| k != REPAIR).expect("a card on offer");
     press(&mut g, &card);
     press(&mut g, "run:take");
     press(&mut g, "run:take");
+    pump(&mut h, &mut g);
     for x in [&h, &g] {
         assert_eq!(x.systems.run_screen, Screen::Roadmap);
     }
+    let average = [&h, &g].map(|x| x.raw_perf_of(&x.profile.owned).unwrap()).iter().sum::<f64>() / 2.0;
+    let (host, guest) = (h.systems.run.as_ref().unwrap(), g.systems.run.as_ref().unwrap());
+    assert_eq!(host.rival_pi, Some(host.params.catch_up(before, average)), "the ghost closes on the players' average");
+    assert_eq!((host.rival_pi, &host.pace), (guest.rival_pi, &guest.pace), "and is the same for both");
+    assert_ne!(waiting(&h), "Waiting for others");
     assert_ne!(h.systems.run.as_ref().unwrap().taken, g.systems.run.as_ref().unwrap().taken, "they drafted differently");
     assert_eq!(line(&h), line(&g), "and still drive the same second stage");
 }
@@ -863,6 +877,7 @@ fn a_player_wrecked_in_one_stage_drives_the_next_one() {
             press(x, "damage:repair");
         }
     }
+    pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
         assert_eq!(x.systems.run_screen, Screen::Roadmap);
     }

@@ -185,13 +185,17 @@ impl Game {
     }
 
     pub fn perf_of(&self, owned: &Value) -> Option<i64> {
+        self.raw_perf_of(owned).map(super::perf::shown)
+    }
+
+    pub fn raw_perf_of(&self, owned: &Value) -> Option<f64> {
         let key = owned.to_string();
         if let Some(pi) = self.systems.pi_cache.lock().unwrap().get(&key) {
             return Some(*pi);
         }
         let f = fitting::field(&self.catalogue, &self.authored, &self.config, owned)?;
         let car = super::game::sim_fielded(&self.config, &f.cfg);
-        let pi = super::perf::score(&car, self.perf_benchmark(), super::perf::Scale::from_config(&self.config));
+        let pi = super::perf::raw(&car, self.perf_benchmark(), super::perf::Scale::from_config(&self.config));
         if self.systems.perf_route.get().is_some() {
             self.systems.pi_cache.lock().unwrap().insert(key, pi);
         }
@@ -236,11 +240,30 @@ impl Game {
         self.perf_of(&self.run_record(car))
     }
 
-    pub fn perf_of_opponent(&self, id: &str, stage: usize) -> Option<i64> {
-        let params = super::Params::from_config(&self.config);
-        let mut car = super::game::stock_car(&self.catalogue, &self.authored, &self.config, id, "")?;
-        car.ease(params.effort(stage) * super::game::ghost_effort(&self.catalogue, id));
-        Some(super::perf::score(&car, self.perf_benchmark(), super::perf::Scale::from_config(&self.config)))
+    pub fn rival_pi(&self, run: &super::Run) -> Option<f64> {
+        if run.rival_pi.is_some() {
+            return run.rival_pi;
+        }
+        let car = super::game::stock_car(&self.catalogue, &self.authored, &self.config, &run.opponent, "")?;
+        Some(super::perf::raw(&super::perf::eased(&car, run.params.effort_start), self.perf_benchmark(), super::perf::Scale::from_config(&self.config)))
+    }
+
+    pub(crate) fn rival_effort(&self, run: &super::Run) -> Option<f64> {
+        let car = super::game::stock_car(&self.catalogue, &self.authored, &self.config, &run.opponent, "")?;
+        Some(super::perf::effort_for(&car, self.perf_benchmark(), super::perf::Scale::from_config(&self.config), self.rival_pi(run)?))
+    }
+
+    pub fn rival_gain(&self, run: &super::Run, owned: &Value) -> Option<i64> {
+        let now = self.rival_pi(run)?;
+        Some(super::perf::shown(run.params.catch_up(now, self.raw_perf_of(owned)?)) - super::perf::shown(now))
+    }
+
+    pub(crate) fn rival_catches_up(&self, run: &mut super::Run, player: f64) {
+        let Some(now) = self.rival_pi(run) else { return };
+        let next = run.params.catch_up(now, player);
+        run.rival_gain = super::perf::shown(next) - super::perf::shown(now);
+        run.rival_pi = Some(next);
+        run.rival_waits = false;
     }
 
     pub fn perf_text(&self, car: &str) -> String {

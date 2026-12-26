@@ -76,7 +76,8 @@ impl Game {
 
     pub(crate) fn lobby_dress(&self, page: &mut RunPage) {
         let on_ready = self.systems.run_screen == Screen::Ready && self.systems.run.as_ref().map(|r| r.k) == self.systems.lobby_ready;
-        if on_ready && self.systems.lobby.is_some() {
+        let rival_waits = self.systems.run_screen == Screen::Ready && self.systems.run.as_ref().is_some_and(|r| r.rival_waits);
+        if (on_ready || rival_waits) && self.systems.lobby.is_some() {
             if let Some(start) = page.entries.iter_mut().find(|e| e.key == "go") {
                 start.title = "Waiting for others".into();
                 start.greyed = true;
@@ -119,6 +120,9 @@ impl Game {
             }
             (Screen::Ready, "go") => {
                 let Some(k) = self.systems.run.as_ref().map(|r| r.k) else { return false };
+                if self.systems.run.as_ref().is_some_and(|r| r.rival_waits) {
+                    return true;
+                }
                 self.systems.lobby_ready = Some(k);
                 self.lobby_do(|l| l.ready(k));
                 self.run_bump();
@@ -296,6 +300,15 @@ impl Game {
                 if self.systems.run.as_ref().is_some_and(|r| r.k == stage && r.phase == Phase::Cleared) {
                     self.run_continue();
                 }
+            }
+            Event::AveragePi { stage, pi } => {
+                let Some(mut run) = self.systems.run.take() else { return };
+                if run.k == stage && run.rival_waits {
+                    self.rival_catches_up(&mut run, pi);
+                    self.run_repace(&mut run);
+                }
+                self.systems.run = Some(run);
+                self.run_bump();
             }
             Event::Retry if stage_failed => {
                 self.run_retry();

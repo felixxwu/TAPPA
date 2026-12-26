@@ -35,6 +35,8 @@ pub struct SavedRun {
     pub damper_wear: [f64; 4],
     #[serde(default)]
     pub hp_history: Vec<f32>,
+    #[serde(default)]
+    pub rival_pi: Option<f64>,
 }
 
 impl SavedRun {
@@ -60,6 +62,7 @@ impl SavedRun {
             dents: damage.dents.to_flat(),
             damper_wear: damage.damper_wear,
             hp_history: run.hp_history.clone(),
+            rival_pi: run.rival_pi,
         }
     }
 
@@ -74,6 +77,7 @@ impl SavedRun {
         run.taken = self.taken;
         run.spent = self.spent.into_iter().collect();
         run.hp_history = self.hp_history;
+        run.rival_pi = self.rival_pi;
         run.phase = Phase::Draft;
         run
     }

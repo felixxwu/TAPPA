@@ -10,6 +10,7 @@ pub struct Side {
     pub car: String,
     pub name: String,
     pub perf: String,
+    pub gain: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -153,15 +154,15 @@ fn car_px(r: Rect) -> f32 {
     (k * CAR_SHARE * ui::PREVIEW_PX).round().clamp(ui::PREVIEW_PX * 0.5, ui::PREVIEW_SHEET[1])
 }
 
-fn paint_side(side: &Side, on_right: bool, t: f32, r: Rect, font: &FontMetrics, out: &mut DrawList) {
+fn paint_side(side: &Side, on_right: bool, gain_row: bool, t: f32, r: Rect, font: &FontMetrics, out: &mut DrawList) {
     let k = ease(t, 0.1, 0.25);
     let line = font.height(theme::BODY);
-    let (name, gap) = (theme::caps(&side.name), 12.0);
-    let (name_w, perf_w) = (font.width(&name, theme::BODY), font.width(&side.perf, theme::BODY));
-    let big_w = font.width(&side.perf, theme::TITLE);
+    let (name, perf, gain, gap) = (theme::caps(&side.name), theme::caps(&side.perf), theme::caps(&side.gain), 12.0);
+    let (name_w, perf_w) = (font.width(&name, theme::BODY), font.width(&perf, theme::BODY));
+    let big_w = font.width(&perf, theme::TITLE);
     let roomy = name_w + 2.0 * (big_w + gap) <= r.w;
     let one_line = name_w + gap + perf_w <= r.w;
-    let foot = if roomy || one_line { line } else { 2.0 * line };
+    let foot = if roomy || one_line { line } else { 2.0 * line } + if gain_row { line } else { 0.0 };
     let y = r.bottom() - foot;
     let pic = Rect::new(r.x, r.y, r.w, r.h - foot - 4.0);
     out.preview_px = car_px(pic);
@@ -169,14 +170,20 @@ fn paint_side(side: &Side, on_right: bool, t: f32, r: Rect, font: &FontMetrics, 
     if roomy {
         centred(out, font, &name, r, y, theme::BODY, fade(theme::INK, k));
         let x = if on_right { r.right() - big_w } else { r.x };
-        out.text(font, &side.perf, x, r.bottom() - font.height(theme::TITLE), theme::TITLE, fade(theme::ACCENT, k));
+        out.text(font, &perf, x, y + line - font.height(theme::TITLE), theme::TITLE, fade(theme::ACCENT, k));
     } else if one_line {
         let x = if on_right { r.right() - name_w - gap - perf_w } else { r.x };
         out.text(font, &name, x, y, theme::BODY, fade(theme::INK, k));
-        out.text(font, &side.perf, x + name_w + gap, y, theme::BODY, fade(theme::ACCENT, k));
+        out.text(font, &perf, x + name_w + gap, y, theme::BODY, fade(theme::ACCENT, k));
     } else {
         centred(out, font, &name, r, y, theme::BODY, fade(theme::INK, k));
-        centred(out, font, &side.perf, r, y + line, theme::BODY, fade(theme::ACCENT, k));
+        centred(out, font, &perf, r, y + line, theme::BODY, fade(theme::ACCENT, k));
+    }
+    if roomy || one_line {
+        let x = if on_right { r.right() - font.width(&gain, theme::BODY) } else { r.x };
+        out.text(font, &gain, x, r.bottom() - line, theme::BODY, fade(theme::RED, k));
+    } else {
+        centred(out, font, &gain, r, r.bottom() - line, theme::BODY, fade(theme::RED, k));
     }
 }
 
@@ -235,7 +242,7 @@ fn paint_cars(m: &Roadmap, t: f32, r: Rect, font: &FontMetrics, out: &mut DrawLi
     let slide = ((1.0 - k) * SLIDE_PX).round();
     for (side, on_right, x) in [(&m.you, false, r.x - slide), (&m.opponent, true, r.x + half + slide)] {
         let room = Rect::new(x + CAR_MARGIN, r.y + CAR_MARGIN, half - 2.0 * CAR_MARGIN, r.h - 2.0 * CAR_MARGIN);
-        paint_side(side, on_right, t, room, font, out);
+        paint_side(side, on_right, !m.opponent.gain.is_empty(), t, room, font, out);
     }
     out.tag(font, "Your car", r.x, r.y, theme::GREEN);
     let w = ui::draw::tag_size(font, &theme::caps("Opponent"))[0];

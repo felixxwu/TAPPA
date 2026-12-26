@@ -5,7 +5,7 @@ use super::trace::Trace;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROTOCOL: u32 = 5;
+pub const PROTOCOL: u32 = 6;
 pub const MAX_PLAYERS: usize = 8;
 pub const MAX_LOCAL_PLAYERS: usize = 4;
 pub const WAIT_S: f64 = 30.0;
@@ -41,6 +41,8 @@ pub enum Msg {
     Wrecked { id: String, stage: usize },
     Result { stage: usize, cleared: bool, standings: Vec<Standing> },
     Draft { stage: usize, cards: Vec<String> },
+    Picked { stage: usize, pi: f64 },
+    AveragePi { stage: usize, pi: f64 },
     Retry,
     Over,
     QuitRally { id: String, stage: usize },
@@ -102,6 +104,7 @@ pub enum Event {
     Go { stage: usize },
     Result { stage: usize, cleared: bool },
     Draft { stage: usize },
+    AveragePi { stage: usize, pi: f64 },
     Retry,
     Over,
     Ended(String),
@@ -119,6 +122,8 @@ pub struct Lobby {
     racers: Vec<String>,
     ready: BTreeSet<String>,
     ready_stage: usize,
+    picks: BTreeMap<String, f64>,
+    picks_stage: usize,
     stage: usize,
     driving: bool,
     done: BTreeMap<String, bool>,
@@ -210,9 +215,11 @@ impl Lobby {
         self.racers.retain(|r| r != peer);
         self.accepted.remove(peer);
         self.ready.remove(peer);
+        self.picks.remove(peer);
         self.poses.remove(peer);
         out.push(send(None, Msg::Members(self.members.clone())));
         out.extend(self.check_start());
+        out.extend(self.check_picks());
         out.extend(self.check_go());
         out.extend(self.settle(now));
         out
@@ -263,6 +270,7 @@ impl Lobby {
             Msg::Accept { .. } => self.take_accept(from),
             Msg::Decline => self.decline(),
             Msg::Ready { stage } => self.take_ready(from, stage),
+            Msg::Picked { stage, pi } => self.take_pick(from, stage, pi),
             Msg::Finished { stage, beat, time, .. } => self.record(from, stage, beat, Ok(time), now),
             Msg::GaveUp { stage, .. } => self.record(from, stage, false, Err(Reason::Quit), now),
             Msg::Wrecked { stage, .. } => {
@@ -350,6 +358,7 @@ impl Lobby {
                 self.draft_wait = None;
                 return vec![Out::Event(Event::Draft { stage })];
             }
+            Msg::AveragePi { stage, pi } => Event::AveragePi { stage, pi },
             Msg::Retry => {
                 self.driving = false;
                 Event::Retry
@@ -425,6 +434,14 @@ impl Lobby {
         }
         let me = self.me.clone();
         self.take_ready(&me, stage)
+    }
+
+    pub fn picked(&mut self, stage: usize, pi: f64) -> Vec<Out> {
+        if !self.is_host() {
+            return vec![send(Some(&self.host), Msg::Picked { stage, pi })];
+        }
+        let me = self.me.clone();
+        self.take_pick(&me, stage, pi)
     }
 
     pub fn finished(&mut self, stage: usize, beat: bool, time: f64, now: f64) -> Vec<Out> {
@@ -578,6 +595,27 @@ impl Lobby {
         self.broadcast(Msg::Go { stage }, Event::Go { stage })
     }
 
+    fn take_pick(&mut self, id: &str, stage: usize, pi: f64) -> Vec<Out> {
+        if !pi.is_finite() || !self.racers.iter().any(|r| r == id) {
+            return vec![];
+        }
+        if stage != self.picks_stage {
+            self.picks.clear();
+            self.picks_stage = stage;
+        }
+        self.picks.insert(id.to_string(), pi);
+        self.check_picks()
+    }
+
+    fn check_picks(&mut self) -> Vec<Out> {
+        if self.racers.is_empty() || !self.racers.iter().all(|r| self.picks.contains_key(r)) {
+            return vec![];
+        }
+        let (stage, pi) = (self.picks_stage, self.picks.values().sum::<f64>() / self.picks.len() as f64);
+        self.picks.clear();
+        self.broadcast(Msg::AveragePi { stage, pi }, Event::AveragePi { stage, pi })
+    }
+
     fn begin_stage(&mut self, stage: usize) {
         self.stage = stage;
         self.driving = true;
@@ -597,6 +635,7 @@ impl Lobby {
         self.driving = false;
         self.racers.clear();
         self.ready.clear();
+        self.picks.clear();
         self.offer = None;
         self.draft = None;
         self.draft_wait = None;
@@ -608,7 +647,9 @@ impl Lobby {
     fn drop_racer(&mut self, id: &str, stage: usize, now: f64) -> Vec<Out> {
         let mut out = self.record(id, stage, false, Err(Reason::Quit), now);
         self.racers.retain(|r| r != id);
+        self.picks.remove(id);
         out.push(send(None, Msg::QuitRally { id: id.to_string(), stage }));
+        out.extend(self.check_picks());
         out.extend(self.check_go());
         out.extend(self.settle(now));
         out
@@ -921,6 +962,44 @@ mod tests {
             room.pump(0.0);
         }
         assert!(room.all_got(&Event::Start { opponent: "rival".into(), seed: 42 }));
+    }
+
+    #[test]
+    fn everyone_gets_the_average_pi_once_all_have_picked() {
+        let mut room = Room::new(3);
+        room.race();
+        let averages = |room: &Room, who: &str| room.events(who).into_iter().filter(|e| matches!(e, Event::AveragePi { .. })).collect::<Vec<_>>();
+        room.act("g1", |l| l.picked(1, 300.0));
+        room.act("h", |l| l.picked(1, 100.0));
+        room.pump(0.0);
+        assert!(averages(&room, "h").is_empty(), "one player is still picking");
+        room.act("g2", |l| l.picked(1, 500.0));
+        room.pump(0.0);
+        for who in room.everyone() {
+            assert_eq!(averages(&room, &who), [Event::AveragePi { stage: 1, pi: 300.0 }]);
+        }
+    }
+
+    #[test]
+    fn a_player_who_leaves_before_or_after_picking_is_not_waited_for_or_counted() {
+        for picks_first in [false, true] {
+            let mut room = Room::new(3);
+            room.race();
+            if picks_first {
+                room.act("g2", |l| l.picked(1, 900.0));
+            }
+            room.act("h", |l| l.picked(1, 100.0));
+            room.pump(0.0);
+            room.drop_guest("g2", 0.0);
+            room.act("g1", |l| l.picked(1, 200.0));
+            room.pump(0.0);
+            assert!(room.all_got(&Event::AveragePi { stage: 1, pi: 150.0 }));
+        }
+        let mut room = Room::new(2);
+        room.race();
+        room.act("h", |l| l.picked(1, 100.0));
+        room.drop_guest("g1", 0.0);
+        assert!(room.all_got(&Event::AveragePi { stage: 1, pi: 100.0 }), "the last one missing left");
     }
 
     #[test]

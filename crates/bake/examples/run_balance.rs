@@ -1,36 +1,45 @@
-//! Balance report for rally runs on sample Hafren stages: fits the `run_effort` and `ghost_effort` tables (`features/code-notes/bake.md`).
+//! Balance report for rally runs on sample Hafren stages: the lead each stage leaves over a rival that catches up between them (`features/code-notes/bake.md`).
 use bake::ground::{chains, parse_patches, parse_yards, Ground, Terrain};
 use config::{Catalogue, Config, Value as C};
 use game::fitting;
+use std::collections::HashMap;
 use game::world_systems::roads::graph;
-use game::world_systems::run::game::{ghost_effort, sim_fielded, stock_car};
-use game::world_systems::run::{rng::Rng, stage::{self, Graph}, target, Params};
+use game::world_systems::run::game::{sim_fielded, stock_car};
+use game::world_systems::run::{perf, rng::Rng, stage::{self, Graph}, target, Params};
 
 const STAGES_PER_LENGTH: usize = 6;
 const DRAFTS: usize = 400;
 const REPAIR_ONE_IN: usize = 3;
-const FIRST_LEAD: f64 = 0.35;
-const LAST_STAGE_LEAD_SHARE: f64 = 0.15;
+const EFFORTS: usize = 60;
+const EFFORT_STEP: f64 = 0.05;
 
-fn picked_levels(cat: &Catalogue, p: &Params, picks: usize, awd: bool, rng: &mut Rng, seconds: &dyn Fn(&[(String, i64)]) -> f64) -> Vec<(String, i64)> {
-    let mut levels: Vec<(String, i64)> = fitting::systems(cat).into_iter().chain((!awd).then(|| fitting::AWD_KIT.to_string())).map(|s| (s, 1)).collect();
-    for _ in 0..picks {
-        if rng.below(REPAIR_ONE_IN) == 0 {
-            continue;
-        }
-        let mut open: Vec<usize> = (0..levels.len()).filter(|&j| levels[j].1 < fitting::max_level(cat, &levels[j].0, p.level_max)).collect();
-        rng.shuffle(&mut open);
-        open.truncate(p.cards);
-        let taken = open.into_iter().map(|j| {
-            let mut next = levels.clone();
-            next[j].1 += 1;
-            (seconds(&next), next)
-        });
-        if let Some((_, next)) = taken.min_by(|a, b| a.0.total_cmp(&b.0)) {
-            levels = next;
-        }
+type Levels = Vec<(String, i64)>;
+
+struct Drive {
+    pace: f64,
+    stage_s: f64,
+}
+
+fn next_levels(cat: &Catalogue, p: &Params, levels: Levels, rng: &mut Rng, seconds: &mut dyn FnMut(&Levels) -> f64) -> Levels {
+    if rng.below(REPAIR_ONE_IN) == 0 {
+        return levels;
     }
-    levels
+    let mut open: Vec<usize> = (0..levels.len()).filter(|&j| levels[j].1 < fitting::max_level(cat, &levels[j].0, p.level_max)).collect();
+    rng.shuffle(&mut open);
+    open.truncate(p.cards);
+    let taken = open.into_iter().map(|j| {
+        let mut next = levels.clone();
+        next[j].1 += 1;
+        (seconds(&next), next)
+    });
+    taken.min_by(|a, b| a.0.total_cmp(&b.0)).map_or(levels, |t| t.1)
+}
+
+fn at_pace(table: &[Drive], pace: f64) -> f64 {
+    let i = table.partition_point(|d| d.pace < pace).clamp(1, table.len() - 1);
+    let (a, b) = (&table[i - 1], &table[i]);
+    let t = ((pace - a.pace) / (b.pace - a.pace)).clamp(0.0, 1.0);
+    a.stage_s + (b.stage_s - a.stage_s) * t
 }
 
 fn main() {
@@ -44,8 +53,7 @@ fn main() {
     let gr = Graph { pos: &pos, adj: &adj, height: &[] };
     let height: Vec<f32> = pos.iter().map(|p| g.ground(p[0] as f64, p[1] as f64) as f32).collect();
     let (cat, cfg) = (Catalogue::authored(), Config::defaults());
-    let mut p = Params::from_config(&cfg);
-    p.effort_mult = 1.0;
+    let p = Params::from_config(&cfg);
     let line = target::Line { margin_m: cfg.f64("run_line_margin_m") as f32, iters: cfg.f64("run_line_iters") as usize, shortness: cfg.f64("run_line_shortness") as f32 };
     let mut rng = Rng::new(7);
     let lines: Vec<Vec<(Vec<[f32; 2]>, Vec<f32>)>> = (0..p.stages)
@@ -61,29 +69,48 @@ fn main() {
         })
         .collect();
     let time = |k: usize, car: &target::Car| -> f64 { lines[k].iter().map(|(l, h)| *target::times(l, h, &[], car).last().unwrap()).sum() };
-    let ghost = |id: &str, k: usize, effort: f64| {
-        let mut car = stock_car(&cat, &cfg, &cfg, id, "").unwrap();
-        car.ease(effort);
-        time(k, &car)
-    };
-    let cache = std::cell::RefCell::new(std::collections::HashMap::<(String, usize), f64>::new());
-    let typical = |id: &str, k: usize| -> f64 {
-        if let Some(t) = cache.borrow().get(&(id.to_string(), k)) {
-            return *t;
-        }
-        let seen = std::cell::RefCell::new(std::collections::HashMap::<Vec<(String, i64)>, f64>::new());
-        let seconds = |levels: &[(String, i64)]| -> f64 {
-            *seen.borrow_mut().entry(levels.to_vec()).or_insert_with(|| {
-                let mut all = levels.to_vec();
-                all.retain(|(id, level)| id != fitting::AWD_KIT || *level > 1);
-                time(k, &sim_fielded(&cfg, &fitting::field(&cat, &cfg, &cfg, &fitting::record(id, &all)).unwrap().cfg))
-            })
+    let bench = std::iter::repeat_with(|| stage::build(&gr, rng.below(pos.len()), None, perf::STAGE_M, p.clear_m, p.tail_m, &Default::default(), &mut rng)).flatten().next().map(|st| {
+        let widths: Vec<f32> = st.ids.iter().map(|&i| r.sw.get(i).copied().unwrap_or(0.0)).collect();
+        (target::racing_line(&st.line, &widths, line), st.ids.iter().map(|&i| height[i]).collect::<Vec<f32>>())
+    }).unwrap();
+    let bench_s = |car: &target::Car| *target::times(&bench.0, &bench.1, &[], car).last().unwrap();
+    let ids: Vec<String> = cat.cars.iter().map(|s| s.get("id").and_then(C::as_str).unwrap().to_string()).collect();
+    let drafts_of = |id: &str| -> Vec<Vec<Drive>> {
+        let car = |levels: &Levels| {
+            let mut all = levels.clone();
+            all.retain(|(id, level)| id != fitting::AWD_KIT || *level > 1);
+            sim_fielded(&cfg, &fitting::field(&cat, &cfg, &cfg, &fitting::record(id, &all)).unwrap().cfg)
         };
+        let awd = fitting::kit_mode(fitting::AWD_KIT) == Some(fitting::stock_mode(&cat, id));
+        let stock: Levels = fitting::systems(&cat).into_iter().chain((!awd).then(|| fitting::AWD_KIT.to_string())).map(|s| (s, 1)).collect();
+        let (mut benched, mut staged) = (HashMap::<Levels, f64>::new(), HashMap::<(Levels, usize), f64>::new());
+        let mut seconds = |levels: &Levels| *benched.entry(levels.clone()).or_insert_with(|| bench_s(&car(levels)));
         let mut rng = Rng::new(11);
-        let t = (0..DRAFTS).map(|_| seconds(&picked_levels(&cat, &p, k, fitting::kit_mode(fitting::AWD_KIT) == Some(fitting::stock_mode(&cat, id)), &mut rng, &seconds))).sum::<f64>() / DRAFTS as f64;
-        cache.borrow_mut().insert((id.to_string(), k), t);
-        t
+        let mut drafts = Vec::new();
+        for _ in 0..DRAFTS {
+            let mut levels = stock.clone();
+            let mut drives = Vec::new();
+            for k in 0..p.stages {
+                if k > 0 {
+                    levels = next_levels(&cat, &p, levels, &mut rng, &mut seconds);
+                }
+                let stage_s = *staged.entry((levels.clone(), k)).or_insert_with(|| time(k, &car(&levels)));
+                drives.push(Drive { pace: 1.0 / seconds(&levels), stage_s });
+            }
+            drafts.push(drives);
+        }
+        drafts
     };
+    let ghosts_of = |id: &str| -> Vec<Vec<Drive>> {
+        let stock = stock_car(&cat, &cfg, &cfg, id, "").unwrap();
+        let cars: Vec<target::Car> = (1..=EFFORTS).map(|i| perf::eased(&stock, i as f64 * EFFORT_STEP)).collect();
+        (0..p.stages).map(|k| cars.iter().map(|c| Drive { pace: 1.0 / bench_s(c), stage_s: time(k, c) }).collect()).collect()
+    };
+    let (drafts, ghosts): (HashMap<&str, Vec<Vec<Drive>>>, HashMap<&str, Vec<Vec<Drive>>>) = std::thread::scope(|s| {
+        let jobs: Vec<_> = ids.iter().map(|id| s.spawn(|| ((id.as_str(), drafts_of(id)), (id.as_str(), ghosts_of(id))))).collect();
+        jobs.into_iter().map(|j| j.join().unwrap()).unzip()
+    });
+    let typical = |id: &str, k: usize| drafts[id].iter().map(|d| d[k].stage_s).sum::<f64>() / DRAFTS as f64;
     let num = |s: &C, k: &str| s.get(k).and_then(C::as_i64).unwrap_or(0);
     let starter = cfg.get("level_car_id").and_then(C::as_str).unwrap().to_string();
     let stock_s = |id: &str| (0..p.stages).map(|k| time(k, &stock_car(&cat, &cfg, &cfg, id, "").unwrap())).sum::<f64>();
@@ -121,33 +148,25 @@ fn main() {
     for (_, id, level) in &cars {
         println!("  level {level:>2}  {id:<12} {:7.1} s", (0..p.stages).map(|k| typical(id, k)).sum::<f64>());
     }
-    let fit: Vec<String> = (0..p.stages)
-        .map(|k| {
-            let mine = typical(&starter, k);
-            let fall = k as f64 / (p.stages - 1).max(1) as f64;
-            let want = 1.0 + FIRST_LEAD * (1.0 - (1.0 - LAST_STAGE_LEAD_SHARE) * fall);
-            let (mut lo, mut hi) = (0.05, 3.0);
-            for _ in 0..30 {
-                let e = (lo + hi) / 2.0;
-                if ghost(&opponents[0].1, k, e) / mine > want { lo = e } else { hi = e }
+    let lead = |opponent: &str, car: &str| -> Vec<f64> {
+        let start = 1.0 / bench_s(&perf::eased(&stock_car(&cat, &cfg, &cfg, opponent, "").unwrap(), p.effort_start));
+        let mut ghost_s = vec![0.0; p.stages];
+        for draft in &drafts[car] {
+            let mut rival = start;
+            for (k, mine) in draft.iter().enumerate() {
+                if k > 0 {
+                    rival = p.catch_up(rival, mine.pace);
+                }
+                ghost_s[k] += at_pace(&ghosts[opponent][k], rival) / DRAFTS as f64;
             }
-            format!("{:.3}", (lo + hi) / 2.0)
-        })
-        .collect();
-    println!("run_effort = [{}]", fit.join(", "));
-    let lead = |ghost_id: &str, car: &str, factor: f64| -> Vec<f64> { (0..p.stages).map(|k| (ghost(ghost_id, k, p.effort(k) * factor) / typical(car, k) - 1.0) * 100.0).collect() };
-    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
-    let want = mean(&lead(&opponents[0].1, &starter, 1.0));
-    println!("\nlead per stage over the ghost with the current table (+ ahead), best picks, no bought parts");
-    for (i, (_, id, level)) in opponents.iter().enumerate() {
-        let car = std::iter::once(&starter).chain(opponents[..i].iter().map(|c| &c.1)).min_by(|a, b| (0..p.stages).map(|k| typical(a, k)).sum::<f64>().total_cmp(&(0..p.stages).map(|k| typical(b, k)).sum::<f64>())).unwrap();
-        let (mut lo, mut hi) = (0.2, 5.0);
-        for _ in 0..30 {
-            let f = (lo + hi) / 2.0;
-            if mean(&lead(id, car, f)) > want { lo = f } else { hi = f }
         }
-        let now = lead(id, car, ghost_effort(&cat, id));
-        let row: String = now.iter().map(|m| format!(" {m:+6.1}")).collect();
-        println!("  level {level:>2} vs {id:<12} best owned {car:<12}{row}   ghost_effort {:.3}", if i == 0 { 1.0 } else { (lo + hi) / 2.0 });
+        ghost_s.iter().enumerate().map(|(k, s)| (s / typical(car, k) - 1.0) * 100.0).collect()
+    };
+    println!("\nlead per stage over the ghost in % (+ ahead), best picks, no bought parts, start {} catch-up {}", p.effort_start, p.catch_up);
+    let run_s = |id: &str| (0..p.stages).map(|k| typical(id, k)).sum::<f64>();
+    for (i, (_, id, level)) in opponents.iter().enumerate() {
+        let car = std::iter::once(&starter).chain(opponents[..i].iter().map(|c| &c.1)).min_by(|a, b| run_s(a).total_cmp(&run_s(b))).unwrap();
+        let row: String = lead(id, car).iter().map(|m| format!(" {m:+6.1}")).collect();
+        println!("  level {level:>2} vs {id:<12} best owned {car:<12}{row}");
     }
 }

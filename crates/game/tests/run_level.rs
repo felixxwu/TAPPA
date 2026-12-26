@@ -954,3 +954,92 @@ fn the_crowds_beside_a_watched_player_react_to_that_players_car() {
     }
     assert!(game.spectators.as_ref().unwrap().group(crowd).is_none(), "back at the player's own car");
 }
+
+fn ask_for_the_next_stage(game: &mut Game, repair: bool) {
+    game.systems.run.as_mut().unwrap().phase = Phase::Cleared;
+    game.systems.run_screen = Screen::Cleared;
+    game.run_key("continue");
+    if repair {
+        game.run_key("damage:repair");
+        game.run_key("damage:repair");
+    } else {
+        game.run_key("damage:upgrade");
+        let card = game.systems.run.as_ref().unwrap().offer.iter().find(|k| *k != game::world_systems::run::REPAIR).unwrap().clone();
+        game.run_key(&card);
+        game.run_key("run:take");
+    }
+    assert_eq!(game.systems.run_screen, Screen::Roadmap);
+}
+
+fn rally_started() -> Option<Game> {
+    let mut game = load()?;
+    let car = game.catalogue_ids()[0].clone();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    Some(game)
+}
+
+#[test]
+fn the_rival_closes_on_the_player_after_an_upgrade_or_a_repair() {
+    for repair in [false, true] {
+        let Some(mut game) = rally_started() else { return };
+        let before = game.rival_pi(game.systems.run.as_ref().unwrap()).unwrap();
+        ask_for_the_next_stage(&mut game, repair);
+        let run = game.systems.run.as_ref().unwrap();
+        let player = game.raw_perf_of(&game.profile.owned).unwrap();
+        assert!(player > before);
+        assert_eq!(run.rival_pi, Some(run.params.catch_up(before, player)));
+        let weather = run.params.weather_for(run.k);
+        let mut slower = game::world_systems::run::game::stock_car(&game.catalogue, &game.authored, &game.config, &run.opponent, weather).unwrap();
+        slower.ease(run.params.effort_start);
+        assert!(run.ghost_grip > slower.grip, "the ghost that is driven against got faster too");
+    }
+}
+
+#[test]
+fn a_rival_ahead_of_the_player_keeps_its_pace_and_says_nothing() {
+    let Some(mut game) = rally_started() else { return };
+    let ahead = game.raw_perf_of(&game.profile.owned).unwrap() + 400.0;
+    game.systems.run.as_mut().unwrap().rival_pi = Some(ahead);
+    ask_for_the_next_stage(&mut game, true);
+    assert_eq!(game.systems.run.as_ref().unwrap().rival_pi, Some(ahead));
+    assert_eq!(game.run_page().unwrap().roadmap.unwrap().opponent.gain, "");
+}
+
+#[test]
+fn the_draft_tells_the_rivals_pi_and_the_roadmap_what_the_pick_added_to_it() {
+    let Some(mut game) = rally_started() else { return };
+    let started = game.raw_perf_of(&game.profile.owned).unwrap();
+    let run = game.systems.run.as_mut().unwrap();
+    run.rival_pi = Some(started);
+    run.phase = Phase::Cleared;
+    game.systems.run_screen = Screen::Cleared;
+    game.run_key("continue");
+    game.run_key("damage:upgrade");
+    let page = game.run_page().unwrap();
+    assert!(page.header.contains(&format!("Rival PI {}", game.perf_of(&game.profile.owned).unwrap())));
+    let card = page.entries[0].clone();
+    game.run_key(&card.key);
+    game.run_key("run:take");
+    let gain = game.systems.run.as_ref().unwrap().rival_gain;
+    let on_roadmap = if gain > 0 { format!("Increased by {gain}") } else { String::new() };
+    assert_eq!(game.run_page().unwrap().roadmap.unwrap().opponent.gain, on_roadmap);
+}
+
+#[test]
+fn a_run_put_away_keeps_the_rivals_pi_and_an_older_save_starts_it_afresh() {
+    let Some(mut game) = rally_started() else { return };
+    let start = game.rival_pi(game.systems.run.as_ref().unwrap());
+    ask_for_the_next_stage(&mut game, true);
+    let caught_up = game.systems.run.as_ref().unwrap().rival_pi;
+    assert_ne!(caught_up, start);
+    let run = game.systems.run.as_ref().unwrap();
+    let saved = game::world_systems::run::game::saved::SavedRun::of(run, &game.profile.owned, &game.car.damage);
+    let mut json = serde_json::to_value(saved).unwrap();
+    let read = |json: &serde_json::Value| serde_json::from_value::<game::world_systems::run::game::saved::SavedRun>(json.clone()).unwrap().into_run(run.params.clone());
+    assert_eq!(read(&json).rival_pi, caught_up);
+    json.as_object_mut().unwrap().remove("rival_pi");
+    assert_eq!(game.rival_pi(&read(&json)), start);
+}

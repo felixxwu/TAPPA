@@ -234,7 +234,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
                 e
             };
             let entries = vec![card("engine", "Engine", "engine_swap", "+34 hp, +21 hp for 60 s", "Turbo, Supercharger, Nitrous too"), card("downforce", "Downforce", "aero", "+157 kg downforce at 100 km/h", "Aero kit too"), card("gearbox", "Gearbox", "gearbox", "Near-instant shifts", "")];
-            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick one".into(), strip: Some(game::pages::common::Strip { stages: 6, done: 1, current: None }), header: vec!["Levels last for this run".into()], entries, selected: 1, ..Default::default() })
+            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick one".into(), strip: Some(game::pages::common::Strip { stages: 6, done: 1, current: None }), header: vec!["Levels last for this run".into(), "Rival PI 412".into()], entries, selected: 1, ..Default::default() })
         }
         "draft_confirm" => {
             let stat = |name: &str, before: &str, after: &str, better: Option<bool>| game::world_systems::run::compare::Stat { name: name.into(), before: before.into(), after: after.into(), better };
@@ -552,7 +552,7 @@ fn sample_ready() -> game::pages::ready::Ready {
 }
 
 fn sample_roadmap() -> game::pages::roadmap::Roadmap {
-    game::pages::roadmap::Roadmap { stages: 6, done: 2, retries: 3, you: game::pages::roadmap::Side { car: "mx5".into(), name: "Miot Roadster".into(), perf: "PI 148".into() }, opponent: game::pages::roadmap::Side { car: "twingo".into(), name: "Rondel Twist".into(), perf: "PI 155".into() }, route: (0..60).map(|i| { let a = i as f32 * 0.1; [a.sin() * 300.0 + 40.0 * i as f32, (a * 1.7).cos() * 220.0] }).collect(), target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }
+    game::pages::roadmap::Roadmap { stages: 6, done: 2, retries: 3, you: game::pages::roadmap::Side { car: "mx5".into(), name: "Miot Roadster".into(), perf: "PI 148".into(), gain: String::new() }, opponent: game::pages::roadmap::Side { car: "twingo".into(), name: "Rondel Twist".into(), perf: "PI 155".into(), gain: "Increased by 12".into() }, route: (0..60).map(|i| { let a = i as f32 * 0.1; [a.sin() * 300.0 + 40.0 * i as f32, (a * 1.7).cos() * 220.0] }).collect(), target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }
 }
 
 fn sample_gift() -> game::pages::gift::Gift {

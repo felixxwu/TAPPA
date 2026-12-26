@@ -75,15 +75,45 @@ impl Scale {
     }
 }
 
-pub fn score_for_time(time_s: f64, scale: Scale) -> i64 {
+pub fn raw_for_time(time_s: f64, scale: Scale) -> f64 {
     if !time_s.is_finite() || time_s <= 0.0 {
-        return MIN_SCORE;
+        return scale.offset;
     }
-    ((scale.offset + scale.scale * 1000.0 * scale.ref_time_s / time_s).round() as i64).clamp(MIN_SCORE, MAX_SCORE)
+    scale.offset + scale.scale * 1000.0 * scale.ref_time_s / time_s
+}
+
+pub fn shown(raw: f64) -> i64 {
+    (raw.round() as i64).clamp(MIN_SCORE, MAX_SCORE)
+}
+
+pub fn score_for_time(time_s: f64, scale: Scale) -> i64 {
+    shown(raw_for_time(time_s, scale))
+}
+
+pub fn raw(car: &Car, b: &Benchmark, scale: Scale) -> f64 {
+    raw_for_time(time_s(car, b), scale)
 }
 
 pub fn score(car: &Car, b: &Benchmark, scale: Scale) -> i64 {
-    score_for_time(time_s(car, b), scale)
+    shown(raw(car, b, scale))
+}
+
+pub fn eased(car: &Car, effort: f64) -> Car {
+    let mut car = car.clone();
+    car.ease(effort);
+    car
+}
+
+const EFFORT_RANGE: (f64, f64) = (0.05, 3.0);
+const EFFORT_HALVINGS: usize = 24;
+
+pub fn effort_for(car: &Car, b: &Benchmark, scale: Scale, target: f64) -> f64 {
+    let (mut lo, mut hi) = EFFORT_RANGE;
+    for _ in 0..EFFORT_HALVINGS {
+        let mid = (lo + hi) * 0.5;
+        if raw(&eased(car, mid), b, scale) < target { lo = mid } else { hi = mid }
+    }
+    (lo + hi) * 0.5
 }
 
 #[cfg(test)]
@@ -107,6 +137,24 @@ mod tests {
             brake_grip: 1.0,
             pull: Vec::new(),
             shift_s: 0.0,
+        }
+    }
+
+    #[test]
+    fn a_car_too_slow_for_the_shown_range_still_has_its_own_raw_score() {
+        let scale = Scale { offset: -500.0, ..SCALE };
+        let (slow, slower) = (raw_for_time(300.0, scale), raw_for_time(400.0, scale));
+        assert!(slower < slow && slow < MIN_SCORE as f64);
+        assert_eq!((shown(slow), shown(slower)), (MIN_SCORE, MIN_SCORE));
+    }
+
+    #[test]
+    fn the_effort_found_for_a_score_drives_the_car_to_that_score() {
+        let (stock, b) = (car(100_000.0, 1.0), fallback());
+        for effort in [0.4, 0.6, 1.0, 1.3] {
+            let target = raw(&eased(&stock, effort), b, SCALE);
+            let found = effort_for(&stock, b, SCALE, target);
+            assert!((raw(&eased(&stock, found), b, SCALE) - target).abs() < 0.05, "effort {effort} came back as {found}");
         }
     }
 

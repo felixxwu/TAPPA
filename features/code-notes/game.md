@@ -1212,7 +1212,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `on_ground`: One tyre number (`GRIP` or `SLIP_PEAK`) for the ground at a point, blended over grass, gravel, tarmac and ice as `engine_sim::surface::surface_tire_params` does for the player's car.
 - `road_grip`: The tyre grip multiplier of the road at `p` (tarmac or gravel), as the player's car gets it.
 - `snowless_road_grip`: The same without ice patches, whatever the weather: the PI benchmark is built once and kept, so it must not depend on the weather it was built in.
-- `ghost_effort`: How much harder or softer than the stage table this opponent drives, so every rally is as close as the first.
+- `run_repace`: Works the ghost's times out again on the stage already built, when a lobby's average PI arrives.
 - `stock_car`: Catalogue car `id`, stock, as the speed profile sees it with `weather`'s grip: what an opponent's ghost drives.
 - `nitrous_share`: How much of a stage the nitrous lasts, 0 to 1; the pace model and the before-and-after table both weigh its power by it.
 - `sim_fielded`: A fielded car (`fitting::field`'s config) as the speed profile sees it, dry.
@@ -1377,6 +1377,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world_systems/run/lobby.rs`
 
+- `check_picks`: Sends the average PI once every racer has picked; also run when a racer leaves, who may be the last one missing.
 - `(module)`: A multiplayer lobby's shared state: who is in it, the rally they race, and when each stage starts and ends. Pure and network-free: messages come in, messages to send and events for the game go out. The host decides.
 - `(top level)`: A player quit the rally but stays in the lobby: nothing waits for them again.
 - `rpm`: The gauges a spectator sees: engine revs, gear (negative is reverse) and the share of health left.
@@ -1408,7 +1409,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Params`: The tuning (`run_*` in the config) a run reads.
 - `growth`: Each stage of a rally is this many times as long as the one before.
 - `rally`: Which rally this is (opponents lowest PI first, from 0); each one's first stage is `rally_step_m` longer than the last one's.
-- `efforts`: The ghost's effort per stage.
+- `effort_start`, `catch_up`: The ghost's effort on stage 1, and the share of the PI gap it closes after each pick.
+- `rival_pi`: The rival's PI before rounding and clamping; none until it first catches up.
+- `rival_gain`: What the last catch-up added to the shown PI.
+- `rival_waits`: In a lobby, the stage is built but the ghost isn't known until everyone has picked.
 - `checkpoint_m`: Route metres between checkpoints, where a reset puts the car back.
 - `coin_gap_m`: The least route metres between coins, what each pays (before the opponent's multiplier) and how near the car must pass to take one.
 - `weather`: A weather id per stage; the last one holds for any later stage. From config it is the pool, easiest first, that `Run::new` draws from.
@@ -1417,7 +1421,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `cut_mult`: A cut off the road costs this many times the ghost's time for the road skipped, less the time spent off it.
 - `cut_grace_s`: Cut penalties up to this many seconds are let off.
 - `stage_m`: Route length the stage `k` (from 0) asks for.
-- `effort`: The share of the opponent car's grip and power the ghost drives with on stage `k`; its time is the one to beat. A short table holds on its last entry.
+- `catch_up`: The rival's next PI; a rival level with the player or ahead holds.
 - `weather_for`: The weather of stage `k` ("" leaves the level's own draw).
 - `stage_pay`: What clearing stage `k` (from 0) pays against an opponent worth `mult`, before the speed bonus, coins and stunts.
 - `rally_pay`: What winning a whole rally pays at least: every stage's pay plus the victory bonus, without speed bonus, coins and stunts.

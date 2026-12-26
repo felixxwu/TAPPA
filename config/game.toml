@@ -806,11 +806,11 @@ run_line_iters = 200.0
 run_line_shortness = 0.0
 run_draw_line_margin_m = 0.5
 run_draw_brake_grip = 1.0
-# The ghost is the opponent's stock car driven perfectly with this share of its grip and power, one entry per stage.
-# `cargo run --release -p bake --example run_balance` fits it and shows each opponent's margin.
-# Every stage target's effort times this: below 1 leaves room for a driver who isn't perfect (the tables time a perfect one).
-run_effort_scale = 0.95
-run_effort = [0.6, 0.68, 0.76, 0.84, 0.92, 1.0]
+# On stage 1 the ghost is the opponent's stock car driven perfectly with this share of its grip, power and braking.
+run_effort_start = 0.6
+# After each upgrade or repair the ghost closes this share of the PI gap to the player, and never slows down.
+# `cargo run --release -p bake --example run_balance` shows the lead each stage leaves.
+run_catch_up = 0.3
 run_stage_pay_base = 1000.0
 run_stage_pay_growth = 1.0
 run_fast_bonus_per_s = 50.0

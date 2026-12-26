@@ -186,10 +186,6 @@ fn weather_mult(cat: &config::Catalogue, c: &config::Config, weather: &str) -> f
     cat.weather.iter().find(|w| w.get("id").and_then(Cv::as_str) == Some(weather)).and_then(|w| w.get("grip_mult")).and_then(Cv::as_str).map_or(1.0, |k| c.f64(k))
 }
 
-pub fn ghost_effort(cat: &config::Catalogue, car: &str) -> f64 {
-    config::Catalogue::by_id(&cat.cars, car).and_then(|s| s.get("ghost_effort")).and_then(config::Value::as_f64).unwrap_or(1.0)
-}
-
 pub fn stock_car(cat: &config::Catalogue, authored: &config::Config, c: &config::Config, id: &str, weather: &str) -> Option<super::target::Car> {
     let f = fitting::field(cat, authored, c, &fitting::record(id, &[]))?;
     let mut car = sim_fielded(c, &f.cfg);
@@ -511,6 +507,23 @@ impl Game {
         Some(self.systems.road_map.get_or_init(|| Arc::new(RoadMap::of(roads))).clone())
     }
 
+    fn ghost_car_for(&self, run: &Run) -> Option<super::target::Car> {
+        let mut car = stock_car(&self.catalogue, &self.authored, &self.config, &run.opponent, run.params.weather_for(run.k))?;
+        car.ease(self.rival_effort(run)?);
+        Some(car)
+    }
+
+    pub(super) fn run_repace(&self, run: &mut Run) {
+        let Some(ghost) = self.ghost_car_for(run) else { return };
+        run.set_pace(self.ghost_pace(&ghost, &run.ghost_line, &run.ghost_height));
+        run.ghost_grip = ghost.grip;
+    }
+
+    fn ghost_pace(&self, ghost: &super::target::Car, line: &[[f32; 2]], height: &[f32]) -> Vec<f64> {
+        let grip: Vec<f32> = line.iter().map(|&p| road_grip(self, p)).collect();
+        super::target::times(line, height, &grip, ghost)
+    }
+
     fn run_place_stage(&mut self, run: &mut Run) -> bool {
         self.set_world_snow(run.params.weather_for(run.k) == crate::world_systems::weather::SNOW);
         let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return false };
@@ -550,20 +563,18 @@ impl Game {
         let start = [a[0] - dir[0] * back, a[1] - dir[1] * back];
         let h: Vec<f32> = stage.ids.iter().map(|&i| height[i]).collect();
         let weather = run.params.weather_for(run.k);
-        let Some(mut car) = stock_car(&self.catalogue, &self.authored, &self.config, &run.opponent, weather) else { return false };
-        let effort = run.params.effort(run.k) * ghost_effort(&self.catalogue, &run.opponent);
-        car.ease(effort);
         let c = &self.config;
         let line = super::target::Line { margin_m: c.f64("run_line_margin_m") as f32, iters: c.f64("run_line_iters") as usize, shortness: c.f64("run_line_shortness") as f32 };
         let widths = stage::widths(&roads.sw, &stage.ids);
         let raced: Vec<[f32; 2]> = std::iter::once(start).chain(super::target::racing_line(&stage.line, &widths, line)).collect();
         run.shown_line = super::target::racing_line(&stage.line, &widths, super::target::Line { margin_m: c.f64("run_draw_line_margin_m") as f32, ..line });
-        let grip: Vec<f32> = raced.iter().map(|&p| road_grip(self, p)).collect();
         let raced_h: Vec<f32> = h.first().copied().into_iter().chain(h.iter().copied()).collect();
-        let pace = super::target::times(&raced, &raced_h, &grip, &car);
+        let Some(ghost) = self.ghost_car_for(run) else { return false };
+        let pace = self.ghost_pace(&ghost, &raced, &raced_h);
         run.brake_limit = self.braking_points(&run.shown_line, &h, weather);
         run.ghost_line = raced;
-        run.ghost_grip = car.grip;
+        run.ghost_height = raced_h;
+        run.ghost_grip = ghost.grip;
         self.set_tapes(&stage, run.k + 1, &widths);
         self.stand_at_start(run, start, dir);
         self.car.damage.hp = self.car.damage.hp.max(LIMPING_HP);
@@ -1138,8 +1149,21 @@ impl Game {
     }
 
     fn run_next_stage(&mut self) {
+        let player = self.raw_perf_of(&self.profile.owned).unwrap_or(f64::MIN);
+        let shared = self.systems.lobby.is_some();
+        if let Some(mut run) = self.systems.run.take() {
+            if shared {
+                run.rival_waits = true;
+            } else {
+                self.rival_catches_up(&mut run, player);
+            }
+            self.systems.run = Some(run);
+        }
         if self.run_build_stage() {
             self.systems.run_screen = Screen::Roadmap;
+            if let Some(k) = self.systems.run.as_ref().map(|r| r.k) {
+                self.lobby_do(|l| l.picked(k, player));
+            }
         } else if let Some(mut r) = self.systems.run.take() {
             r.halt();
             self.run_finish_stats(&mut r, false);

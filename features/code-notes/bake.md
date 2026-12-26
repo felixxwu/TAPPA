@@ -4,13 +4,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/bake/examples/run_balance.rs`
 
-- `(module)`: Balance report for rally runs on sample Hafren stages. Fits the `run_effort` table (how the lead over the ghost shrinks stage by stage, from the starter car against the first opponent) and each opponent's `ghost_effort` (so the fastest car a player could own by then, with no bought parts, has the same lead), assuming the player always takes the upgrade that saves the most time. Timed by the target pace's own speed profile, so it compares cars with each other and with the ghost, not with a human. `cargo run --release -p bake --example run_balance`.
+- `(module)`: Balance report for rally runs on sample Hafren stages: the lead each stage leaves over every opponent as it catches up between stages, assuming the player always takes the upgrade that saves the most time. Timed by the target pace's own speed profile, so it compares cars with each other and with the ghost, not with a human. `cargo run --release -p bake --example run_balance`.
 - `DRAFTS`: Random drafts per car for the typical run, and the share of picks the player spends on Repair (one in this many).
-- `FIRST_LEAD`: The starter car's lead over the first opponent's ghost on stage 1 (a perfect driver against the ghost), and the share of it left on the last stage. A player who just beats stage 1 can't drive much closer to perfect by the end.
-- `picked_levels`: One run's system levels after `picks` drafts, taking the offer `seconds` likes best.
-- `main`: The tables are a perfect driver's; the game multiplies `run_effort_scale` on top.
+- `Drive`: One car on one stage: its speed over the benchmark (1 / seconds) and its time on the stage. PI is linear in that speed, so catching up in speed is the same as catching up in PI, whatever the scale and offset.
+- `next_levels`: The system levels after one more pick, taking the offer `seconds` likes best.
+- `at_pace`: The stage time of a ghost with this benchmark speed, read between the efforts timed beforehand.
+- `main`: Each car's drafts and ghosts are worked out on their own thread.
 - `main`: Racing lines of a few stages of each length.
-- `main`: The average time of car `id` on stage `k` over random drafts.
+- `typical`: The average time of car `id` on stage `k` over random drafts.
 - `main`: A conversion counts only once taken.
 - `main`: The starter against the first opponent sets the lead every other rally is matched to.
 - `main`: What the player could own by then: the starter and every opponent before it in PI order, each already won.
