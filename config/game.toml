@@ -71,7 +71,7 @@ yaw_rate_scale = 1.5
 steer_request_rate = 6.0
 # On AWD cars, how far throttle plus a held stick turn the wheels from their peak-grip angle toward full lock while
 # sliding nose-in (0 = never, 1 = all the way), fading in until the slide reaches drift_pull_angle (radians).
-drift_pull_awd = 0.3
+drift_pull_awd = 0.6
 drift_pull_angle = 0.6
 spin_assist_accel = 0.5
 spin_assist_accel_wheel = 1.5
