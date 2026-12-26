@@ -14,6 +14,7 @@ use super::conflict;
 use super::settings::{self, AccountModel, DeviceReport, Settings, SettingsModel, SettingsPage};
 use super::tune;
 use crate::fitting::TUNE_AXES;
+use crate::world_systems::run::game::RESTART_STAGE;
 use super::wreck;
 use super::menu_sound::MenuSound;
 use super::spin::{Cue, Spin};
@@ -526,6 +527,10 @@ impl Menus {
                 self.close();
                 return vec![Effect::FfbWheelOff];
             }
+            confirm::RESTART_YES => {
+                self.close();
+                return vec![Effect::RunKey(RESTART_STAGE.into())];
+            }
             "later" => Cmd::Later,
             "use_cloud" => Cmd::UseCloud,
             "keep_local" => Cmd::KeepLocal,
@@ -815,6 +820,10 @@ impl Menus {
             "Quit run" => {
                 self.close();
                 vec![Effect::QuitRun]
+            }
+            RESTART_STAGE => {
+                self.open_popup(confirm::restart_stage(self.pause_model.retries));
+                vec![]
             }
             k if self.pause_model.extras.iter().any(|e| e == k) && !["Change car", "Upgrades"].contains(&k) => {
                 self.close();

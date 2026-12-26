@@ -2751,6 +2751,33 @@ fn the_pause_menu_keeps_leaving_settings_and_resume_in_the_bottom_bar() {
 }
 
 #[test]
+fn restarting_a_stage_shows_the_retries_left_and_asks_before_spending_one() {
+    use game::pages::menus::{Effect, Menus};
+    let paused = |retries: i64| {
+        let mut m = Menus::default();
+        m.pause_model = PauseModel { extras: vec!["Restart stage".into(), "Quit run".into()], retries, ..Default::default() };
+        m.open_at("Restart stage");
+        m
+    };
+    let focused = |m: &Menus, key: &str| m.page.as_ref().unwrap().node(key).is_some_and(|n| m.tree.focus == Some(n));
+    let mut m = paused(3);
+    assert_eq!(pause::entries(&m.pause_model)[0].extra, "3 left");
+    assert!(focused(&m, "Restart stage"));
+    for leave in [Nav::Accept, Nav::Back] {
+        assert_eq!(m.press(Nav::Accept), vec![], "nothing is spent yet");
+        assert!(m.popup_up() && m.pauses());
+        assert_eq!(m.press(leave), vec![], "cancel is the default and the back action");
+        assert!(!m.popup_up() && m.pause_up() && focused(&m, "Restart stage"), "back on the row that asked");
+    }
+    m.press(Nav::Accept);
+    m.press(Nav::Right);
+    assert_eq!(m.press(Nav::Accept), vec![Effect::RunKey("Restart stage".into())]);
+    assert!(!m.is_open());
+    assert!(confirm::restart_stage(3).body.contains("one of your 3 free retries"));
+    assert!(confirm::restart_stage(1).body.contains("your last free retry"));
+}
+
+#[test]
 fn the_pause_menu_and_song_title_fit_every_window_without_scrolling() {
     let Some(font) = font() else { return };
     for extras in [vec!["Restart stage", "Quit run"], vec!["Change car", "Upgrades", "Leave free roam"]] {

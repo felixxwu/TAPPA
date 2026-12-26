@@ -2154,6 +2154,7 @@ fn the_stage_pause_menu_drops_the_map_and_restart_stage_spends_a_retry() {
     let rows = |g: &Game| game::pages::pause::entries(&g.pause_model()).into_iter().map(|e| e.key).collect::<Vec<_>>();
     assert!(!rows(&g).contains(&"Map".to_string()));
     assert!(rows(&g).contains(&"Restart stage".to_string()));
+    assert_eq!(g.pause_model().retries, 1);
     g.run_key("Restart stage");
     let r = g.systems.run.as_ref().unwrap();
     assert_eq!((r.phase, r.retries_left, r.elapsed_s), (Phase::Countdown, 0, 0.0));

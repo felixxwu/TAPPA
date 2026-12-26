@@ -22,12 +22,12 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 pub const FRAME: (u32, u32) = (1280, 720);
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 56] = [
+const PAGES: [&str; 58] = [
     "map", "touch_buttons", "touch_slider",
     "pause_car", "tune", "loading", "finish_behind", "finish_dnf", "replay",
     "stats", "leaderboard", "damage",
     "settings_controls", "settings_dev", "confirm", "results", "results_settled", "results_dnf", "results_multiplayer", "finish", "draft", "draft_confirm", "roadmap", "ready", "gift", "opponents", "list",
-    "settings_account", "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_roam", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
+    "settings_account", "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_stage", "restart_confirm", "pause_roam", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
     "multiplayer", "join_code", "main_in_lobby", "parts", "parts_group", "engines",
     "settings_bindings", "settings_wheel", "settings_devices",
     "resume", "failed", "lobby_wait_host", "lobby_offer", "lobby_wait_cars", "lobby_ready", "lobby_failed",
@@ -158,6 +158,8 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
     let pause = |tree: &mut Tree, key: &str| pause::build(tree, &PauseModel { note: "Stage 3 of 6".into(), ..PauseModel::run() }, key);
     Some(match name {
         "pause_resume" => pause(tree, "Resume"),
+        "pause_stage" => pause::build(tree, &PauseModel { note: "Stage 3 of 6".into(), extras: vec!["Restart stage".into(), "Quit run".into()], retries: 3, no_map: true, ..Default::default() }, "Restart stage"),
+        "restart_confirm" => game::pages::confirm::build(tree, &game::pages::confirm::restart_stage(3)),
         "pause_roam" => pause::build(tree, &PauseModel { extras: ["Change car", "Upgrades", "Leave free roam"].map(String::from).to_vec(), ..Default::default() }, "Resume"),
         "pause_car" => pause::build_car(tree, &PauseModel { extras: vec!["Change car".into(), "Upgrades".into()], ..Default::default() }, "Tune car"),
         "tune" => game::pages::tune::build(tree, [0.2, -0.3, 0.0, 0.0], game::pages::tune::Split::Locked),

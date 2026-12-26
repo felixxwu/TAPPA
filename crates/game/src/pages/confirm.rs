@@ -36,6 +36,7 @@ pub struct ConfirmSpec {
     pub back_index: i32,
 }
 
+pub const RESTART_YES: &str = "restart_yes";
 pub const PANEL_WIDTH: f32 = 632.0;
 const POPUP_PAD: f32 = 24.0;
 const VALUE_W: f32 = 110.0;
@@ -141,6 +142,18 @@ pub fn wipe_progress(body: &str) -> ConfirmSpec {
         body: body.into(),
         stats: Vec::new(),
         actions: vec![Action::new("Cancel", "cancel"), Action::new("Wipe everything", "wipe").danger()],
+        default_index: 0,
+        back_index: 0,
+    }
+}
+
+pub fn restart_stage(retries: i64) -> ConfirmSpec {
+    let body = if retries > 1 { format!("This uses up one of your {retries} free retries.") } else { "This uses up your last free retry.".into() };
+    ConfirmSpec {
+        title: "Restart stage?".into(),
+        body,
+        stats: Vec::new(),
+        actions: vec![Action::new("Cancel", "cancel"), Action::new("Use 1 retry", RESTART_YES)],
         default_index: 0,
         back_index: 0,
     }

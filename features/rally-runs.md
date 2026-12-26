@@ -85,7 +85,7 @@ AI-simulated targets (phase 7, needs its own plan).
 
 **Rally 1 is downhill.** Stages of the first rally (`Params::rally` 0) are re-rolled until more than half their length descends (`stage::mostly_downhill`, applied in `run_place_stage`); if no try qualifies, the first route found is used so the run still starts.
 
-**Pause menu on a stage.** There is no Map row and M / Select does nothing (`Game::can_open_map`), since the map can teleport the car, and while a solo run has retries left there is a Restart stage row that spends one and restarts the same stage (`Game::pause_model`, `Run::restart_stage`). Free roam keeps its Map.
+**Pause menu on a stage.** There is no Map row and M / Select does nothing (`Game::can_open_map`), since the map can teleport the car, and while a solo run has retries left there is a Restart stage row that shows how many are left and, after a popup saying one will be used up (`confirm::restart_stage`), spends one and restarts the same stage (`Game::pause_model`, `Run::restart_stage`). Free roam keeps its Map.
 
 ## Wrong way and engine reset
 

@@ -42,6 +42,7 @@ impl Game {
             m.note = format!("Stage {} of {}", run.k + 1, run.params.stages);
             if self.systems.run_screen == super::Screen::Stage && self.systems.lobby.is_none() && run.can_restart() {
                 m.extras.insert(0, super::RESTART_STAGE.into());
+                m.retries = run.retries_left;
             }
             if !self.can_quit_run() {
                 m.extras.clear();

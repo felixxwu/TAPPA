@@ -9,6 +9,7 @@ use ui::{NodeId, Tree};
 pub struct PauseModel {
     pub note: String,
     pub extras: Vec<String>,
+    pub retries: i64,
     pub no_map: bool,
     pub narrow: bool,
 }
@@ -33,7 +34,7 @@ pub fn has_car_menu(m: &PauseModel) -> bool {
 }
 
 pub fn entries(m: &PauseModel) -> Vec<Entry> {
-    let mut e: Vec<Entry> = m.extras.iter().filter(|l| *l == RESTART_STAGE).map(|l| row(l)).collect();
+    let mut e: Vec<Entry> = m.extras.iter().filter(|l| *l == RESTART_STAGE).map(|l| row(l).value(&format!("{} left", m.retries), Role::Gold)).collect();
     e.push(row("Reset to road"));
     if !m.no_map {
         e.push(row("Map"));
