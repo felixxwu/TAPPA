@@ -126,3 +126,21 @@ Result: in the game as `viper`, replacing the RT/10 body. 356 triangles.
 - Wheel: front right hub, `--spokes 5`. The other three hubs gave twisted or blurred spokes.
 - Game: wheelbase 2.6 to 2.444, wheel radius 0.34 to 0.33, node height -0.553, `ghost_effort` 1.105 to 1.161 from `run_balance`. Track (1.55) and suspension mounts kept: `suspension_handling.rs` passes. Lamps, twin centre exhausts and the splitter height moved to the new body.
 - Known flaws, left for hand editing: the bonnet vents are smeared, the roof stripes have a smudge above the windscreen, and the stripe edges wobble a little.
+
+## 2026-12-26 · 1992 Dodge Viper RT/10 · phases 1-2 and modelling scene
+Source: YouTube walk-around FJJv_38XQ6Y, 94 s, 720p, one shot: a full orbit, then close-ups back round to the front. Work dir `build/splat-viper-rt10/`. The user wanted this car, not the GTS. Result: run OK. 359/377 frames, one model, 0.41 px; matching 3 min, mapping 5 min, Brush 7000 steps about 7 min, about 112,000 splats after crop.
+
+- Frames: the sharpest of every 7, without the cabin (2030-2215). Pairs: the next 10, plus each close-up pass with the orbit frames of the same side.
+- `car_space.py` turned the car 3.2 deg and made it 1.4% too big. One-off: `align.py` fits the four rims to the 2.444 m wheelbase. Spec-sized tyres then cover the real ones in nine frames.
+- `crop_splat.py` measured one rear hub 18 cm off, so it was given `--hubs`.
+- The user's GTS body with the rear cut out matches this car closely; it was appended in its own collection, `Viper mesh`.
+
+## 2026-12-26 · 1992 Dodge Viper RT/10 · phase 4
+Result: in the game as `viper`, "Serpent RT/10", replacing the GTS body. 374 triangles.
+
+- Bake: tyres masked, frames 2500-2640 skipped, `--no-plate`. 289 of 359 frames used, 66% of the body seen.
+- Reflections: on glossy red paint a low brightness percentile brings out trees and sky, so the roof, bonnet and boot lid take the 20th to 30th percentile of (green + blue) / red instead. The result is blurred along the panel (12 px, roof 22 px), keeping thin dark lines from the plain bake. The windscreen uses the brightness percentile, as on the GTS. One-off `post.py` in the work dir; it caches the slow percentile step in `tex/panels.npy` (delete it after a new bake).
+- Wheel: front right hub, `--spokes 3`. The front left hub was never seen side-on.
+- Export: `export.py` does not write `<car>_car_body_texture.png`, which the game reads. Copy `tex/car_body_texture.png` there by hand, or the new mesh shows the old texture.
+- Game: exhausts moved to the ends of the side pipes. Wheelbase, wheel radius, height, lamps and splitter kept from the GTS.
+- Known flaws, left for hand editing: a dark smudge at the left bonnet vent (the right one is lost), a soft patchy bonnet, and "VIPER" and "DODGE" lettering that is only faint marks.

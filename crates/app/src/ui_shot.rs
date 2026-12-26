@@ -186,7 +186,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
                 }
                 e
             };
-            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick a rally".into(), header: vec!["Beat all 6 stages to win their car".into()], entries: vec![entry(1, "miata", "Miot Roadster", 1_000, 100, true, true), entry(2, "twingo", "Rondel Twist", 8_500, 230, true, false), entry(3, "viper", "Serpent GTS", 23_500, 350, false, false)], selected: 1, back_key: Some("back".into()), ..Default::default() })
+            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick a rally".into(), header: vec!["Beat all 6 stages to win their car".into()], entries: vec![entry(1, "miata", "Miot Roadster", 1_000, 100, true, true), entry(2, "twingo", "Rondel Twist", 8_500, 230, true, false), entry(3, "viper", "Serpent RT/10", 23_500, 350, false, false)], selected: 1, back_key: Some("back".into()), ..Default::default() })
         }
         "stats" => {
             use game::pages::common::{Entry, Row};

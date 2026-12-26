@@ -372,7 +372,7 @@
     "wheel_texture": "res://blender/911/wheel.png"
   },
   {
-    "name": "Serpent GTS",
+    "name": "Serpent RT/10",
     "id": "viper",
     "tuning": {"grip_balance": 0.0, "brake_bias": 0.0, "aero_balance": 0.0},
     "ghost_effort": 1.161,
