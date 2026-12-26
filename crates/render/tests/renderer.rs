@@ -355,20 +355,20 @@ fn an_exhaust_flash_and_the_brake_lamps_light_the_cars_at_night_but_not_by_day()
     let fx = &mut r.effects_mut().unwrap().fx;
     let p = &mut fx.params;
     (p.flames_enabled, p.flash_color, p.flash_strength, p.flash_range, p.flash_seconds) = (true, [1.0; 4], 0.8, 20.0, 0.1);
-    fx.pipes = vec![glam::Vec4::new(0.0, 0.0, 1.0, 0.0)];
     let cam = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
     let mut cuts = 0;
-    let mut brightness = |player: bool, world: f32, flash: bool, brake: f32| {
+    let mut brightness = |player: bool, world: f32, z: f32, flash: bool, brake: f32| {
         let light = render::Light { world: [world; 3], ..Default::default() };
         let (car, ghost) = if player { (0.0, 50.0) } else { (50.0, 0.0) };
         let c = r.car_mut().unwrap();
         (c.pose, c.visible, c.light) = (at_x(car), true, light);
         let look = render::LampLook { tail_color: [1.0, 0.0, 0.0], glow_strength: 0.8, glow_range: 20.0, ..Default::default() };
-        c.lamps = render::Lamps { tail: vec![[-car, 0.0, 1.0, 1.0]], brake, look, ..Default::default() };
+        c.lamps = render::Lamps { tail: vec![[-car, 0.0, z, 1.0]], brake, look, ..Default::default() };
         let g = r.ghost_mut().unwrap();
         (g.pose, g.visible, g.light) = (at_x(ghost), true, light);
         cuts += flash as i64;
         let fx = &mut r.effects_mut().unwrap().fx;
+        fx.pipes = vec![glam::Vec4::new(0.0, 0.0, z, 0.0)];
         let mut car = render::emitters::CarIn::at_rest(Vec3::ZERO);
         car.limiter_cuts = cuts;
         fx.tick(1.0, &[], &car, false);
@@ -380,12 +380,14 @@ fn an_exhaust_flash_and_the_brake_lamps_light_the_cars_at_night_but_not_by_day()
         [color[px], color[px + 1]]
     };
     for player in [true, false] {
-        brightness(player, 0.1, false, 0.0);
-        let [off, flash, brake] = [(false, 0.0), (true, 0.0), (false, 1.0)].map(|(flash, brake)| brightness(player, 0.1, flash, brake));
+        brightness(player, 0.1, 4.0, false, 0.0);
+        let [off, flash, brake] = [(false, 0.0), (true, 0.0), (false, 1.0)].map(|(flash, brake)| brightness(player, 0.1, 4.0, flash, brake));
         assert!(flash[0] > off[0] + 40, "player car: {player}, no flash {off:?}, flash {flash:?}");
         assert!(brake[0] > off[0] + 40 && brake[1] <= off[1] + 2, "player car: {player}, no brake {off:?}, brake {brake:?}");
-        let day = [(false, 0.0), (true, 0.0), (false, 1.0)].map(|(flash, brake)| brightness(player, 1.0, flash, brake));
+        let day = [(false, 0.0), (true, 0.0), (false, 1.0)].map(|(flash, brake)| brightness(player, 1.0, 4.0, flash, brake));
         assert_eq!(day, [day[0]; 3], "player car: {player}, by day");
+        let behind = [(false, 0.0), (true, 0.0), (false, 1.0)].map(|(flash, brake)| brightness(player, 0.1, -4.0, flash, brake));
+        assert_eq!(behind, [behind[0]; 3], "player car: {player}, bodywork facing away from the light");
     }
 }
 

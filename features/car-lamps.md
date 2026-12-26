@@ -49,7 +49,8 @@ Braking in the dark throws a subtle red light on the ground, plants and bodywork
 (`Lamps::brake_glow`, `brake_glow` in `headlight.wgsl`). It is one light stretched between the outermost
 working tail lamps, `lamp_brake_glow_range_m` far and `lamp_brake_glow_strength` strong, scaled by the
 pedal, by the share of tail lamps still working and by one minus the weather's world light (none in full
-day). The dim running lamps cast nothing. Only the player's own car casts it, and it adds no draw call.
+day). The dim running lamps cast nothing. Bodywork takes it only on faces turned towards the lamps (`body_glow`), so the
+car doesn't redden itself. Only the player's own car casts it, and it adds no draw call.
 
 ## Where the lamps are
 

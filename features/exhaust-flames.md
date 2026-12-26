@@ -72,6 +72,8 @@ It is scaled by one minus the weather's world light, so there is none in full da
 It travels with the headlights (`exhaust_flash` in `headlight.wgsl`, the extra rows of `LightRows`), so it
 adds no draw call or light pass. Only the player's own car throws it; other cars' flames don't.
 
+Bodywork takes it only on faces turned towards the pipes (`body_glow`), so a roof stays dark.
+
 ## Nitrous burns blue
 
 While nitrous flows, the flame uses `exhaust_flame_nitrous_color_hot` / `_cool` and its light
