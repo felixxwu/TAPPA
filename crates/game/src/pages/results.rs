@@ -28,6 +28,19 @@ impl Results {
         self.purse - self.total() + counted(self.total(), ease(t, self.counted_at(), PURSE_COUNT_S))
     }
 
+    pub fn counted_on(&self, from: f32, to: f32) -> bool {
+        to < self.counted_at() + PURSE_COUNT_S && self.amounts_at(from) != self.amounts_at(to)
+    }
+
+    fn amounts_at(&self, t: f32) -> Vec<i64> {
+        let lines = self.lines.iter().enumerate().map(|(i, l)| line_at(i, l.1, t));
+        lines.chain([self.earned_at(t), self.purse_at(t)]).collect()
+    }
+
+    fn earned_at(&self, t: f32) -> i64 {
+        counted(self.total(), ease(t, self.total_at(), TOTAL_COUNT_S))
+    }
+
     fn total_at(&self) -> f32 {
         line_start(self.lines.len()) + TOTAL_WAIT_S
     }
@@ -59,6 +72,10 @@ fn line_start(i: usize) -> f32 {
 
 fn counted(v: i64, k: f32) -> i64 {
     (v as f64 * k as f64).round() as i64
+}
+
+fn line_at(i: usize, v: i64, t: f32) -> i64 {
+    counted(v, ease(t, line_start(i), COUNT_S))
 }
 
 pub struct Layout {
@@ -107,8 +124,7 @@ fn pay_rows(r: &Results, t: f32) -> Vec<Line> {
         .iter()
         .enumerate()
         .map(|(i, &(label, v))| {
-            let start = line_start(i);
-            Line::new(label, ui::number::money(counted(v, ease(t, start, COUNT_S))), if v > 0 { theme::MONEY } else { theme::INK_DIM }, start)
+            Line::new(label, ui::number::money(line_at(i, v, t)), if v > 0 { theme::MONEY } else { theme::INK_DIM }, line_start(i))
         })
         .collect();
     out.push(Line::new("Money", ui::number::money(r.purse_at(t)), theme::INK, r.counted_at()));
@@ -130,7 +146,7 @@ pub fn paint(r: &Results, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     }
     let since = t - r.counted_at();
     let hop = if r.total() > 0 && (0.0..HOP_S).contains(&since) { (since / HOP_S * std::f32::consts::PI).sin() * HOP_PX } else { 0.0 };
-    let total = format!("+{}", ui::number::money(counted(r.total(), ease(t, r.total_at(), TOTAL_COUNT_S))));
+    let total = format!("+{}", ui::number::money(r.earned_at(t)));
     let at = column(out, font, lay.pay, "Earned", &total, "+\u{a3}8.88M", fade(theme::MONEY, ease(t, r.total_at(), 0.2)), hop, &pay_rows(r, t), lay.stacked, t);
     if r.total() > 0 && (0.0..BURST_S).contains(&since) {
         paint_burst(at, since, out);

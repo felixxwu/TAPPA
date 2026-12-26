@@ -168,6 +168,8 @@ impl Game {
         let drawing_only = matches!(msg, Msg::Pose(_) | Msg::Dents(_));
         self.lobby_key_bake();
         let Some(lobby) = self.systems.lobby.as_mut() else { return };
+        let (hosting, readied) = (lobby.is_host(), lobby.newly_ready(from, &msg));
+        let others = if drawing_only { Vec::new() } else { lobby.others() };
         let out = lobby.receive(from, msg, now);
         if !drawing_only {
             let lobby = &*lobby;
@@ -175,6 +177,12 @@ impl Game {
             self.run_bump();
         }
         self.lobby_out(out);
+        if !drawing_only {
+            self.hear_company(hosting, &others);
+        }
+        if readied {
+            self.audio.play_shared("lobby_ready");
+        }
     }
 
     pub fn lobby_joined(&mut self, peer: &str) {
@@ -186,8 +194,25 @@ impl Game {
     pub fn lobby_left(&mut self, peer: &str) {
         self.systems.remote.remove(peer);
         let now = self.lobby_now();
+        let before = self.systems.lobby.as_ref().map(|l| (l.is_host(), l.others()));
         self.lobby_do(|l| l.left(peer, now));
         self.run_bump();
+        if let Some((hosting, others)) = before {
+            self.hear_company(hosting, &others);
+        }
+    }
+
+    fn hear_company(&mut self, hosting: bool, before: &[String]) {
+        if !hosting && before.is_empty() {
+            return;
+        }
+        let now = self.systems.lobby.as_ref().map(|l| l.others()).unwrap_or_default();
+        if now.iter().any(|p| !before.contains(p)) {
+            self.audio.play_shared("lobby_join");
+        }
+        if before.iter().any(|p| !now.contains(p)) {
+            self.audio.play_shared("lobby_leave");
+        }
     }
 
     fn lobby_key_bake(&mut self) {

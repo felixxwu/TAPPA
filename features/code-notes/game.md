@@ -728,6 +728,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `time_s`: The time the stage is judged on, with `penalty_s` already in it; none (shown as DNF) for a player who never reached the finish.
 - `lines`: Each source of pay and what it earned.
 - `purse`: The purse with this stage's pay already in it.
+- `counted_on`: Whether any amount on screen changed between two page times while still counting, which the shell ticks on. False once everything has landed, so a jump to the end is silent.
 - `counted_at`: When the total has finished counting; the total hops, the coins burst and the purse counts from then.
 - `layout`: The block is centred between the top and the Continue button. When the columns get too narrow they stack, with the big figures at title size beside their labels.
 - `time_rows`: In a lobby a player can clear a stage behind the target, because someone else beat it.
@@ -1264,6 +1265,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `lobby_report`: The run is out of `systems` while it ticks, so a result settled right now is applied to it here.
 - `lobby_tick`: Each game tick: runs the lobby's clock (the 30 s wait) and acts on what it decides.
 - `lobby_out`: Queues messages for the app to send and acts on events at once.
+- `hear_company`: The join and leave sounds, from the member list before and after a message. A guest's first list is silent, since everyone on it was already there.
 - `lobby_event`: A new rally ends whatever run a guest is still in, since the host only proposes one after its own run is over.
 - `lobby_event`: Back on the roadmap, so everyone starts the retry together.
 - `lobby_result`: The lobby settled the stage: anyone still driving stops; a cleared stage is paid and goes on to Finish/Replay/Cleared, a failed one opens the leaderboard before the Failed or Over screen.
@@ -1334,6 +1336,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `refund_off_sale_parts`: Runs at the end of `Persist::apply`, after `written` is noted, so the next frame sees the new money and saves it with the garage.
 - `fit_engine`: Fits the engine of `donor`, a car the player owns; naming the car itself puts its own engine back.
 - `toggle_part`: Fits a bought part, or takes a fitted one off; both are free.
+- `switch_part`: `toggle_part` without its sound, so a purchase that also fits the part is heard once.
 - `buy_part`: Buys `part` for owned car `car`, fitting it if there is room.
 - `part_level`: The level a fitted part is worth on a run: 2 for a stock system (its first upgrade step), 1 for any other part.
 - `run_record`: `car` as a run starts it: its fitted parts at level 1, and its fitted stock systems at level 2 (their first upgrade step).
@@ -1363,6 +1366,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `takes_car_update`: Whether a pose or dents for `id` sent by `from` count: only the player or the host may move a member's car, and never this side's own.
 - `player_number`: 1-based, in the order players joined; the host is 1.
 - `Standing`: One row of the stage leaderboard: a player and their finishing time (`None` when they gave up, wrecked or timed out, with which of these in `out`; a host from an older build sends no `out`, and the row then gives no reason).
+- `newly_ready`: Ready is sent only to the host and never passed on, so a guest can't know who else is ready. Asked before the message is applied, because the last ready clears the set and starts the stage.
 - `drop_racer`: Host only: a player left the rally; the stage and later starts stop waiting for them.
 - `record`: Host only: notes a player done with the stage (with their time, or why they have none) and settles it once everyone is in.
 - `standings`: The last settled stage's ordered rows: finishers by time, then DNFs, as broadcast in `Msg::Result`.

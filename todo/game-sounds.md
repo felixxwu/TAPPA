@@ -1149,8 +1149,8 @@ warnings first, then weather; warnings sound once until they clear; counting tic
 - **Counting:** `Results::purse_at` runs on page time, `Shell.painted_t` in `crates/app/src/shell.rs`. `hud_paint.rs` already works
   out `purse_at` there, so ticks are detected in the shell. `results::paint` stays free of audio.
 - **Join and leave:** `lobby_joined` and `lobby_left` are called from `crates/app/src/multiplayer.rs` for each connected peer.
-- **Still to check (task 5):** how a guest learns of another player's ready flag, and whether a guest hears of peers other than
-  the host.
+- **Ready and peers:** `Msg::Ready` goes to the host and is not passed on, so only the host hears `lobby_ready`. A guest hears of
+  every peer through `Msg::Members`, so it hears joins and leaves.
 
 ### Tasks
 
@@ -1158,7 +1158,7 @@ warnings first, then weather; warnings sound once until they clear; counting tic
 2. **Race messages** (built). Wrong way, penalty, reset, finish, won, lost. Depends on 1.
 3. **Warnings** (built). Low health, overheating. Depends on 1.
 4. **Weather.** Rain, storm, sandstorm in layer 9, host only, faded by `weather_fade`. Depends on 1.
-5. **Menus.** Fitting a part, counting ticks, lobby join, leave, ready. Depends on 1.
+5. **Menus** (built). Fitting a part, counting ticks, lobby join, leave, ready (ready on the host only). Depends on 1.
 6. **Rattle and steam** (layer 8).
 7. **Forest** (layer 10, host only, quieter with speed).
 8. **Cockpit muffling.** One low-pass over engine and layers, after 4, 6 and 7.

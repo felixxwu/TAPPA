@@ -166,6 +166,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `touch`: The on-screen touch controls; the app feeds them fingers and reads what they hold.
 - `run_rev`: The rally-run screen revision last shown.
 - `painted_t`: Seconds the painted screen between stages has been up.
+- `count_tick`: Set while painting, where the game is read-only, and played by `play_menu_sounds`. `ticked_t` is the page time of the last tick.
 - `map_touch`: Fingers on the map for drag/pinch and the keys, D-pad and stick held to pan it; `track` sees every event, `feed` turns touches into map input.
 - `IDLE_SPEED_MPS`: Slower than this the car counts as left standing.
 - `IntroCam`: The camera circling the car while a run screen is up.

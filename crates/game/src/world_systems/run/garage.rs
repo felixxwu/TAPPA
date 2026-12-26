@@ -107,7 +107,19 @@ impl Game {
         part != fitting::SWAP && self.bought_parts(car).iter().any(|b| b == part) && !self.fitted_parts(car).iter().any(|f| f == part) && self.has_free_slot(car, part)
     }
 
+    pub(crate) fn hear_fit(&mut self) {
+        self.audio.play_message("fit_part");
+    }
+
     pub fn toggle_part(&mut self, car: &str, part: &str) -> bool {
+        let done = self.switch_part(car, part);
+        if done {
+            self.hear_fit();
+        }
+        done
+    }
+
+    fn switch_part(&mut self, car: &str, part: &str) -> bool {
         let (bought, mut fitted) = (self.bought_parts(car), self.fitted_parts(car));
         if fitted.iter().any(|f| f == part) {
             fitted.retain(|f| f != part);
@@ -134,8 +146,9 @@ impl Game {
         let fitted = self.fitted_parts(car);
         self.save_parts(car, bought, fitted);
         if self.can_fit(car, part) {
-            self.toggle_part(car, part);
+            self.switch_part(car, part);
         }
+        self.hear_fit();
         true
     }
 
@@ -155,6 +168,7 @@ impl Game {
             fitted.push(fitting::swap_part(donor));
         }
         self.save_parts(car, bought, fitted);
+        self.hear_fit();
         true
     }
 

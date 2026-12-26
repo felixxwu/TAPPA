@@ -1105,6 +1105,7 @@ impl Game {
         self.car.damage.repair();
         self.car.damage.engine_temp = 0.0;
         self.systems.run = Some(run);
+        self.hear_fit();
         self.run_next_stage();
     }
 
@@ -1136,6 +1137,7 @@ impl Game {
             d.carry_hp(d.max_hp - lost);
         }
         self.systems.run = Some(run);
+        self.hear_fit();
         self.run_next_stage();
     }
 

@@ -173,6 +173,16 @@ impl Lobby {
         &self.members
     }
 
+    pub fn others(&self) -> Vec<String> {
+        self.members.iter().filter(|m| **m != self.me).cloned().collect()
+    }
+
+    pub fn newly_ready(&self, from: &str, msg: &Msg) -> bool {
+        let Msg::Ready { stage } = msg else { return false };
+        let known = *stage == self.ready_stage && self.ready.contains(from);
+        self.is_host() && from != self.me && !known && self.racers.iter().any(|r| r == from)
+    }
+
     pub fn code(&self) -> &str {
         &self.code
     }

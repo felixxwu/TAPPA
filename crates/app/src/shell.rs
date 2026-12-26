@@ -111,6 +111,8 @@ pub struct Shell {
     run_rev: u64,
     painted: String,
     painted_t: f32,
+    ticked_t: f32,
+    count_tick: bool,
     ready_quads: Option<std::ops::Range<usize>>,
     leaving: Option<Leaving>,
     arrivals: Arrivals,
@@ -141,7 +143,7 @@ impl Shell {
     pub fn with_font(gpu: &Gpu, font: FontMetrics) -> Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, menu_gate: Gate::default(), shown_bindings: None, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], command: false, alt: false, banner: Banner::default(), wrong_way: None, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, painted: String::new(), painted_t: 0.0, ready_quads: None, leaving: None, arrivals: Arrivals::default(), map_touch: Default::default() }
+        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, menu_gate: Gate::default(), shown_bindings: None, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], command: false, alt: false, banner: Banner::default(), wrong_way: None, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, painted: String::new(), painted_t: 0.0, ticked_t: 0.0, count_tick: false, ready_quads: None, leaving: None, arrivals: Arrivals::default(), map_touch: Default::default() }
     }
 
     pub fn missing_previews(&self) -> Vec<String> {
@@ -537,6 +539,9 @@ impl Shell {
     }
 
     fn play_menu_sounds(&mut self, game: &mut Game) {
+        if std::mem::take(&mut self.count_tick) {
+            game.audio.play_shared("count_tick");
+        }
         let level_db = game.config.f64("sfx_gearbox_volume_db");
         for sound in self.menu_gate.pass(self.menus.take_sounds(), platform::now_ms() / 1000.0) {
             if let MenuSound::Reel(cue) = sound {
@@ -800,7 +805,15 @@ impl Shell {
                 }
             }
             if let Some((page, field)) = self.menus.painted() {
-                self.painted_t = if self.painted == page.id { self.painted_t + dt } else { 0.0 };
+                let same = self.painted == page.id;
+                let was = self.painted_t;
+                self.painted_t = if same { was + dt } else { 0.0 };
+                self.ticked_t = if same { self.ticked_t } else { 0.0 };
+                if let Some((r, g)) = page.results.as_ref().zip(game).filter(|_| same) {
+                    if self.painted_t - self.ticked_t >= g.config.f64("sfx_count_gap_s") as f32 && r.counted_on(was, self.painted_t) {
+                        (self.ticked_t, self.count_tick) = (self.painted_t, true);
+                    }
+                }
                 self.painted.clone_from(&page.id);
                 page.paint(self.painted_t, field, &self.font, &mut self.list);
                 self.ready_quads = page.ready.is_some().then(|| menu_from..self.list.quads.len());
@@ -1016,6 +1029,43 @@ mod tests {
         let dim = last(&|q| q.color == ui::theme::MODAL_DIM);
         assert!(button < dim, "the box is quad {button}, the popup's dimming quad {dim}");
         assert!(!shell.fullscreen_button_hit(corner.center()));
+    }
+
+    #[test]
+    fn counting_money_ticks_now_and_then_until_it_has_landed() {
+        let Some((gpu, mut shell)) = shell() else { return };
+        let mut game = game();
+        game.audio = game::audio::Audio::new(&game.config, 0, false, false);
+        game.config.set("sfx_count_gap_s", config::Value::Float(0.2)).unwrap();
+        shell.loading = None;
+        let page = |id: &str| game::pages::run::RunPage {
+            id: id.into(),
+            results: Some(game::pages::results::Results { stage: 1, stages: 3, time_s: Some(50.0), penalty_s: 0.0, target_s: 55.0, lines: vec![("a", 1000), ("b", 500)], purse: 4000, graph: Default::default() }),
+            entries: vec![game::pages::common::Entry::new("continue", "Continue")],
+            ..Default::default()
+        };
+        let tick = game::audio::sounds::shot("count_tick").expect("a row").parts;
+        let ticks = |shell: &mut Shell, game: &mut Game, dt: f32, frames: usize| {
+            let mut heard = 0;
+            for _ in 0..frames {
+                shell.prepare(&gpu, Some(game), (1280, 720), dt, 0.0);
+                shell.play_menu_sounds(game);
+                heard += game.audio.take_commands().into_iter().filter(|c| matches!(c, synth::mix::Command::Shot(s) if s.parts == tick)).count();
+            }
+            heard
+        };
+        shell.menus.open_run(page("a"));
+        let counted = ticks(&mut shell, &mut game, 1.0 / 60.0, 240);
+        assert!((3..=21).contains(&counted), "{counted} ticks in four seconds, at most one each 0.2 s");
+        assert_eq!(ticks(&mut shell, &mut game, 1.0 / 60.0, 120), 0, "all of it has landed");
+        shell.preview_run_page(page("b"));
+        assert_eq!(ticks(&mut shell, &mut game, 1.0 / 60.0, 30), 0, "a page shown already settled");
+        shell.menus.open_run(page("c"));
+        ticks(&mut shell, &mut game, 0.0, 1);
+        assert_eq!(ticks(&mut shell, &mut game, 10.0, 2), 0, "skipped to its end");
+        game.audio.seat = true;
+        shell.menus.open_run(page("d"));
+        assert_eq!(ticks(&mut shell, &mut game, 1.0 / 60.0, 240), 0, "only the first player's screen ticks");
     }
 
     pub(super) fn game() -> Game {

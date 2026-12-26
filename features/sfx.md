@@ -185,6 +185,25 @@ open a page as they play, so they aren't.
 true when first seen is silent. What was seen is forgotten when the car is placed or wrecked, while spectating, and outside a stage's
 countdown and driving.
 
+## Fitting, counting and the lobby
+
+**Source:** `crates/game/src/world_systems/run/garage.rs` (`hear_fit`), `run/game/lobby_flow.rs` (`hear_company`), `run/lobby.rs`
+(`newly_ready`), `pages/results.rs` (`counted_on`) and `crates/app/src/shell.rs` (`count_tick`). **Tests:**
+`crates/game/tests/audio_menus.rs` and `crates/app/src/shell.rs`.
+
+All are shots at `sfx_gearbox_volume_db`, and are heard under a menu.
+
+| Row | When |
+|---|---|
+| `fit_part` | an upgrade is taken in the draft, the car is repaired between stages, or the garage buys, fits or takes off a part or changes engine |
+| `count_tick` | the results page's amounts are counting, at most one each `sfx_count_gap_s` |
+| `lobby_join`, `lobby_leave` | another player joins or leaves; a guest also hears the host leaving |
+| `lobby_ready` | on the host only: another player presses go on the ready screen |
+
+`fit_part` starts just after the menu's confirm sound, so the two read as one action. Free roam's upgrade pages make no fit sound.
+In split screen the fitting player's sound plays, and counting and lobby sounds play once, from the host; a local seat joining or getting
+ready counts as another player. A guest hears no ready sound, since the host doesn't pass ready flags on.
+
 ## Buses
 
 `crates/game/src/audio/buses.rs` holds four buses: Master, Music, Engine, SFX. Every sound
@@ -196,6 +215,7 @@ headless too (only playback is skipped), so the bus layout holds in tests.
 | Key | Purpose |
 |---|---|
 | `sfx_alert_rearm_s` | How long a warning condition must be clear before it sounds again |
+| `sfx_count_gap_s` | Least time between two money-counting ticks |
 | `sfx_enabled` | Master switch; false makes every call silent (still logged) |
 | `sfx_beep_frequency_hz` | Default cue pitch |
 | `sfx_beep_duration_sec` | Default cue length |
