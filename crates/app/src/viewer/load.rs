@@ -288,8 +288,15 @@ fn wheel_spec(id: &str) -> Result<WheelSpec, String> {
     Ok(WheelSpec { track: num("track"), wheelbase: num("wheelbase"), radius: num("wheel_radius"), width_front: num("wheel_width_front"), width_rear: num("wheel_width_rear"), drop_front: drop("suspension_travel_front"), drop_rear: drop("suspension_travel_rear") })
 }
 
+fn fit_arches(car: &mut CarSource) {
+    let body = crate::suspension::body_triangles(car);
+    for w in &mut car.wheels {
+        w.room = models::arch::room(&models::aero::Body(&body), &models::arch::Tyre { hub: w.hub, radius: w.radius, width: w.width });
+    }
+}
+
 fn fit_aero(car: &mut CarSource, id: &str) {
-    let body: Vec<f32> = car.parts.iter().filter(|p| !p.wheel).flat_map(|p| p.indices.iter().flat_map(|&i| p.vertices[i as usize].pos)).collect();
+    let body = crate::suspension::body_triangles(car);
     let vertices: Vec<render::batches::Vertex> = models::aero::build(&models::aero::Body(&body), &models::aero::kit(id))
         .iter()
         .flat_map(|m| {
@@ -329,6 +336,7 @@ async fn load_car(root: &str, model: &str, scene_bytes: &[u8]) -> Result<CarSour
         loaded.insert(t, texture);
     }
     let mut car = render::car::from_scene(&scene, &body, &spec, wheel_texture, |t| loaded.get(t).cloned())?;
+    fit_arches(&mut car);
     car.rig = config::Catalogue::by_id(&catalogue.cars, id).and_then(|spec| crate::suspension::rig(&car, spec, extras.iter().find_map(|e| e.strip_prefix("drive")?.parse().ok())));
     if aero {
         fit_aero(&mut car, id);
@@ -386,6 +394,7 @@ mod tests {
             let id = car.get("id").and_then(config::Value::as_str).unwrap();
             let source = pollster::block_on(load_car_source(&paths, id)).unwrap_or_else(|e| panic!("car {id}: {e}"));
             assert_eq!(source.wheels.len(), 4, "car {id}");
+            assert!(source.wheels.iter().all(|w| w.room.is_finite()), "car {id} has a wheel with no arch over it");
             assert!(source.parts.iter().any(|p| !p.wheel && !p.vertices.is_empty()), "car {id} has no body mesh");
             assert!(source.rig.is_some(), "car {id} has no visible suspension");
         }

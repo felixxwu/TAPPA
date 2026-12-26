@@ -26,6 +26,20 @@ pub struct WheelMount {
     pub radius: f32,
     pub width: f32,
     pub front: bool,
+    pub room: f32,
+}
+
+impl WheelMount {
+    pub fn held_in_arch(&self, hub_y: f32, moved_y: f32) -> f32 {
+        let rest = self.hub[1] + moved_y;
+        let slowing = ARCH_EASE_M.min(self.room);
+        let past = hub_y - rest - (self.room - slowing);
+        if past <= 0.0 || self.room.is_infinite() {
+            return hub_y;
+        }
+        let eased = if slowing > 0.0 { slowing * (1.0 - (-past / slowing).exp()) } else { 0.0 };
+        rest + self.room - slowing + eased
+    }
 }
 
 pub type PoseRig = dyn Fn(&mut [WheelPose], &[Vec3]) -> Vec<Vertex> + Send + Sync;
@@ -36,6 +50,7 @@ pub struct Rig {
     pub pose: Arc<PoseRig>,
 }
 
+const ARCH_EASE_M: f32 = 0.04;
 const PLAYERS_CAR_ALPHA: f32 = 0.0;
 
 #[derive(Default)]
@@ -143,7 +158,7 @@ pub fn from_scene(scene: &Scene, body: &str, spec: &WheelSpec, wheel_texture: Op
             let (front, right) = (node.transform[11] < 0.0, node.transform[9] > 0.0);
             let (width, drop) = if front { (spec.width_front, spec.drop_front) } else { (spec.width_rear, spec.drop_rear) };
             let hub = [if right { 0.5 } else { -0.5 } * spec.track, node.transform[10] as f32 + drop, if front { -0.5 } else { 0.5 } * spec.wheelbase];
-            let mount = WheelMount { hub, radius: spec.radius, width, front };
+            let mount = WheelMount { hub, radius: spec.radius, width, front, room: f32::INFINITY };
             wheels.iter().position(|w| *w == mount).unwrap_or_else(|| {
                 wheels.push(mount);
                 wheels.len() - 1
@@ -1023,6 +1038,21 @@ mod tests {
     const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0];
 
     #[test]
+    fn a_wheel_moves_freely_low_in_its_arch_then_slows_and_never_passes_the_top() {
+        let mount = WheelMount { hub: [0.7, -0.2, 1.2], radius: 0.3, width: 0.2, front: false, room: 0.12 };
+        let rise = |up: f32| mount.held_in_arch(-0.2 + up, 0.0) + 0.2;
+        for up in [-0.2, 0.0, 0.05] {
+            assert!((rise(up) - up).abs() < 1e-6, "{up}");
+        }
+        let steps: Vec<f32> = (0..60).map(|i| rise(i as f32 * 0.005)).collect();
+        assert!(steps.windows(2).all(|w| w[1] >= w[0] && w[1] - w[0] < 0.00501));
+        assert!(steps[59] < 0.12001 && steps[59] > 0.11, "{}", steps[59]);
+        assert!((mount.held_in_arch(0.3, 0.05) - mount.held_in_arch(0.25, 0.0) - 0.05).abs() < 1e-6, "a crushed corner takes its arch along");
+        assert_eq!(WheelMount { room: 0.0, ..mount }.held_in_arch(0.3, 0.0), -0.2);
+        assert_eq!(WheelMount { room: f32::INFINITY, ..mount }.held_in_arch(0.3, 0.0), 0.3);
+    }
+
+    #[test]
     fn stock_model_samples_the_atlas_and_keeps_normals() {
         let tex = Texture::rgba8("body", 4, 4, vec![200; 64]);
         let v = |x: f32, u: f32| Vertex { pos: [x, 0.0, 0.0], u, normal: [0.0, 1.0, 0.0], v: 0.5, color: [1.0; 4] };
@@ -1036,7 +1066,7 @@ mod tests {
     #[test]
     fn the_lowest_point_of_a_car_is_the_bottom_of_its_hung_tyres() {
         let part = |y: f32, wheel: bool| CarPart { vertices: vec![Vertex { pos: [0.0, y, 0.0], ..Default::default() }], indices: vec![], texture: None, color: [1.0; 4], wheel, wheel_index: 0 };
-        let mount = WheelMount { hub: [0.7, -0.25, -1.2], radius: 0.3, width: 0.2, front: true };
+        let mount = WheelMount { hub: [0.7, -0.25, -1.2], radius: 0.3, width: 0.2, front: true, room: f32::INFINITY };
         let car = CarSource { parts: vec![part(-0.4, false), part(-0.3, true)], wheels: vec![mount], rig: None };
         assert!((car.lowest() + 0.55).abs() < 1e-6, "{}", car.lowest());
         assert_eq!(CarSource::default().lowest(), 0.0);
@@ -1045,7 +1075,7 @@ mod tests {
     #[test]
     fn dust_is_kept_out_of_the_body_from_the_wheel_tops_up() {
         let part = |ys: [f32; 2], wheel: bool| CarPart { vertices: ys.map(|y| Vertex { pos: [y, y, 2.0 * y], ..Default::default() }).to_vec(), indices: vec![], texture: None, color: [1.0; 4], wheel, wheel_index: 0 };
-        let mount = WheelMount { hub: [0.7, -0.25, -1.2], radius: 0.5, width: 0.2, front: true };
+        let mount = WheelMount { hub: [0.7, -0.25, -1.2], radius: 0.5, width: 0.2, front: true, room: f32::INFINITY };
         let car = |top: f32| CarSource { parts: vec![part([-0.5, top], false), part([-9.0, 9.0], true)], wheels: vec![mount], rig: None };
         assert_eq!(car(1.0).space_above_wheels(), Some([Vec3::new(-0.5, 0.25, -1.0), Vec3::new(1.0, 1.0, 2.0)]));
         assert_eq!(car(0.2).space_above_wheels(), None, "a body below its wheel tops has no such space");

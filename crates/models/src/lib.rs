@@ -2,6 +2,7 @@
 
 pub mod adverts;
 pub mod aero;
+pub mod arch;
 pub mod buildings;
 pub mod crops;
 pub mod farms;

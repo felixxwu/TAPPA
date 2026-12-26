@@ -182,7 +182,7 @@ mod tests {
         let mut gw = physics::world::GameWorld::new();
         let car = physics::car::Car::spawn(&mut gw, &synthetic_setup(&baseline_car(), &template()), [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
         let game = Game::new(gw, car);
-        let wheel = |z: f32| render::car::WheelMount { hub: [0.0, 0.3, z], radius: 0.3, width: 0.2, front: z < 0.0 };
+        let wheel = |z: f32| render::car::WheelMount { hub: [0.0, 0.3, z], radius: 0.3, width: 0.2, front: z < 0.0, room: f32::INFINITY };
         let touching = |height: f32, nose_up: f32| -> Vec<bool> {
             let wheels = ghost_wheel_inputs(&game, Mat3::from_rotation_x(nose_up), Vec3::new(0.0, height, 0.0), &[wheel(-1.3), wheel(1.3)], 20.0);
             wheels.iter().map(|w| w.contact).collect()

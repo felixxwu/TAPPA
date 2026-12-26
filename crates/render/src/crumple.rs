@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn the_arch_goes_where_its_wheel_went() {
-        let wheel = WheelMount { hub: [0.7, 0.0, 0.0], radius: 0.3, width: 0.2, front: true };
+        let wheel = WheelMount { hub: [0.7, 0.0, 0.0], radius: 0.3, width: 0.2, front: true, room: f32::INFINITY };
         let moved = Vec3::new(-0.1, 0.0, 0.0);
         let arch = Body::new([at(0.8, 0.3, 0.0); 3].to_vec()).dent(&[(wheel, moved)], &|_| Vec3::new(-0.5, 0.0, 0.0));
         assert!((arch[0].pos[0] - 0.7).abs() < 0.02 + 0.1 * CRUMPLE);

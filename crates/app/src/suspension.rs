@@ -32,12 +32,16 @@ fn vertices(skin: &Skin) -> Vec<Vertex> {
     skin.points.iter().map(|p| Vertex { pos: p.pos.to_array(), u: 0.0, normal: p.normal.to_array(), v: 0.0, color: [p.color[0], p.color[1], p.color[2], 1.0] }).collect()
 }
 
+pub(crate) fn body_triangles(car: &CarSource) -> Vec<f32> {
+    car.parts.iter().filter(|p| !p.wheel).flat_map(|p| p.indices.iter().flat_map(|&i| p.vertices[i as usize].pos)).collect()
+}
+
 pub fn rig(car: &CarSource, row: &Value, drive_kit: Option<i64>) -> Option<render::car::Rig> {
     let slots: Vec<_> = car.wheels.iter().map(slot).collect();
     if slots.len() != 4 {
         return None;
     }
-    let body: Vec<f32> = car.parts.iter().filter(|p| !p.wheel).flat_map(|p| p.indices.iter().flat_map(|&i| p.vertices[i as usize].pos)).collect();
+    let body = body_triangles(car);
     let rig = Rig::new(spec(car, row, drive_kit)?, &Body(&body));
     let pose = move |wheels: &mut [WheelPose], moved: &[Vec3]| {
         let mut corners = Corners::default();

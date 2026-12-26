@@ -125,7 +125,7 @@ pub fn source() -> CarSource {
             CarPart { vertices: a.vertices, indices: a.indices, texture: None, color: [1.0; 4], wheel: false, wheel_index: 0 },
             CarPart { vertices: b.vertices, indices: b.indices, texture: None, color: [1.0; 4], wheel: true, wheel_index: 0 },
         ],
-        wheels: vec![WheelMount { hub: WHEEL_HUB, radius: WHEEL_RADIUS, width: WHEEL_TUBE * 2.0, front: false }],
+        wheels: vec![WheelMount { hub: WHEEL_HUB, radius: WHEEL_RADIUS, width: WHEEL_TUBE * 2.0, front: false, room: f32::INFINITY }],
         rig: None,
     }
 }

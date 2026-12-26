@@ -160,10 +160,12 @@ impl World {
             }
             return;
         }
-        let mounts: Vec<[f32; 3]> = self.inp.car.wheels.iter().map(|m| m.hub).collect();
-        for (pose, w) in car.wheels.iter_mut().zip(match_wheels(&mounts, &hardpoints)) {
-            if let Some(p) = w.and_then(|w| poses.get(w)) {
+        let mounts = &self.inp.car.wheels;
+        let hubs: Vec<[f32; 3]> = mounts.iter().map(|m| m.hub).collect();
+        for ((pose, mount), w) in car.wheels.iter_mut().zip(mounts).zip(match_wheels(&hubs, &hardpoints)) {
+            if let Some((p, state)) = w.and_then(|w| poses.get(w).zip(game.car.vehicle.wheels.get(w))) {
                 (pose.hub, pose.steer, pose.spin, pose.lean) = (p.hub, p.steer, p.spin, p.lean);
+                pose.hub[1] = mount.held_in_arch(p.hub[1], state.mount.moved.y);
             }
         }
     }
@@ -233,7 +235,7 @@ impl World {
             ghost.light = light;
             ghost.lamps = lamps;
             for ((w, m), lift) in ghost.wheels.iter_mut().zip(&self.ghost_mounts).zip(drawn.lift) {
-                w.hub = [m.hub[0], m.hub[1] + lift, m.hub[2]];
+                w.hub = [m.hub[0], m.held_in_arch(m.hub[1] + lift, 0.0), m.hub[2]];
                 w.steer = if m.front { drawn.steer } else { 0.0 };
                 w.spin = drawn.spin;
             }
@@ -385,7 +387,7 @@ mod tests {
         let v = gdcompat::Vec3::new;
         let mut dents = physics::dents::Dents::new(v(-0.8, -0.4, -2.0), v(0.8, 0.4, 2.0));
         let spots = [[-0.7, -0.2, 2.0, 30.0], [-0.8, -0.2, 1.0, 0.5], [0.7, -0.2, 2.0, 1.0]];
-        let wheels = [(WheelMount { hub: [-0.7, -0.1, 1.2], radius: 0.3, width: 0.2, front: false }, Vec3::new(0.05, 0.0, -0.05))];
+        let wheels = [(WheelMount { hub: [-0.7, -0.1, 1.2], radius: 0.3, width: 0.2, front: false, room: f32::INFINITY }, Vec3::new(0.05, 0.0, -0.05))];
         assert_eq!(on_body(&spots, &dents, &[]), spots);
         dents.push(physics::dents::Hit { at: v(-0.8, -0.2, 2.0), push: v(0.0, 0.0, -1.0) }, 0.5, 0.9, 1.0);
         let moved = on_body(&spots, &dents, &wheels);

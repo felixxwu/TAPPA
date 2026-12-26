@@ -161,7 +161,8 @@ The wheels come from `config::car` `wheels`: each axle's spring rate is `suspens
 that axle's weight share, so static compression (load / rate) comes out equal front and rear and a
 nose-heavy car sits level. `suspension_travel` (or `suspension_travel_front/rear` when set) is both
 the stroke and the rest length. Every mount sits `hidden_bump_travel` higher with that much longer a
-spring, so hard hits have more stroke; the drawn tyre is kept out of the arch.
+spring, so hard hits have more stroke; the drawn tyre is kept inside its arch
+([suspension-visuals.md](suspension-visuals.md), "Wheels stay inside their arches").
 
 Dampers: compression `√rate`, rebound `1.5 × √rate`, unless the car has a `damping_ratio`
 (`config/catalogue/cars.json`, old cars low, modern high): then `ratio × √rate`, ×0.8 compression
