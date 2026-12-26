@@ -61,16 +61,32 @@ pub struct Corner {
 pub type Corners = [[Corner; 2]; 2];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Piece {
+    pub at: Vec3,
+    pub along: Vec3,
+    pub u: Vec3,
+    pub w: Vec3,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Point {
-    pub pos: Vec3,
+    pub piece: u32,
+    pub t: f32,
+    pub offset: Vec3,
     pub normal: Vec3,
     pub color: [f32; 3],
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct Skin {
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shape {
     pub points: Vec<Point>,
     pub indices: Vec<u32>,
+}
+
+#[derive(Default)]
+struct Skin {
+    pieces: Vec<Piece>,
+    shape: Option<Shape>,
 }
 
 type Rgb = [f32; 3];
@@ -102,20 +118,13 @@ fn across(along: Vec3) -> (Vec3, Vec3) {
     (side, along.cross(side))
 }
 
-impl Skin {
-    fn quad(&mut self, corners: [(Vec3, Vec3); 4], color: Rgb) {
-        let base = self.points.len() as u32;
-        self.points.extend(corners.map(|(pos, normal)| Point { pos, normal, color }));
-        self.indices.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
-    }
-
-    fn tube(&mut self, a: Vec3, b: Vec3, radii: [f32; 2], sides: usize, turn: f32, color: Rgb) {
-        let (u, w) = across((b - a).normalize_or(Vec3::Y));
+impl Shape {
+    fn tube(&mut self, piece: u32, radii: [f32; 2], sides: usize, color: Rgb) {
         let base = self.points.len() as u32;
         for i in 0..sides {
-            let (sin, cos) = (turn + i as f32 / sides as f32 * TAU).sin_cos();
-            let normal = u * cos + w * sin;
-            self.points.extend([(a, radii[0]), (b, radii[1])].map(|(at, r)| Point { pos: at + normal * r, normal, color }));
+            let (sin, cos) = (i as f32 / sides as f32 * TAU).sin_cos();
+            let normal = v(cos, sin, 0.0);
+            self.points.extend([0, 1].map(|end| Point { piece, t: end as f32, offset: normal * radii[end], normal, color }));
         }
         let ring = sides as u32 * 2;
         for i in (0..ring).step_by(2) {
@@ -124,14 +133,63 @@ impl Skin {
         }
     }
 
-    fn cap(&mut self, at: Vec3, facing: Vec3, radius: f32, sides: usize, color: Rgb) {
-        let (u, w) = across(facing);
+    fn cap(&mut self, piece: u32, end: f32, radius: f32, sides: usize, color: Rgb) {
+        let facing = end * 2.0 - 1.0;
         let base = self.points.len() as u32;
         self.points.extend((0..sides).map(|i| {
             let (sin, cos) = (i as f32 / sides as f32 * TAU).sin_cos();
-            Point { pos: at + (u * cos + w * sin) * radius, normal: facing, color }
+            Point { piece, t: end, offset: v(cos * facing, sin, 0.0) * radius, normal: Vec3::Z * facing, color }
         }));
         self.indices.extend((1..sides as u32 - 1).flat_map(|i| [base, base + i, base + i + 1]));
+    }
+
+    fn block(&mut self, piece: u32, size: [f32; 2], color: Rgb) {
+        let (s, u) = (size[0] * 0.5, size[1] * 0.5);
+        for k in [-1.0, 1.0] {
+            let end = if k < 0.0 { 0.0 } else { 1.0 };
+            let faces = [
+                (Vec3::Y * k, [(0.0, -u, s * k), (0.0, u, s * k), (1.0, u, s * k), (1.0, -u, s * k)]),
+                (Vec3::X * k, [(0.0, u * k, -s), (0.0, u * k, s), (1.0, u * k, s), (1.0, u * k, -s)]),
+                (Vec3::Z * k, [(end, -u, -s), (end, -u, s), (end, u, s), (end, u, -s)]),
+            ];
+            for (normal, corners) in faces {
+                let base = self.points.len() as u32;
+                self.points.extend(corners.map(|(t, x, y)| Point { piece, t, offset: v(x, y, 0.0), normal, color }));
+                self.indices.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
+            }
+        }
+    }
+
+    fn coil(&mut self, piece: u32, radius: f32, wire: f32, color: Rgb) {
+        let steps = COIL_TURNS * COIL_STEPS;
+        let base = self.points.len() as u32;
+        for i in 0..=steps {
+            let (sin, cos) = (i as f32 / COIL_STEPS as f32 * TAU).sin_cos();
+            let out = v(cos, sin, 0.0);
+            let round = [out, Vec3::Z * 0.87 - out * 0.5, -Vec3::Z * 0.87 - out * 0.5];
+            self.points.extend(round.map(|normal| Point { piece, t: i as f32 / steps as f32, offset: out * radius + normal * wire, normal, color }));
+        }
+        for i in 0..steps as u32 {
+            for k in 0..3 {
+                let (p, q) = (base + i * 3 + k, base + i * 3 + (k + 1) % 3);
+                self.indices.extend([p, q, q + 3, p, q + 3, p + 3]);
+            }
+        }
+    }
+}
+
+impl Skin {
+    fn piece(&mut self, piece: Piece, draw: impl FnOnce(&mut Shape, u32)) {
+        if let Some(shape) = &mut self.shape {
+            draw(shape, self.pieces.len() as u32);
+        }
+        self.pieces.push(piece);
+    }
+
+    fn tube(&mut self, a: Vec3, b: Vec3, radii: [f32; 2], sides: usize, turn: f32, color: Rgb) {
+        let (u, w) = across((b - a).normalize_or(Vec3::Y));
+        let (sin, cos) = turn.sin_cos();
+        self.piece(Piece { at: a, along: b - a, u: u * cos + w * sin, w: w * cos - u * sin }, |s, i| s.tube(i, radii, sides, color));
     }
 
     fn rod(&mut self, a: Vec3, b: Vec3, radius: f32, color: Rgb) {
@@ -139,10 +197,12 @@ impl Skin {
     }
 
     fn drum(&mut self, a: Vec3, b: Vec3, radius: f32, sides: usize, color: Rgb) {
-        let along = (b - a).normalize_or(Vec3::Y);
-        self.tube(a, b, [radius; 2], sides, 0.0, color);
-        self.cap(a, -along, radius, sides, color);
-        self.cap(b, along, radius, sides, color);
+        let (u, w) = across((b - a).normalize_or(Vec3::Y));
+        self.piece(Piece { at: a, along: b - a, u, w }, |s, i| {
+            s.tube(i, [radius; 2], sides, color);
+            s.cap(i, 0.0, radius, sides, color);
+            s.cap(i, 1.0, radius, sides, color);
+        });
     }
 
     fn bush(&mut self, at: Vec3, axis: Vec3, radius: f32) {
@@ -152,33 +212,12 @@ impl Skin {
     fn slab(&mut self, a: Vec3, b: Vec3, size: [f32; 2], up: Vec3, color: Rgb) {
         let along = (b - a).normalize_or(Vec3::Z);
         let side = along.cross(up).normalize_or(Vec3::X);
-        let (s, u) = (side * size[0] * 0.5, side.cross(along) * size[1] * 0.5);
-        for k in [-1.0, 1.0] {
-            let (sn, un) = (side * k, u.normalize_or_zero() * k);
-            self.quad([a + s * k - u, a + s * k + u, b + s * k + u, b + s * k - u].map(|p| (p, sn)), color);
-            self.quad([a + u * k - s, a + u * k + s, b + u * k + s, b + u * k - s].map(|p| (p, un)), color);
-            let end = if k < 0.0 { a } else { b };
-            self.quad([end - s - u, end + s - u, end + s + u, end - s + u].map(|p| (p, along * k)), color);
-        }
+        self.piece(Piece { at: a, along: b - a, u: side.cross(along), w: side }, |s, i| s.block(i, size, color));
     }
 
     fn coil(&mut self, a: Vec3, b: Vec3, radius: f32, wire: f32, color: Rgb) {
         let (u, w) = across((b - a).normalize_or(Vec3::Y));
-        let steps = COIL_TURNS * COIL_STEPS;
-        let base = self.points.len() as u32;
-        for i in 0..=steps {
-            let (sin, cos) = (i as f32 / COIL_STEPS as f32 * TAU).sin_cos();
-            let out = u * cos + w * sin;
-            let up = (b - a).normalize_or(Vec3::Y);
-            let middle = a.lerp(b, i as f32 / steps as f32) + out * radius;
-            self.points.extend([out, up * 0.87 - out * 0.5, -up * 0.87 - out * 0.5].map(|normal| Point { pos: middle + normal * wire, normal, color }));
-        }
-        for i in 0..steps as u32 {
-            for k in 0..3 {
-                let (p, q) = (base + i * 3 + k, base + i * 3 + (k + 1) % 3);
-                self.indices.extend([p, q, q + 3, p, q + 3, p + 3]);
-            }
-        }
+        self.piece(Piece { at: a, along: b - a, u, w }, |s, i| s.coil(i, radius, wire, color));
     }
 
     fn damper(&mut self, low: Vec3, high: Vec3, radius: f32) {
@@ -458,13 +497,24 @@ impl Rig {
         }
     }
 
-    pub fn build(&self, corners: &Corners) -> Skin {
+    pub fn shape(&self) -> Shape {
+        let rest = self.spec.axles.map(|a| [-1.0, 1.0].map(|side| Corner { hub: v(a.hub[0].abs() * side, a.hub[1], a.hub[2]), ..Corner::default() }));
+        let mut out = Skin { shape: Some(Shape::default()), ..Skin::default() };
+        self.build(&mut out, &rest);
+        out.shape.unwrap_or_default()
+    }
+
+    pub fn pose(&self, corners: &Corners) -> Vec<Piece> {
         let mut out = Skin::default();
+        self.build(&mut out, corners);
+        out.pieces
+    }
+
+    fn build(&self, out: &mut Skin, corners: &Corners) {
         let spring = if self.axles[0].spec.kind == Kind::DoubleWishbone { RED } else { BLUE };
         for (i, (axle, pair)) in self.axles.iter().zip(corners).enumerate() {
-            self.axle(&mut out, axle, pair, i == 0, spring);
+            self.axle(out, axle, pair, i == 0, spring);
         }
-        out
     }
 
     fn axle(&self, out: &mut Skin, axle: &Axle, pair: &[Corner; 2], front: bool, spring: Rgb) {
@@ -565,36 +615,51 @@ mod tests {
         Rig::new(spec, &Body(&[]))
     }
 
-    fn nearest(skin: &Skin, at: Vec3) -> f32 {
+    #[derive(Debug)]
+    struct Placed {
+        pos: Vec3,
+        normal: Vec3,
+        color: Rgb,
+    }
+
+    struct Posed {
+        points: Vec<Placed>,
+        indices: Vec<u32>,
+    }
+
+    fn placed(pieces: &[Piece], shape: Shape) -> Posed {
+        let points = shape.points.iter().map(|p| {
+            let piece = pieces[p.piece as usize];
+            let turn = glam::Mat3::from_cols(piece.u, piece.w, piece.u.cross(piece.w));
+            Placed { pos: piece.at + piece.along * p.t + turn * p.offset, normal: turn * p.normal, color: p.color }
+        });
+        Posed { points: points.collect(), indices: shape.indices }
+    }
+
+    impl Rig {
+        fn posed(&self, corners: &Corners) -> Posed {
+            placed(&self.pose(corners), self.shape())
+        }
+    }
+
+    fn nearest(skin: &Posed, at: Vec3) -> f32 {
         skin.points.iter().map(|p| p.pos.distance(at)).fold(f32::MAX, f32::min)
     }
 
     #[test]
-    fn every_kind_keeps_its_triangles_and_stays_finite_through_travel_and_steering() {
+    fn every_kind_keeps_its_pieces_and_stays_finite_through_travel_steering_and_another_cars_wheelbase() {
         for kind in KINDS {
             let rig = rig(spec(kind, kind, [true; 2]));
-            let rest = rig.build(&corners([0.0; 4], 0.0));
-            assert!(rest.indices.iter().all(|i| (*i as usize) < rest.points.len()));
+            let shape = rig.shape();
+            let pieces = shape.points.iter().map(|p| p.piece as usize + 1).max().unwrap();
+            assert!(shape.indices.iter().all(|i| (*i as usize) < shape.points.len()));
+            let mut poses: Vec<Corners> = [-2.0, -1.0, 1.0, 2.0].map(|dz| corners([0.0; 4], 0.0).map(|pair| pair.map(|c| Corner { hub: c.hub + Vec3::Z * dz, mount_moved: Vec3::Z * dz, ..c }))).to_vec();
             for travel in [[-0.3; 4], [0.2; 4], [0.2, -0.3, -0.3, 0.2]] {
-                for steer in [-0.6, 0.0, 0.6] {
-                    let skin = rig.build(&corners(travel, steer));
-                    assert_eq!(skin.indices, rest.indices, "{kind:?}");
-                    assert!(skin.points.iter().all(|p| p.pos.is_finite() && (p.normal.length() - 1.0).abs() < 0.02), "{kind:?}");
-                }
+                poses.extend([-0.6, 0.0, 0.6].map(|steer| corners(travel, steer)));
             }
-        }
-    }
-
-    #[test]
-    fn a_rig_posed_on_another_cars_wheelbase_keeps_its_triangles() {
-        for kind in KINDS {
-            let rig = rig(spec(kind, kind, [true; 2]));
-            let rest = rig.build(&corners([0.0; 4], 0.0));
-            for dz in [-2.0, -1.0, 1.0, 2.0] {
-                let at = corners([0.0; 4], 0.0).map(|pair| pair.map(|c| Corner { hub: c.hub + Vec3::Z * dz, mount_moved: Vec3::Z * dz, ..c }));
-                let skin = rig.build(&at);
-                assert_eq!(skin.points.len(), rest.points.len(), "{kind:?} moved {dz}");
-                assert_eq!(skin.indices, rest.indices, "{kind:?} moved {dz}");
+            for at in poses {
+                assert_eq!(rig.pose(&at).len(), pieces, "{kind:?} {at:?}");
+                assert!(rig.posed(&at).points.iter().all(|p| p.pos.is_finite() && (p.normal.length() - 1.0).abs() < 0.02), "{kind:?} {at:?}");
             }
         }
     }
@@ -605,7 +670,7 @@ mod tests {
             let rig = rig(spec(kind, kind, [false; 2]));
             for travel in [-0.3, 0.0, 0.2] {
                 let at = corners([travel; 4], 0.3);
-                let skin = rig.build(&at);
+                let skin = rig.posed(&at);
                 for c in at.iter().flatten() {
                     let inner_face = c.hub - v(c.hub.x.signum() * 0.1, 0.0, 0.0);
                     assert!(nearest(&skin, inner_face) < 0.2, "{kind:?} at {travel}");
@@ -617,7 +682,7 @@ mod tests {
     #[test]
     fn the_left_side_mirrors_the_right_apart_from_coils_crossed_beams_and_staggered_dampers() {
         for kind in KINDS.into_iter().filter(|k| !matches!(k, Kind::TwinIBeam | Kind::LeafAxle)) {
-            let skin = rig(spec(kind, kind, [false; 2])).build(&corners([0.05; 4], 0.0));
+            let skin = rig(spec(kind, kind, [false; 2])).posed(&corners([0.05; 4], 0.0));
             for p in skin.points.iter().filter(|p| ![RED, BLUE].contains(&p.color)) {
                 assert!(nearest(&skin, p.pos * v(-1.0, 1.0, 1.0)) < 0.03, "{kind:?} {p:?}");
             }
@@ -649,9 +714,9 @@ mod tests {
     #[test]
     fn a_damper_sleeve_keeps_its_length_while_the_rod_slides() {
         let sleeve = |gap: f32| {
-            let mut s = Skin::default();
+            let mut s = Skin { shape: Some(Shape::default()), ..Skin::default() };
             s.damper(Vec3::ZERO, Vec3::Y * gap, 0.02);
-            s.points.iter().filter(|p| p.color == DAMPER).map(|p| p.pos.y).fold(0.0, f32::max)
+            placed(&s.pieces, s.shape.unwrap()).points.iter().filter(|p| p.color == DAMPER).map(|p| p.pos.y).fold(0.0, f32::max)
         };
         assert!((sleeve(0.42) - sleeve(0.6)).abs() < 1e-6);
     }
@@ -663,8 +728,8 @@ mod tests {
             let driven = rig(spec(Kind::TwinIBeam, kind, [false, true]));
             for travel in [-0.3, 0.0, 0.2] {
                 let at = corners([travel; 4], 0.0);
-                assert!(driven.build(&at).points.len() > undriven.build(&at).points.len());
-                let skin = driven.build(&at);
+                assert!(driven.posed(&at).points.len() > undriven.posed(&at).points.len());
+                let skin = driven.posed(&at);
                 let mut spans: Vec<(f32, f32)> = skin.indices.chunks_exact(3).filter_map(|t| {
                     let p = [0, 1, 2].map(|i| skin.points[t[i] as usize].pos);
                     p.iter().all(|p| p.x.abs() < 0.2).then(|| (p.iter().map(|p| p.z).fold(f32::MAX, f32::min), p.iter().map(|p| p.z).fold(f32::MIN, f32::max)))
@@ -686,9 +751,9 @@ mod tests {
         let rig = rig(spec(Kind::Macpherson, Kind::MultiLink, [true; 2]));
         let still = corners([0.0; 4], 0.0);
         let turned = still.map(|pair| pair.map(|c| Corner { spin: 0.1, ..c }));
-        let (a, b) = (rig.build(&still), rig.build(&turned));
+        let (a, b) = (rig.posed(&still), rig.posed(&turned));
         for hub in still.iter().flatten().map(|c| c.hub) {
-            let on_shaft = |p: &Point| p.pos.x * hub.x.signum() > 0.1 && p.pos.z * hub.z > 0.0;
+            let on_shaft = |p: &Placed| p.pos.x * hub.x.signum() > 0.1 && p.pos.z * hub.z > 0.0;
             let turn: f32 = a.points.iter().zip(&b.points).filter(|(p, _)| on_shaft(p)).map(|(p, q)| (p.pos - hub).cross(q.pos - p.pos).x).sum();
             assert!(turn > 1e-4, "the shaft at {hub} turns {turn} about x, its wheel the other way");
         }
@@ -701,7 +766,7 @@ mod tests {
         let axle = spec(Kind::DoubleWishbone, Kind::DoubleWishbone, [false; 2]);
         let bare = rig(axle);
         let floored = Rig::new(axle, &Body(&body));
-        let lowest = |r: &Rig| r.build(&corners([0.0; 4], 0.0)).points.iter().filter(|p| p.pos.x.abs() < 0.36).map(|p| p.pos.y).fold(f32::MAX, f32::min);
+        let lowest = |r: &Rig| r.posed(&corners([0.0; 4], 0.0)).points.iter().filter(|p| p.pos.x.abs() < 0.36).map(|p| p.pos.y).fold(f32::MAX, f32::min);
         assert!(lowest(&bare) < floor);
         assert!(lowest(&floored) >= floor);
     }
@@ -712,7 +777,7 @@ mod tests {
         let reach = |tail: f32| {
             let y = HUB.y + 0.2;
             let body = [[-3.0, y, -4.0], [3.0, y, -4.0], [3.0, y, tail], [-3.0, y, -4.0], [3.0, y, tail], [-3.0, y, tail]].concat();
-            let skin = Rig::new(axle, &Body(&body)).build(&corners([0.0; 4], 0.0));
+            let skin = Rig::new(axle, &Body(&body)).posed(&corners([0.0; 4], 0.0));
             skin.points.iter().map(|p| p.pos.z).fold(f32::MIN, f32::max)
         };
         for overhang in [0.35, 0.5, 0.65] {
@@ -728,7 +793,7 @@ mod tests {
         let straight = corners([0.0; 4], 0.0);
         let mut bent = straight;
         bent[0][0].mount_moved = v(0.1, 0.0, 0.0);
-        let (a, b) = (rig.build(&straight), rig.build(&bent));
+        let (a, b) = (rig.posed(&straight), rig.posed(&bent));
         let moved = |left: bool| a.points.iter().zip(&b.points).filter(|(p, _)| p.pos.z < 0.0 && (p.pos.x < 0.0) == left).any(|(p, q)| p.pos.distance(q.pos) > 0.05);
         assert!(moved(true) && !moved(false));
     }

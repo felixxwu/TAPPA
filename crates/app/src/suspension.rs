@@ -3,9 +3,9 @@
 use config::Value;
 use glam::Vec3;
 use models::aero::Body;
-use models::suspension::{AxleSpec, Corner, Corners, Kind, Rig, Skin, Spec};
+use models::suspension::{AxleSpec, Corner, Corners, Kind, Piece, Rig, Shape, Spec};
 use render::batches::Vertex;
-use render::car::{CarSource, WheelMount, WheelPose};
+use render::car::{CarSource, RigPiece, WheelMount, WheelPose};
 use std::sync::Arc;
 
 const REAR_DRIVE: i64 = 0;
@@ -28,8 +28,12 @@ fn spec(car: &CarSource, row: &Value, drive_kit: Option<i64>) -> Option<Spec> {
     Some(Spec { axles, wheel_radius: car.wheels.first()?.radius, engine_z: (num("wheelbase", 2.5) * (0.5 - engine_pos)) as f32 })
 }
 
-fn vertices(skin: &Skin) -> Vec<Vertex> {
-    skin.points.iter().map(|p| Vertex { pos: p.pos.to_array(), u: 0.0, normal: p.normal.to_array(), v: 0.0, color: [p.color[0], p.color[1], p.color[2], 1.0] }).collect()
+fn packed(p: Piece) -> RigPiece {
+    [p.u.extend(p.at.x), p.w.extend(p.at.y), p.along.extend(p.at.z)].map(|row| row.to_array())
+}
+
+fn vertices(shape: &Shape) -> Vec<Vertex> {
+    shape.points.iter().map(|p| Vertex { pos: p.offset.to_array(), u: p.t, normal: p.normal.to_array(), v: p.piece as f32, color: [p.color[0], p.color[1], p.color[2], 1.0] }).collect()
 }
 
 pub(crate) fn body_triangles(car: &CarSource) -> Vec<f32> {
@@ -43,6 +47,7 @@ pub fn rig(car: &CarSource, row: &Value, drive_kit: Option<i64>) -> Option<rende
     }
     let body = body_triangles(car);
     let rig = Rig::new(spec(car, row, drive_kit)?, &Body(&body));
+    let shape = rig.shape();
     let pose = move |wheels: &mut [WheelPose], moved: &[Vec3]| {
         let mut corners = Corners::default();
         for ((&(axle, side), w), &mount_moved) in slots.iter().zip(wheels.iter()).zip(moved) {
@@ -52,9 +57,7 @@ pub fn rig(car: &CarSource, row: &Value, drive_kit: Option<i64>) -> Option<rende
         for (&(axle, side), w) in slots.iter().zip(wheels) {
             w.lean = corners[axle][side].lean;
         }
-        rig.build(&corners)
+        rig.pose(&corners).into_iter().map(packed).collect()
     };
-    let mut rest: Vec<WheelPose> = car.wheels.iter().map(|m| WheelPose { hub: m.hub, ..WheelPose::default() }).collect();
-    let indices = pose(&mut rest, &[Vec3::ZERO; 4]).indices;
-    Some(render::car::Rig { indices, pose: Arc::new(move |wheels: &mut [WheelPose], moved: &[Vec3]| vertices(&pose(wheels, moved))) })
+    Some(render::car::Rig { vertices: vertices(&shape), indices: shape.indices, pose: Arc::new(pose) })
 }

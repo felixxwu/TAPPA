@@ -214,6 +214,38 @@ fn smoke_between_the_camera_and_the_car_covers_the_car() {
 }
 
 #[test]
+fn a_suspension_piece_is_drawn_where_its_wheel_has_carried_it() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let cfg = Config { width: 64, height: 64, ..Default::default() };
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
+    let corner = |t: f32, across: f32| Vertex { pos: [across, 0.0, 0.0], u: t, normal: [0.0, 0.0, 1.0], v: 1.0, color: [1.0; 4] };
+    let rig = render::car::Rig {
+        vertices: vec![corner(0.0, -1.0), corner(0.0, 1.0), corner(1.0, 1.0), corner(1.0, -1.0)],
+        indices: vec![0, 1, 2, 0, 2, 3, 2, 1, 0, 3, 2, 0],
+        pose: std::sync::Arc::new(|wheels, _| {
+            let [x, y, z] = wheels[0].hub;
+            vec![[[0.0; 4]; 3], [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y - 1.0], [0.0, 2.0, 0.0, z]]]
+        }),
+    };
+    let wheel = render::car::WheelMount { hub: [0.0; 3], radius: 0.3, width: 0.2, front: false, room: f32::INFINITY };
+    r.set_car(&render::CarSource { parts: vec![], wheels: vec![wheel], rig: Some(rig) }).unwrap();
+    let cam = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
+    let mut centre = |x: f32| {
+        r.car_mut().unwrap().wheels[0].hub[0] = x;
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.frame(&cam, &[], &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        let px = pollster::block_on(r.read_color());
+        px[(32 * 64 + 32) * 4..][..3].to_vec()
+    };
+    let empty = centre(20.0);
+    let here = centre(0.0);
+    assert_ne!(here, empty, "the piece is not drawn at its wheel");
+    assert_eq!(centre(20.0), empty, "the piece stayed behind when its wheel moved");
+    assert_eq!(centre(0.0), here);
+}
+
+#[test]
 fn smoke_in_front_of_a_ghost_car_is_not_tinted_by_it_and_smoke_behind_shows_through() {
     let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let cfg = Config { width: 64, height: 64, ..Default::default() };

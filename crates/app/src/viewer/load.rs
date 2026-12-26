@@ -396,7 +396,9 @@ mod tests {
             assert_eq!(source.wheels.len(), 4, "car {id}");
             assert!(source.wheels.iter().all(|w| w.room.is_finite()), "car {id} has a wheel with no arch over it");
             assert!(source.parts.iter().any(|p| !p.wheel && !p.vertices.is_empty()), "car {id} has no body mesh");
-            assert!(source.rig.is_some(), "car {id} has no visible suspension");
+            let rig = source.rig.unwrap_or_else(|| panic!("car {id} has no visible suspension"));
+            let pieces = rig.vertices.iter().map(|v| v.v as usize + 1).max().unwrap();
+            assert!(pieces <= render::car::MAX_RIG_PIECES, "car {id} has {pieces} suspension pieces");
         }
     }
 }

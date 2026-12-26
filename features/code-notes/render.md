@@ -74,7 +74,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `Frame`: The car's body and wheel pieces in one shader, told apart by `part.flags.x`.
 - `light_dir`: xyz towards the sun, w light_amount
-- `flags`: x 1 for a wheel, y opacity
+- `flags`: x 1 for a wheel, y opacity, z 1 for the suspension
+- `pieces`: Where each suspension piece is now; `render::car::RigPiece`.
 - `local`: the wheel's hub, steering and spin; identity for the body
 - `(top level)`: a: position and u, b: normal and v, c: vertex colour and (wheels only) the normal's y before the part was posed.
 - `vs`: Panels facing away from the lamps stay dark.
@@ -163,8 +164,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `CarPart`: One draw: every triangle of the car that shares a texture, colour and kind, already posed in car space. A wheel part keeps its pre-pose normal's y in `Vertex::color[3]`, which is how the shader finds the flat caps.
 - `wheel_index`: Which `CarSource::wheels` entry a wheel part belongs to; its vertices sit around that wheel's hub.
 - `points`: Every vertex in car space, with each wheel's moved out to its hub (a wheel part's own vertices sit around the hub, so reading them raw puts the tyres too high).
-- `Rig`, `PoseRig`: Parts that follow the wheels (the suspension). `pose` takes the wheels, which it may lean, and how far each corner's mounts were pushed in a crash, both in `CarSource::wheels` order; it must return the same number of vertices every time.
-- `Slots`: Where each uniform sits in the car's one uniform buffer (frame, shadow, flare, then one per part), so `upload` sends them all in a single write.
+- `Rig`, `PoseRig`: Parts that follow the wheels (the suspension). `vertices` are relative to their piece: `u` is how far along it, `v` its number. `pose` takes the wheels, which it may lean, and how far each corner's mounts were pushed in a crash, both in `CarSource::wheels` order; it must return the same pieces in the same order every time.
+- `RigPiece`: Two directions across the piece and its length along, with its start in the three w's.
+- `MAX_RIG_PIECES`: The size of `pieces` in `ps1_models_lit.wgsl`; change both together. WebGL allows 16 KB, which is 341.
+- `Slots`: Where each uniform sits in the car's one uniform buffer (frame, shadow, flare, one per part, then the suspension's pieces), so `upload` sends them all in a single write.
 - `pose_rig`: Runs the rig only when a wheel has moved, and returns the wheels as the rig left them.
 - `WheelMount`: Where one wheel's hub rests in car space and how big its tyre is. `room` is how far it can rise before it shows through the body (infinite until `fit_arches` measures it).
 - `WheelSpec`: The car spec's wheel numbers: each wheel goes to (+-track/2, scene hub y + drop, +-wheelbase/2). `drop_*` is how far the hub rests below the scene's mount (spring travel less the static sag), per axle.

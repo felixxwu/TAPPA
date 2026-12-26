@@ -283,7 +283,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Spec::engine_z`: Where the engine's middle sits along the car; decides whether an axle gets a propshaft or a transaxle.
 - `Corners`: Front then rear, each left then right.
 - `Corner::mount_moved`: How far a crash has pushed this corner's mounts.
-- `Skin`: The point count and `indices` depend only on the `Spec`, never on the pose. The renderer relies on it to rewrite points in place, so a piece must not be skipped or resized by a pose.
+- `Piece`: One tube, drum, slab or coil as posed: from `at` to `at + along`, with `u` and `w` across it. `u` cross `w` must point along the piece; the shader gets its third direction that way.
+- `Point`: `t` is how far along its piece (0 to 1); `offset` and `normal` are in the piece's `u`, `w` and along directions, in metres.
+- `Shape`: Depends only on the `Spec`, never on the pose, and its points name their piece by number. So a pose must not skip, add or reorder a piece.
+- `Skin`: What the drawing methods add to: always the pieces, and the `Shape` too only when `Rig::shape` asks for it.
 - `Underside`: The lowest body surface, and the lowest one well above the hub, on a 5 cm grid round an axle. Bodies are symmetric, so only the right half is measured.
 - `Underside::tail`: How far back the body reaches at `x`; leaf springs end `LEAF_TAIL_GAP_M` short of it.
 - `low`, `high`: A body mount kept above the car's floor, or below its bodywork.

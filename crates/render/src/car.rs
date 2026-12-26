@@ -8,7 +8,7 @@ use assets::scene::Scene;
 use assets::texture::Texture;
 use bytemuck::{cast_slice, Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
-use std::cell::Cell;
+use std::cell::{Cell, Ref, RefCell};
 use std::sync::Arc;
 
 pub struct CarPart {
@@ -42,15 +42,18 @@ impl WheelMount {
     }
 }
 
-pub type PoseRig = dyn Fn(&mut [WheelPose], &[Vec3]) -> Vec<Vertex> + Send + Sync;
+pub type RigPiece = [[f32; 4]; 3];
+pub type PoseRig = dyn Fn(&mut [WheelPose], &[Vec3]) -> Vec<RigPiece> + Send + Sync;
 
 #[derive(Clone)]
 pub struct Rig {
+    pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
     pub pose: Arc<PoseRig>,
 }
 
 const ARCH_EASE_M: f32 = 0.04;
+pub const MAX_RIG_PIECES: usize = 192;
 const PLAYERS_CAR_ALPHA: f32 = 0.0;
 
 #[derive(Default)]
@@ -558,9 +561,15 @@ struct Drawn {
 
 struct Rigged {
     pose: Arc<PoseRig>,
-    first_vertex: usize,
     moved: Vec<Vec3>,
-    shown: std::cell::RefCell<(Vec<WheelPose>, Vec<WheelPose>)>,
+    shown: RefCell<Shown>,
+}
+
+#[derive(Default)]
+struct Shown {
+    wheels: Vec<WheelPose>,
+    settled: Vec<WheelPose>,
+    pieces: Vec<RigPiece>,
 }
 
 pub struct CarPipes {
@@ -636,6 +645,10 @@ impl Slots {
     fn part(&self, i: usize) -> usize {
         self.parts + i * self.part
     }
+
+    fn pieces(&self, parts: usize) -> usize {
+        self.part(parts)
+    }
 }
 
 fn put<T: Pod>(bytes: &mut [u8], at: usize, value: &T) {
@@ -667,6 +680,7 @@ impl CarPipes {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                uniform_entry(3, wgpu::ShaderStages::VERTEX),
             ],
         });
         let shadow_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("car shadow"), entries: &[uniform_entry(0, vs_fs)] });
@@ -781,14 +795,20 @@ impl Car {
     }
 
     fn build(device: &wgpu::Device, queue: &wgpu::Queue, pipes: &Arc<CarPipes>, source: &CarSource, ghost: Option<f32>, alpha: f32, bends: bool) -> Result<Car, String> {
+        if source.rig.iter().flat_map(|r| &r.vertices).any(|v| v.v >= MAX_RIG_PIECES as f32) {
+            return Err(format!("a car's suspension has more than {MAX_RIG_PIECES} pieces"));
+        }
         let slots = Slots::new(device.limits().min_uniform_buffer_offset_alignment as usize);
+        let part_count = source.parts.len() + source.rig.is_some() as usize;
+        let pieces_size = MAX_RIG_PIECES * std::mem::size_of::<RigPiece>();
         let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("car uniforms"),
-            size: slots.part(source.parts.len() + source.rig.is_some() as usize) as u64,
+            size: (slots.pieces(part_count) + pieces_size) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let uniform = |at: usize, size: usize| wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &uniforms, offset: at as u64, size: wgpu::BufferSize::new(size as u64) }) };
+        let bound = |binding: u32, at: usize, size: usize| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &uniforms, offset: at as u64, size: wgpu::BufferSize::new(size as u64) }) };
+        let uniform = |at: usize, size: usize| bound(0, at, size);
         let group = |label, layout, entry| device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout, entries: &[entry] });
         let frame_bg = group("car frame", &pipes.frame_bgl, uniform(0, std::mem::size_of::<FrameUniform>()));
         let shadow_bg = group("car shadow", &pipes.shadow_bgl, uniform(slots.shadow, std::mem::size_of::<ShadowUniform>()));
@@ -806,9 +826,7 @@ impl Car {
         let mut indices: Vec<u32> = Vec::new();
         let mut parts = Vec::new();
         let mut bodies = Vec::new();
-        let mut mounts: Vec<WheelPose> = source.wheels.iter().map(|m| WheelPose { hub: m.hub, ..Default::default() }).collect();
-        let rig_part = source.rig.as_ref().map(|r| CarPart { vertices: (r.pose)(&mut mounts, &vec![Vec3::ZERO; source.wheels.len()]), indices: r.indices.clone(), texture: None, color: [1.0; 4], wheel: false, wheel_index: 0 });
-        let mut rig_vertex = 0;
+        let rig_part = source.rig.as_ref().map(|r| CarPart { vertices: r.vertices.clone(), indices: r.indices.clone(), texture: None, color: [1.0; 4], wheel: false, wheel_index: 0 });
         for (n, p) in source.parts.iter().chain(&rig_part).enumerate() {
             let rig = n == source.parts.len();
             let slot = match &p.texture {
@@ -827,13 +845,11 @@ impl Car {
                     uniform(slots.part(n), std::mem::size_of::<PartUniform>()),
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
+                    bound(3, slots.pieces(part_count), pieces_size),
                 ],
             });
             let base = vertices.len() as u32;
             let first_index = indices.len() as u32;
-            if rig {
-                rig_vertex = vertices.len();
-            }
             if bends && !p.wheel && !rig {
                 let body = split(p.indices.chunks_exact(3).map(|t| [0, 1, 2].map(|k| p.vertices[t[k] as usize])));
                 indices.extend(base..base + body.len() as u32);
@@ -888,7 +904,7 @@ impl Car {
             wheels: source.wheels.iter().map(|m| WheelPose { hub: m.hub, steer: 0.0, spin: 0.0, lean: 0.0 }).collect(),
             bodies,
             dented: false,
-            rigged: source.rig.as_ref().map(|r| Rigged { pose: r.pose.clone(), first_vertex: rig_vertex, moved: vec![Vec3::ZERO; source.wheels.len()], shown: Default::default() }),
+            rigged: source.rig.as_ref().map(|r| Rigged { pose: r.pose.clone(), moved: vec![Vec3::ZERO; source.wheels.len()], shown: Default::default() }),
             _textures: textures,
         })
     }
@@ -933,13 +949,16 @@ impl Car {
             world_light: pad(l.world, 0.0),
             headlights,
         };
-        let mut bytes = vec![0; self.uniforms.size() as usize];
+        let posed = self.pose_rig();
+        let (wheels, pieces) = posed.as_ref().map_or((&self.wheels[..], &[][..]), |p| (&p.settled, &p.pieces));
+        let pieces: &[u8] = cast_slice(pieces);
+        let pieces_at = self.slots.pieces(self.parts.len());
+        let mut bytes = vec![0; pieces_at + pieces.len()];
+        bytes[pieces_at..].copy_from_slice(pieces);
         put(&mut bytes, 0, &u);
-        let settled = self.pose_rig(queue);
-        let wheels = settled.as_ref().unwrap_or(&self.wheels);
         for (i, d) in self.parts.iter().enumerate() {
             let local = d.wheel.and_then(|w| wheels.get(w)).map_or(Mat4::IDENTITY, wheel_matrix);
-            put(&mut bytes, self.slots.part(i), &PartUniform { color: d.color, flags: [d.wheel.is_some() as u32 as f32, self.alpha, 0.0, 0.0], local: local.to_cols_array_2d() });
+            put(&mut bytes, self.slots.part(i), &PartUniform { color: d.color, flags: [d.wheel.is_some() as u32 as f32, self.alpha, d.rig as u32 as f32, 0.0], local: local.to_cols_array_2d() });
         }
         if let Some(s) = &self.shadow {
             let u = ShadowUniform {
@@ -968,16 +987,14 @@ impl Car {
         queue.write_buffer(&self.uniforms, 0, &bytes);
     }
 
-    fn pose_rig(&self, queue: &wgpu::Queue) -> Option<Vec<WheelPose>> {
+    fn pose_rig(&self) -> Option<Ref<'_, Shown>> {
         let rig = self.rigged.as_ref()?;
-        let mut shown = rig.shown.borrow_mut();
-        if shown.0 != self.wheels {
+        if rig.shown.borrow().wheels != self.wheels {
             let mut settled = self.wheels.clone();
-            let vertices = (rig.pose)(&mut settled, &rig.moved);
-            queue.write_buffer(&self.vertices, (rig.first_vertex * std::mem::size_of::<Vertex>()) as u64, cast_slice(&vertices));
-            *shown = (self.wheels.clone(), settled);
+            let pieces = (rig.pose)(&mut settled, &rig.moved);
+            *rig.shown.borrow_mut() = Shown { wheels: self.wheels.clone(), settled, pieces };
         }
-        Some(shown.1.clone())
+        Some(rig.shown.borrow())
     }
 
     pub fn headlights(&self, flash: [[f32; 4]; 2]) -> crate::material::LightRows {
@@ -1092,7 +1109,7 @@ mod tests {
         for align in [64, 256] {
             let s = Slots::new(align);
             let ends = [size_of::<FrameUniform>(), s.shadow + size_of::<ShadowUniform>(), s.flare + size_of::<FlareUniform>(), s.part(0) + size_of::<PartUniform>(), s.part(1) + size_of::<PartUniform>()];
-            let starts = [s.shadow, s.flare, s.part(0), s.part(1), s.part(2)];
+            let starts = [s.shadow, s.flare, s.part(0), s.part(1), s.pieces(2)];
             assert!(starts.iter().zip(ends).all(|(start, end)| start % align == 0 && *start >= end), "{starts:?} {ends:?}");
         }
     }

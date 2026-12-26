@@ -15,10 +15,17 @@ struct Part {
     local: mat4x4<f32>,
 }
 
+struct Piece {
+    u: vec4<f32>,
+    w: vec4<f32>,
+    along: vec4<f32>,
+}
+
 @group(0) @binding(0) var<uniform> f: Frame;
 @group(1) @binding(0) var<uniform> part: Part;
 @group(1) @binding(1) var tex: texture_2d<f32>;
 @group(1) @binding(2) var samp: sampler;
+@group(1) @binding(3) var<uniform> pieces: array<Piece, 192>;
 
 struct VOut {
     @builtin(position) pos: vec4<f32>,
@@ -30,8 +37,16 @@ struct VOut {
 
 @vertex
 fn vs(@location(0) a: vec4<f32>, @location(1) b: vec4<f32>, @location(2) c: vec4<f32>) -> VOut {
-    let world = f.model * part.local * vec4<f32>(a.xyz, 1.0);
-    let wn = normalize((f.model * part.local * vec4<f32>(b.xyz, 0.0)).xyz);
+    var pos = a.xyz;
+    var normal = b.xyz;
+    if part.flags.z > 0.5 {
+        let p = pieces[u32(b.w + 0.5)];
+        let turn = mat3x3<f32>(p.u.xyz, p.w.xyz, cross(p.u.xyz, p.w.xyz));
+        pos = vec3<f32>(p.u.w, p.w.w, p.along.w) + p.along.xyz * a.w + turn * a.xyz;
+        normal = turn * b.xyz;
+    }
+    let world = f.model * part.local * vec4<f32>(pos, 1.0);
+    let wn = normalize((f.model * part.local * vec4<f32>(normal, 0.0)).xyz);
     let ambient = mix(f.ground.rgb, f.sky.rgb, wn.y * 0.5 + 0.5);
     let ndl = max(dot(wn, normalize(f.light_dir.xyz)), 0.0);
     let lit = ambient + f.sun.rgb * ndl;

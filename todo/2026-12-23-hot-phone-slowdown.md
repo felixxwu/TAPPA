@@ -56,7 +56,8 @@ less throttled than in the profile above, so compare the shares and not frame ti
 | `Car::upload`, with all its uniforms in one write | 7.6% | 7.1%, about the noise |
 | `Live::retarget` and `swap` | 5.0% | 5.3%, now mostly finding the tufts that left in `swap` |
 
-What is left in `Car::upload` is mostly the suspension: rebuilding every vertex and sending them all each frame.
+What was left in `Car::upload` was mostly the suspension: rebuilding every vertex and sending them all each frame.
+It now sends one small transform per piece and the vertex shader does the rest. Not measured on the phone yet.
 
 ## Steps
 
@@ -83,8 +84,8 @@ What is left in `Car::upload` is mostly the suspension: rebuilding every vertex 
    - **b. If the graphics chip is the limit:** lower the render height when frames stay slow. Decide first
      whether a softer picture suits the pixel look, and keep the UI sharp (it has its own scale, `ui::stretch`).
    - **c. If the processor is the limit:** find the cause in the replay report before lowering any quality.
-     Ground cover, the scenery buffer and the car's uniforms are done. Next: the suspension rebuild
-     (`pose_rig` in `crates/render/src/car.rs`), then `Live::swap` (`crates/app/src/stream.rs`).
+     Ground cover, the scenery buffer and the car's uniforms are done, and so is the suspension
+     (measure it on the phone). Next: `Live::swap` (`crates/app/src/stream.rs`).
    - **d. Only if a fixed cap or height isn't enough:** step down automatically, resolution first and then
      frame rate, and step back up slowly so it doesn't flip back and forth.
 5. **Prove it.** Repeat step 3 with the fix: the last minute should run about as well as the second.
