@@ -1161,7 +1161,7 @@ warnings first, then weather; warnings sound once until they clear; counting tic
 5. **Menus** (built). Fitting a part, counting ticks, lobby join, leave, ready (ready on the host only). Depends on 1.
 6. **Rattle and steam** (built; layer 8).
 7. **Forest** (built; layer 10, host only, quieter with speed).
-8. **Cockpit muffling.** One low-pass over engine and layers, after 4, 6 and 7.
+8. **Cockpit muffling** (built). One low-pass over engine, layers and the world's shots, after 4, 6 and 7.
 9. **Levels, sound page, `mix_cost`, docs.**
 
 Left out: spectators and birds.

@@ -168,6 +168,7 @@ fn a_car_on_gravel_queues_stones_while_the_game_runs() {
     let shots = drive(&mut game(), 600, 1, None);
     assert!(shots.len() > 10, "{}", shots.len());
     assert!(shots.iter().any(|s| s.pan > 0.0) && shots.iter().any(|s| s.pan < 0.0));
+    assert!(shots.iter().all(|s| s.outside));
 }
 
 #[test]

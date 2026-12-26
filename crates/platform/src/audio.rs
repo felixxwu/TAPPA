@@ -17,6 +17,10 @@ impl AudioHandle {
     pub fn publish(&mut self, engines: &[EngineFrame; ENGINES], layers: &[LayerFrame; LAYERS]) {
         self.slot.write(engines, layers);
     }
+
+    pub fn muffle(&mut self, hz: f32) {
+        self.slot.muffle(hz);
+    }
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -239,6 +243,22 @@ mod tests {
         let mut out = vec![[0.0; 2]; 2048];
         m.render(&mut out);
         assert!(out.iter().any(|f| f[0].abs() > 0.05));
+    }
+
+    #[test]
+    fn muffling_reaches_the_mixer() {
+        use synth::mix::{silent_frames, silent_layers};
+        let hiss = |muffle_hz: f32| {
+            let (mut h, mut m) = detached(22050.0);
+            let mut layers = silent_layers();
+            layers[0] = LayerFrame { amp: 0.5, hz: 5000.0, q: 1.0, ..Default::default() };
+            h.publish(&silent_frames(), &layers);
+            h.muffle(muffle_hz);
+            let mut out = vec![[0.0; 2]; 4096];
+            m.render(&mut out);
+            out[2048..].iter().map(|f| f[0].abs()).fold(0.0, f32::max)
+        };
+        assert!(hiss(500.0) < 0.2 * hiss(0.0));
     }
 
     #[test]

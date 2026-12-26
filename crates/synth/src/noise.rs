@@ -6,6 +6,7 @@ const LEVEL_RATE_HZ: f64 = 48_000.0;
 const LOWEST_HZ: f64 = 10.0;
 const HIGHEST_SHARE_OF_RATE: f64 = 0.45;
 const LOWEST_Q: f64 = 0.1;
+const INAUDIBLE: f32 = 1e-15;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Noise(u32);
@@ -61,6 +62,14 @@ impl Filter {
         let k = 1.0 / q.max(LOWEST_Q);
         let a1 = 1.0 / (1.0 + g * (g + k));
         (self.a1, self.a2, self.a3, self.k) = (a1 as f32, (g * a1) as f32, (g * g * a1) as f32, k as f32);
+    }
+
+    pub fn settle(&mut self) {
+        for state in [&mut self.ic1, &mut self.ic2] {
+            if state.abs() < INAUDIBLE {
+                *state = 0.0;
+            }
+        }
     }
 
     pub fn width(&self) -> f32 {

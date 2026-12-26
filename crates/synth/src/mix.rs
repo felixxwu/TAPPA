@@ -2,11 +2,12 @@
 
 use crate::layer::{LayerFrame, LayerVoice, Peak};
 use crate::limiter::Limiter;
+use crate::muffle::Muffle;
 use crate::noise::Noise;
 use crate::shot::{self, Part, Shot, ShotVoice};
 use crate::{db_to_linear, Inputs, Synth};
 use std::cell::UnsafeCell;
-use std::sync::atomic::{fence, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{fence, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +123,7 @@ pub struct Slot {
     seq: AtomicU64,
     engines: [[AtomicU64; WORDS]; ENGINES],
     layers: [[AtomicU64; LAYER_WORDS]; LAYERS],
+    muffle_hz: AtomicU32,
 }
 
 fn store<const N: usize>(to: &[AtomicU64; N], words: [u64; N]) {
@@ -137,7 +139,15 @@ fn load<const N: usize>(from: &[AtomicU64; N]) -> [u64; N] {
 impl Slot {
     pub fn new() -> Slot {
         let zero = |_| AtomicU64::new(0);
-        Slot { seq: AtomicU64::new(0), engines: std::array::from_fn(|_| std::array::from_fn(zero)), layers: std::array::from_fn(|_| std::array::from_fn(zero)) }
+        Slot { seq: AtomicU64::new(0), engines: std::array::from_fn(|_| std::array::from_fn(zero)), layers: std::array::from_fn(|_| std::array::from_fn(zero)), muffle_hz: AtomicU32::new(0) }
+    }
+
+    fn muffle(&self, hz: f32) {
+        self.muffle_hz.store(hz.to_bits(), Ordering::Relaxed);
+    }
+
+    fn muffle_hz(&self) -> f32 {
+        f32::from_bits(self.muffle_hz.load(Ordering::Relaxed))
     }
 
     fn write(&self, engines: &[EngineFrame; ENGINES], layers: &[LayerFrame; LAYERS]) {
@@ -178,6 +188,10 @@ pub struct SlotWriter(Arc<Slot>);
 impl SlotWriter {
     pub fn write(&mut self, engines: &[EngineFrame; ENGINES], layers: &[LayerFrame; LAYERS]) {
         self.0.write(engines, layers);
+    }
+
+    pub fn muffle(&mut self, hz: f32) {
+        self.0.muffle(hz);
     }
 }
 
@@ -335,6 +349,7 @@ pub struct Mixer {
     noise: Noise,
     layers: [LayerVoice; LAYERS],
     layer_frames: [LayerFrame; LAYERS],
+    muffle: Muffle,
     limiter: Limiter,
     voices: [MusicVoice; VOICES],
     tracks: Vec<Option<Arc<Track>>>,
@@ -363,6 +378,7 @@ impl Mixer {
             noise: Noise::new(LAYERS as u32 + 1),
             layers: std::array::from_fn(|i| LayerVoice::new(i as u32 + 1)),
             layer_frames: silent_layers(),
+            muffle: Muffle::default(),
             limiter: Limiter::new(rate),
             voices: Default::default(),
             tracks: vec![None; TRACKS],
@@ -436,6 +452,7 @@ impl Mixer {
         if let Some((engines, layers)) = self.slot.read() {
             (self.frames, self.layer_frames) = (engines, layers);
         }
+        self.muffle.aim(self.slot.muffle_hz(), self.rate);
         for chunk in out.chunks_mut(BLOCK) {
             self.block(chunk);
         }
@@ -473,7 +490,14 @@ impl Mixer {
         for (layer, frame) in self.layers.iter_mut().zip(&self.layer_frames) {
             layer.add_to(frame, out, sfx, self.rate);
         }
-        for shot in self.shots.iter_mut() {
+        let muffled = self.muffle.is_on();
+        if muffled {
+            for shot in self.shots.iter_mut().filter(|s| s.outside) {
+                shot.add_to(out, &mut self.mono, sfx);
+            }
+            self.muffle.apply(out);
+        }
+        for shot in self.shots.iter_mut().filter(|s| !(muffled && s.outside)) {
             shot.add_to(out, &mut self.mono, sfx);
         }
         for v in self.voices.iter_mut() {
@@ -1040,5 +1064,90 @@ mod tests {
         assert!(out.iter().flatten().all(|x| x.abs() <= 1.0));
         let flat = out[2205..].windows(2).filter(|w| w[0][0].abs() > 0.999 && w[1][0].abs() > 0.999).count();
         assert!(flat * 20 < out.len(), "{flat} samples stuck at the ceiling");
+    }
+
+    const DULL_HZ: f32 = 800.0;
+
+    fn outside(hz: f32) -> Command {
+        Command::Shot(Shot { outside: true, ..tone(hz) })
+    }
+
+    fn heard_with(cutoffs: &[f32], play: impl Fn(&mut Sender<Command>, &Slot)) -> Vec<[f32; 2]> {
+        let (mut tx, slot, mut m) = mixer();
+        play(&mut tx, &slot);
+        let mut out = Vec::new();
+        for &hz in cutoffs {
+            slot.muffle(hz);
+            out = render(&mut m, 2048);
+        }
+        out
+    }
+
+    fn sharpness(out: &[[f32; 2]]) -> f32 {
+        let steps: f32 = out.windows(2).map(|w| (w[1][0] - w[0][0]).powi(2)).sum();
+        steps / out.iter().map(|f| f[0] * f[0]).sum::<f32>()
+    }
+
+    fn everything_outside(tx: &mut Sender<Command>, slot: &Slot) {
+        tx.push(Command::Engine { voice: 0, synth: Box::new(Synth::new(&SynthConfig::default(), 22050.0)) }).ok();
+        let (mut frames, mut layers) = (silent_frames(), silent_layers());
+        frames[0] = EngineFrame { inputs: Inputs { rpm: 3000.0, throttle: 1.0, ..Default::default() }, volume_db: -20.0, silent: false };
+        layers[0] = LayerFrame { amp: 0.1, hz: 5000.0, q: 1.0, ..Default::default() };
+        slot.write(&frames, &layers);
+        tx.push(outside(5000.0)).ok();
+    }
+
+    #[test]
+    fn muffling_dulls_engines_layers_and_shots_outside_the_car() {
+        type Play = fn(&mut Sender<Command>, &Slot);
+        let engine: Play = |tx, slot| {
+            everything_outside(tx, slot);
+            slot.write(&slot.read().unwrap().0, &silent_layers());
+        };
+        let layer: Play = |_, slot| {
+            let mut layers = silent_layers();
+            layers[3] = LayerFrame { amp: 0.1, hz: 3000.0, q: 0.5, ..Default::default() };
+            slot.write(&silent_frames(), &layers);
+        };
+        for (what, play) in [("engine", engine), ("layer", layer)] {
+            let (clear, dull) = (heard_with(&[0.0, 0.0], play), heard_with(&[DULL_HZ; 2], play));
+            assert!(sharpness(&dull) < 0.5 * sharpness(&clear), "{what}");
+        }
+        let shot = |cutoff: f32| peak(&heard_with(&[cutoff; 2], |tx, _| _ = tx.push(outside(5000.0))));
+        assert!(shot(DULL_HZ) < 0.1 * shot(0.0));
+    }
+
+    #[test]
+    fn muffling_leaves_menus_messages_and_music_alone() {
+        let play = |tx: &mut Sender<Command>, _: &Slot| {
+            tx.push(Command::Track { id: 0, track: Arc::new(Track { frames: (0..R).map(|i| pcm(0.2 * (i as f32).sin())).collect() }) }).ok();
+            tx.push(play(0, 0.0)).ok();
+            tx.push(Command::Shot(tone(5000.0))).ok();
+            tx.push(Command::Beep { hz: 4000.0, sec: 0.5, amp: 0.1, decay: 0.0 }).ok();
+        };
+        assert_eq!(heard_with(&[DULL_HZ; 2], play), heard_with(&[0.0; 2], play));
+    }
+
+    #[test]
+    fn once_muffling_is_off_again_the_mix_is_bit_for_bit_what_it_always_was() {
+        let never = heard_with(&[0.0; 3], everything_outside);
+        assert_ne!(heard_with(&[0.0, 0.0, DULL_HZ], everything_outside), never);
+        assert_eq!(heard_with(&[DULL_HZ, 0.0, 0.0], everything_outside), never);
+        assert_eq!(heard_with(&[DULL_HZ, f32::NAN, f32::NAN], everything_outside), never);
+    }
+
+    #[test]
+    fn muffling_eases_in_and_out_instead_of_clicking() {
+        let play = |tx: &mut Sender<Command>, _: &Slot| _ = tx.push(outside(1200.0));
+        let clear = heard_with(&[0.0; 2], play);
+        let dull = heard_with(&[DULL_HZ; 2], play);
+        let steepest = |out: &[[f32; 2]]| out.windows(2).map(|w| (w[1][0] - w[0][0]).abs()).fold(0.0, f32::max);
+        for (cutoffs, from, to) in [([0.0, DULL_HZ], &clear, &dull), ([DULL_HZ, 0.0], &dull, &clear)] {
+            let out = heard_with(&cutoffs, play);
+            assert_ne!(&out, to);
+            assert!((out[0][0] - from[0][0]).abs() < 0.02 * peak(&clear), "it starts where it was");
+            assert!(out[FADE_FRAMES + 200..].iter().zip(&to[FADE_FRAMES + 200..]).all(|(a, b)| (a[0] - b[0]).abs() < 1e-5), "and ends where it should");
+            assert!(steepest(&out) <= 1.05 * steepest(&clear));
+        }
     }
 }

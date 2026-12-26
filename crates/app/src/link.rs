@@ -4,9 +4,11 @@ use config::Config;
 use engine_sim::surface::{ice_weight, SurfaceMix};
 use game::audio::driving::{WheelIn, ROLL_LEFT};
 use game::audio::engine_feed::{remote_frame, synth_config};
+use game::audio::forest::FOREST;
 use game::audio::library::{authored_files, same_song_ids};
 use game::audio::lobby_hits::LobbyHits;
 use game::audio::rolling::remote_rolling;
+use game::audio::weather::WEATHER;
 use game::audio::Context;
 use game::cloud::net::{Poller, Raw, Req, Transport};
 use game::save::Store;
@@ -57,6 +59,7 @@ pub struct EngineUpdate {
     pub frames: [EngineFrame; ENGINES],
     pub layers: [LayerFrame; LAYERS],
     pub seat_shots: Vec<Command>,
+    pub muffle_hz: f32,
 }
 
 fn layers_of(car: usize) -> Range<usize> {
@@ -133,9 +136,12 @@ impl EngineMix {
     }
 
     pub fn frame(&mut self, games: &mut [&mut Game], seat_ids: &[String], host_menu_open: bool, now_s: f64) -> EngineUpdate {
-        let mut update = EngineUpdate { voices: Vec::new(), cues: Vec::new(), frames: silent_frames(), layers: silent_layers(), seat_shots: Vec::new() };
+        let mut update = EngineUpdate { voices: Vec::new(), cues: Vec::new(), frames: silent_frames(), layers: silent_layers(), seat_shots: Vec::new(), muffle_hz: 0.0 };
         let mut ears = Vec::new();
-        let mut someone_playing = false;
+        let someone_playing = !host_menu_open || games[1..].iter().any(|g| !g.menu_up);
+        if games.iter().all(|g| g.in_cockpit()) {
+            update.muffle_hz = games[0].fitted.f64("sfx_cockpit_cutoff_hz") as f32;
+        }
         for (i, game) in games.iter_mut().enumerate() {
             let ear = game.view().map(|v| {
                 let (at, right) = (v.transform.origin, v.transform.basis.column(0));
@@ -147,13 +153,15 @@ impl EngineMix {
             let heard_from_camera = i == 0 || game.systems.spectate.is_some();
             game.update_engine_audio(camera.filter(|_| heard_from_camera));
             let in_menu = if i == 0 { host_menu_open } else { game.menu_up };
-            someone_playing |= !in_menu;
             if let Some(mut f) = game.audio.take_engine_frame() {
                 f.silent |= in_menu;
                 update.frames[i] = f;
             }
-            if let Some(layers) = game.audio.take_layers().filter(|_| !in_menu) {
-                update.layers[layers_of(i)].copy_from_slice(&layers);
+            for (at, layer) in game.audio.take_layers().into_iter().flatten().enumerate() {
+                let shared = matches!(at, WEATHER | FOREST) && someone_playing;
+                if !in_menu || shared {
+                    update.layers[layers_of(i)][at] = layer;
+                }
             }
             for cue in game.audio.take_engine_cues() {
                 update.cues.push((i, cue));
@@ -201,7 +209,7 @@ impl EngineMix {
             self.play_in_slot(slot, voice, &mut update);
         }
         for (id, gain_db, pan) in crashes {
-            games[0].audio.play(id, gain_db, pan);
+            games[0].audio.play_outside(id, gain_db, pan);
         }
         update
     }
@@ -300,6 +308,7 @@ impl Sound {
         for c in game.audio.take_commands().into_iter().chain(update.seat_shots) {
             self.handle.send(c);
         }
+        self.handle.muffle(update.muffle_hz);
         self.handle.publish(&update.frames, &update.layers);
     }
 }
@@ -308,8 +317,9 @@ impl Sound {
 mod tests {
     use super::*;
     use engine_sim::surface::{Surface, SurfaceMix};
-    use game::camera::manager::CameraManager;
+    use game::camera::manager::{CameraManager, Mode};
     use game::camera::{ChaseCamera, ChaseParams};
+    use physics::static_world::{TreeParams, Trees};
     use game::world_systems::run::lobby::Lobby;
     use physics::car::Car;
     use physics::testing::{baseline_car, synthetic_setup};
@@ -460,6 +470,43 @@ mod tests {
         seat.menu_up = true;
         assert_eq!(cars_heard(&mix.frame(&mut [&mut host, &mut seat], &[], false, 1.0)), [0], "the seat's menu");
         assert!(cars_heard(&mix.frame(&mut [&mut host, &mut seat], &[], true, 1.0)).is_empty());
+    }
+
+    #[test]
+    fn the_weather_is_heard_while_anyone_is_driving_even_under_the_hosts_menu() {
+        let (mut host, mut seat) = (moving_game(), moving_game());
+        host.audio.seat = false;
+        host.show_weather("storm");
+        let tree = |z: f32| [1.0, 0.0, 0.0, 5.0, 0.0, 8.0, 0.0, 0.0, 0.0, 0.0, 1.0, z];
+        let standing: Vec<f32> = (0..40).flat_map(|i| tree(i as f32 * 0.5)).collect();
+        host.trees = Some(Trees::new(standing, vec![0, 40], 1, 100.0, TreeParams::from_config(&host.config.to_json())));
+        host.fitted.set_num("sfx_layer_floor_db", -200.0).unwrap();
+        host.tick_no += 60;
+        let mut mix = EngineMix::default();
+        let playing = mix.frame(&mut [&mut host, &mut seat], &[], false, 1.0);
+        assert!(playing.layers[WEATHER].amp > 0.0 && playing.layers[FOREST].amp > 0.0);
+        let up = mix.frame(&mut [&mut host, &mut seat], &[], true, 1.0);
+        assert_eq!([WEATHER, FOREST].map(|l| up.layers[l]), [WEATHER, FOREST].map(|l| playing.layers[l]));
+        assert!((0..LAYERS_PER_CAR).filter(|l| ![WEATHER, FOREST].contains(l)).all(|l| up.layers[l].amp == 0.0), "the host's own car stays quiet");
+        seat.menu_up = true;
+        assert!(cars_heard(&mix.frame(&mut [&mut host, &mut seat], &[], true, 1.0)).is_empty());
+        assert!(cars_heard(&mix.frame(&mut [&mut host], &[], true, 1.0)).is_empty());
+    }
+
+    #[test]
+    fn the_world_is_muffled_only_when_every_local_player_sits_in_the_cockpit() {
+        let (mut host, mut seat) = (listener(0.0), listener(0.0));
+        host.fitted.set_num("sfx_cockpit_cutoff_hz", 1234.0).unwrap();
+        let mut mix = EngineMix::default();
+        let look = |game: &mut Game, mode: Mode| assert!(game.cameras.as_mut().unwrap().set_mode(mode as i64));
+        assert_eq!(mix.frame(&mut [&mut host], &[], false, 1.0).muffle_hz, 0.0);
+        look(&mut host, Mode::Cockpit);
+        assert_eq!(mix.frame(&mut [&mut host], &[], false, 1.0).muffle_hz, 1234.0);
+        assert_eq!(mix.frame(&mut [&mut host, &mut seat], &[], false, 1.0).muffle_hz, 0.0, "the seat is outside");
+        look(&mut seat, Mode::Cockpit);
+        assert_eq!(mix.frame(&mut [&mut host, &mut seat], &[], false, 1.0).muffle_hz, 1234.0);
+        look(&mut host, Mode::Bonnet);
+        assert_eq!(mix.frame(&mut [&mut host, &mut seat], &[], false, 1.0).muffle_hz, 0.0, "the host is outside");
     }
 
     #[test]
@@ -696,7 +743,10 @@ mod tests {
             host.systems.remote.entry("peer".into()).or_default().push(Pose { car: car.clone(), t: now, hp, speed: 0.0, ..driving_past(x) }, now);
             mix.frame(&mut [&mut *host], &[], host_menu_open, now);
             shots.extend(host.audio.take_commands().into_iter().filter_map(|c| match c {
-                Command::Shot(s) => Some((s.gain, s.pan)),
+                Command::Shot(s) => {
+                    assert!(s.outside, "a cockpit muffles it");
+                    Some((s.gain, s.pan))
+                }
                 _ => None,
             }));
         }

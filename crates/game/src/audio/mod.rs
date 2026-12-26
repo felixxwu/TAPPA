@@ -143,12 +143,20 @@ impl Audio {
     }
 
     pub fn play(&mut self, id: &str, gain_db: f64, pan: f32) -> bool {
+        self.queue(id, gain_db, pan, false)
+    }
+
+    pub fn play_outside(&mut self, id: &str, gain_db: f64, pan: f32) -> bool {
+        self.queue(id, gain_db, pan, true)
+    }
+
+    fn queue(&mut self, id: &str, gain_db: f64, pan: f32, outside: bool) -> bool {
         if self.headless || !self.sfx_enabled {
             return false;
         }
         let Some(mut shot) = sounds::shot(id) else { return false };
         shot.gain *= db_to_linear(gain_db) as f32;
-        shot.pan = pan;
+        (shot.pan, shot.outside) = (pan, outside);
         self.commands.push(Command::Shot(shot));
         true
     }
@@ -281,7 +289,7 @@ impl Game {
         for noise in std::mem::take(&mut self.audio.noises) {
             let (distance_db, pan) = noise.at.map_or((car_db, noise.pan), |at| self.heard_at(at, camera));
             if !self.menu_up && distance_db > self.fitted.f64("engine_audio_max_attenuation_db") {
-                self.audio.play(noise.id, noise.gain_db + distance_db, pan);
+                self.audio.play_outside(noise.id, noise.gain_db + distance_db, pan);
             }
         }
     }
@@ -313,7 +321,7 @@ impl Game {
             return;
         }
         if let Some((gain_db, pan)) = self.audio.stones.step(input, dt_s, &self.fitted) {
-            self.audio.play("stone", gain_db + input.volume_db, pan);
+            self.audio.play_outside("stone", gain_db + input.volume_db, pan);
         }
     }
 }

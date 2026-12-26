@@ -296,6 +296,7 @@ sfx_rattle_from_damage = 0.1
 sfx_rattle_jolt = 0.25
 sfx_rattle_full = 2.0
 sfx_rattle_gap_s = 0.15
+sfx_cockpit_cutoff_hz = 1800.0
 menu_sound_gap_s = 0.035
 menu_sound_blocked_gap_s = 0.2
 impact_threshold_g = 5.0

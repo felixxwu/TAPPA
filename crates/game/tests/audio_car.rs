@@ -54,6 +54,18 @@ fn a_noise_plays_once_in_the_next_frame() {
 }
 
 #[test]
+fn what_the_car_does_is_heard_from_outside_it_and_messages_and_menus_are_not() {
+    let mut g = game();
+    g.audio.note(thud());
+    assert!(heard(&mut g, None)[0].outside);
+    g.audio.play("knock_person", 0.0, 0.0);
+    g.audio.play_message("finish");
+    let shots = heard(&mut g, None);
+    assert_eq!(shots.len(), 2);
+    assert!(shots.iter().all(|s| !s.outside));
+}
+
+#[test]
 fn a_noise_under_a_menu_is_dropped_and_not_played_when_it_closes() {
     let mut g = game();
     g.menu_up = true;

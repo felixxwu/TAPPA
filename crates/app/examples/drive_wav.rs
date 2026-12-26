@@ -7,6 +7,7 @@ use game::audio::scrape::SCRAPE;
 use game::audio::steam::STEAM;
 use game::audio::weather::WEATHER;
 use game::audio::{sounds, Audio};
+use game::camera::manager::{CameraManager, Mode};
 use game::{Game, TickInput};
 use level::SurfaceMix;
 use physics::car::Car;
@@ -253,8 +254,13 @@ struct Drive {
     surface_changes: Vec<(f64, bool)>,
 }
 
-fn drive(scene: &Scene, car_id: &str, abs: bool, master: Option<f64>) -> Drive {
+fn drive(scene: &Scene, car_id: &str, abs: bool, cockpit: bool, master: Option<f64>) -> Drive {
     let mut game = car_game(scene, car_id, abs);
+    if cockpit {
+        let mut cameras = CameraManager::new(&game.config, None);
+        assert!(cameras.set_mode(Mode::Cockpit as i64), "every car has a cockpit camera");
+        game.cameras = Some(cameras);
+    }
     if let Some(m) = master {
         game.audio.set_master_volume(m);
     }
@@ -391,6 +397,7 @@ fn render(drive: &Drive, on: [bool; GROUPS.len()], master_offset_db: f32) -> Vec
                 *layer = Default::default();
             }
         }
+        publish.muffle(tick.update.muffle_hz);
         publish.write(&frames, &layers);
         mixer.render(block);
     }
@@ -459,14 +466,15 @@ fn write_wav(path: &Path, samples: &[[f32; 2]]) -> std::io::Result<()> {
 }
 
 fn main() -> Result<(), String> {
-    let usage = format!("usage: drive_wav <out dir> [--car id] [--scene name] [--mute {}] [--master 0..1] [--no-abs]", GROUPS.join(","));
+    let usage = format!("usage: drive_wav <out dir> [--car id] [--scene name] [--mute {}] [--master 0..1] [--no-abs] [--cockpit]", GROUPS.join(","));
     let mut args = std::env::args().skip(1);
-    let (mut dir, mut car, mut only, mut master, mut on, mut abs) = (None, "mx5".to_string(), None, None, [true; GROUPS.len()], true);
+    let (mut dir, mut car, mut only, mut master, mut on, mut abs, mut cockpit) = (None, "mx5".to_string(), None, None, [true; GROUPS.len()], true, false);
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| usage.clone());
         match arg.as_str() {
             "--car" => car = value()?,
             "--no-abs" => abs = false,
+            "--cockpit" => cockpit = true,
             "--scene" => only = Some(value()?),
             "--master" => {
                 let text = value()?;
@@ -495,9 +503,12 @@ fn main() -> Result<(), String> {
     if !abs {
         suffix.push_str("-no-abs");
     }
+    if cockpit {
+        suffix.push_str("-cockpit");
+    }
     let mut failed = false;
     for scene in chosen {
-        let driven = drive(&scene, &car, abs, master);
+        let driven = drive(&scene, &car, abs, cockpit, master);
         let mixed = render(&driven, on, 0.0);
         let scale = 10f32.powf(-UNLIMITED_DB / 20.0);
         let unlimited: Vec<[f32; 2]> = render(&driven, on, UNLIMITED_DB).iter().map(|f| f.map(|x| x * scale)).collect();

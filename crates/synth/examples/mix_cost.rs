@@ -27,13 +27,14 @@ struct Case {
     layers: usize,
     driving: bool,
     crash: bool,
+    muffled: bool,
 }
 
 const fn case(name: &'static str, engines: usize, beeps: usize, shots: usize, layers: usize) -> Case {
-    Case { name, engines, beeps, shots, layers, driving: false, crash: false }
+    Case { name, engines, beeps, shots, layers, driving: false, crash: false, muffled: false }
 }
 
-const CASES: [Case; 11] = [
+const CASES: [Case; 12] = [
     case("nothing", 0, 0, 0, 0),
     case("1 engine", 1, 0, 0, 0),
     case("1 engine, 8 beeps", 1, BEEPS, 0, 0),
@@ -45,6 +46,7 @@ const CASES: [Case; 11] = [
     case("8 engines, 16 shots, 96 layers", ENGINES, 0, SHOTS, LAYERS),
     Case { driving: true, ..case("driving: 1 engine, rolling, two skids, wind", 1, 0, 0, 0) },
     Case { driving: true, crash: true, ..case("driving through a big crash: and a scrape, three 3-part noises", 1, 0, 0, 0) },
+    Case { driving: true, muffled: true, ..case("driving, from the cockpit", 1, 0, 0, 0) },
 ];
 
 fn driving() -> [(usize, LayerFrame); 5] {
@@ -95,6 +97,7 @@ fn setup(case: Case) -> (Mixer, Sender<Command>, SlotWriter) {
         }
     }
     writer.write(&frames, &layer_frames);
+    writer.muffle(if case.muffled { 1800.0 } else { 0.0 });
     for i in 0..beeps {
         tx.push(Command::Beep { hz: 600.0 + i as f32 * 100.0, sec: SECONDS as f32, amp: 0.05, decay: 0.0 }).ok();
     }

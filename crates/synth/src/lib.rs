@@ -3,6 +3,7 @@
 pub mod layer;
 mod limiter;
 pub mod mix;
+mod muffle;
 mod noise;
 pub mod shot;
 

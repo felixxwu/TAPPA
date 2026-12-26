@@ -34,6 +34,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `new`: `headless` games keep the music state moving but queue no commands.
 - `play_beep`: Zeros mean "the default"; queued to the audio thread unless headless.
 - `play`: `gain_db` sets the row's own level against the rest of the mix, and `pan` replaces the row's.
+- `play_outside`: `play` for a sound from outside the car, which the cockpit camera muffles.
 - `play_message`: A row at the menu and countdown level, for a sound meant for this player alone.
 - `play_shared`: For a sound that means the same to every split-screen player, so only the host's game plays it.
 - `set_music_volume`: Applies a slider value; returns the clamped value for the caller to save.

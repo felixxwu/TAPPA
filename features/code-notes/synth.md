@@ -6,6 +6,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `Shot::gain`: 0 is silent, so a catalogue row that leaves it out makes no sound.
 - `Shot::vary`: The most the pitch moves at random each time the shot starts, as a share: 0.025 is 2.5% either way.
+- `Shot::outside`: The sound comes from outside the car, so the cockpit camera muffles it.
 - `Part::decay`: How fast it dies away, per second: the level is `exp(-decay * t)`.
 - `Part::slide_s`: How long the pitch takes to reach its `*_end_hz`; 0 means the whole part. An end of 0 Hz means no slide.
 - `start`: A replaced sound fades from its last sample over `TAIL_S`, because cutting it off would click.
@@ -36,6 +37,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `LAYERS_PER_CAR`: Car slot `i` owns the layers from `i * LAYERS_PER_CAR`, matching its engine slot.
 - `Mixer::block`: The engine bus is part of each voice's fader target, so moving the slider or muting fades instead of clicking.
 - `Slot`: The reader gives up after a few tries and keeps the last frames, so the audio thread never waits for the game.
+- `Slot::muffle_hz`: One number can't be read half-written, so it sits outside the sequence count that guards the frames.
+- `Mixer::block`: While muffled, outside shots are added before the filter and the rest after it. Otherwise all are added in one pass in their old order, because adding floats in another order changes the last bit.
+
+## `crates/synth/src/muffle.rs`
+
+- `Muffle::aim`: On the way out the last cutoff stays, so only the filter's share of the sound changes. Once it is out everything is reset, so the next time starts clean.
+- `LOUDEST`: Far above any real mix. A sample that is infinite or not a number would otherwise stay in the filter for good.
+- `Filter::settle` (`noise.rs`): Stops a silent filter fading through numbers so tiny that processors handle them slowly.
 
 ## `crates/synth/examples/mix_cost.rs`
 

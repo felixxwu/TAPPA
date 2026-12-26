@@ -37,6 +37,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Sound`: The open audio device, the music being loaded, and the game's side of the command ring.
 - `attach_seat`: Gives a split-screen player's game non-headless audio so its beeps are queued; its music director is never ticked.
 - `EngineUpdate::seat_shots`: The beeps and shots from split-screen players' games. Their other commands (bus volumes) are dropped, because there is one mix and the host owns it.
+- `EngineUpdate::muffle_hz`: The cockpit's low-pass, or 0 for none. Local players share one mix, so all of them must be in the cockpit.
 - `load_music`: Reads every song segment under `assets` and decodes it on a worker; tracks reach the mixer as they finish.
 - `attach`: Gives `game` real (non-headless) audio; the engine's voice follows with the next `frame`.
 - `attach`: A restart (e.g. after wiping progress) gets a fresh director that knows nothing of the song still playing.

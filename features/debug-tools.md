@@ -112,7 +112,7 @@ Reproduces one frame (`crates/app/src/state.rs`): car, wheels, camera, spectator
 
 Driving sounds as files, without a window, sound card or graphics (`crates/app/examples/drive_wav.rs`):
 
-`cargo run --release -p app --example drive_wav -- <out dir> [--car id] [--scene name] [--mute engine,rolling,skids,wind,stones,impacts,scrape,car,weather,steam,forest,rattle] [--master 0..1] [--no-abs]`
+`cargo run --release -p app --example drive_wav -- <out dir> [--car id] [--scene name] [--mute engine,rolling,skids,wind,stones,impacts,scrape,car,weather,steam,forest,rattle] [--master 0..1] [--no-abs] [--cockpit]`
 
 Each scene (`scenes`) drives the real car (the MX-5 unless `--car` says otherwise) on flat ground from a script, through
 `Game::tick`, `EngineMix::frame` and the real `Mixer`, and writes a 16-bit stereo WAV at 48 kHz. The scenes are
@@ -125,7 +125,8 @@ ground changes), then each group rendered alone against the engine over the mome
 ground, skids in the scene's own slide, spin or lock (elsewhere while a tyre slips fast), wind above 20 m/s, stones while
 moving on gravel, scraping while its layer is on, and impacts (hits, trees, the wreck) the car's own noises and rattles for half a second after each, and weather, steam and forest while their layers are on. It ends with the engine and mix over the whole clip, how far the limiter turned the mix down, and any
 full-scale or broken samples, ending in an error if there are any. The same build and arguments write the same files.
-`--no-abs` turns off the anti-lock brakes, which the game has no setting for.
+`--no-abs` turns off the anti-lock brakes, which the game has no setting for. `--cockpit` listens from the cockpit camera, muffled,
+and ends the file names in `-cockpit`, so both versions of a scene can sit in one folder.
 
 It differs from the game in that the ground is a flat box (a wedge in `jump_landing` and `mixed_drive`), walls are plain boxes, there is no level or music,
 the crash scenes put the repaired car down at speed instead of driving it there, and the camera is taken to be at the car.

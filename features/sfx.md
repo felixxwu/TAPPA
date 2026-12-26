@@ -227,8 +227,26 @@ of them, halves at `sfx_forest_half_ms`, and eases over `sfx_forest_ease_s`. It 
 `sfx_rattle_jolt` in one tick, in quarters of the car's weight. It is louder with more damage and a bigger jolt, at
 most one each `sfx_rattle_gap_s`, at `priority` 0 so anything else takes its voice. A reset is silent.
 
-All are silent under that player's menu and while loading. Weather and forest sit in the host's block, so in split
-screen the host opening a menu silences them for the players still driving.
+Steam and rattle are silent under that player's menu. Weather and forest sit in the host's block but belong to everyone, so
+in split screen they go on under the host's menu until no local player is driving (`EngineMix::frame`).
+
+## Cockpit muffling
+
+**Source:** `crates/synth/src/muffle.rs`, `Mixer::block` in `mix.rs`; `EngineMix::frame` in `crates/app/src/link.rs`.
+**Tests:** in those files, and `crates/game/tests/audio_car.rs`, `audio_stones.rs`.
+
+From the cockpit camera (`Game::in_cockpit`) the world outside sounds duller. One low-pass at `sfx_cockpit_cutoff_hz`
+(12 dB an octave, no change of level) covers the engines, every layer and every shot marked `Shot::outside`. In split screen it is on
+only while every local player is in the cockpit, as they share one mix. It is off in a stage replay, a flyover and while spectating.
+
+- **Muffled:** what `Audio::play_outside` plays, which is all noises from `Audio::note` (hits, trees, landings, rattles, but
+  also the gear shift and handbrake), stones and lobby cars' crashes.
+- **Not muffled:** what `Audio::play` and `play_beep` play (menus, countdown, messages, warnings, coins) and music.
+
+`EngineUpdate::muffle_hz` reaches the mixer through `AudioHandle::muffle`, in the same shared slot as the engine frames, so
+web and native work alike. A change of camera eases over 5 ms. At 0, or a value that isn't finite, the
+mixer skips the filter and its output is bit for bit what it was without it. `drive_wav --cockpit` renders it
+([debug-tools.md](debug-tools.md)).
 
 ## Buses
 
@@ -246,6 +264,7 @@ headless too (only playback is skipped), so the bus layout holds in tests.
 | `sfx_forest_half_ms`, `sfx_forest_ease_s`, `sfx_forest_look_s` | Speed that halves the rustle, time to change from none to full, time between counts |
 | `sfx_rattle_from_damage`, `sfx_rattle_jolt`, `sfx_rattle_full` | Least damage, least and loudest rise in a wheel's load |
 | `sfx_rattle_gap_s` | Least time between two rattles |
+| `sfx_cockpit_cutoff_hz` | Where the cockpit camera starts turning the world's high sounds down; lower is duller, 0 is off |
 | `sfx_enabled` | Master switch; false makes every call silent (still logged) |
 | `sfx_beep_frequency_hz` | Default cue pitch |
 | `sfx_beep_duration_sec` | Default cue length |

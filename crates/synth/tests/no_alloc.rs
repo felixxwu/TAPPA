@@ -42,6 +42,7 @@ fn rendering_shots_layers_and_engines_never_touches_the_allocator() {
     frames[0] = EngineFrame { inputs: Inputs { rpm: 3000.0, throttle: 1.0, ..Default::default() }, volume_db: 0.0, silent: false };
     layers.fill(LayerFrame { amp: 0.1, hz: 900.0, q: 1.0, grain_hz: 50.0, grain_attack_ms: 10.0, grain_release_ms: 40.0, pan: 0.3, peaks: [Peak { hz: 800.0, db: 6.0, q: 1.0 }; 2] });
     writer.write(&frames, &layers);
+    writer.muffle(900.0);
     tx.push(Command::Engine { voice: 0, synth: Box::new(Synth::new(&SynthConfig::default(), 48_000.0)) }).ok();
     let mut shot = Shot { gain: 1.0, vary: 0.1, ..Default::default() };
     shot.parts.fill(Part { tone_hz: 500.0, tone_amp: 1.0, noise_hz: 2000.0, noise_q: 1.0, noise_amp: 1.0, length_s: 0.01, ..Default::default() });

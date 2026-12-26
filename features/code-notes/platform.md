@@ -5,6 +5,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/platform/src/audio.rs`
 
 - `AudioHandle`: The main thread's end of the audio thread: commands go in a ring, the engine frames and layers replace the slot's value.
+- `muffle`: The cutoff in Hz for the sounds outside the car; 0 turns it off.
 - `send`: A full ring drops the command rather than wait; the ring holds far more than a frame produces.
 - `open`: A worker thread runs the mixer into a ring in the shared wasm memory, and an AudioWorklet plays the ring; needs the page's `initThreadPool`.
 - `dropouts`: Web only: how many times the worklet ran out of rendered sound and for how long, since the page loaded. It counts only once the ring has first filled to `AHEAD`; a suspended `AudioContext` does not run the worklet, so it cannot count then. `window.__audioStats()` gives the same numbers to scripts, with whether a stage is being driven (`report_driving`) and the frames drawn (`report_drawn_frame`). It does not see the browser's audio thread itself running late.

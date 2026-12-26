@@ -35,6 +35,7 @@ pub struct Shot {
     pub vary: f32,
     pub pan: f32,
     pub priority: u8,
+    pub outside: bool,
     pub parts: [Part; PARTS],
 }
 
@@ -60,7 +61,7 @@ impl Shot {
                 high_pass: f("high_pass"),
             }
         };
-        Shot { gain: field("gain"), vary: field("vary"), pan: field("pan"), priority: field("priority") as u8, parts: std::array::from_fn(part) }
+        Shot { gain: field("gain"), vary: field("vary"), pan: field("pan"), priority: field("priority") as u8, outside: false, parts: std::array::from_fn(part) }
     }
 }
 
@@ -213,6 +214,7 @@ pub(crate) struct ShotVoice {
     parts: [PartVoice; PARTS],
     sides: [f32; 2],
     priority: u8,
+    pub outside: bool,
     started: u64,
     last: [f32; 2],
     tail: [f32; 2],
@@ -231,6 +233,7 @@ impl ShotVoice {
             parts: std::array::from_fn(|i| PartVoice::new(&shot.parts[i], gain, rate / speed, noise.split())),
             sides: sides(shot.pan),
             priority: shot.priority,
+            outside: shot.outside,
             started,
             last: self.last,
             tail: self.last,
