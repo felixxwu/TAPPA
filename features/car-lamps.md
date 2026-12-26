@@ -82,6 +82,27 @@ The flare shape is procedural (no texture). `LampLook::from_config` reads `lamp_
 `lamp_head_color`, `lamp_tail_color`, `lamp_core_radius`, `lamp_halo`, `lamp_streak` and
 `lamp_depth_bias_m`; defaults are deliberately subtle.
 
+## Glare into the camera
+
+At night a headlight aimed at the camera dazzles it: a white-hot core, a warm halo, a wide glow and a thin haze over the
+whole screen. `crates/render/src/glare.rs` (`dazzles`) picks the lamps each frame, from the player's car, the pace ghost
+and the other players' cars. A lamp's strength is its own glow times the headlight level, less the weather's world light
+(none in full day), and falls off:
+
+- **with aim**: full within `lamp_glare_full_deg` of the beam's middle, none beyond `lamp_glare_gone_deg`;
+- **with distance**: half at `lamp_glare_range_m` (further when the camera is zoomed in);
+- **behind things**: the post-process looks at 24 depth pixels around the lamp and dims it by the share that is covered, so
+  it fades out behind a tree or a crest instead of popping.
+
+The look is `lamp_glare_sizes`, `lamp_glare_strengths` and `lamp_glare_full_size_m`. Wide glow and haze are
+set per car, so a four-lamp car whites out the screen no more than a two-lamp one. The glare is painted inside the
+post-process pass (`dazzled` in `ps1_post_process.wgsl`), so it adds **no draw call**; at most the `MAX_GLARES` strongest
+lamps count. The P overlay row is "headlight glare" (the number of dazzling lamps). The rear mirror is drawn after
+the post-process, so it shows only the plain flares.
+
+Tests: `crates/render/src/glare.rs`, and `a_headlight_aimed_at_the_camera_glares_unless_something_stands_in_front_of_it` in
+`crates/render/tests/renderer.rs`. To look at it: `viewer --game-shot=0 --wheel-scene=lights` (the `oncoming` views).
+
 ## Wiring
 
 Each frame `viewer/cars.rs` `set_lamps` copies `Game::lamps`, `Game::lamp_levels` and the

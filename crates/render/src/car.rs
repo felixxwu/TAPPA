@@ -333,6 +333,7 @@ pub struct LampLook {
     pub depth_bias: f32,
     pub glow_strength: f32,
     pub glow_range: f32,
+    pub glare: crate::glare::GlareLook,
 }
 
 impl Default for LampLook {
@@ -358,6 +359,7 @@ impl LampLook {
             depth_bias: c.f64("lamp_depth_bias_m") as f32,
             glow_strength: c.f64("lamp_brake_glow_strength") as f32,
             glow_range: c.f64("lamp_brake_glow_range_m") as f32,
+            glare: crate::glare::GlareLook::from_config(c),
         }
     }
 }

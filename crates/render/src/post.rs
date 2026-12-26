@@ -1,6 +1,7 @@
 //! The PS1 post-process (colour grade, vignette, 5-bit ordered dither) and the stretch maths for the logical frame.
 
 use crate::frame::COLOR;
+use crate::glare::{self, Dazzle};
 use crate::motion::Motion;
 use bytemuck::{cast_slice, Pod, Zeroable};
 
@@ -76,7 +77,7 @@ fn scene_view(device: &wgpu::Device, size: (u32, u32)) -> wgpu::TextureView {
     texture.create_view(&Default::default())
 }
 
-fn bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::Buffer, motion: &wgpu::Buffer, scene: &wgpu::TextureView, depth: &wgpu::TextureView) -> wgpu::BindGroup {
+fn bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::Buffer, motion: &wgpu::Buffer, glare: &wgpu::Buffer, scene: &wgpu::TextureView, depth: &wgpu::TextureView) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("post"),
         layout,
@@ -85,6 +86,7 @@ fn bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &w
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(scene) },
             wgpu::BindGroupEntry { binding: 2, resource: motion.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(depth) },
+            wgpu::BindGroupEntry { binding: 4, resource: glare.as_entire_binding() },
         ],
     })
 }
@@ -95,6 +97,7 @@ pub struct Post {
     bind_group: wgpu::BindGroup,
     uniform: wgpu::Buffer,
     motion: wgpu::Buffer,
+    glare: wgpu::Buffer,
     scene: wgpu::TextureView,
 }
 
@@ -111,8 +114,10 @@ impl Post {
         };
         let buffer = uniform_buffer("post", std::mem::size_of::<Uniform>());
         let motion = uniform_buffer("motion blur", std::mem::size_of::<MotionUniform>());
+        let glare = uniform_buffer("headlight glare", std::mem::size_of::<glare::Uniform>());
         queue.write_buffer(&buffer, 0, cast_slice(&[uniform(virtual_resolution, grade)]));
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None };
+        let seen_by_both = |e: wgpu::BindGroupLayoutEntry| wgpu::BindGroupLayoutEntry { visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, ..e };
         let uniform_type = wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None };
         let texture_type = |filterable| wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable },
@@ -121,9 +126,9 @@ impl Post {
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("post"),
-            entries: &[entry(0, uniform_type), entry(1, texture_type(true)), entry(2, uniform_type), entry(3, texture_type(false))],
+            entries: &[entry(0, uniform_type), entry(1, texture_type(true)), entry(2, uniform_type), seen_by_both(entry(3, texture_type(false))), seen_by_both(entry(4, uniform_type))],
         });
-        let bind_group = bind_group(device, &layout, &buffer, &motion, &scene, depth);
+        let bind_group = bind_group(device, &layout, &buffer, &motion, &glare, &scene, depth);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("post"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/ps1_post_process.wgsl").into()),
@@ -149,12 +154,12 @@ impl Post {
             multiview: None,
             cache: None,
         });
-        Post { pipeline, layout, bind_group, uniform: buffer, motion, scene }
+        Post { pipeline, layout, bind_group, uniform: buffer, motion, glare, scene }
     }
 
     pub fn resize(&mut self, device: &wgpu::Device, depth: &wgpu::TextureView, size: (u32, u32)) {
         self.scene = scene_view(device, size);
-        self.bind_group = bind_group(device, &self.layout, &self.uniform, &self.motion, &self.scene, depth);
+        self.bind_group = bind_group(device, &self.layout, &self.uniform, &self.motion, &self.glare, &self.scene, depth);
     }
 
     pub fn set(&self, queue: &wgpu::Queue, virtual_resolution: [f32; 2], grade: &Grade) {
@@ -163,6 +168,12 @@ impl Post {
 
     pub fn set_motion(&self, queue: &wgpu::Queue, m: &Motion) {
         queue.write_buffer(&self.motion, 0, cast_slice(&[MotionUniform { to_last: m.to_last, share: [m.share, 0.0, 0.0, 0.0] }]));
+    }
+
+    pub fn set_glare(&self, queue: &wgpu::Queue, dazzles: Vec<Dazzle>, look: &crate::car::LampLook) -> usize {
+        let (u, count) = glare::uniform(dazzles, look);
+        queue.write_buffer(&self.glare, 0, cast_slice(&[u]));
+        count
     }
 
     pub fn view(&self) -> &wgpu::TextureView {

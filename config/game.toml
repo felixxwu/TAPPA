@@ -595,6 +595,15 @@ lamp_core_radius = 0.12
 lamp_halo = 0.35
 lamp_streak = 0.4
 lamp_depth_bias_m = 0.3
+# Glare of headlights shining into the camera at night. Sizes are shares of the screen's height for the hot core, the halo and
+# the wide glow, at lamp_glare_full_size_m; strengths are core, halo, then a whole car's wide glow and haze over the screen.
+lamp_glare_sizes = [0.0236, 0.0486, 0.167]
+lamp_glare_strengths = [1.6, 0.9, 0.89, 0.24]
+lamp_glare_full_size_m = 6.0
+lamp_glare_range_m = 30.0
+# Full strength within this angle of the beam's middle, none beyond the second.
+lamp_glare_full_deg = 18.0
+lamp_glare_gone_deg = 45.0
 # Red light the brake lamps throw on what is around them; only shows as far as the weather is dark.
 lamp_brake_glow_strength = 0.35
 lamp_brake_glow_range_m = 3.0

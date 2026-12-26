@@ -12,6 +12,7 @@ pub mod effects;
 pub mod emitters;
 pub mod frame;
 pub mod gl;
+pub mod glare;
 pub mod gpu;
 pub mod labels;
 pub mod material;

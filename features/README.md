@@ -83,7 +83,7 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | [engine-smoke.md](engine-smoke.md) | Grey smoke puffed from the bonnet on each damage misfire (`EngineSmoke`) |
 | [exhaust-flames.md](exhaust-flames.md) | Backfire flame from each exhaust pipe on a rev-limiter bang and while nitrous delivers (`Flames`) |
 | [car-shadow.md](car-shadow.md) | The fake shadow laid on the ground under the player's car, fading with height (`Shadow::drape`) |
-| [car-lamps.md](car-lamps.md) | Glowing head and tail lamp flares at each car's authored lamp centres; headlights with the night cone, tail lamps with it and under the foot brake |
+| [car-lamps.md](car-lamps.md) | Glowing head and tail lamp flares at each car's authored lamp centres; headlights with the night cone, tail lamps with it and under the foot brake; glare when headlights point at the camera |
 | [camera.md](camera.md) | Camera modes: chase follow, bonnet hood, cockpit, and photo mode free-fly |
 | [card-carousel.md](card-carousel.md) | **Card-list menus** — the side-scrolling card page (`pages::common::card_page`); which menus are cards and which are plain lists |
 | [menus.md](menus.md) | The menu controller (`pages::menus::Menus`), the pause menu, button-order rules, popups, text input, the account page |

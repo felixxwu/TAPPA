@@ -89,6 +89,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `on_players_car`: The player's car and cockpit write alpha 0 (`PLAYERS_CAR_ALPHA` in `car.rs`), every other solid thing writes 1.
 - `scene_colour`: Averages the scene along the way each pixel moved. Taps that land on the car are left out, so it does not smear onto the road.
 
+- `Glare`: `lamps` is (screen uv, reversed depth, strength), `shapes` is (size, wide glow, haze); `sizes.w` and `tint.w` are the core and halo strengths.
+- `uncovered`: Runs in the vertex shader, so a lamp's depth is tested 3 times a frame, not once per pixel.
+- `light_over`: A screen blend, so overlapping lamps never clip flat.
+
 ## `crates/render/shaders/sky.wgsl`
 
 - `fog`: The fog colour, and how far it covers the sky.
@@ -360,6 +364,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `Motion::between`: Works in f64, because world coordinates in the thousands of metres would make the blur shake.
 - `Shutter::frame`: Gives no motion after a camera cut, a stall or a pause, so none of those smear the screen.
+
+## `crates/render/src/glare.rs`
+
+- `GlareLook`: The `lamp_glare_*` config keys; `sizes` are shares of the screen's height.
+- `dazzles`: The lamp's depth is taken `lamp_depth_bias_m` toward the camera, so its own housing doesn't hide it.
+- `each_of`: The share one lamp needs so that all of a car's lamps together, screen-blended, give the car's total.
+- `uniform`: Keeps the `MAX_GLARES` strongest lamps.
 
 ## `crates/render/src/post.rs`
 

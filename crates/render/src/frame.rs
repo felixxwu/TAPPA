@@ -72,6 +72,7 @@ pub struct Renderer {
     effects: Option<EffectsPass>,
     labels: Option<crate::labels::LabelPass>,
     post: Option<Post>,
+    glares: usize,
     debug: Option<crate::debug::DebugPass>,
     pub stats_on: bool,
     stats: Option<Readback>,
@@ -330,6 +331,7 @@ impl Renderer {
             effects: None,
             labels: None,
             post: None,
+            glares: 0,
             debug: None,
             stats_on: false,
             stats: None,
@@ -897,6 +899,10 @@ impl Renderer {
             self.draw_scene(&mut pass, &camera.view_proj, true);
         }
         if let Some(post) = &self.post {
+            let cars = || self.car.iter().chain(&self.ghost).chain(self.players.iter().map(|(_, c)| c)).filter(|c| c.visible);
+            let dazzles = cars().flat_map(|c| crate::glare::dazzles(&c.lamps, &c.pose, c.light.world, camera)).collect();
+            let look = cars().next().map(|c| c.lamps.look).unwrap_or_default();
+            self.glares = post.set_glare(&self.queue, dazzles, &look);
             post.run(enc, &self.color_view);
         }
         if self.mirror_drawn {
@@ -953,6 +959,7 @@ impl Renderer {
         }
         if self.post.is_some() {
             add(&mut rows, "post process", (0, 0), 1, 1, 1);
+            add(&mut rows, "headlight glare", (0, 0), self.glares as u64, 0, 0);
         }
         if let Some((tris, draws)) = mirror {
             add(&mut rows, "mirror", (0, 0), 1, tris, draws);

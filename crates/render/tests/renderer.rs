@@ -392,6 +392,43 @@ fn an_exhaust_flash_and_the_brake_lamps_light_the_cars_at_night_but_not_by_day()
 }
 
 #[test]
+fn a_headlight_aimed_at_the_camera_glares_unless_something_stands_in_front_of_it() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let cfg = Config { width: 96, height: 64, ..Default::default() };
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
+    r.set_post([96.0, 64.0], &render::Grade::default());
+    let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [1.0; 4], ..Default::default() };
+    let wall = render::car::CarPart {
+        vertices: vec![corner(-0.5, -0.5), corner(0.5, -0.5), corner(0.5, 0.5), corner(-0.5, 0.5)],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        texture: None,
+        color: [0.0, 0.0, 0.0, 1.0],
+        wheel: false,
+        wheel_index: 0,
+    };
+    let source = render::CarSource { parts: vec![wall], ..Default::default() };
+    r.set_car(&source).unwrap();
+    r.set_ghost(Some(&source), 1.0).unwrap();
+    let facing = |z: f32| [-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, z];
+    let dark = render::Light { world: [0.0; 3], ..Default::default() };
+    let cam = camera(Vec3::new(0.0, 0.0, 8.0), Vec3::ZERO, r.batch_count());
+    let mut beside_the_lamp = |level: f32, blocked: bool| {
+        let car = r.car_mut().unwrap();
+        (car.pose, car.visible, car.light) = (facing(0.0), true, dark);
+        car.lamps = render::Lamps { head: vec![[0.0, 0.0, -0.2, 1.0]], head_level: level, ..Default::default() };
+        let ghost = r.ghost_mut().unwrap();
+        (ghost.pose, ghost.visible, ghost.light) = ([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 4.0], blocked, dark);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.frame(&cam, &[], &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        pollster::block_on(r.read_color())[(32 * 96 + 72) * 4]
+    };
+    let [off, on, blocked] = [(0.0, false), (1.0, false), (1.0, true)].map(|(level, wall)| beside_the_lamp(level, wall));
+    assert!(on > off + 30, "off {off}, on {on}");
+    assert_eq!(blocked, off, "a lamp hidden behind a wall");
+}
+
+#[test]
 fn a_tyre_mark_stays_darker_than_the_ground_in_the_headlight_beam() {
     let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let cfg = Config { width: 64, height: 64, ..Default::default() };
