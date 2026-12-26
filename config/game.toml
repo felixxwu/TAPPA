@@ -306,7 +306,7 @@ impact_max_loss = 640.0
 
 # Damage chain
 # The radiator breaks once dents have pushed the middle of the nose back this far (metres; dent_deepest_m is the most it can go).
-radiator_breaks_at_m = 0.45
+radiator_breaks_at_m = 0.5
 max_hp_mult = 1.0
 overheat_temp_threshold_c = 120.0
 engine_temp_max_c = 140.0
