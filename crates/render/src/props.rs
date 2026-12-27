@@ -205,6 +205,7 @@ struct Draw {
     bounds: Option<([f32; 3], f32, f32)>,
     crowd: bool,
     people: Vec<Vec3>,
+    standing: Option<Vec<f32>>,
 }
 
 pub struct Props {
@@ -357,7 +358,7 @@ impl Props {
             let n = if crowd { 0 } else { 1 };
             let ib = buffer(device, "props instances", usage, if crowd { CROWD_CAPACITY } else { n } as u64 * 48);
             queue.write_buffer(&ib, 0, cast_slice(&rows_identity));
-            draws.push(Draw { name: "", surface: surface as usize, vertices: vb, count: vertices.len() as u32, lods, range: 0..vertices.len() as u32, instances: ib, instance_count: n as u32, bounds, crowd, people: Vec::new() });
+            draws.push(Draw { name: "", surface: surface as usize, vertices: vb, count: vertices.len() as u32, lods, range: 0..vertices.len() as u32, instances: ib, instance_count: n as u32, bounds, crowd, people: Vec::new(), standing: None });
         };
         for m in &source.meshes {
             make(&m.vertices, m.surface, Some((m.center, m.radius, m.range_end)), false, &m.lods);
@@ -467,6 +468,10 @@ impl Props {
     pub fn set_crowd(&mut self, queue: &wgpu::Queue, rows: &[Vec<f32>]) {
         for (d, rows) in self.draws.iter_mut().enumerate().filter(|(i, d)| d.crowd && Some(*i) != self.arrow && *i != self.beam && *i != self.tape && *i != self.line).map(|(_, d)| d).zip(rows) {
             let n = (rows.len() / 12).min(CROWD_CAPACITY);
+            if d.standing.as_deref() == Some(&rows[..n * 12]) {
+                continue;
+            }
+            d.standing = Some(rows[..n * 12].to_vec());
             d.instance_count = n as u32;
             d.people = rows[..n * 12].chunks_exact(12).map(|r| Vec3::new(r[3], r[7], r[11])).collect();
             if n > 0 {

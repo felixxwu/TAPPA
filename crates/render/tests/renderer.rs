@@ -145,7 +145,7 @@ fn slot_pool_hands_out_each_slot_once() {
 fn stream_releases_in_order_within_budget() {
     let mut stream = Stream::new(100);
     let chunk = |n| InstanceChange::TerrainVertices { level: 0, slot: 0, bytes: vec![0; n] };
-    stream.push(&[chunk(60), chunk(60), InstanceChange::Clear(0), chunk(500)]);
+    stream.push(vec![chunk(60), chunk(60), InstanceChange::Clear(0), chunk(500)]);
     assert_eq!(stream.take().len(), 1);
     assert_eq!(stream.take().len(), 1);
     assert_eq!(stream.take().len(), 1);

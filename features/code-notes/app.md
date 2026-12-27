@@ -379,6 +379,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `RoadTrees`: The trees the nearest road sample sees, kept until the row changes: the set of things to draw is rebuilt often, for new ground or a new camera cell, and decoding a row from its keyframe can replay up to 63 earlier ones. A new row further along the same keyframe steps on from the held one.
 - `wanted_but_cover`: The keys to draw from `eye` apart from the game's ground cover, and how many of them are trees.
 - `game_cover_key`: A key for tuft `k` of layer `li` in game cover tile `t`; the flag bit tells it from a key into the level files' cover.
+- `GroundShown`: The ground's keys and horizon cuts, worked out again only when `Streamer::ground_rev` moved. Building them every frame was one of the largest costs on a phone.
+- `Wanted`: Makes the instance for a key. Keys of one ground cover layer come out in a row, so the layer and its mesh are looked up once and held.
+- `LayerShown`: `already_right` skips a layer that is wholly in or out of reach and already shown so, from its bounds, without testing a tuft.
 - `cover_changes`: The tufts that came into or went out of reach, looking only at new tiles, dropped ones, and those whose `staggered_cell` the camera left. `shown` remembers for each tile which tufts are drawn, one flag per tuft.
 - `staggered_cell`: Each tile sees the camera cell edges shifted by its own whole metres, so neighbours are picked again on different frames; all at once sent thousands of instances to the GPU in one frame. A pick holds for one cell because `COVER_CULL_SLACK_M` is longer than the cell's diagonal.
 - `pick_tufts`: Tests one layer's tufts against draw range from `eye` and reports only those whose flag flipped.

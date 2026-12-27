@@ -3,6 +3,8 @@
 use crate::batches::{Assets, SHEET_LEVELS};
 use crate::car::BodyBox;
 use assets::texture::Texture;
+use std::cell::RefCell;
+use std::ops::Range;
 
 pub const PARAM_VEC4S: usize = 32;
 const HEADLIGHT_VEC4S: usize = 10;
@@ -10,10 +12,36 @@ pub type LightRows = [[f32; 4]; HEADLIGHT_VEC4S];
 const MAX_BODY_BOXES: usize = 4;
 const NO_BODY_BOX: [[f32; 4]; 3] = [[0.0, 0.0, 0.0, 2.0]; 3];
 
+struct Table {
+    rows: Vec<[f32; 4]>,
+    changed: Range<usize>,
+}
+
+impl Table {
+    fn new(len: usize) -> Table {
+        Table { rows: vec![[0.0; 4]; len], changed: 0..len }
+    }
+
+    fn set(&mut self, at: usize, rows: &[[f32; 4]]) {
+        for (i, row) in rows.iter().enumerate().map(|(i, row)| (at + i, row)) {
+            if self.rows[i] != *row {
+                self.rows[i] = *row;
+                self.changed = if self.changed.is_empty() { i..i + 1 } else { self.changed.start.min(i)..self.changed.end.max(i + 1) };
+            }
+        }
+    }
+
+    fn take_changed(&mut self) -> Option<Range<usize>> {
+        let changed = std::mem::take(&mut self.changed);
+        (!changed.is_empty()).then_some(changed)
+    }
+}
+
 pub struct Materials {
     pub layout: wgpu::BindGroupLayout,
     pub bind_group: wgpu::BindGroup,
     params: wgpu::Buffer,
+    table: RefCell<Table>,
     pub textures: Vec<wgpu::Texture>,
 }
 
@@ -126,9 +154,10 @@ impl Materials {
         bg.push(wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&sheet_view) });
         bg.push(wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::Sampler(&sampler) });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("material"), layout: &layout, entries: &bg });
-        let out = Materials { layout, bind_group, params, textures: vec![white, sheet] };
-        out.set_params(queue, &m.params);
-        out.set_body_boxes(queue, &[]);
+        let out = Materials { layout, bind_group, params, table: RefCell::new(Table::new(PARAM_VEC4S + HEADLIGHT_VEC4S + MAX_BODY_BOXES * 3)), textures: vec![white, sheet] };
+        out.set_params(&m.params);
+        out.set_body_boxes(&[]);
+        out.flush(queue);
         Ok(out)
     }
 
@@ -142,23 +171,48 @@ impl Materials {
         }
     }
 
-    pub fn set_headlights(&self, queue: &wgpu::Queue, headlights: &LightRows) {
-        queue.write_buffer(&self.params, (PARAM_VEC4S * 16) as u64, bytemuck::cast_slice(headlights));
+    pub fn set_headlights(&self, headlights: &LightRows) {
+        self.table.borrow_mut().set(PARAM_VEC4S, headlights);
     }
 
-    pub fn set_body_boxes(&self, queue: &wgpu::Queue, nearest_first: &[BodyBox]) {
+    pub fn set_body_boxes(&self, nearest_first: &[BodyBox]) {
         let mut rows = [NO_BODY_BOX; MAX_BODY_BOXES];
         for (dst, body) in rows.iter_mut().zip(nearest_first) {
             *dst = body.unit_rows();
         }
-        queue.write_buffer(&self.params, ((PARAM_VEC4S + HEADLIGHT_VEC4S) * 16) as u64, bytemuck::cast_slice(&rows));
+        self.table.borrow_mut().set(PARAM_VEC4S + HEADLIGHT_VEC4S, rows.as_flattened());
     }
 
-    pub fn set_params(&self, queue: &wgpu::Queue, params: &[[f32; 4]]) {
+    pub fn set_params(&self, params: &[[f32; 4]]) {
         let mut all = [[0.0f32; 4]; PARAM_VEC4S];
         for (dst, src) in all.iter_mut().zip(params) {
             *dst = *src;
         }
-        queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&all));
+        self.table.borrow_mut().set(0, &all);
+    }
+
+    pub fn flush(&self, queue: &wgpu::Queue) {
+        let mut table = self.table.borrow_mut();
+        if let Some(changed) = table.take_changed() {
+            queue.write_buffer(&self.params, (changed.start * 16) as u64, bytemuck::cast_slice(&table.rows[changed]));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_table_sends_all_of_itself_once_then_only_the_rows_that_changed() {
+        let mut t = Table::new(8);
+        assert_eq!(t.take_changed(), Some(0..8));
+        assert_eq!(t.take_changed(), None);
+        t.set(2, &[[1.0; 4], [0.0; 4]]);
+        t.set(5, &[[2.0; 4]]);
+        assert_eq!(t.take_changed(), Some(2..6), "one write from the first changed row to the last");
+        t.set(2, &[[1.0; 4]]);
+        assert_eq!(t.take_changed(), None, "the same values again");
+        assert_eq!((t.rows[2], t.rows[5]), ([1.0; 4], [2.0; 4]));
     }
 }

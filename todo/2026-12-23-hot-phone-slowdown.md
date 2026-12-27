@@ -1,7 +1,8 @@
 # Keep the web game smooth on a phone that gets hot
 
-**Status:** 2026-12-26. Step 2 is built (`features/benchmark.md`, "Long runs"); the rest is open. Reported by the user: on their phone the web game starts to slow
-once the phone gets hot. The processor is the limit (see "Measured"), so 4c is the next step.
+**Status:** 2026-12-27. Step 2 is built (`features/benchmark.md`, "Long runs") and 4c is done as far as it is cheap to go; none of 4c's second round is measured on the phone yet.
+Reported by the user: on their phone the web game starts to slow once the phone gets hot. The processor is the limit (see "Measured").
+The user chose no 60 cap and no lower resolution. A steady 30 is a last resort, and only after asking them.
 
 **Depends on:** nothing. Needs the phone for steps 1, 3 and 5.
 
@@ -59,6 +60,25 @@ less throttled than in the profile above, so compare the shares and not frame ti
 What was left in `Car::upload` was mostly the suspension: rebuilding every vertex and sending them all each frame.
 It now sends one small transform per piece and the vertex shader does the rest. Not measured on the phone yet.
 
+## Second round, measured in desktop Chrome only, 2026-12-27
+
+The drawn ground, its cover and the scenery were compared with last frame's from scratch every frame. They are now only
+looked at when something moved: a ground revision (`Streamer::ground_rev`), a per-tile answer to "would any tuft change
+detail" (`LayerShown` in `crates/app/src/viewer/instances.rs`), one write a frame for all the material rows
+(`Materials::flush`), and crowds that are only sent when they changed.
+
+One-minute replays of the builds before and after, one straight after the other, on a machine with no graphics chip
+(so its times are only good for comparing the two):
+
+| Processor time per frame | Before | After |
+|---|---|---|
+| Drawing, average | 2.43 ms | 2.18 ms |
+| All work, average | 3.75 ms | 3.54 ms |
+| All work, slowest 5% | 6.79 ms | 6.44 ms |
+
+What is left is spread thin. The biggest single costs are the browser's own: copying what each frame sends to the graphics chip, and
+submitting the frame.
+
 ## Steps
 
 1. **Try the caps by hand (no code).** On the phone, play the same stage for 10 minutes at Uncapped, 60 and
@@ -84,8 +104,8 @@ It now sends one small transform per piece and the vertex shader does the rest. 
    - **b. If the graphics chip is the limit:** lower the render height when frames stay slow. Decide first
      whether a softer picture suits the pixel look, and keep the UI sharp (it has its own scale, `ui::stretch`).
    - **c. If the processor is the limit:** find the cause in the replay report before lowering any quality.
-     Ground cover, the scenery buffer and the car's uniforms are done, and so is the suspension
-     (measure it on the phone). Next: `Live::swap` (`crates/app/src/stream.rs`).
+     Ground cover, the scenery buffer, the car's uniforms, the suspension and the per-frame comparisons are done.
+     Measure them on the phone before cutting anything else.
    - **d. Only if a fixed cap or height isn't enough:** step down automatically, resolution first and then
      frame rate, and step back up slowly so it doesn't flip back and forth.
 5. **Prove it.** Repeat step 3 with the fix: the last minute should run about as well as the second.
@@ -99,7 +119,6 @@ shows that several settings need trading against each other.
 ## Open questions
 
 - Which phone and browser, and what is its refresh rate?
-- Is a steady 30 acceptable on a hot phone, or is a softer picture at 60 better?
 - Do the installed Android and iOS games slow down too? They are also uncapped (`target_fps_mobile = 0`).
 
 ## Done when

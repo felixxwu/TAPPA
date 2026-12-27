@@ -9,14 +9,14 @@ mod tree_sheets;
 
 pub use load::{load, load_car_as, load_car_on, load_car_source, Inputs, Paths};
 
-use crate::stream::{Keys, Live};
+use crate::stream::Live;
 use assets::bake::LevelBake;
 use assets::camera::CameraPath;
 use cars::{car_footprint, CarVisual};
 use game::car_visual::LampWear;
 use game::Game;
 use glam::{Mat4, Vec3};
-use instances::{camera_cell, cover_changes, ground_keys, want, wanted_but_cover, CoverShown, Cuts, RoadTrees, ALL_BUT_COVER, COVER_PART, LINE};
+use instances::{camera_cell, cover_changes, wanted_but_cover, CoverShown, GroundShown, RoadTrees, Wanted, ALL_BUT_COVER, COVER_PART, LINE};
 use layout::{assemble, Layout};
 use load::Kept;
 use render::params;
@@ -167,7 +167,7 @@ pub struct World {
     snow: bool,
     tree_cell: [i64; 2],
     cover_shown: CoverShown,
-    game_terrain: Keys,
+    ground: GroundShown,
     pub clip: [f32; 2],
     row: i64,
     road_trees: RoadTrees,
@@ -219,7 +219,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, alpha: 1.0, mirror_away: 0.0, smooth: Default::default(), shutter: Default::default(), size: (width, height), inp, layout, live, params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, tree_cell: [i64::MIN; 2], cover_shown: CoverShown::new(), game_terrain: Keys::default(), clip, row: -2, road_trees: RoadTrees::default(), trees: 0 })
+        Ok(World { renderer, alpha: 1.0, mirror_away: 0.0, smooth: Default::default(), shutter: Default::default(), size: (width, height), inp, layout, live, params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, tree_cell: [i64::MIN; 2], cover_shown: CoverShown::new(), ground: GroundShown::default(), clip, row: -2, road_trees: RoadTrees::default(), trees: 0 })
     }
 
     pub fn bake(&self) -> std::sync::Arc<level::Bake> {
@@ -338,8 +338,7 @@ impl World {
         let (cam, eye) = camera_at(&f, aspect, self.renderer.batch_count());
         let row = self.tree_row(eye, game.streamer.as_ref().map(|s| &*s.terrain.bake));
         let cell = camera_cell([eye[0], eye[2]]);
-        let mut cuts = Cuts::default();
-        let ground = game.streamer.as_ref().map(|s| ground_keys(&s.chunks, &s.horizon_cut, &s.holes, &self.layout, &mut cuts));
+        let ground_changed = self.ground.follow(game.streamer.as_ref(), &self.layout);
         let mut changes = Vec::new();
         let snow = game.world_snow();
         if snow != self.snow {
@@ -355,19 +354,16 @@ impl World {
         if !cover.is_empty() {
             changes.extend(self.live.swap(COVER_PART, cover));
         }
-        if cell != self.tree_cell || lines_changed || row != self.row || ground.as_ref().is_some_and(|g| *g != self.game_terrain) || game.felled.rev() != self.felled_rev {
+        if cell != self.tree_cell || lines_changed || row != self.row || ground_changed || game.felled.rev() != self.felled_rev {
             let mut keys;
             let from_road = self.road_trees.seen_from(&self.inp.bake.raw, row);
-            (keys, self.trees) = wanted_but_cover(&self.inp, &self.layout, from_road, ground.as_ref(), game, [eye[0], eye[2]]);
+            (keys, self.trees) = wanted_but_cover(&self.inp, &self.layout, from_road, &self.ground.keys, game, [eye[0], eye[2]]);
             keys.extend((0..self.layout.active.len() as u64).map(|i| LINE | self.layout.line_rev << 16 | i));
             changes.extend(self.live.retarget(ALL_BUT_COVER, &keys));
             (self.row, self.tree_cell, self.felled_rev) = (row, cell, game.felled.rev());
-            self.game_terrain = ground.unwrap_or_default();
         }
-        let (inp, layout) = (&self.inp, &self.layout);
-        let chunks = game.streamer.as_ref().map(|s| &s.chunks);
-        let ground_terrain = game.streamer.as_ref().map(|s| &*s.terrain);
-        changes.extend(self.live.fill(&mut self.renderer, &mut |k| want(inp, layout, chunks, &game.felled, &game.cover, ground_terrain, &cuts, k), LIVE_PER_FRAME));
+        let mut wanted = Wanted::new(&self.inp, &self.layout, game, &self.ground.cuts);
+        changes.extend(self.live.fill(&mut self.renderer, &mut |k| wanted.instance(k), LIVE_PER_FRAME));
         let pose = if blend { self.smooth.car(self.alpha) } else { car_raw };
         let chunks = game.streamer.as_ref().map(|s| &s.chunks);
         self.set_car_pose(pose, chunks);
@@ -426,7 +422,8 @@ impl World {
         let open_s = if self.eye.is_none() { game.config.f64("motion_blur_shutter_s") as f32 } else { 0.0 };
         let drawn_s = self.smooth.drawn_s(if blend { self.alpha } else { 1.0 });
         self.renderer.set_motion(self.shutter.frame(&cam, drawn_s, open_s));
-        self.renderer.frame(&cam, &changes, enc);
+        self.renderer.change(changes);
+        self.renderer.frame(&cam, &[], enc);
     }
 
     pub fn capture(&self, game: &Game, seconds: f32) -> Value {

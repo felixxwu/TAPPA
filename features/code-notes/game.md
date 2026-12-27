@@ -989,6 +989,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/streamer.rs`
 
 - `Work`: One ground build, `Send`, so the app can run it on a worker and hand the result to `Streamer::finish` at a tick boundary.
+- `ground_rev`: Moves when a chunk, a hole or a horizon cut may have changed. The numbers come from one counter for the whole program, so another level's streamer never shows one already seen.
 - `holes`: Per mid/far chunk, a bit per near tile that has a detailed mesh over it (bit = z * tiles_per_chunk + x).
 - `stale`: Builds handed out before the snow changed: built again here when they come back.
 - `tick`: Replans when the focus changed chunk or the timer ran out, then returns up to `max` queued jobs not yet handed out (the head of the queue first).

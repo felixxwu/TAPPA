@@ -287,7 +287,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `size`: WebGL needs uniforms in multiples of 16 bytes
 - `warm`: One tiny offscreen draw, on a target of its own, so no driver compiles a pipeline mid-game. Every setter that builds pipelines warms them there and then, whatever order the setters run in; cars only borrow `CarPipes`, warmed once in `with_config`; debug shapes are the exception, as they are only made to be drawn at once.
 - `warm_level`: The cull, mirror inset and level pipelines, which exist from the start. The GL path links its level pipelines when they are made and has no vertex-less draws to warm them with.
-- `set_params`: Replaces the material numbers (see `params.rs`), e.g. the clock the tree sway reads.
+- `set_params`: Replaces the material numbers (see `params.rs`), e.g. the clock the tree sway reads. The numbers, headlights and car boxes share one table (`material.rs`, `Table`), sent once a frame and only from the first changed row to the last.
+- `change`: Queues instance changes without copying them; `frame` takes a slice for callers that keep theirs.
 - `set_sky`: Draws the panorama behind the level; call again to swap it (weather).
 - `set_night_sky`: A second panorama that `set_sky_look` can swap in.
 - `set_sky_look`: Which panorama the weather wants, and the fog colour and cover laid over it.
@@ -443,7 +444,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `upload`: Writes this frame's camera and fog and picks the meshes in range and view.
 - `upload`: The nearest point of what the draw holds; a crowd model's one draw follows its nearest person.
 - `upload`: A far level can be empty, and an empty draw still costs a draw call.
-- `set_crowd`: Poses the crowd: `rows[model]` holds one 12-float affine row set per person of that model.
+- `set_crowd`: Poses the crowd: `rows[model]` holds one 12-float affine row set per person of that model. A model whose people haven't moved is not sent again.
 - `set_stock_hidden`: Hides the for-sale cars marked in `hidden` (by `PropsSource::stock` order).
 - `set_arrow`: Places the sat-nav arrow (12 floats of affine rows), or hides it with `None`.
 - `set_beam`: Stands the sat nav's column of light on `foot`, or hides it with `None`.

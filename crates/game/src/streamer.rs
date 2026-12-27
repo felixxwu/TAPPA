@@ -1,9 +1,12 @@
 //! Keeps the ground built around the car: runs the terrain planner each tick, hands its build jobs out as `Work` for any thread, and keeps the finished meshes and collision.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use terrain::planner::{Change, Coord, JobId, PlanSettings, Planner, Rush};
 use terrain::{Chunk, Job, Level, Terrain, TileCollision};
+
+static CHANGES: AtomicU64 = AtomicU64::new(0);
 
 pub struct Work {
     pub id: JobId,
@@ -27,11 +30,20 @@ pub struct Streamer {
     inflight: HashSet<JobId>,
     stale: HashSet<JobId>,
     pub built_on_the_tick: usize,
+    ground_rev: u64,
 }
 
 impl Streamer {
     pub fn new(terrain: Arc<Terrain>, settings: PlanSettings) -> Streamer {
-        Streamer { planner: Planner::new(settings), terrain, chunks: HashMap::new(), bodies: HashMap::new(), holes: BTreeMap::new(), horizon_cut: BTreeMap::new(), inflight: HashSet::new(), stale: HashSet::new(), built_on_the_tick: 0 }
+        Streamer { planner: Planner::new(settings), terrain, chunks: HashMap::new(), bodies: HashMap::new(), holes: BTreeMap::new(), horizon_cut: BTreeMap::new(), inflight: HashSet::new(), stale: HashSet::new(), built_on_the_tick: 0, ground_rev: CHANGES.fetch_add(1, Ordering::Relaxed) }
+    }
+
+    pub fn ground_rev(&self) -> u64 {
+        self.ground_rev
+    }
+
+    fn ground_changed(&mut self) {
+        self.ground_rev = CHANGES.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn tick(&mut self, here: [f64; 2], vel: [f64; 2], dt: f64, now_us: i64, max: usize) -> Vec<Work> {
@@ -88,6 +100,7 @@ impl Streamer {
                 self.terrain.restitch(&mut built, done.stitch);
             }
             self.chunks.insert((level as u8, coord), built);
+            self.ground_changed();
         }
         self.add_bodies(done.bodies);
         self.apply_changes();
@@ -117,6 +130,7 @@ impl Streamer {
             let built = self.terrain.build(&self.terrain.job(l, coord), mask);
             self.chunks.insert((level, coord), built);
         }
+        self.ground_changed();
     }
 
     pub fn settle(&mut self, here: [f64; 2], vel: [f64; 2], now_us: i64) {
@@ -130,7 +144,9 @@ impl Streamer {
     }
 
     fn apply_changes(&mut self) {
-        for change in std::mem::take(&mut self.planner.changes) {
+        let changes = std::mem::take(&mut self.planner.changes);
+        let mut changed = changes.iter().any(|c| !matches!(c, Change::DropBody(_)));
+        for change in changes {
             match change {
                 Change::DropNear(t) => {
                     self.chunks.remove(&(Level::Near as u8, t));
@@ -157,11 +173,15 @@ impl Streamer {
             }
         }
         let due = self.planner.run_due();
+        changed |= !due.holes.is_empty() || !due.horizon.is_empty();
         for (c, cut) in due.holes {
             self.holes.insert(c, cut.mask);
         }
         for (b, cut) in due.horizon {
             self.horizon_cut.insert(b, cut.cut);
+        }
+        if changed {
+            self.ground_changed();
         }
     }
 }
@@ -201,6 +221,27 @@ pub(crate) mod tests {
         s.rebuild_meshes();
         assert!(snowy(&s), "every chunk is built again in snow");
         assert_eq!(s.chunks.keys().copied().collect::<Vec<_>>().len(), keys.len(), "the same chunks, rebuilt");
+    }
+
+    #[test]
+    fn the_ground_revision_moves_exactly_when_the_drawn_ground_may_have_changed() {
+        type Drawn = (BTreeMap<(u8, Coord), i64>, BTreeMap<Coord, i64>, BTreeMap<Coord, Vec<u8>>);
+        let drawn = |s: &Streamer| -> Drawn { (s.chunks.iter().map(|(k, c)| (*k, c.stitch)).collect(), s.holes.clone(), s.horizon_cut.clone()) };
+        let mut s = Streamer::new(terrain(), PlanSettings::default());
+        let (mut was, mut still) = ((drawn(&s), s.ground_rev()), 0);
+        for i in 1..=600i64 {
+            let here = [(i.min(400)) as f64, 0.0];
+            for work in s.tick(here, [60.0, 0.0], 1.0 / 60.0, i * 16_667, 2) {
+                let (id, built) = work.run(&s.terrain);
+                s.finish(id, built);
+            }
+            let now = (drawn(&s), s.ground_rev());
+            assert!(now.0 == was.0 || now.1 != was.1, "tick {i} changed the ground without saying so");
+            still += usize::from(now.1 == was.1);
+            was = now;
+        }
+        assert!(still > 100, "the revision moved on nearly every tick");
+        assert_ne!(Streamer::new(terrain(), PlanSettings::default()).ground_rev(), Streamer::new(terrain(), PlanSettings::default()).ground_rev(), "another level's streamer");
     }
 
     #[test]

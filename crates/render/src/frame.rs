@@ -395,7 +395,7 @@ impl Renderer {
     }
 
     pub fn set_params(&self, params: &[[f32; 4]]) {
-        self.materials.set_params(&self.queue, params);
+        self.materials.set_params(params);
         if let Some(props) = &self.props {
             props.set_params(params);
         }
@@ -755,7 +755,7 @@ impl Renderer {
             let flash = self.effects.as_ref().map_or_else(Default::default, |fx| fx.fx.flash(c.light.world));
             c.headlights(flash)
         });
-        self.materials.set_headlights(&self.queue, &headlights);
+        self.materials.set_headlights(&headlights);
         if let Some(props) = &mut self.props {
             props.upload(&self.queue, &cam, headlights);
         }
@@ -768,7 +768,8 @@ impl Renderer {
         }
         let mut bodies: Vec<_> = self.car.iter().chain(&self.ghost).chain(self.players.iter().map(|(_, c)| c)).filter(|c| c.visible).filter_map(Car::body_box).collect();
         bodies.sort_by(|a, b| a.distance(eye.into()).total_cmp(&b.distance(eye.into())));
-        self.materials.set_body_boxes(&self.queue, &bodies);
+        self.materials.set_body_boxes(&bodies);
+        self.materials.flush(&self.queue);
         let nearest_ghost_m = self
             .ghost
             .iter()
@@ -872,8 +873,12 @@ impl Renderer {
         }
     }
 
-    pub fn frame(&mut self, camera: &Camera, changes: &[InstanceChange], enc: &mut wgpu::CommandEncoder) {
+    pub fn change(&mut self, changes: Vec<InstanceChange>) {
         self.stream.push(changes);
+    }
+
+    pub fn frame(&mut self, camera: &Camera, changes: &[InstanceChange], enc: &mut wgpu::CommandEncoder) {
+        self.stream.push(changes.to_vec());
         let taken = self.stream.take();
         self.apply_all(taken);
         self.mirror_drawn = false;

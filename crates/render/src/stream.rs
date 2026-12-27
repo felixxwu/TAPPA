@@ -29,8 +29,8 @@ impl Stream {
         Stream { queue: VecDeque::new(), budget }
     }
 
-    pub fn push(&mut self, changes: &[InstanceChange]) {
-        self.queue.extend(changes.iter().cloned());
+    pub fn push(&mut self, changes: Vec<InstanceChange>) {
+        self.queue.extend(changes);
     }
 
     pub fn pending(&self) -> usize {

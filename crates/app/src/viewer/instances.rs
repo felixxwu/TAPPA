@@ -33,6 +33,28 @@ const ALL_TILES: i64 = (1 << (TILES_PER_CHUNK * TILES_PER_CHUNK)) - 1;
 pub(super) type Cuts = HashMap<u64, Vec<u8>, foldhash::fast::FixedState>;
 
 #[derive(Default)]
+pub(super) struct GroundShown {
+    rev: Option<u64>,
+    pub(super) keys: Keys,
+    pub(super) cuts: Cuts,
+}
+
+impl GroundShown {
+    pub(super) fn follow(&mut self, streamer: Option<&game::streamer::Streamer>, layout: &Layout) -> bool {
+        let rev = streamer.map(|s| s.ground_rev());
+        if rev == self.rev {
+            return false;
+        }
+        self.rev = rev;
+        self.cuts.clear();
+        let keys = streamer.map(|s| ground_keys(&s.chunks, &s.horizon_cut, &s.holes, layout, &mut self.cuts)).unwrap_or_default();
+        let changed = keys != self.keys;
+        self.keys = keys;
+        changed
+    }
+}
+
+#[derive(Default)]
 pub(super) struct RoadTrees {
     row: Option<i64>,
     ids: Vec<i32>,
@@ -62,8 +84,8 @@ fn drawn_trees(bake: &LevelBake, from_road: &[i32], eye: [f32; 2]) -> Vec<i32> {
     trees
 }
 
-pub(super) fn wanted_but_cover(inp: &Kept, layout: &Layout, from_road: &[i32], ground: Option<&Keys>, game: &Game, eye: [f32; 2]) -> (Keys, usize) {
-    let mut keys = ground.cloned().unwrap_or_default();
+pub(super) fn wanted_but_cover(inp: &Kept, layout: &Layout, from_road: &[i32], ground: &Keys, game: &Game, eye: [f32; 2]) -> (Keys, usize) {
+    let mut keys = ground.clone();
     let trees = drawn_trees(&inp.bake.raw, from_road, eye);
     keys.extend(trees.iter().map(|&id| match game.felled.is_fallen(id as u32) {
         true => TREE | (game.felled.rev() as u64 & 0xFFFF) << 24 | id as u64,
@@ -79,12 +101,48 @@ fn game_cover_key(t: [i64; 2], li: usize, k: usize) -> u64 {
     GAME_COVER | ((t[0] + TILE_BIAS) as u64 & 0xFFF) << 44 | ((t[1] + TILE_BIAS) as u64 & 0xFFF) << 32 | (li as u64 & 0xFF) << 24 | k as u64
 }
 
-fn game_cover_at(cover: &game::cover::Cover, at: u64) -> Option<(&game::cover::Layer, usize)> {
+fn game_cover_layer(cover: &game::cover::Cover, at: u64) -> Option<&game::cover::Layer> {
     let t = [(at >> 44 & 0xFFF) as i64 - TILE_BIAS, (at >> 32 & 0xFFF) as i64 - TILE_BIAS];
-    Some((cover.tiles.get(&t)?.get((at >> 24 & 0xFF) as usize)?, (at & 0xFF_FFFF) as usize))
+    cover.tiles.get(&t)?.get((at >> 24 & 0xFF) as usize)
 }
 
-pub(super) type CoverShown = BTreeMap<[i64; 2], ([i64; 2], Vec<Vec<bool>>)>;
+#[derive(Default)]
+pub(super) struct LayerShown {
+    on: Vec<bool>,
+    count: usize,
+    bounds: [[f32; 2]; 2],
+}
+
+impl LayerShown {
+    fn new(layer: &game::cover::Layer, drawable: bool) -> LayerShown {
+        if !drawable {
+            return LayerShown::default();
+        }
+        let spots = || layer.data.chunks_exact(12).map(|at| glam::Vec2::new(at[3], at[11]));
+        let bounds = [spots().fold(glam::Vec2::MAX, glam::Vec2::min).to_array(), spots().fold(glam::Vec2::MIN, glam::Vec2::max).to_array()];
+        LayerShown { on: vec![false; layer.data.len() / 12], count: 0, bounds }
+    }
+
+    fn already_right(&self, eye: [f32; 2], reach: f64) -> bool {
+        let [lo, hi] = self.bounds;
+        let away = |gap: fn(f64, f64) -> f64| (0..2).map(|i| gap(lo[i] as f64 - eye[i] as f64, eye[i] as f64 - hi[i] as f64).powi(2)).sum::<f64>().sqrt();
+        match self.count {
+            0 => self.on.is_empty() || away(|before, after| before.max(after).max(0.0)) > reach,
+            n => n == self.on.len() && away(|before, after| before.min(after)) <= reach,
+        }
+    }
+}
+
+pub(super) struct TileShown {
+    picked_from: [i64; 2],
+    layers: Vec<LayerShown>,
+}
+
+fn tuft_index(at: u64) -> usize {
+    (at & 0xFF_FFFF) as usize
+}
+
+pub(super) type CoverShown = BTreeMap<[i64; 2], TileShown>;
 
 pub(super) fn camera_cell(eye: [f32; 2]) -> [i64; 2] {
     eye.map(|v| (v / COVER_CELL_M).floor() as i64)
@@ -97,72 +155,104 @@ fn staggered_cell(t: [i64; 2], eye: [f32; 2]) -> [i64; 2] {
 
 pub(super) fn cover_changes(tufts: &Tufts, cover: &game::cover::Cover, eye: [f32; 2], shown: &mut CoverShown) -> Swap {
     let mut swap = Swap::default();
-    for (t, (_, layers)) in shown.extract_if(.., |t, _| !cover.tiles.contains_key(t)) {
-        for (li, layer) in layers.iter().enumerate() {
-            swap.gone.extend(layer.iter().enumerate().filter(|(_, on)| **on).map(|(k, _)| game_cover_key(t, li, k)));
+    for (t, tile) in shown.extract_if(.., |t, _| !cover.tiles.contains_key(t)) {
+        for (li, layer) in tile.layers.iter().enumerate() {
+            swap.gone.extend(layer.on.iter().enumerate().filter(|(_, on)| **on).map(|(k, _)| game_cover_key(t, li, k)));
         }
     }
     for (&t, layers) in &cover.tiles {
         let cell = staggered_cell(t, eye);
-        let (picked_from, on) = shown.entry(t).or_insert_with(|| ([i64::MIN; 2], layers.iter().map(|l| vec![false; l.data.len() / 12]).collect()));
-        if *picked_from != cell {
-            *picked_from = cell;
-            for (li, (layer, on)) in layers.iter().zip(on).enumerate() {
-                if tuft_of(tufts, &layer.key, layer.far).is_some() {
-                    pick_tufts(layer, eye, on, &mut |k, near| if near { &mut swap.come } else { &mut swap.gone }.push(game_cover_key(t, li, k)));
-                }
+        let tile = shown.entry(t).or_insert_with(|| TileShown { picked_from: [i64::MIN; 2], layers: layers.iter().map(|l| LayerShown::new(l, tuft_of(tufts, &l.key, l.far).is_some())).collect() });
+        if tile.picked_from != cell {
+            tile.picked_from = cell;
+            for (li, (layer, shown)) in layers.iter().zip(&mut tile.layers).enumerate() {
+                pick_tufts(layer, eye, shown, &mut |k, near| if near { &mut swap.come } else { &mut swap.gone }.push(game_cover_key(t, li, k)));
             }
         }
     }
     swap
 }
 
-fn pick_tufts(layer: &game::cover::Layer, eye: [f32; 2], on: &mut [bool], flipped: &mut dyn FnMut(usize, bool)) {
-    let reach = (TUNED.cover_reach_m[layer.far as usize] as f64 + COVER_CULL_SLACK_M).powi(2);
-    for (k, (at, on)) in layer.data.chunks_exact(12).zip(on).enumerate() {
+fn pick_tufts(layer: &game::cover::Layer, eye: [f32; 2], shown: &mut LayerShown, flipped: &mut dyn FnMut(usize, bool)) {
+    let reach_m = TUNED.cover_reach_m[layer.far as usize] as f64 + COVER_CULL_SLACK_M;
+    if shown.already_right(eye, reach_m) {
+        return;
+    }
+    let reach = reach_m.powi(2);
+    for (k, (at, on)) in layer.data.chunks_exact(12).zip(&mut shown.on).enumerate() {
         let (dx, dz) = (at[3] as f64 - eye[0] as f64, at[11] as f64 - eye[1] as f64);
         let near = dx * dx + dz * dz <= reach;
         if near != *on {
             *on = near;
+            shown.count = if near { shown.count + 1 } else { shown.count - 1 };
             flipped(k, near);
         }
     }
 }
 
-pub(super) fn want(inp: &Kept, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), terrain::Chunk>>, felled: &game::trees::Felled, cover: &game::cover::Cover, ground: Option<&terrain::Terrain>, cuts: &Cuts, key: u64) -> Want {
-    let bake = &inp.bake.raw;
-    let at = key & !KIND_MASK;
-    let mesh = |m: usize| layout.mesh_ids[m];
-    let rows12 = |f: &[f32]| [[f[0], f[1], f[2], f[3]], [f[4], f[5], f[6], f[7]], [f[8], f[9], f[10], f[11]]];
-    let inst = |rows, mesh_id, draw_distance, custom| Instance { rows, mesh_id, draw_distance, lod_range: 0.0, custom };
-    match key & KIND_MASK {
-        TERRAIN => chunks.and_then(|c| game_terrain(layout, c, cuts.get(&key), at)).unwrap_or_else(|| Want { instance: bytemuck::Zeroable::zeroed(), terrain: None }),
-        COVER => {
-            let (layer, k) = game_cover_at(cover, at & !(1 << 59)).expect("a cover key outlived its tile");
-            let m = tuft_of(&layout.tufts, &layer.key, layer.far).unwrap_or(0);
-            let far = layer.far as usize;
-            let at = &layer.data[k * 12..k * 12 + 12];
-            let snow = ground.map_or(0.0, |t| t.snow_at(at[3] as f64, at[11] as f64));
-            Want { instance: inst(rows12(at), mesh(m), TUNED.cover_reach_m[far], far as f32 + snow as f32 * 0.25), terrain: None }
-        }
-        TREE => {
-            let id = (at & 0xFF_FFFF) as usize;
-            let mut rows = rows12(&bake.tree_xf[id * 12..id * 12 + 12]);
-            if let Some(t) = felled.pose(id as u32) {
-                rows = std::array::from_fn(|i| [t.basis.rows[i][0], t.basis.rows[i][1], t.basis.rows[i][2], [t.origin.x, t.origin.y, t.origin.z][i]]);
+pub(super) struct Wanted<'a> {
+    inp: &'a Kept,
+    layout: &'a Layout,
+    game: &'a Game,
+    cuts: &'a Cuts,
+    cover_layer: Option<(u64, &'a game::cover::Layer, u32)>,
+}
+
+impl<'a> Wanted<'a> {
+    pub(super) fn new(inp: &'a Kept, layout: &'a Layout, game: &'a Game, cuts: &'a Cuts) -> Wanted<'a> {
+        Wanted { inp, layout, game, cuts, cover_layer: None }
+    }
+
+    fn cover_layer(&mut self, at: u64) -> (&'a game::cover::Layer, u32) {
+        let id = at >> 24;
+        match self.cover_layer {
+            Some((held, layer, mesh)) if held == id => (layer, mesh),
+            _ => {
+                let layer = game_cover_layer(&self.game.cover, at).expect("a cover key outlived its tile");
+                let mesh = self.layout.mesh_ids[tuft_of(&self.layout.tufts, &layer.key, layer.far).unwrap_or(0)];
+                self.cover_layer = Some((id, layer, mesh));
+                (layer, mesh)
             }
-            let snow = ground.is_some_and(|t| t.snow()) as usize;
-            let kind = bake.tree_kind[id] as usize;
-            let layer = inp.tree_layer_of[snow].get(kind).copied().unwrap_or(0.0);
-            Want { instance: inst(rows, mesh(layout.card), TUNED.tree_draw_m, layer), terrain: None }
         }
-        LINE => {
-            let (m, rows) = layout.active[(at & 0xFFFF) as usize];
-            Want { instance: inst(rows, mesh(m), TUNED.tree_draw_m, 0.0), terrain: None }
-        }
-        _ => {
-            let (m, rows) = layout.buildings[at as usize];
-            Want { instance: inst(rows, mesh(m), TUNED.tree_draw_m, 0.0), terrain: None }
+    }
+
+    pub(super) fn instance(&mut self, key: u64) -> Want {
+        let (inp, layout, cuts, felled) = (self.inp, self.layout, self.cuts, &self.game.felled);
+        let (chunks, ground) = (self.game.streamer.as_ref().map(|s| &s.chunks), self.game.streamer.as_ref().map(|s| &*s.terrain));
+        let bake = &inp.bake.raw;
+        let at = key & !KIND_MASK;
+        let mesh = |m: usize| layout.mesh_ids[m];
+        let rows12 = |f: &[f32]| [[f[0], f[1], f[2], f[3]], [f[4], f[5], f[6], f[7]], [f[8], f[9], f[10], f[11]]];
+        let inst = |rows, mesh_id, draw_distance, custom| Instance { rows, mesh_id, draw_distance, lod_range: 0.0, custom };
+        match key & KIND_MASK {
+            TERRAIN => chunks.and_then(|c| game_terrain(layout, c, cuts.get(&key), at)).unwrap_or_else(|| Want { instance: bytemuck::Zeroable::zeroed(), terrain: None }),
+            COVER => {
+                let (layer, mesh) = self.cover_layer(at & !(1 << 59));
+                let k = tuft_index(at);
+                let far = layer.far as usize;
+                let at = &layer.data[k * 12..k * 12 + 12];
+                let snow = ground.map_or(0.0, |t| t.snow_at(at[3] as f64, at[11] as f64));
+                Want { instance: inst(rows12(at), mesh, TUNED.cover_reach_m[far], far as f32 + snow as f32 * 0.25), terrain: None }
+            }
+            TREE => {
+                let id = (at & 0xFF_FFFF) as usize;
+                let mut rows = rows12(&bake.tree_xf[id * 12..id * 12 + 12]);
+                if let Some(t) = felled.pose(id as u32) {
+                    rows = std::array::from_fn(|i| [t.basis.rows[i][0], t.basis.rows[i][1], t.basis.rows[i][2], [t.origin.x, t.origin.y, t.origin.z][i]]);
+                }
+                let snow = ground.is_some_and(|t| t.snow()) as usize;
+                let kind = bake.tree_kind[id] as usize;
+                let layer = inp.tree_layer_of[snow].get(kind).copied().unwrap_or(0.0);
+                Want { instance: inst(rows, mesh(layout.card), TUNED.tree_draw_m, layer), terrain: None }
+            }
+            LINE => {
+                let (m, rows) = layout.active[(at & 0xFFFF) as usize];
+                Want { instance: inst(rows, mesh(m), TUNED.tree_draw_m, 0.0), terrain: None }
+            }
+            _ => {
+                let (m, rows) = layout.buildings[at as usize];
+                Want { instance: inst(rows, mesh(m), TUNED.tree_draw_m, 0.0), terrain: None }
+            }
         }
     }
 }
@@ -282,9 +372,9 @@ mod tests {
         cover.tiles.insert([-3, 7], vec![layer("fern:0"), layer("fern:1")]);
         let key = game_cover_key([-3, 7], 1, 2);
         assert_eq!(key & KIND_MASK, COVER);
-        let (found, tuft) = game_cover_at(&cover, key & !KIND_MASK & !(1 << 59)).unwrap();
-        assert_eq!((found.key.as_str(), tuft), ("fern:1", 2));
-        assert!(game_cover_at(&cover, game_cover_key([3, 7], 1, 2) & !KIND_MASK).is_none(), "no such tile");
+        let at = key & !KIND_MASK & !(1 << 59);
+        assert_eq!((game_cover_layer(&cover, at).unwrap().key.as_str(), tuft_index(at)), ("fern:1", 2));
+        assert!(game_cover_layer(&cover, game_cover_key([3, 7], 1, 2) & !KIND_MASK).is_none(), "no such tile");
     }
 
     #[test]
@@ -299,7 +389,7 @@ mod tests {
             let swap = cover_changes(&tufts, cover, [x, 0.0], &mut shown);
             assert!(swap.gone.iter().all(|k| drawn.remove(k)), "only drawn tufts go");
             assert!(swap.come.iter().all(|k| drawn.insert(*k)), "only new tufts come");
-            let picked: Vec<f32> = drawn.iter().map(|k| game_cover_at(cover, k & !KIND_MASK & !(1 << 59)).unwrap()).map(|(l, k)| (assert_eq!(l.key, "fern:0"), l.data[k * 12 + 3] - x).1.abs()).collect();
+            let picked: Vec<f32> = drawn.iter().map(|k| k & !KIND_MASK & !(1 << 59)).map(|at| (game_cover_layer(cover, at).unwrap(), tuft_index(at))).map(|(l, k)| (assert_eq!(l.key, "fern:0"), l.data[k * 12 + 3] - x).1.abs()).collect();
             (picked.len(), picked.into_iter().fold(0.0, f32::max), swap)
         };
         let reach = TUNED.cover_reach_m[0];
@@ -311,6 +401,28 @@ mod tests {
         cover.tiles.remove(&[0, 0]);
         let (count, _, swap) = drive(&cover, 59.0);
         assert!(count > 0 && swap.gone.len() >= count / 2 && swap.come.is_empty(), "a dropped tile takes its tufts along");
+    }
+
+    #[test]
+    fn a_layer_is_only_left_alone_when_none_of_its_tufts_would_flip() {
+        let spots: Vec<[f32; 2]> = (0..64).map(|i| [(i % 8) as f32 * 4.0, (i / 8) as f32 * 4.0]).collect();
+        let layer = game::cover::Layer { key: "fern:0".into(), far: false, data: spots.iter().flat_map(|[x, z]| [1.0, 0.0, 0.0, *x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, *z]).collect() };
+        let mut shown = LayerShown::new(&layer, true);
+        let mut left_alone = [0; 2];
+        for step in 0..400 {
+            let eye = [step as f32 - 200.0, step as f32 * 0.3 - 40.0];
+            let reach = TUNED.cover_reach_m[0] as f64 + COVER_CULL_SLACK_M;
+            let near = |[x, z]: &[f32; 2]| ((x - eye[0]) as f64).hypot((z - eye[1]) as f64) <= reach;
+            let right = spots.iter().map(near).eq(shown.on.iter().copied());
+            if shown.already_right(eye, reach) {
+                assert!(right, "step {step} skipped a tuft that should flip");
+                left_alone[usize::from(shown.count > 0)] += 1;
+            }
+            pick_tufts(&layer, eye, &mut shown, &mut |_, _| {});
+            assert_eq!(shown.count, shown.on.iter().filter(|on| **on).count());
+        }
+        assert!(left_alone.iter().all(|n| *n > 20), "far off and close by are both cheap: {left_alone:?}");
+        assert!(LayerShown::new(&layer, false).already_right([0.0; 2], 100.0), "a layer with no mesh draws nothing");
     }
 
     #[test]
