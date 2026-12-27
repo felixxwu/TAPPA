@@ -15,6 +15,7 @@ fn cfg() -> Config {
         ("stunt_reverse_max_angle_deg", 165.0),
         ("stunt_reverse_money_per_s", 200.0),
         ("stunt_reverse_min_s", 0.45),
+        ("stunt_spin_money", 500.0),
         ("stunt_fast_speed_mps", 50.0),
         ("stunt_fast_money_per_s", 20.0),
         ("stunt_min_s", 0.95),
@@ -76,6 +77,79 @@ fn a_reverse_entry_pays_only_if_recovered_and_straight_reversing_never_does() {
     assert_eq!(go(2.0, cruise()), [Payout { label: "Reverse entry", money: 200 }]);
     assert!(go(2.0, Reading { speed: 1.0, ..cruise() }).is_empty(), "spun to a stop");
     assert!(go(std::f64::consts::PI, cruise()).is_empty(), "just reversing");
+}
+
+fn turn(s: &mut Stunts, from_deg: f64, to_deg: f64, base: &Reading) -> Vec<Payout> {
+    let step = 20.0 * (to_deg - from_deg).signum();
+    let ticks = ((to_deg - from_deg) / step).round() as i32;
+    (0..=ticks)
+        .flat_map(|i| {
+            let slip = gdcompat::wrapf((from_deg + step * f64::from(i)).to_radians(), -std::f64::consts::PI, std::f64::consts::PI);
+            s.step(DT, &Reading { slip, ..base.clone() }, &cfg())
+        })
+        .collect()
+}
+
+#[test]
+fn a_full_turn_pays_once_it_ends_and_twice_round_pays_double_with_no_drift_or_reverse_entry_on_top() {
+    for (to, paid) in [(360.0, ("360", 500)), (-360.0, ("360", 500)), (720.0, ("720", 1000)), (345.0, ("360", 500))] {
+        let mut s = Stunts::default();
+        assert!(turn(&mut s, 0.0, to, &cruise()).is_empty(), "{to}: nothing while it turns");
+        assert_eq!(run(&mut s, &cruise(), 10), [Payout { label: paid.0, money: paid.1 }], "{to}");
+        assert!(run(&mut s, &cruise(), 10).is_empty(), "{to}: paid once");
+    }
+}
+
+#[test]
+fn a_turn_undone_halfway_starts_the_count_again() {
+    let mut s = Stunts::default();
+    let mut paid = turn(&mut s, 0.0, 200.0, &cruise());
+    paid.extend(turn(&mut s, 200.0, 0.0, &cruise()));
+    paid.extend(run(&mut s, &cruise(), 10));
+    assert!(paid.iter().all(|p| p.label != "360"), "{paid:?}");
+    assert!(turn(&mut s, 0.0, -360.0, &cruise()).is_empty());
+    assert_eq!(run(&mut s, &cruise(), 10), [Payout { label: "360", money: 500 }]);
+}
+
+#[test]
+fn a_car_that_was_reversing_and_spins_to_face_forward_has_not_turned_all_the_way() {
+    for to in [0.0, 360.0] {
+        let mut s = Stunts::default();
+        let mut paid = run(&mut s, &Reading { slip: std::f64::consts::PI, ..cruise() }, 10);
+        paid.extend(turn(&mut s, 180.0, to, &cruise()));
+        paid.extend(run(&mut s, &cruise(), 10));
+        assert!(paid.iter().all(|p| p.label != "360"), "{paid:?}");
+    }
+}
+
+#[test]
+fn a_spin_needs_speed_no_hit_and_the_right_way_up() {
+    let paid = |spoil: &dyn Fn(&mut Stunts), base: Reading| {
+        let mut s = Stunts::default();
+        run(&mut s, &cruise(), 10);
+        let mut out = turn(&mut s, 0.0, 200.0, &base);
+        spoil(&mut s);
+        out.extend(turn(&mut s, 220.0, 360.0, &base));
+        out.extend(run(&mut s, &cruise(), 10));
+        out.iter().any(|p| p.label == "360")
+    };
+    assert!(paid(&|_| {}, cruise()));
+    assert!(!paid(&|_| {}, Reading { speed: 4.0, ..cruise() }), "too slow");
+    assert!(!paid(&|_| {}, Reading { tipped: true, ..cruise() }), "rolling over");
+    assert!(!paid(&Stunts::hit, cruise()), "crashed");
+    assert!(!paid(&Stunts::reset, cruise()), "put back on the road");
+}
+
+#[test]
+fn a_spin_in_the_air_survives_its_landing_and_pays_with_the_jump() {
+    let mut s = Stunts::default();
+    run(&mut s, &cruise(), 10);
+    let mut paid = turn(&mut s, 0.0, 360.0, &Reading { wheels_down: 0, ..cruise() });
+    s.hit();
+    paid.extend(run(&mut s, &cruise(), 10));
+    let mut labels: Vec<_> = paid.iter().map(|p| p.label).collect();
+    labels.sort();
+    assert_eq!(labels, ["360", "Jump"]);
 }
 
 #[test]

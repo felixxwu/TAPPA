@@ -175,6 +175,7 @@ impl Game {
             cash("Best jump", s.get("jump_best_pay") as i64, "Jumping"),
             ink("Near misses", n("near_misses"), "Other stunts"),
             ink("Reverse entries", n("reverse_entries"), "Other stunts"),
+            ink("360s", n("spins"), "Other stunts"),
             ink("Speed runs", n("speed_runs"), "Other stunts"),
             ink("Spectator bowling", n("bowling"), "Other stunts"),
             cash("Earned from stunts", s.get("stunt_money") as i64, "Money"),

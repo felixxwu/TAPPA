@@ -54,6 +54,9 @@ impl Stats {
                 "Near miss" => self.add("near_misses", 1.0),
                 "Reverse entry" => self.add("reverse_entries", 1.0),
                 "Speed" => self.add("speed_runs", 1.0),
+                "360" => self.add("spins", 1.0),
+                "720" => self.add("spins", 2.0),
+                "1080" => self.add("spins", 3.0),
                 "Bowling" => self.add("bowling", 1.0),
                 _ => {}
             }

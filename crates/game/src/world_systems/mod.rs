@@ -419,7 +419,7 @@ impl Game {
         let reach = self.config.f64("stunt_near_miss_radius_m");
         let half = self.half_width as f64;
         let near = self.trees.as_ref().map_or_else(Default::default, |t| t.standing_near(p.x, p.z, (reach + half) as f32).into_iter().map(|(id, d)| (id, (d as f64 - half).max(0.0))).collect());
-        let reading = stunts::Reading { slip, speed: v.linear_velocity.length() as f64, wheels_down: v.wheels_in_contact(), near, knocked: std::mem::take(&mut self.systems.knocked) };
+        let reading = stunts::Reading { slip, speed: v.linear_velocity.length() as f64, wheels_down: v.wheels_in_contact(), tipped: v.transform.basis.column(1).y < 0.5, near, knocked: std::mem::take(&mut self.systems.knocked) };
         let paid = self.systems.stunts.step(DT, &reading, &self.config);
         self.pay_stunts(paid);
     }

@@ -708,6 +708,8 @@ stunt_drift_money_per_s = 120.0
 stunt_reverse_max_angle_deg = 165.0
 stunt_reverse_money_per_s = 3200.0
 stunt_reverse_min_s = 0.3
+# For each full turn of the car against its direction of travel.
+stunt_spin_money = 1000
 stunt_fast_speed_mps = 40.0
 stunt_fast_money_per_s = 120.0
 stunt_min_s = 1.0

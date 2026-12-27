@@ -63,13 +63,19 @@ car tick; trees come from `physics` `Trees::standing_near`. Tuning: `stunt_*` in
 - **Reverse entry:** the biggest rate. A streak travelling tail first (slip 90° to
   `stunt_reverse_max_angle_deg`, so straight reversing doesn't count), paid only if the car ends it
   nose first and still at drift speed.
+- **360:** a full turn of the car against its direction of travel, on the ground or level in the air, pays
+  `stunt_spin_money`, and twice that for a 720. Measuring against the direction of travel keeps an ordinary long
+  bend from counting. It pays once the turning stops, starts again if the car turns back, and needs
+  `stunt_drift_min_speed_mps`. Past halfway round it drops the drift and reverse entry under way, so one spin never
+  pays twice; a jump still pays. A car that tips past about 60° starts over (`Reading::tipped`).
 - **Near miss:** a standing tree that came within `stunt_near_miss_radius_m` of the car's side
   (`Game::half_width`, the car taken as a circle) pays once it is behind, more the closer it came,
   if the car was above `stunt_near_miss_min_speed_mps` when it got near.
 - **Bowling:** each spectator the car knocks down (`Spectators::tick`, added to
   `systems.knocked` in `tick.rs` `step_spectators`) is worth `stunt_bowling_money`; a run of hits
   pays as one once `stunt_grace_s` passes without another.
-- Impact damage spoils everything but a jump and bowling (`Stunts::hit`; every landing is a hit);
+- Impact damage spoils everything but a jump and bowling (`Stunts::hit`; every landing is a hit, so a 360 made in the
+  air survives one within `LANDING_S` of touching down);
   felling a tree spoils the near misses (`spoil_near`); being placed (reset, teleport, respawn, car
   swap: `suppress_impact_frames`) clears everything (`reset`). A wrecked car and free roam earn
   nothing.

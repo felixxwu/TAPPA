@@ -1,13 +1,21 @@
-//! Money for risky driving: drifts, reverse entries, speed, jumps, trees passed close and spectators bowled over, paid once each one ends.
+//! Money for risky driving: drifts, reverse entries, 360s, speed, jumps, trees passed close and spectators bowled over, paid once each one ends.
 
 use config::Config;
+use gdcompat::wrapf;
 use std::collections::HashMap;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
+
+const SPIN_STEP_RAD: f64 = PI / 18.0;
+const SPIN_SHORT_RAD: f64 = PI / 9.0;
+const LANDING_S: f64 = 0.4;
+const SPINS: [&str; 3] = ["360", "720", "1080"];
 
 #[derive(Clone, Debug, Default)]
 pub struct Reading {
     pub slip: f64,
     pub speed: f64,
     pub wheels_down: usize,
+    pub tipped: bool,
     pub near: HashMap<u32, f64>,
     pub knocked: usize,
 }
@@ -32,6 +40,47 @@ struct Streak {
     out: f64,
 }
 
+#[derive(Clone, Copy, Default)]
+struct Spin {
+    last_slip: f64,
+    turned: f64,
+    furthest: f64,
+    stalled_s: f64,
+}
+
+impl Spin {
+    fn from(slip: f64) -> Spin {
+        let turned = if slip.abs() < FRAC_PI_2 { slip } else { 0.0 };
+        Spin { last_slip: slip, turned, furthest: turned, stalled_s: 0.0 }
+    }
+
+    fn step(&mut self, dt: f64, slip: f64, grace: f64) -> usize {
+        self.turned += wrapf(slip - self.last_slip, -PI, PI);
+        self.last_slip = slip;
+        let way = if self.furthest == 0.0 { self.turned } else { self.furthest }.signum();
+        let gained = (self.turned - self.furthest) * way;
+        if gained >= SPIN_STEP_RAD {
+            (self.furthest, self.stalled_s) = (self.turned, 0.0);
+            return 0;
+        }
+        self.stalled_s += dt;
+        if gained > -SPIN_STEP_RAD && self.stalled_s < grace {
+            return 0;
+        }
+        self.end(slip)
+    }
+
+    fn end(&mut self, slip: f64) -> usize {
+        let far = self.furthest.abs().max(self.turned.abs());
+        *self = Spin::from(slip);
+        ((far + SPIN_SHORT_RAD) / TAU) as usize
+    }
+
+    fn past_backwards(&self) -> bool {
+        self.turned.abs() > PI
+    }
+}
+
 struct Tree {
     pays: bool,
     gap: f64,
@@ -43,6 +92,8 @@ pub struct Stunts {
     reverse: Streak,
     fast: Streak,
     jump: Streak,
+    spin: Spin,
+    down_s: f64,
     near: HashMap<u32, Tree>,
     drift_m: f64,
     jump_m: f64,
@@ -74,7 +125,20 @@ impl Stunts {
         let f = |k: &str| c.f64(k);
         let grounded = r.wheels_down >= 3;
         self.settled |= grounded;
-        let sliding = grounded && r.speed >= f("stunt_drift_min_speed_mps");
+        self.down_s = if r.wheels_down == 0 { 0.0 } else { self.down_s + dt };
+        let turns = if r.tipped {
+            self.spin = Spin::from(r.slip);
+            0
+        } else if r.speed < f("stunt_drift_min_speed_mps") {
+            self.spin.end(r.slip)
+        } else {
+            self.spin.step(dt, r.slip, f("stunt_grace_s"))
+        };
+        let spinning = self.spin.past_backwards();
+        if spinning {
+            self.drop_slides();
+        }
+        let sliding = grounded && !spinning && r.speed >= f("stunt_drift_min_speed_mps");
         let angle = r.slip.abs().to_degrees();
         let drifting = sliding && angle >= f("stunt_drift_min_angle_deg") && angle < 90.0;
         let backwards = sliding && angle >= 90.0 && angle <= f("stunt_reverse_max_angle_deg");
@@ -124,6 +188,9 @@ impl Stunts {
             }
             here
         });
+        if turns > 0 {
+            out.push(Payout { label: SPINS[turns.min(SPINS.len()) - 1], money: (turns as f64 * f("stunt_spin_money")).round() as i64 });
+        }
         out
     }
 
@@ -133,9 +200,17 @@ impl Stunts {
     }
 
     pub fn hit(&mut self) {
-        (self.drift, self.reverse, self.fast) = Default::default();
-        self.drift_m = 0.0;
+        self.fast = Streak::default();
+        self.drop_slides();
+        if self.down_s > LANDING_S {
+            self.spin = Spin::default();
+        }
         self.spoil_near();
+    }
+
+    fn drop_slides(&mut self) {
+        (self.drift, self.reverse) = Default::default();
+        self.drift_m = 0.0;
     }
 
     pub fn spoil_near(&mut self) {
@@ -145,6 +220,7 @@ impl Stunts {
     pub fn reset(&mut self) {
         (self.drift, self.reverse, self.fast, self.jump) = Default::default();
         (self.drift_m, self.jump_m) = (0.0, 0.0);
+        self.spin = Spin::default();
         self.near.clear();
         self.bowled = 0;
         self.settled = false;
