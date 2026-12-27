@@ -6,8 +6,10 @@ type, a `features/` entry, or is deleted. Then `cargo test -p <crate>` (and its 
 
 Status: every crate is converted and the lint passes. Small crates (config_derive, gdcompat, level, props,
 net, import, config, synth, assets) got real tests, names and types; the rest went into
-`features/code-notes/<crate>.md` verbatim (about 2,600 notes). Remaining work: turn those notes into tests,
-names and types crate by crate, deleting each note as it is absorbed, and drop notes that only restate the code.
+`features/code-notes/<crate>.md` verbatim. On 2026-12-27 the notes that only restated a name, and those whose
+code was gone, were deleted (340 of 2,944), and `crates/config/tests/code_notes.rs` now fails when a note names a file
+or symbol that no longer exists. Remaining: when a file is changed for another reason, turn the notes on it that
+state a rule into tests, and delete them.
 
 Crates by comment count, smallest first. Tick each when its comments are gone and it builds and passes:
 

@@ -16,18 +16,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `main`: The starter against the first opponent sets the lead every other rally is matched to.
 - `main`: What the player could own by then: the starter and every opponent before it in PI order, each already won.
 
-## `crates/bake/examples/stage_check.rs`
-
-- `main`: No visibility bake here, so no ground heights: only the finish's straightness is checked.
-
 ## `crates/bake/src/build.rs`
 
 - `tree_transform`: a turn of `rot` degrees about up, scaled (w, h, w), as 12 f32s: the three basis rows, each followed by one origin component (the layout `LevelBake::tree_xf` stores and `physics` `Trees::new` reads).
 - `set_visibility`: stores the sorted tree ids each viewpoint row sees as differences from the row before, restarting from empty every `VIS_KEY` rows.
-
-## `crates/bake/src/compare.rs`
-
-- `compare`: Prints every difference; true when nothing differs.
 
 ## `crates/bake/src/ground.rs`
 
@@ -37,18 +29,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `junctions`: Where roads meet: (x, z, half-width).
 - `returns_to_end`: a chain's own nodes that come back to one of its ends after leaving it; the nodes still beside the end don't count.
 - `Visit`: one pass of a chain within `JUNCTION_REACH` of a junction. A chain that loops back has several, and each must be brought to the junction's level, or the road has a step where it meets itself.
-- `junction_at`: (weight, junction half-width).
 - `Ground::build`: each chain's Hermite spline, smoothed level, bend flattening, junction and patch levelling. A sample no further along than the one before it (two nodes on one spot) is skipped, since a zero-length step has no slope.
 - `ease_yard_ends`: A road that ends inside a gravel yard comes down to the terrain's own height there over `YARD_EASE_SLOPE` of climb, since the ground past the road's end keeps its natural height and would otherwise stop at a ledge. The ease ends before the first pinned sample (a junction or a levelled patch), however short that makes it: moving one road of a junction would leave a step between the roads that meet there.
-- `level_patches`: each patch's level, and the roads easing onto it.
-
-## `crates/bake/src/key.rs`
-
-- `(module)`: Re-exports `level::key::keys`, which computes the key (see `features/code-notes/level.md`).
-
-## `crates/bake/src/main.rs`
-
-- `(module)`: `bake <save.json>` writes the bake, `bake --key <save.json>` prints its neutral key, `bake --compare A B` diffs two bakes' decoded bytes.
 
 ## `crates/bake/src/visibility.rs`
 

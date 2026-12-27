@@ -66,7 +66,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `SKY_AMBIENT`: The same leaf clumps and sky light as leafy bushes in cover.wgsl.
 - `fs`: Props of kind 0 and 1 (fences and hedges), except hedges marked by `extra.x > 0`, have their vertex colour decoded from sRGB; nothing else does.
 - `fs`: Sampled outside the branches: browsers reject textureSample behind a per-pixel condition.
-- `fs`: The crowd and the for-sale cars use the car shading's defaults as they are, like everything else in the gamma-space pipeline.
+- `fs`: The crowd uses the car shading's defaults as they are, like everything else in the gamma-space pipeline.
 - `fs`: Added onto what is behind it; the vertex colour is how much light it adds.
 - `fs_beam`: The racing line: its own colour, see-through.
 
@@ -119,7 +119,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/render/shaders/ui.wgsl`
 
 - `(top level)`: One quad per instance, drawn as a 4-vertex strip: the whole UI is a single draw.
-- `vs`: mode 0 glyph, 1 solid fill (uv.x == -1), 2 the image (uv.x <= -2, uv.y texels per pixel from texel uv.zw), 3 the portrait (uv.x <= -3) and 4 a car preview cell (uv.x <= -4), whose texels are read at the quad's own pixels (a cell starts at uv.y, uv.w).
+- `vs`: mode 0 glyph, 1 solid fill (uv.x == -1), 2 the image (uv.x <= -2, uv.y texels per pixel from texel uv.zw) and 4 a car preview cell (uv.x <= -4), whose texels are read at the quad's own pixels (a cell starts at uv.y, uv.w).
 - `vs`: A preview cell may be shown larger: uv.z texels per pixel (0 means 1).
 - `vs`: The image starts at texel uv.zw (zero for the minimap); a preview cell at uv.y, uv.w.
 - `vs`: Glyphs read the 18 px atlas's coverage at the nearest texel, so a scaled glyph stays a crisp pixel font.
@@ -145,7 +145,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `SlotPool`: Free slots of one terrain level of detail; streaming a chunk in takes one, out gives it back.
 - `buffer`: The chunk slots as a storage buffer; a placeholder in the GL path, which reads `texture` instead.
-- `bytes`: Bytes of all the slots together.
 - `filled`: Uploads straight from the caller's bytes. `create_buffer_init` would hold another copy of them in the wasm heap, which never shrinks again.
 - `gl_instances`: GL path only: the frame's visible instances, one run per batch (`gl::Culled`), read as vertex attributes. `instances`, `visible` and `args` are placeholders there.
 
@@ -172,12 +171,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `WheelMount`: Where one wheel's hub rests in car space and how big its tyre is. `room` is how far it can rise before it shows through the body (infinite until `fit_arches` measures it).
 - `WheelSpec`: The car spec's wheel numbers: each wheel goes to (+-track/2, scene hub y + drop, +-wheelbase/2). `drop_*` is how far the hub rests below the scene's mount (spring travel less the static sag), per axle.
 - `from_scene`: Builds the car for the body node `body` (e.g. `TheBeastBody`) and the four wheels sized and placed by `spec` with `wheel_texture` (the catalogue's) on their faces; `load` fetches a texture by its path under the asset root.
-- `base_rgba`: Level-0 RGBA8 pixels of a texture (the file may hold RGB8 and a mip chain).
-- `stock_model`: A car as one textured triangle list in car space (normals in `extra`) plus the atlas its uvs address: every distinct body texture stacked, then a row holding the wheel texture and a white cell. Tyre sides take the part colour from the white cell; hub caps take the wheel texture, as `ps1_models_lit.wgsl` does.
 - `tyre_size`: A cylinder mesh's radius and height (its axis is y), so a tyre can be rescaled to the spec's.
 - `Light`: The fake car lighting (colours as authored, sRGB); `Default` is `Config::defaults()`'s.
 - `from_config`: `car_light_amount`, `sun_direction`, `sun_color`, `sky_color` and `ground_color` of a `config::Config`.
-- `LampLook`: How the lamp flares look and what colour they are (the `lamp_*` config keys).
 - `Lamps`: The lamps for this frame: where each sits in car space and its own glow 0..1 (a broken lamp's flicker), times the level for its end of the car (0 is off).
 - `instances`: One instance per glowing lamp: (x, y, z, size), (colour, facing along car z), (level, 0, 0, 0).
 - `Cone`: The fake headlight cone as the shaders read it, all in world space.
@@ -191,7 +187,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `wheels_hidden`: Leaves the wheels out too, keeping the lamps and shadow: the cockpit view sits inside the car.
 - `width`: Car width in metres; the headlight pair is spaced by a fraction of it.
 - `sides`: How much of the left and right headlight still works, 0 to 1.
-- `cone`: The headlight cone for this frame, set by the game side before `upload`.
 - `ghost`: A see-through copy (the stage's pace ghost) at this opacity; `None` for the player's solid car.
 - `min_y`: The model's lowest point in car space, so a ghost can be stood on the ground.
 - `label`: What the P overlay calls every part of this model, instead of car body / car wheels.
@@ -209,9 +204,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `WHEEL_HUB`: Where the steering wheel's hub sits, from the driver's eye (looking along -z).
 - `WHEEL_FACING`: The steering wheel is modelled facing along x and turned to face the driver, so its rim spins about its own column.
 - `prism`: Six flat-shaded faces between a bottom ring `c[0..4]` and a top ring `c[4..8]`, each lit as facing out of the shape.
-- `bar`: A square bar `w` thick from `a` to `b`.
 - `interior`: The dash: its top slopes down towards the driver. The gauge housing stands 5 mm proud of the dash's front face, because two colours in one plane flicker as the car moves. A door each side runs from the dash to behind the eye, so its ends stay out of view on any screen width.
-- `steering_wheel`: The steering wheel around its hub, rim in the y-z plane so it spins about x.
 - `steering_wheel`: A coloured band at the top of the rim shows how far the wheel is turned.
 - `source`: The cockpit as a car model in eye space: the still interior, and the steering wheel as wheel 0 for the renderer to turn.
 - `wheel_pose`: The steering wheel's pose for road wheels turned `road_angle` radians left: the rim turns `ratio` times as far, the same way.
@@ -245,28 +238,20 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `nearest_ghost_m`: How far the camera is from the nearest see-through car in view (pace ghost or other player), `None` without one. `Renderer::upload_scene` sets it for each view.
 - `split_blend_at_ghost`: Puts the blended triangles farther than that car first, so they are drawn before the ghosts and show through them, and the nearer ones after. Tyre marks always stay first. With several ghosts, effects between two of them are still painted over by the farther one.
 - `wheel_layout`: Where the car's wheels rest in car space: one centre, radius and width per wheel mount.
-- `EffectsPass`: The GPU half: two pipelines over one vertex buffer each.
 - `warm`: One triangle per pipeline, as `draw` skips a list that is empty.
 - `stats`: Rain, snow and dust share the blended draw, so their row adds no draw call.
 
 ## `crates/render/src/emitters.rs`
 
 - `(module)`: The driving effects' logic with no GPU: when dust, tyre marks, wheel debris, engine smoke and exhaust flames are born and how they age. Each emitter draws from its own seeded stream (see features/determinism.md). Counters that decide when something is born are f64 and particle state is f32.
-- `Params`: Every tunable the emitters read, copied out of `Config` once.
-- `WheelIn`: What one wheel is doing this tick, as the drivetrain reports it.
-- `pos`: The hub, in world space.
 - `vel`: The car's velocity at the contact patch.
 - `radius`: This wheel's own tyre radius. It sits here and not in `Params` because ghosts drive cars with other tyre sizes.
 - `snowy`: Whether the ground is snowy now; it sits here and not in `Params` because the weather changes mid-drive.
-- `forward`: The direction the tread rolls.
-- `CarIn`: The car as the engine effects see it.
 - `Ring`: A fixed ring of particles: when it is full the oldest one is overwritten.
-- `emit`: Writes into the next slot and returns its index.
 - `puff_size`: Puff radius at life fraction `t`: billows quickly, then hangs.
 - `Dust`: Tyre dust: a puff every `dust_puff_spacing_m` of tread over the road.
 - `Ribbon`: One wheel's ribbon: points along the ground, each bridged to the one before unless the ribbon was broken.
 - `lay`: Lays a point at the wheel unless it has not moved `step` since the last one.
-- `Marks`: Tyre marks: one ribbon per wheel.
 - `tick`: Returns the points laid this tick, with their wheel.
 - `WheelDebris`: Off-road debris: grass blades thrown by a driven wheel that has lost longitudinal grip.
 - `EngineSmoke`: Engine smoke: puffs from the bonnet for every cylinder the engine cuts when it misfires.
@@ -289,28 +274,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `warm_level`: The cull, mirror inset and level pipelines, which exist from the start. The GL path links its level pipelines when they are made and has no vertex-less draws to warm them with.
 - `set_params`: Replaces the material numbers (see `params.rs`), e.g. the clock the tree sway reads. The numbers, headlights and car boxes share one table (`material.rs`, `Table`), sent once a frame and only from the first changed row to the last.
 - `change`: Queues instance changes without copying them; `frame` takes a slice for callers that keep theirs.
-- `set_sky`: Draws the panorama behind the level; call again to swap it (weather).
 - `set_night_sky`: A second panorama that `set_sky_look` can swap in.
 - `set_sky_look`: Which panorama the weather wants, and the fog colour and cover laid over it.
-- `set_props`: Adds the hand-built props (fences, hedges, log piles) to every frame.
-- `set_crowd`: Poses the spectators drawn from `PropsSource::crowd`; see `Props::set_crowd`.
-- `set_stock_hidden`: Hides the for-sale cars of `PropsSource::stock` marked in `hidden`.
-- `set_arrow`: Places the sat-nav arrow drawn from `PropsSource::arrow`, or hides it.
-- `set_beam`: Stands the sat nav's column of light on the destination, or hides it.
-- `set_racing_line`: Lays the racing line along `points`; empty hides it.
 - `set_tape`: Stretches a tape between each pair of ground points and stands a coin at each coin point; empty hides them.
-- `set_car`: Adds the car to every frame; pose it through `car_mut`.
-- `set_ghost`: A see-through car drawn after everything solid (the stage's pace ghost); `None` removes it.
-- `set_cockpit`: Builds the cockpit interior (`cockpit::source`), hidden until shown.
-- `set_player_ghost`: Shows another player's car as a see-through ghost under `id`; `None` removes it.
 - `set_signs`: Puts `signs` on the world as real text drawn with the scene; replaces the previous set.
-- `set_debug`: The debug view's see-through triangles and lines for the coming frames; `None` draws nothing.
-- `set_effects`: Adds dust, tyre marks and rain to every frame; feed it through `effects_mut`.
 - `resize`: Re-makes the colour, depth and post targets at `size`; whoever shows `color_view` must rebind it.
 - `set_post`: Runs the PS1 grade and dither over every frame; `virtual_resolution` is the dither grid, not a render size.
 - `draw_over`: Hook for the UI: runs `draw` in a pass over the finished frame (after `Post`), at the renderer's logical size, keeping what is there.
 - `read_color`: The last frame's colour as tightly packed RGBA8 rows. The copy is queued by the call itself, so awaiting it later still gives that frame.
-- `pending`: Changes still waiting on the upload budget.
 - `apply_all`: Applies one frame's changes; instance slots that sit side by side are one copy, and all copies share one staging buffer (`instance_changes`, kept between frames and replaced only when a frame needs more room), because on web every `write_buffer` and every new buffer has its own cost and hundreds of those cost far more than the bytes.
 - `set_places`: Where each mesh with `coarse` levels stands, as (mesh, centre, radius); one not listed draws in full.
 - `rewrite_mesh`: Replaces the vertices of a mesh built with room for them and with `coarse` levels: the first `full` are full detail, each of `coarse` is (error, first vertex, count). Its finest index list must count straight up from 0.
@@ -379,7 +350,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/render/src/glare.rs`
 
-- `GlareLook`: The `lamp_glare_*` config keys; `sizes` are shares of the screen's height.
 - `dazzles`: The lamp's depth is taken `lamp_depth_bias_m` toward the camera, so its own housing doesn't hide it.
 - `each_of`: The share one lamp needs so that all of a car's lamps together, screen-blended, give the car's total.
 - `uniform`: Keeps the `MAX_GLARES` strongest lamps.
@@ -389,7 +359,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Grade`: The colour grade; `Default` is a hard-coded copy of the authored look, which the app overwrites from `Config`.
 - `logical_size`: The frame is `design_height` tall and as wide as the window's aspect allows once its width is divided by `stretch`.
 - `Post`: The scene is drawn into `view()`; `run` grades and dithers it onto the final colour texture.
-- `resize`: Gives the scene a new size, keeping the pipeline and grade.
 
 ## `crates/render/src/present.rs`
 
@@ -410,8 +379,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `FRAME_RADIUS`: The biggest car's radius (m): every car is framed as if this big, so they look their size beside each other.
 - `bounds`: The middle and the half-diagonal of the box around every vertex of `source` (a wheel's vertices sit around its hub).
 - `new`: One texture of `size` pixels; `render` puts each car in the `cell_px` square at its spot.
-- `view`: The strip's colour texture, for `UiPass::set_preview`.
-- `ids`: The ids that can be drawn.
 - `add`: Makes car `id` drawable from its loaded mesh; a second call for the same id does nothing.
 - `render`: Draws car `cells[i]` into cell `i`, turned `yaw` radians, all in one pass; an id that is not added leaves its cell empty. The camera is a narrow lens (`fov_deg`) backed off until the biggest car, at any heading, fits a cell with `margin` to spare.
 
@@ -425,8 +392,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `tube`: The sat nav's column of light over the destination (`level_nav_beam_*`).
 - `crowd`: One mesh per spectator model, feet at y 0; posed each frame by `Props::set_crowd`.
-- `arrow`: The sat-nav arrow's mesh (one draw, one instance, posed by `Props::set_arrow`); empty for none.
-- `stock`: For-sale cars in world space, one merged draw each; `Props::set_stock_hidden` drops the ones sold.
 - `TAPE_VERTS`: Room for this many tape vertices (about 40 tapes of posts and sagging ribbon).
 - `TAPE_HEIGHT_M`: Ribbon width, stripe length, the gap between posts, the post's height and thickness, and how far the ribbon droops mid-span, in metres.
 - `tape_mesh`: Posts across each pair of ground points with a red and white ribbon drooping between them; no collision. Ground between the ends is taken as a straight line, fine for the few metres a junction road is wide.
@@ -445,11 +410,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `upload`: The nearest point of what the draw holds; a crowd model's one draw follows its nearest person.
 - `upload`: A far level can be empty, and an empty draw still costs a draw call.
 - `set_crowd`: Poses the crowd: `rows[model]` holds one 12-float affine row set per person of that model. A model whose people haven't moved is not sent again.
-- `set_stock_hidden`: Hides the for-sale cars marked in `hidden` (by `PropsSource::stock` order).
 - `set_arrow`: Places the sat-nav arrow (12 floats of affine rows), or hides it with `None`.
-- `set_beam`: Stands the sat nav's column of light on `foot`, or hides it with `None`.
 - `set_tape`: Stretches a tape between each pair of ground points (the junction roads a stage leaves untaken) and stands a coin at each coin point, spun by the clock `seconds`, all in one draw; empty hides them.
-- `set_racing_line`: Lays the racing line's chevrons, in one draw; empty hides them.
 - `warm`: One triangle per pipeline, whatever is showing: the beam and line have no instance until placed, and a draw with none warms nothing and makes Chrome warn.
 - `draw`: See-through, so after everything solid here, and leaving no depth.
 - `stats`: A row per kind of prop, from what the last `upload` chose to draw.
@@ -491,7 +453,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_image`: The picture that `DrawList::image` quads show (the live minimap), `width` x `height` RGBA texels drawn at one texel per pixel. The minimap changes every frame, so a picture of the same size is written into the existing texture.
 - `set_preview`: The strip of car pictures that `DrawList::preview` quads show, drawn into by `CarPreview` (rebind it whenever that strip is recreated).
 - `prepare`: Uploads this frame's quads, laid out for a target of `logical` pixels.
-- `draw`: One draw for every quad given to `prepare`; nothing when there are none.
 
 ## `crates/render/tests/wgsl_valid.rs`
 

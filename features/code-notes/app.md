@@ -15,7 +15,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `Clock`: Banks real time and pays it out in whole ticks; a backlog past the cap is dropped, not caught up.
 - `Sim`: What the loop needs from the simulation, so it can be tested without a physics world.
-- `step`: One tick; false when there is nothing left to play.
 - `run_frame`: One frame: the due ticks (none while paused, and the backlog is forgotten), then `present` regardless.
 - `replay`: Plays the recorded drive through `sim` and times every frame after 60 unsampled warm-up frames held at tick 0. A long run (`Options::minutes`) gets a new sim from `again` at each lap, with its own warm-up.
 - `GameFiles`: Where the replay's game inputs live: the recording and the level's files.
@@ -23,7 +22,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `load_setup`: The catalogue car `id` with its geometry, for swapping it into a running game.
 - `load_game`: The recorded car on the real level, spawned from the catalogue with the recording's poses fed in.
 - `Level`: Where the game's level comes from: its files, the bake the renderer already decoded, or another seat's whole level. Hafren's bake is about 100 MB decoded, so a running game holds one, shared by drawing and driving.
-- `replay_game`: `replay` of the recorded drive through the real `Game`.
 
 ## `crates/app/src/link.rs`
 
@@ -41,18 +39,15 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `load_music`: Reads every song segment under `assets` and decodes it on a worker; tracks reach the mixer as they finish.
 - `attach`: Gives `game` real (non-headless) audio; the engine's voice follows with the next `frame`.
 - `attach`: A restart (e.g. after wiping progress) gets a fresh director that knows nothing of the song still playing.
-- `frame`: One frame: music decisions, the engine state and everything queued reach the audio thread.
 
 ## `crates/app/src/local_player.rs`
 
-- `car_id`: The car model the physics and the renderer currently have, by catalogue id.
 - `preview_rx`: The car picture being loaded for a menu card, and the ids that failed so they are not asked for again.
 - `ghost_id`: The pace ghost's car: the id shown, and a model still loading.
 - `bound`: The `input_bindings` setting last handed to `controls`, to notice a rebind.
 - `sync_car`: Follows the game's chosen car (`level_car_id`): after a wipe, a first purchase or a cloud save with another car, loads that car's model and geometry and swaps both the drawn and the physics car.
 - `sync_car`: A model key (`fitting::model_key`): the kit can come and go on the same car. If a new look for the same car fails to load, the car keeps its old look and its upgrades until its look next changes. If a different car fails to load, the player goes back to the car they had.
 - `sync_car`: Only another car needs new physics geometry; swapping it would also reset the car on the road.
-- `sync_ghost`: Loads the model of the car the stage's pace ghost shows, when it changes.
 - `sync_previews`: Loads, one at a time, the cars the page on screen shows in 3D on its cards, and hands each to the shell.
 - `hear`: Updates the controls from a key or pad event and says what the menus should hear. Whose event it is, and the mouse, touch and wheel, are `Player::hear`'s job.
 - `take_input`: Hands the game this frame's driving input, look and camera button.
@@ -104,7 +99,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `sync_keyboard`: Runs straight after each input as well as every frame, because a phone browser only opens its keyboard from inside the touch that asked for it.
 - `frames`: Quit after this many frames (0 = play until the window closes).
-- `autodrive`: Holds the throttle down, for unattended runs.
 - `inputs`: A snapshot's `inputs.txt`: replayed tick by tick in place of the keyboard.
 - `cam`: `side|front|rear|three_quarter`: a fixed camera on the car instead of the game camera.
 - `windowed`: Open in a window instead of fullscreen (desktop starts fullscreen otherwise, unless `frames` caps the run).
@@ -115,7 +109,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `recreate_surface`: Android takes the window's native surface away while the app is in the background, so a resume needs a fresh wgpu surface on it.
 - `frame`: The driver can't see the road behind the loading page, so input is dropped while `settling`.
 - `play_sound`: Called after `drive_cloud`, so the main screen is already open when the loading page lifts; both count as menus.
-- `run`: Opens the window and plays until it is closed (or `opts.frames` frames have run).
 
 ## `crates/app/src/seats.rs`
 
@@ -172,18 +165,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/app/src/shell.rs`
 
 - `RENDER_HEIGHT`: `game.toml` `render_height`: the UI is laid out in a frame this tall (sizes are authored at 400 and scaled by `theme::UI_SCALE`).
-- `Screen`: Which full-screen UI is up besides the HUD.
 - `load_font`: The Jersey 10 metrics with the card icons packed under the glyph atlas, ready for `UiPass::new`.
 - `safe_px`: The OS safe area in window pixels (x, y, w, h); empty means the whole window is safe.
-- `inset`: Logical-pixel gaps at the left/top and right/bottom that notches and system bars cover.
 - `shift_quads`: Moves the quads from a given index on by an offset, so a layer laid out for the safe area lands inside the window.
 - `touch`: The on-screen touch controls; the app feeds them fingers and reads what they hold.
-- `run_rev`: The rally-run screen revision last shown.
-- `painted_t`: Seconds the painted screen between stages has been up.
 - `count_tick`: Set while painting, where the game is read-only, and played by `play_menu_sounds`. `ticked_t` is the page time of the last tick.
 - `map_touch`: Fingers on the map for drag/pinch and the keys, D-pad and stick held to pan it; `track` sees every event, `feed` turns touches into map input.
 - `IDLE_SPEED_MPS`: Slower than this the car counts as left standing.
-- `IntroCam`: The camera circling the car while a run screen is up.
 - `missing_previews`: The car pictures the page on screen asks for that are not drawable yet, for the host to load and hand to `add_preview`.
 - `add_preview`: Makes car `id` (its loaded mesh) drawable on the cards that show it.
 - `render_previews`: Draws this frame's car cards into the strip: one pass, only while a page asks for a car.
@@ -205,9 +193,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `shortcut`: Ctrl or Cmd is held, so a letter is a shortcut, not typing. Not with Alt: Windows reports AltGr (`@` on a German keyboard) as Ctrl+Alt.
 - `drive_cloud`: Runs the account page's cloud requests; call once a frame with the game's save and cloud. It then sets the pause again with `hold`, which counts photo mode and the full map as well as the menus.
 - `run_step`: Shows the rally-run screen the game asks for, over an orbit of the car (the main screen flies along the roads instead); away when a stage is on.
-- `start_car_orbit`: The camera circles the car while a run screen is up.
 - `wreck_step`: Puts the Wrecked page up once the wreck has had its moment, and away if the wreck rolls onto a point that mends it.
-- `holds_input`: Whether anything on screen takes the input from the car: a menu or photo mode.
 - `hold`: Tells the game whether a menu has the input; photo mode also freezes the world so the shot holds still.
 - `track_held`: Sees every event before a page can keep it to itself (photo mode, the map, key capture, the syncing cover), so the pointer, the modifier keys and the left stick are never remembered as they were before that page.
 - `stick_action`: The left stick as a direction press when it crosses the half-way mark (once per push).
@@ -216,8 +202,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `take_photo_shot`: True once after a photo was asked for and a legend-free frame was drawn; the app then saves the picture.
 - `logical`: A window-pixel point in the UI's logical space, scaling each axis by its own ratio.
 - `hud_logical`: Like `logical`, but measured from the safe area's corner, the space the HUD and touch controls are laid out in.
-- `safe_size`: The logical size left once the safe-area gaps are cut off.
-- `set_safe_area`: Sets the OS safe area in window pixels (x, y, w, h); menus and the HUD keep inside it while the 3D picture stays edge to edge.
 - `pedal_click`: Whether a mouse click at `p` falls on the drive screen itself, clear of menus and buttons.
 - `take_fullscreen_request`: The fullscreen state the settings button asked for since the last call.
 - `wants_keyboard`: Whether a text field is being edited, so letter keys mean text.
@@ -227,7 +211,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_window`: The real window's pixel size, which pointer positions are in.
 - `prepare`: Lays out and paints this frame's UI and uploads it; `Shell::draw` then draws it inside `Renderer::draw_over`.
 - `prepare`: The replay shows only the car and its Continue button.
-- `paint_caret`: A blinking caret at the end of the text field being edited.
 - `sync_signs`: Hands the renderer the sign text of every shop and of the shown rally's start lines as real text on the signs, whenever that set changes.
 - `sync_signs`: The start clock beside the car counts down with the on-screen countdown.
 - `LineSigns`: The shown start lines' sign text, kept so that a new clock face does not build both lines again.
@@ -260,7 +243,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `PerfFeed`: What the perf page shows besides frame times: the last GPU read-back, world-building jobs in flight (`None` when they run on the frame thread) and the trees packed and cover tiles around the camera.
 - `workers`: Share of the last refresh each worker spent working, and how many there are.
 - `memory_scale`: Pixels per MB: the history's peak reaches the top of its box.
-- `bars`: One pixel-wide bar per value, standing on the bottom of the box whose top-left corner is `(x, y)`.
 - `perf_text`: The perf page from one refresh's mean and worst frame time (seconds) and the latest feed.
 - `CELL_PX`: The right-hand list: the name, then numbers (count, each level of detail in use, triangles, draw calls).
 - `steady_text`: Draws `text` with every digit and space as wide as the widest digit, so a changing number doesn't shift what follows it.
@@ -272,11 +254,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `Photo`: Photo mode's free camera (`game::shell::photo::PhotoCamera`) and the keys, sticks, shoulder buttons and fingers that steer it.
 - `Shot`: A photo asked for, then the frame drawn without the legend, then handed to the app to save.
-- `photo_input`: One photo-mode event; true when the player left photo mode.
-
-## `crates/app/src/shot.rs`
-
-- `encode_png`: `rgba` is `width * height` pixels; the alpha is dropped.
 
 ## `crates/app/src/state.rs`
 
@@ -286,13 +263,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `apply`: Puts `game` and `world` into the saved state; draw it afterwards without ticking.
 - `apply`: Lets grass, trees and spectators build up around the car.
 - `apply`: Older state files hold five numbers per wheel (no camber): the sixth reads as 0.
-- `load`: Loads the car and game a state file asks for and applies it.
 
 ## `crates/app/src/stream.rs`
 
 - `Keys`: Live-set keys; thousands are rebuilt and diffed as the camera moves, so they use a fast hash.
 - `Want`: One thing to draw; a terrain chunk also carries its level and vertex bytes, and gets its slot here.
-- `backlog`: Whether `fill` still has new things to add.
 - `Live`: Held in two parts, so a change to one never costs a pass over the other: ground cover (`COVER_PART`), kept up to date by `swap`, and the rest (`ALL_BUT_COVER`), by `retarget`.
 - `unplaced`: What found the table or its ground level full; tried again at the next `retarget`, whichever part that is for.
 - `restock`: Clears and re-queues everything held (the snow weather toggled).
@@ -304,12 +279,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/app/src/ui_shot.rs`
 
 - `BACKGROUND`: The flat colour a UI shot clears to behind the page, as 8-bit RGB.
-- `names_for`: The shots a `--ui-shot` value asks for.
 - `names`: Every name `render` accepts: the idle HUD, the HUD states of `benchmark/flows/hud_states.json` and the pages.
 - `game_page`: The pages only a game in the right state shows (a saved run, a failed stage, a lobby guest waiting), asked of a real `Game` so the shot can't differ from it.
 - `has_money`: The money box shows on the pause menu's pages (which includes settings), not on the garage, tune or wreck pages.
 - `level_map_data`: The minimap as the game shows it on the level's first frame: the car at the spawn point, ground shown within the reveal radius.
-- `spawn_minimap`: The UI shots' minimap start: the car on road 31 at node 4, facing node 3 (or at the first teleport when `at_teleport`). `with_route` draws a route from there along the road to node 0.
+- `spawn_minimap`: The UI shots' minimap start: the car on road 31 at node 4, facing node 3. `with_route` draws a route from there along the road to node 0.
 - `render`: `assets` holds `fonts/Jersey10.ttf.tapn`, `levels` the level files; returns `FRAME` RGBA pixels.
 - `render`: The H overlay's turning readout mid-corner: the input asks for more than the eased request, the tyres lag it, the assist catches a slide.
 - `render`: Wrapped text takes its height from the width the pass before gave it.
@@ -329,16 +303,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `player_spin`: Each other player's wheel spin angle, and the clock it was last turned at.
 - `snow`: The snow weather as last drawn: a change redraws every tree, tuft and ground chunk in its other look.
 - `render_size`: A 16:9 window's frame at `game.toml` `render_height`, narrowed by the horizontal stretch (the path's own 400-tall logical size is only the design height).
-- `yard`: The for-sale cars on the shop yards, in the order their meshes were built.
 - `fit_window`: Re-sizes the frame to what a window of this size shows: `render_height` tall, as wide as its aspect allows after the horizontal stretch.
 - `scenery_counts`: For the P overlay: the trees packed into the live set and the ground-cover tiles around the camera.
 - `tree_row`: The tree visibility row for a camera at `at`; with the game's level bake it uses that bake's indexed road lookup (`level::Bake::nearest_sample`), else a scan of every road sample.
 - `car_cam`: A camera frame (basis columns then origin) beside the car: `side` is level with it, `front` ahead, anything else three-quarter from the front left.
-- `set_signs`: Replaces the sign text standing in the world.
-- `set_beam`: Stands the column of light on the sat nav's destination (`None` hides it).
-- `set_racing_line`: Draws the racing line along `points` (empty hides it).
 - `set_tape`: Stretches tape across the junction roads a stage leaves untaken and stands the stage's coins (empty hides them).
-- `set_arrow`: Places the sat-nav arrow for the next frame (`None` hides it).
 - `draw_game`: Records one frame of what `game` holds: its camera, its car and the ground its streamer has built; the grass comes from `game.cover`; trees and buildings come from the level files around the camera.
 - `draw_game`: Everything streamed in goes, and comes back below in the new look (trees as the other species, snowy tufts, rebuilt ground).
 - `capture`: The last drawn frame as a state file (see `state.rs`).
@@ -361,8 +330,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pose_ghost`: The model's lowest point sits on the ground.
 - `pose_players`: Places the other players' ghost cars where their latest poses put them. Their wheels, dust and smoke use `Track::rolling_speed`, so a car that backs up rolls backwards.
 - `set_player_ghost_source`: Shows another player's car as a see-through ghost under their peer id (`None` removes it).
-- `player_ghost_ids`: Peer ids of the other players' ghost cars now loaded.
-- `set_ghost_source`: Shows `car` as the see-through pace ghost (`None` removes it).
 - `needs_bending`: Whether the drawn body is visibly out of date. Bending uploads the whole body (about 1 MB), so a mending car waits for `DENT_SEEN_M` of change; losing the last dent always counts, so a mended car ends up exactly straight.
 - `match_wheels`: For each drawn wheel mount, the physics wheel it shows: the nearest hardpoint (top view) not already taken, so no two drawn wheels ever share one. Reads only authored positions, never a pose that is rewritten each frame.
 
@@ -407,8 +374,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `show_line`: Builds the start line standing at `pose` into its mesh, its coarser levels after the full one.
 - `line_slot`: Room for any start line on any ground: no slope adds vertices to a flat one, and each coarser level is a part of it.
 - `line_slot`: Two corners give the slot a bounding sphere that holds any line.
-- `plot_building`: A level plot growing its `crop` as a building mesh: soil and plants following the ground, with its coarser levels, and where it stands.
-- `placed_buildings`: The mesh and place of every baked building that stands in the world, then of every crop plot.
+- `placed_buildings`: The mesh and place of every baked building that stands in the world.
 - `TERRAIN_SLOTS`: How many chunks of each ground level (near to horizon) fit on the GPU at once.
 - `ground_n`: Vertices along one side of a ground chunk of `level`.
 - `assemble`: Batches draw in this order: near ground first, so the coarser levels underneath fail the depth test before shading.
@@ -423,15 +389,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Upload`: The part nothing reads once it is on the GPU. `World::new` drops each piece right after its upload, before the game loads its own copy of the level, because the web heap never shrinks. Car swaps and other players' cars load their own files, split-screen seats load all of theirs again, and Android's resume only makes a new surface. The game does not recover from a lost GPU device (the picture stays black until it is restarted); a recovery would have to load these files again.
 - `tree_layers`: The sheet paths `sheets` holds: the bake's tree kinds, then the other version (snowy or plain) of any that has one.
 - `tree_layer_of`: Per bake tree kind, its layer among that season's uploaded sheets, with the snow weather off (0) and on (1).
-- `cover_kinds`: The level's `coverKinds`: ground-cover recipes by cover id, each a list of layers.
-- `load_car_source`: Just the drawn car `id`, for swapping into a running `World`.
 - `load_car_as`: `load` drawing the car `car` (a catalogue id) instead of the one the camera path was recorded with.
 - `load_car_on`: `load_car_as` drawing a bake that is already decoded, as a split-screen seat does.
 - `load_car_as`: Every tree kind in both versions, so the snow weather swaps species by layer, with no load.
-- `STOCK_DRAW_M`: Far-cull distance of a for-sale car.
-- `park_yard`: The for-sale cars at every shop (each shop's `stock` in the level JSON): loads each stocked model once, stands them on their yards and merges each car into one world-space mesh, so a car is a single draw.
-- `posed`: A car part's vertices in car space: wheels sit at their hub.
-- `stock_vertices`: The car's lit, atlas-textured triangles (`render::car::stock_model`) standing at `at`.
 - `ground_ao`: The terrain shader's AO texture: trees from the bake, building and shop footprints, and log piles from the save when it is shipped.
 - `load_car_as`: Decodes the level bake (39 MB on disk) and parses the save once each and lends them to every step; each extra copy costs start-up time and memory.
 - `build_props`: Fences, hedges and log piles from the level's save; none if the save is not shipped beside the bake.
@@ -440,7 +400,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `arrow_mesh`: The sat-nav arrow: `ARROW_MESH` in the route colour (vertex colours are decoded from sRGB by the Plain surface, so encode them first).
 - `body_node`: The body node for a car id: the `...Body` top-level node whose name holds the id (beast -> TheBeastBody).
 - `wheel_spec`: The wheel numbers of catalogue car `id`: where `Car._relocate_wheels` puts the wheels and how far each axle's hub rests below its mount.
-- `fit_aero`: Adds car `id`'s aero kit to its drawn model, as one more untextured part.
 - `load_car`: `model` is a catalogue id, with `+aero` after it to wear the aero kit (`fitting::model_key`). A texture that fails to load fails the whole car, so the caller handles it like any other failed load instead of keeping an untextured car.
 
 ## `crates/app/src/viewer/tree_sheets.rs`

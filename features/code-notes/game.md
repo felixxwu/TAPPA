@@ -84,7 +84,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/audio/driving.rs`
 
-- `driving.rs`, `rolling.rs`, `skids.rs`, `stones.rs`, `sounds.rs`, `noise.rs`, `impacts.rs`, `falls.rs`, `scrape.rs`, `car_noises.rs`, `lobby_hits.rs`, `weather.rs`, `steam.rs`, `forest.rs` and `rattle.rs` may use only `config`, `synth` and each other (through `super::`), so that `crates/labs` can compile them in.
+- `(rules)`: `driving.rs`, `rolling.rs`, `skids.rs`, `stones.rs`, `sounds.rs`, `noise.rs`, `impacts.rs`, `falls.rs`, `scrape.rs`, `car_noises.rs`, `lobby_hits.rs`, `weather.rs`, `steam.rs`, `forest.rs` and `rattle.rs` may use only `config`, `synth` and each other (through `super::`), so that `crates/labs` can compile them in.
 - `heard`: The last step of every layer. Pass the layer before distance; it applies `volume_db`.
 
 ## `crates/game/src/audio/rolling.rs`
@@ -115,10 +115,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/audio/music_director.rs`
 
-- `Context`: What the game is showing this frame.
 - `outgoing`: The song being left, and when the new one's first beat lands.
 - `advance`: Moves the grid on to `now`; returns the segment to start, if one is due.
-- `tick`: One frame at time `now`.
 - `song_title`: The title of the song being heard: a new song takes over on its first beat, not when its lead-in starts.
 
 ## `crates/game/src/audio/schedule.rs`
@@ -129,7 +127,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/camera/chase.rs`
 
-- `ChaseParams`: The `config::Config` fields the chase camera reads, plus the world's gravity.
 - `Target`: What the camera reads off the car each tick. `wheelspin_excess` is `None` for targets with no drivetrain (replay and ghost bodies).
 - `LookInput`: Look input for one tick: the angle the right stick points at (radians to the left, `None` when let go) and whether this is the camera in use (the mouse and touch swivel is the chase camera's only).
 - `follow`: Whose car the camera is on: a watched player's id with its `Track::times_moved`, or `None` for the player's own. A change of car, or the watched car being put somewhere else, calls `retarget`.
@@ -144,13 +141,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `SETTING_KEY`: The `Save` setting key the chosen mode is stored under (the mode's integer).
 - `MODES`: Every camera with its settings-page name and text, in cycle order; the first is the default for a fresh profile.
-- `View`: A camera's pose and field of view for the renderer.
 - `per_car_offset`: A car's own `bonnet_cam_offset` (car-local metres) from its catalogue row; zero when it has none.
 - `new`: `saved` is the profile's `camera_mode`, or `None` when unset; an unknown value falls back to the default.
 - `cycle`: Advance to the next mode, wrapping. The caller persists `mode() as i64` under `SETTING_KEY`.
 - `set_mode`: Jump to `mode` (the settings page). An integer that is not a mode changes nothing and returns `false`.
 - `activate_current`: Hand control back to the player's chosen mode after another system borrowed the view; re-reads the saved choice.
-- `refresh_bonnet`: Re-read the bonnet offset and fov from the config.
 - `look_round`: Turn a camera seated on the car by a right-stick look, moving the eye out of the body when the look would show it.
 - `cockpit_view`: The cockpit camera: the driver's eye at the same place in every car (`cockpit_offset`, car-local).
 - `bonnet_view`: The bonnet camera: the car's transform times the shared offset plus the car's own `bonnet_cam_offset` (car-local).
@@ -209,7 +204,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `fresh_token`: A guest whose session the server refuses gets a new guest account; an expired cloud-save account is reported instead.
 - `boot`: Restores the stored session and starts the first pull, or finishes a sign-in whose code came in on the page URL.
 - `open_link`: A sign-in link, or a page query holding its `oobCode`, reached the app (an app link, or the web page's own URL); anything else is ignored.
-- `resume`: The app came back to the foreground.
 - `tick`: Advances every cloud call. The profile is lent to the async logic for the duration, so it always sees the live one.
 - `set_suspended`: Holds sync off while something else (a benchmark) owns the profile.
 - `set_may_land`: Whether the player is in the menus, the only place a newer cloud save may replace the one being played.
@@ -259,7 +253,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/crowd.rs`
 
 - `(module)`: Roadside spectator crowds: each group steers its members away from the car, the road, trees and each other, and knocks over whoever the car reaches. Scalars keep the precision the recorded crowd behaviour was made with: 2D vector parts are f32, every plain number is f64, and a vector times a float rounds the float to f32 first.
-- `Params`: The crowd tuning from the config, as far as the crowd reads it.
 - `CarSpine`: The line down the middle of the car that people are knocked by and flee from; `to_nose` runs from the centre to its front end, and it ends as far behind the centre. A zero `to_nose` is a point.
 - `combine`: Fleeing and separation share the top tier; road and tree avoidance get the speed left over, then the anchor pull.
 - `knock_launch_velocity`: Launch speed `speed x factor` clamped to the allowed band, aimed along `dir` tilted up by `lift_ratio`. Zero launch when the tilted direction cancels to nothing.
@@ -274,11 +267,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `BORDERS`: Border colour by ground detail level: near, mid, far.
 - `BORDER_REACH_M`: Tiles with no corner or centre this close to the car (metres) are left out.
 - `arrow`: Appends a shaft and two barbs as line-list pairs; nothing for a force too small to see.
-- `arrows`: Line-list vertices for the force arrows.
 - `tile_borders`: Line-list vertices outlining the loaded ground tiles near the car, draped on the terrain.
 - `tile_fills`: Triangle-list vertices tinting the drawn ground near the car by its detail level, in the border colours.
 - `tile_fills`: A far chunk is not drawn while the same ground has a mid mesh.
-- `hull`: Triangle-list vertices for the hull prism.
 
 ## `crates/game/src/fitting.rs`
 
@@ -321,9 +312,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `keep_tuning_of_old_records`: Saves from before `TUNING_KEY` hold tuning only in car records, which getting into a car replaces. Copied without asking for a cloud push: reading an old save is not progress and must not raise a conflict.
 - `drive`: Makes `owned` the driven car's record and applies it, with the car's kept tuning in place of the record's (a saved run or free roam may hold an older one). A new way of getting into a car goes through this.
 - `switch_to`: Makes `id` the driven car, with no parts, its kept tuning and no damage. Mending here matters because the new model loads later and `swap_car` keeps the damage; a model that fails to download also comes back through here (`sync_car` in `crates/app/src/local_player.rs`).
-- `with_part`: `owned` with part `id` at `level`, in place of any of its type it had.
 - `with_part_from`: `owned` with part `id` put back as `start` had it (its level, another part of its type, or none), to measure what a run added.
-- `without_part`: `owned` without part `id`.
 - `level_on`: The level part `id` is at on record `owned`; `None` when it isn't on it.
 - `power_w`: The car's peak power in watts as fielded, with full boost: the most torque × engine speed on the engine's torque curve.
 - `AERO_QUOTE_MPS`: Speed the aero line quotes downforce at (100 km/h), and g to turn newtons into kilograms.
@@ -333,12 +322,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/flyover.rs`
 
 - `LEG_M`: Metres of road each new leg asks for; a leg is appended before the camera's look-ahead runs out.
-- `Tuning`: The tuning the flyover reads from `config/game.toml`.
 - `at`: The point `d` metres along the line, between its samples.
 - `step`: Moves the camera on by `dt` seconds; `false` when the road ran out and no new leg was found.
 - `step`: The eased eye can cut a corner over a bank, so it is kept above the ground under it.
 - `flyover_wanted`: Whether the menus between runs are up (main screen, rally pick, garage, …), so their backdrop flies along the roads.
-- `flyover_view`: The flyover's camera, while it is on.
 - `step_flyover`: Moves the main screen's flyover on one tick; the world then streams around it (`focus`).
 - `step_flyover`: Every sample already flown, but the last, is closed, so a new leg never turns straight back.
 - `step_flyover`: A dead end: start again somewhere else next tick, with a cut.
@@ -375,13 +362,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `scale_for`: Top of the scale for an engine with this redline: the next whole thousand at least 1000 rpm past it.
 - `bezel_lit`: Bezel segments lit for a health fraction.
 - `readout_boxes`: Where the speed (three digits wide), gear and ABS light sit, from the dial's centre; no label may cover them.
-- `labels`: The words and scale numbers that fit, most important first.
 - `TOUCH`: Boxes may overlap by this much, in pixels, before a label is dropped.
 - `pips_lit`: Nitrous pips lit for a tank fraction.
 - `rim_color`: The face's rim colour: warming to red as the engine heats past half temperature.
 - `arc`: A flat-ended band of `w` centred on radius `r`, from angle `from` to `to` (either order).
 - `ring_spans`: The stretches of one pixel row a ring can touch, a pixel wider at each end; `arc` tests only these, because the dial is painted every frame and most of a ring's box is its empty middle.
-- `line`: A flat-ended line of width `w`.
 - `paint`: Paints the dial with its top-left at `origin`; `seconds` drives the overheat blink.
 - `paint`: The number ends at a fixed edge so "mph" stays still as the digits change.
 
@@ -396,8 +381,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `corner_index`: The grid cell for a wheel: front axle on the top row, left wheel in the left column.
 - `grip_text`: One grip cell's text; `fraction` is not clamped (over 1 means sliding) and negative means no reading.
-- `from_hsv`: HSV to RGBA.
-- `Damage`: The car's damage readings this frame; `None` for a car with no damage model.
 - `update_health`: Feeds the health and heat gauges from `Game::shown_car`; a watched player's pose carries no heat, so those readouts go blank.
 - `update_gauges`: Feeds the rest of the dial from `Game::shown_car`; a reading it lacks is drawn as absent (-1).
 - `update_damage`: Drives the dial's health rim, impact flash and heat gauge off the damage model.
@@ -412,7 +395,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `MAP_MARGIN` / `MAP_LEAD` / `MAP_STRETCH`: How far the painted map reaches past the screen, when it must be redone, and how far it may stretch meanwhile.
 - `map_side`: The picture side: even, the screen's longer edge plus the margin either side.
 - `MapPaint`: Runs one map picture on a worker with one texel per screen pixel at the shot's zoom; `clear_outside` makes past the level edge transparent.
-- `page`: The open full-screen map's view and aim.
 - `Picture`: A painted minimap picture and the ground it shows: its middle and width in metres.
 - `update`: Steps the sat nav.
 - `update`: The snow weather came or went: both maps are painted again, the small one at once.
@@ -430,7 +412,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/hud/map.rs`
 
-- `OUTSIDE`: The minimap's ground beyond the level's edge.
 - `MapView`: World/screen conversion and fit zoom for the full-screen map: `zoom` is screen pixels per metre.
 - `to_screen` / `to_world`: Convert between world metres and screen pixels around `center`.
 
@@ -438,13 +419,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `(module)`: The full-screen map's state: open, view (centre and zoom in pixels per metre), pointer aim and drag, and the input it handles.
 - `CLICK_PX`: A press that never strays this far before its release is a click; once it has, it stays a pan drag, even let go where it began.
-- `ZOOM_MAX`: Zoom limit in pixels per metre; the minimum is half fit zoom.
 - `MapInput`: Device event the map reacts to; positions are screen pixels.
 - `wheel_factor`: Zoom for `dy` wheel notches, clamped to three.
-- `MapPage::view`: The `MapView` for a screen rect and level width.
-- `open_at`: Opens centred on the car, at least fit zoom.
 - `zoom_by`: Zooms around a screen point, keeping the world spot under it still.
-- `pan_held`: Held pan direction slides the map at `PAN_SPEED_PX` per second.
 - `pinch_by`: Two fingers zoom by their spread while the ground at their midpoint follows the midpoint.
 - `aim`: The pointer if there is one, else screen centre.
 - `input`: Applies one event; returns the aimed world spot when a click/tap or Accept asks to teleport.
@@ -516,7 +493,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/input/remap.rs`
 
 - `(module)`: Rebinding model behind the settings "Key bindings" page: factory defaults from the action table plus the player's saved overrides (one keyboard slot and one controller slot per rebindable action).
-- `REBINDABLE`: Rebindable actions in display order, with their labels.
 - `bindings_to_json`: The saved `input_bindings` setting as JSON: `{action: {slot: {"type": "key", "keycode": 75}}}`.
 - `bindings_from_json`: Reads the saved setting back; anything that isn't an action, slot and event object is skipped.
 - `events`: The events an action responds to now: defaults, with each overridden slot replaced.
@@ -526,7 +502,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/input/wheel.rs`
 
 - `(module)`: A racing wheel as a driving input: raw axis readings (the code `gilrs` gives each axis) become steering and pedal strengths through a calibration the player's set-up wizard (`viewer --setup-wheel`) writes to `wheel.json`. Steering is a position in -1..=1 (negative left); pedals are 0..=1. While a calibrated wheel is the active device the game steers directly (`Car::direct_steering`): the wheel angle is the road-wheel angle.
-- `WHEEL_FILE`: The storage key the calibration is kept under.
 - `PedalCal`: A pedal: the raw reading with the foot off and with it flat down (either may be the larger).
 - `SteerCal`: The wheel: raw readings at the centre and at each full lock.
 - `position`: -1 (full left) to +1 (full right) before deadzone and curve.
@@ -538,7 +513,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `active`: Whether the wheel has reported since it was calibrated and is still plugged in, so a configured but unplugged wheel leaves keyboard and pad in charge.
 - `unplugged`: Forgets the readings that came from this device, so a pedal held as the wheel is pulled out does not stay down.
 - `steer`: -1 (left) to +1 (right).
-- `Step`: The set-up steps, in order.
 - `Wizard`: Learns a `WheelConfig` from what the player does at each step: the axis that moved furthest from its resting value is the one meant.
 - `moved`: The axis (not in `skip`) now furthest from its resting value, with that rest value and the current one.
 - `advance`: Takes what the player did in the current step and moves on; `Err` says what to ask again.
@@ -551,7 +525,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `touch_driving`: The on-screen controls are driving. They have no shift buttons, so the gearbox shifts itself even when set to manual.
 - `look_stick`: The angle the right stick points at (radians to the left of straight ahead), `None` when let go; the app sets it before `tick`.
 - `car_swaps`: Counts `swap_car` calls and stage-replay jumps (`stage_replay`), so the renderer can drop the old tyre marks and particles.
-- `fitted`: `config` with the driven car, its engine and its fitted parts applied.
 - `paused`: The world stands still: only the in-stage (or free roam) pause menu and photo mode freeze it. Set through `hold_for_menu`.
 - `menu_up`: A menu has the input: the car gets none, but the world keeps moving behind it.
 - `debug_overlay`: The H key's debug view: force arrows, collision hull and dev readouts over a body-less car.
@@ -585,17 +558,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/pages/common.rs`
 
-- `Page`: A built page: its root (the nav is attached there) and what each pressable widget means.
 - `rows`: A list page's focusable rows, which take a tap to select and another to press.
 - `steps`: The rows among them whose value left and right change.
 - `Intent`: What a nav outcome asks the host to do.
-- `card_at`: The card under logical point `p`, if the page has a carousel.
 - `select_card`: Puts the cursor on card `i`'s button; `glide_from` then slides the row to it.
 - `row_x`: The row's current slide offset, for a drag to start from.
 - `set_row_x`: Puts the row `x` pixels along and fades each card by how close it is to the middle.
 - `glide_from`: A slide from where the row is now to the card holding the cursor, if it is not already there.
 - `end_drag`: Drag release: walks from the selected card towards the row, taking each next card once the row is past `CAROUSEL.drag_step` of the way to its centre.
-- `selected_card`: Index of the card holding the cursor.
 - `sync_carousel`: Jumps the card row so the focused card sits in the middle.
 - `CAROUSEL`: The card row's size and motion from the `card_carousel_*` keys.
 - `Glide`: The row's slide between two offsets, eased out cubically (`TRANS_CUBIC`, `EASE_OUT`).
@@ -604,23 +574,17 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `CARD_ICONS`: Every `icons/cards/*.png` the game can name (`Entry::icon`, a part's icon); the app loads each at start and packs it into the font atlas, so one missing here draws nothing.
 - `CARD_VIEW_PAD`: How far the icon sits in from the art slot's edges; the card scroll view is this much taller than the cards, so they sit this far in.
 - `carousel_x`: The row offset that puts card `i`'s middle on the screen's middle; cards can be wider than `CAROUSEL.card_w`, so it reads where layout put them.
-- `back_button`: A `< Back` action button at the row height.
 - `greyed`: Shown but can't be picked: the title is drawn in the muted colour.
 - `icon`: An `icons/cards/` name drawn in the card's art slot (`generic` when empty).
 - `car`: A catalogue car id shown spinning in 3D in the art slot instead of the icon (`CardUI`'s `car` entry key).
 - `row`: On a list page: what the row does, the heading it sits under and the colour of its value (`extra`).
-- `back_button`: Accept sends the key.
 - `back_button`: Left and right send `<key>:-` and `<key>:+`.
 - `back_button`: Text typed one character at a time: left and right send `<key>:-` and `<key>:+` (the cursor), up and down `<key>:up` and `<key>:down` (the character), Accept `<key>:ok`.
 - `back_button`: Shown, never under the cursor.
 - `header_roles`: Colours for `header` lines by index; missing ones are ink.
 - `back`: The `< Back` action row button, with the key Back reports as; `None` for a page whose Back is the host's.
-- `backdrop`: Dim the game behind the page (the pause overlay's backdrop).
-- `actions`: More buttons beside Back.
 - `card_page`: A titled row of cards, one focusable title button each, with the cursor on `selected`.
 - `slider_row`: A panel (lit while its slider has the cursor) with the name over the value on the left and the slider over its end labels on the right.
-- `footer`: Buttons along the bottom, which never scroll away.
-- `backdrop`: Dim the game behind the page.
 - `list_page`: The vertical counterpart of `card_page`: titled, scrolling rows (label left, value right) over a row of footer buttons.
 - `list_page`: An unlettered button laid over the whole row takes the cursor and the taps.
 - `sample_list`: A list longer than the screen, for the navigation check and the UI shot.
@@ -648,7 +612,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/pages/gift.rs`
 
 - `(module)`: The victory screen of a run won against a car you didn't own: the opponent's car is the player's. Gold rays turn behind the car's own spinning 3D picture (the car preview strip, drawn larger), which pops in with a burst of confetti; the title, the car's name and the run's totals drop in above and below. The page itself only has its two buttons.
-- `Gift`: What the screen shows.
 - `car`: The won car's catalogue id (its picture) and name.
 - `beat`: Who was beaten ("You beat the …"), and the run's totals under the car with their colours.
 - `MAX_SCALE`: Most the car picture is scaled up, and the share of the screen's height it may fill.
@@ -659,11 +622,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/pages/join_code.rs`
 
-- `ALPHABET`: The letters a room code is made of (`A`–`Z`).
 - `slots`: The code's slots; a blank slot is a space in the stored code.
 - `typed`: `code` and the cursor after a typed key: a code letter fills the cursor's slot and moves on, `back` clears the one before.
 - `typed`: On a filled last slot, Backspace clears it where it stands.
-- `complete`: The code once every slot is filled.
 - `shown`: The code as shown: blanks as `_`, the cursor's slot in brackets.
 - `keypad`: The on-screen letter keys as `type:<letter>` entries laid out in three QWERTY rows, with Delete (`type:back`) at the end of the bottom row.
 
@@ -671,11 +632,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `random_tip`: A tip other than `last`; `pick(n)` returns an index below `n` from the caller's random stream.
 - `set_title`: A pinned title ignores later `set_title` calls; a trailing ellipsis is dropped because the dots animate it.
-- `sync`: Pushes the state onto the labels.
 
 ## `crates/game/src/pages/menu_sound.rs`
 
-- `code_typed`: The join code is typed straight into the game, past the menus, so the shell says when it changed.
 - `of`: A press the page ignored is only heard for Accept and for a slider pushed past its end; Up at the top of a list stays silent, or a held key would buzz.
 - `Gate`: One per screen (each split-screen seat has its own), fed wall-clock seconds.
 
@@ -685,9 +644,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `Effect`: What the host must apply after a press; the menus own their own state, the game owns the rest.
 - `(top level)`: A weather id to force, or "" to follow the level's own draw.
-- `(top level)`: A card on a rally-run screen; the game moves the run on.
-- `(top level)`: The pause menu's Quit run.
-- `(top level)`: The pause menu's Map row raised the full-screen map.
 - `ScrollDrag`: A finger dragging a settings list up or down; `moved` once it passed the tap threshold.
 - `SliderDrag`: A held slider, by page key and the track rect it had when pressed: every change rebuilds the tree, so node ids and rects don't last.
 - `pause_model`: The pause menu's own rows for what is on (a run, free roam); the host sets it before opening the menu.
@@ -701,29 +657,22 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `refresh`: Rebuilds the page that is already up after a value on it changed, keeping its scroll; `show` starts a page at the top.
 - `text_before`: What the field held when its text page opened, for Cancel.
 - `leave_text_field`: Navigation ignores arrows while a field is edited, which would cut a gamepad off from Cancel and Done.
-- `set_typed`: Replaces the whole text, which is what a phone's keyboard hands over.
 - `set_account`: Runs every frame and must do nothing when nothing changed. A rebuild leaves the page without a layout until the next draw, so rebuilding each frame makes every tap miss.
 - `rebuild_in_place`: Rebuilds what is up when something the player didn't press changed it (cloud status, window width), keeping the cursor (also a popup's), typing and scroll.
 - `take_sounds`: What the presses since the last frame should sound like; the shell drains it even in photo mode, or the press that opened it would play on leaving.
 - `toggle`: Esc or Start: opens the menu from the drive screen, else steps back like Back does.
-- `press`: One direction, accept or back press.
 - `step_press`: Left and right on a list's step row change its value, and Accept does nothing there but sound blocked (a code row also takes up, down and Accept); `None` for any other press.
 - `show_conflict`: Puts the cloud's two diverged saves in front of the player, opening the menu if it is closed.
 - `set_account`: Takes the cloud's current state for the account page, rebuilding it only when something shown changed.
-- `type_if_editing`: Types `text` if a field is being edited; false means nothing was listening.
 - `raise_popup`: A popup the game brings up by itself: it goes over the page that is up, or over a freshly opened pause menu when none is.
 - `open_popup`: The page is rebuilt under the popup and again when it closes; both keep the cursor on the card it was on.
 - `open_run`: Shows a rally-run screen over the game; the cursor stays on the card it was on when the same screen is refreshed.
 - `open_run`: A list keeps its cursor by key and its scroll.
 - `covers_run_screen`: Settings, the tune page or a prompt the game raised is up over that run screen, so a refresh must not take it away.
 - `scroll_node`: The top page's scroll list and how far down it is.
-- `results`: The stage-cleared picture to paint, when that screen is up.
 - `replay_up`: Whether the stage replay is up: the game keeps running behind it.
-- `close_run`: Closes a rally-run screen that has ended, along with any popup over it.
-- `run_up`: Whether a rally-run screen is up with no popup over it.
 - `start_capture`: Starts waiting for the key or pad press to bind to a `slot:action` button; false if `key` isn't one.
 - `capture`: The press the player made while a binding button waited; a press from the other kind of device keeps waiting.
-- `set_bindings`: Takes the saved `input_bindings` setting.
 - `pause_up`: Every page but the Wrecked one pauses the game; a wreck keeps rolling behind its page.
 - `set_weathers`: Takes the weather ids the Dev page's weather button steps through, and the one forced now ("" for Auto).
 - `tick_busy`: Once per frame with the clock in seconds: the cloud cover goes up with the account request and stays at least `MIN_COVER_VISIBLE_SEC`.
@@ -735,7 +684,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `wheel`: Scrolls the page's list by mouse wheel notches (positive is down); a touchpad sends many small fractions of one.
 - `pointer_up`: A release: ends a card drag (snapping to a card), presses the card or button that was tapped.
 - `pointer_up`: A finger has no left and right, so a second tap steps a value up.
-- `glide_tick`: Steps the card row's slide.
 - `glide_tick`: Card widths are only known once laid out, so a row at rest re-centres on its card every frame.
 - `update`: Once per frame: the opening cursor grabs of every page in the tree.
 
@@ -749,19 +697,16 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run`: The pause menu during a rally run: Quit run beside the usual rows.
 - `narrow`: The bottom bar has no room for three buttons, so Settings goes in the list; set from the window's width.
 - `leave_entry`: The extra that ends the run or free roam. It is kept away from Resume, and Down from the list never lands on it.
-- `PauseEffect`: What the host must do after a press.
 - `return_card`: The card to put the cursor on when the menu is shown again.
 - `set_armed`: Armed only once the world has loaded; disarming never closes an open menu.
 - `button_visible`: The pause button is offered only while the menu is armed and closed.
 - `input`: Esc/Start toggle the menu; Back steps out of settings, else resumes. `modal_up` is a popup or the cloud cover.
-- `pick`: A card was activated.
 - `returned`: The host's page (map, garage, photo mode) closed: show the menu again on the card that opened it.
 
 ## `crates/game/src/pages/results.rs`
 
 - `(module)`: The stage-cleared screen's picture, built like the roadmap: the same stage strip over a panel. The page itself only has Continue.
 - `time_s`: The time the stage is judged on, with `penalty_s` already in it; none (shown as DNF) for a player who never reached the finish.
-- `lines`: Each source of pay and what it earned.
 - `purse`: The purse with this stage's pay already in it.
 - `counted_on`: Whether any amount on screen changed between two page times while still counting, which the shell ticks on. False once everything has landed, so a jump to the end is silent.
 - `counted_at`: When the total has finished counting; the total hops, the coins burst and the purse counts from then.
@@ -823,14 +768,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/pages/settings.rs`
 
-- `Settings`: Which sub-page is showing; Back steps out of a sub-page to the list, then out of the menu.
 - `go_back`: `true` when it stepped back within the menu, `false` when the menu itself should close.
 - `open`: Goes to the page a row's key opens; `false` when the key opens none.
 - `key`: The row that opens the page showing, so Back can land on it.
 - `can_fullscreen`: Phones are always full-screen, so only desktop and web offer the toggle.
 - `touch`: Touch controls are on, so the keyboard-only Key bindings page is hidden.
 - `dev_status`: What the last Dev action did, shown under the page heading.
-- `binds`: The keyboard and controller text of each `BINDINGS` row; empty shows the factory text.
 - `capturing`: The binding button waiting for a key or pad press.
 - `AccountModel`: What the account page shows and what the player has typed into it.
 - `build`: The settings panel: a SETTINGS title, the page in a scroll, and one Back button along the bottom.
@@ -872,7 +815,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `STRIDE`: Floats per recorded tick: basis 9, origin 3, linear velocity 3, angular velocity 3, throttle, steer, handbrake.
 - `Var`: A decoded Godot `store_var` value (the `.rec` format), only the types a recording holds.
 - `container_type`: The element type a typed Array or Dictionary announces before its contents.
-- `Pose`: One recorded tick's pose of the car.
 - `PoseState`: The pose with its velocities as plain arrays, ready for the physics world.
 - `parse`: Decodes the bytes `FileAccess.store_var` wrote: a u32 length, then one Dictionary.
 - `len`: Recorded ticks: the input rows of a format 2 file, else the pose rows.
@@ -919,7 +861,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/spectators.rs`
 
 - `(module)`: The level's roadside crowds: which groups exist near the car, where their members stand, who is knocked into a ragdoll. The steering itself is `crowd::Group`; this file places the groups, spawns and drops them with distance, and turns each knocked member into a Jolt capsule from `physics::ragdoll`.
-- `GroupDef`: One entry of the save's `spectators`: a disc of `n` people.
 - `on_road`: They may stand on the road (a road closed to the car behind tape).
 - `Models`: The baked figures, one per `kind: "spectator"` entry of the buildings bin: how far each one's feet sit above its origin, and the ragdoll capsule that fits the largest.
 - `from_aabbs`: From each figure's mesh bounds `[x, y, z, size x, size y, z]` in node order.
@@ -928,7 +869,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `spine_half_m`: Half the car's length less half its width, so a circle of the car's half width run along the spine touches the bumpers.
 - `Body`: A knocked-over member: its ragdoll body in the physics world.
 - `Live`: A group that exists because the car is near.
-- `Figure`: A standing person to draw.
 - `live`: In the order the groups were spawned; `None` is a group that placed nobody (kept, so it isn't rebuilt every check).
 - `wants_alive`: A group appears inside `spawn_m` and stays until the car is past `despawn_m`.
 - `place`: Up to `count` seeded standing spots inside the disc, off the road, clear of obstacles and `separation` apart.
@@ -937,16 +877,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `umbrella_weather`: Whether the weather id carries umbrellas: only `storm`.
 - `set_weather`: Records the weather's model set and reassigns every live group's models when it changes.
 - `road_cells_near`: The road cells in the box round `centre`, in raster order, where `surface` gives the road weight.
-- `tree_points_near`: Baked tree positions within `reach` of `centre`.
 - `footprint_points`: Points round and inside each building, farm part and shop outline, for crowds to stand and steer clear of. The inside points start 1.5 m in, past the reach of people outside, so they only stop placement indoors.
-- `defs_from_json`: The save's `spectators` list: each `{x, z, r, n}`.
-- `params_from`: The crowd's `config/game.toml` tuning as `Params`.
 - `set_extra`: Replaces the groups added on top of the save's own, dropping any of the old ones alive.
 - `restart`: Drops every crowd and places the ones near `car` afresh.
 - `tick`: One physics tick: refresh by distance every `CHECK_S`, then each live group in order. Returns how many members the car knocked down.
 - `refresh`: Spawns the groups the car has come near and frees the ones it has left.
-- `figures`: The people still standing, feet on `ground(x, z)`.
-- `fallen`: The knocked-over people: model and the ragdoll's pose.
 - `step_group`: One group's tick: knock whoever the car reached, steer the rest, retire ragdolls left behind.
 
 ## `crates/game/src/stage_replay.rs`
@@ -960,18 +895,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_body`: Not `Vehicle::sync`: that re-casts the suspension and would step the springs a second time in the tick.
 - `KEY_EVERY`: Ticks between full car keyframes. The physics engine keeps state of its own that can't be copied (contact caches), so a replayed tick can differ a hair from the driven one; snapping to a keyframe this often keeps the engine and wheels in step with the drive (a gear change lands within this many ticks of where it was).
 - `Tape`: A stage being recorded: each tick since the green light, and the whole car every `KEY_EVERY` ticks from the first.
-- `Playback`: A replay on screen.
-- `after`: The car as it finished, put back when the replay ends.
-- `felled_after`: The trees lying when the replay started, put back when it ends.
 - `Fell`: A tree knocked over on the stage, so the replay can fell it again; the tape pairs it with the frame it happened in.
 - `record_stage_tick`: Records this tick of a stage being driven; call before the car's tick with the input it is given.
-- `start_stage_replay`: Starts playing the recorded stage, if there is one; false when there is nothing to show.
-- `stop_stage_replay`: Ends the replay and puts the car back as it finished the stage.
 - `restart_playback`: The car jumps back to the start line: the renderer starts its dust and tyre marks afresh rather than streaking.
 - `tick_playback`: One tick of the replay in place of the driven tick: the recorded pose, then the car's own tick on the recorded input.
 - `tick_playback`: The replayed car is a ghost of the run: it shows the damage the last keyframe recorded, takes none of its own and fells nothing.
-- `replay_view`: The replay camera's view, while a replay is on.
-- `Shot`: The shots the replay cuts between, in turn.
 - `replay_view`: Circles the car.
 - `replay_view`: A fixed offset off to one side and above.
 - `replay_view`: Low at the front wheel, looking down the road.
@@ -1006,9 +934,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `ACTIONS`: The driver's input actions in `TickInput` order; a `.rec` recording's input rows use the same order.
 - `TickInput`: One tick of driver input: a strength per action, then a bitmask of the actions that went down this tick.
 - `tick`: Advances the game one physics tick. A paused game does nothing; `present` and the UI still run. The call order is fixed because replays depend on it: script, recorded pose, snow, flyover, streaming, falling trees, spectators, then (unless replaying) the car, chase camera, weather, road recovery, run and lobby.
-- `tick_replay`: One tick of the loaded recording, driven by its own input row; false when it has ended.
 - `run_script`: `trace::act` for every scripted step due this tick.
-- `step_snow`: Snow under the car (`tick_snow`), only on a level.
 - `course_afresh`: Felled trees and everyone near the car stand in their place again, for a stage starting or starting over.
 - `crowds_afresh`: Everyone near the car stands in their place again, at once.
 - `step_spectators`: The roadside crowds: refresh by distance, steer, knock and ragdoll, round the watched player's car while spectating (its knocks neither pay nor slow this player's car). Runs before the car, so it sees last tick's pose.
@@ -1018,19 +944,15 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `step_chase_camera`: The chase camera follows the car after the physics step; the bonnet and cockpit cameras are read off the car by `view`.
 - `look_mouse`: Mouse motion of `dx` pixels swivels the chase camera; `may_look` is false when the pointer is not captured (web without a drag).
 - `look_touch_pressed`: A finger went down; `on_controls` is true when it landed on something that drives the car, so it cannot look.
-- `look_touch_drag`: A look finger moved `dx` pixels.
 - `hold_for_menu`: A menu opens (`up`) or closes. Menus take the input; the world only freezes for a menu over a stage or free roam, where the player paused mid-drive. In a lobby it never freezes: the others are still driving.
 - `view`: The camera the player sees through, after this tick; `None` for a game made without cameras.
 - `in_cockpit`: Whether the player is looking from the driver's seat, so the renderer draws the cockpit and hides the body. Never during a stage replay, whose director camera films the whole car from outside.
-- `step_weather`: The weather clock (`tick_weather`) and the shop yard, only on a level.
 - `step_road_recovery`: A car left standing behind a menu is not put back on the road under the player's feet. Revving through the countdown is not being stuck, or the car would be reset to the start line at the green light. Nor is revving a manual car in neutral or with the clutch down, or holding the throttle past the finish line, where the game keeps the car stopped.
 - `STEER_ASSIST_KEY`: The profile setting that turns the steering assist off when false.
-- `steer_assist_on`: Whether steering chases a turn rate and catches slides (on unless switched off).
 
 ## `crates/game/src/touch.rs`
 
 - `scheme_from_setting`: A saved scheme id clamped to a real one; anything unset or odd is the default.
-- `Params`: The tuning the layouts and tilt read from `config::Config`.
 - `region_at`: Which digital region a point is in. Tested in the order that lets NOS and the pedals win over the simple scheme's halves.
 - `owns`: Whether a touch here lands on a control; the chase camera's free look takes only touches that land on none.
 - `button_rects`: The controls that need a clear thumb (the simple halves cover the screen and are left out).
@@ -1039,7 +961,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `steer_from_x`: Steer in -1..1 for a thumb at screen x on a slider; the track's centre is straight and the thumb stays on the rail.
 - `tilt_steer`: Steer from the screen-space gravity vector (m/s², pointing down; +x = the screen's right edge down): deadzone, then sensitivity.
 - `gravity_from_orientation`: Gravity in screen space from the browser's `deviceorientation` angles and the screen's rotation, all in degrees.
-- `Outputs`: What the controls hold this frame.
 - `steer`: -1 full left to +1 full right.
 - `Controls`: The live state: which finger holds which button, who owns the slider, and the layout they are tested against.
 - `active`: Shown and read only while the player is using touch, not keyboard or pad.
@@ -1074,7 +995,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `rev`: Changes whenever any felled tree's pose does, so a renderer knows when to redraw them.
 - `knock_down`: Starts a tree's fall from its standing pose; a tree already down is left alone. Returns whether it was newly felled.
 - `restore`: Replaces every felled tree with these, already at rest.
-- `stand_all`: No tree is down any more.
 - `put_back`: Returns to an earlier copy, with a new `rev` so the renderer notices.
 - `SNOW_TREES`: Each tree species and its snowy version, by sheet name. The snow weather draws every tree as its snowy version, and any other weather draws a snowy tree placed in the level as its plain one; the level's own trees never change.
 - `SNOW_ONLY`: Snowy species with no plain version of their own, and the plain one they are drawn as.
@@ -1087,13 +1007,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `scenery`: crops have no collider
 - `scenery`: an entry or farm part whose header lists `solids` stands as those boxes instead of one over its footprint, and a shop's `fence` is a second body right after the shop
 - `rally_lines`: Where each end of rally `name` (the level JSON's `rallies`) stands and which baked variant it draws: `(seed, x, z, yaw)`, start then finish. Empty for an unknown name or no variants.
-- `rally_names`: The names of the level JSON's `rallies`, in order.
 - `LinePose`: One end of the shown rally: which baked variant stands at `(x, y, z)` (y is the ground) with its -z turned to `yaw`.
 - `dress_line`: The start line standing at `pose`, each of its objects set on the ground under it; `height` is the world's ground.
 - `line_ground`: The ground under a point of the line at `pose`, in the line's own space.
 - `line_signs`: The sign text of the line at `pose`, in world space.
-- `line_seeds`: The seeds of the start-line variants there are to draw from.
-- `shop_labels`: Every shop's sign text in world space, standing on the ground at the shop's origin.
 - `set_rally`: Picks the rally whose lines show and whose crowds line the road; "" or an unknown name leaves none.
 - `show_rally`: Rebuilds the active rally's line poses (for drawing) and spectator crowds from `Game::rally`.
 - `show_lines`: Stands start lines `(seed, x, z, yaw)` in the world, drawn but not solid, in place of any shown before; returns the crowds that line them.
@@ -1103,14 +1020,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Connecting`: The text the Multiplayer pages show meanwhile.
 - `Failed`: Why (bad code, host left, can't connect), shown until the player presses OK or back.
 - `leave_lobby`: Leaves `Failed` alone: the network closes a frame after a failure, and that must not take the reason off the screen.
-- `remote`: The other players' cars, by peer id; empty outside a lobby.
 
 ## `crates/game/src/world_systems/activity.rs`
 
 - `Activity::Menu`: `flyover` is the main menu's camera flying along the roads (`flyover.rs`).
 - `Activity::Roam`: `car` is the car to give back when free roam ends (`run::game::roam`).
 - `RunView::Spectating`: The other player the camera follows after this player's stage ended.
-- `RunView::Replay`: The replay on screen.
 - `watch`, `play_back`: Do nothing without a run.
 - `with_racing`: The run is out of `systems` while the closure runs, so `systems.run()` is `None` inside it; use the run handed in. The closure must not start or end a run, since the one handed in is put back.
 
@@ -1124,12 +1039,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `lights`: The condition the headlights suit; it trails `shown` through a fade.
 - `fade`: How far the look has faded from the first of `look` to the second, 0..1.
 - `knocked`: Spectators the car knocked down since the stunts last counted them.
-- `pending_m`: Metres driven and the top speed since the stats were last written.
 - `run`: The rally run under way (or just ended, its result on screen); `None` at the menus.
 - `popup`: The one open confirm popup on a run page (`Popup`): repair, take a card or buy a part. `show` closes it with every page change.
 - `Attempt`: What belongs to one try at a stage: the wreck, the stuck and off-road clocks, the tape, and where stunt money is counted from. `Game::stand_at_start` replaces it whole, so nothing in it can carry over. Free roam uses the wreck and the clocks too.
 - `wreck_s`: Seconds since the car was wrecked; `None` when it isn't.
-- `run_opponent`: The opponent picked, whom the car pick and the run are against.
 - `run_gift`: The car a won run just handed over, for the gift screen, and the one it showed last.
 - `parts_car`: The car whose parts are open (or last were), the screen Back leaves them for, the part last pressed and the one being bought.
 - `run_rev`: Bumped whenever the run's screen changes; the shell shows the new page.
@@ -1138,37 +1051,26 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `can_quit`: The host can close itself (desktop): the main screen offers Quit game.
 - `quit`: Quit game was pressed; the host saves and closes.
 - `stunt_base`: The stunt money earned before the stage began.
-- `run_scenic`: The start line the menu backdrop is parked at.
 - `run_tapes`: The stage's tape across each untaken junction road (no hitbox); the renderer draws them.
 - `tape`: The stage being driven, recorded for the replay before the results (`stage_replay`).
 - `activity`: What the player is doing (`activity.rs`). Private: other files go through its methods.
 - `connection`: The link to other players (`connection.rs`). Private: other files go through its methods.
 - `net_out`: Lobby messages and events waiting for the host app to send or act on.
-- `net_cmd`: What the multiplayer menu asked the network to do.
 - `can_multiplayer`: This host can join lobbies (web and desktop, not phones).
-- `join_code`: The room code typed so far on the join page.
-- `join_cursor`: Which slot of the room code the join page is editing.
 - `net_now`: The app's clock in seconds, the one other players' poses are stamped with as they arrive.
-- `NetCmd`: A request from the menus to the network side.
 - `start_world_systems`: Reads the weather table and starts the configured weather; called once by `load`.
-- `world_snow`: Whether the whole map is snowy (the snow weather is on).
 - `set_world_snow`: Makes the whole map snowy or not: the ground built so far is built again (synchronously: call it behind a screen, as a stage's roadmap is), and the renderer and minimap notice `world_snow` changed and swap the trees and repaint.
 - `dev_add_money`: The Dev page's "Add money": the persistence layer saves the new balance like any other change.
 - `dev_own_all_cars`: Turning Dev mode on puts every catalogue car in the player's collection; they stay when it goes off.
-- `dev_weather_ids`: The weather ids the level draws from, for the Dev page's weather button.
 - `dev_force_weather`: The Dev page's weather button: "" goes back to the level's own draw.
 - `look_of`: What condition `id` looks like once it has fully arrived.
 - `look_of`: The level's own fog colour, used when the condition names none.
 - `fog_end`: Thicker weather pulls the far end of the fog in.
-- `weather_look`: The sky and light to draw this tick.
 - `show_weather`: The condition goes to the config, the tyres and the crosswind, and its look arrives at once.
 - `put_car_in_weather`: The part of a weather the driven car feels (grip, wind, config), so a car swapped in mid-fade gets it without the look jumping to the end.
-- `headlight_amount`: How strongly the shown weather switches the headlights on.
 - `tick_weather`: The drive clock runs and a new hold slot swaps the weather.
 - `tick_weather`: In free roam a new weather fades in over `level_weather_fade_s`; a run stage starts in its own at once.
-- `weather_fade`: How far the shown weather has faded in, 0..1.
 - `set_snow`: Bog drag and snow depth follow how snowy the ground under the car is (grip comes from the weather alone).
-- `tick_snow`: Snow under the car bogs it down.
 - `after_car`: What `car.tick` leaves for the level: felled trees start falling, an engine giving up wrecks the car.
 - `tick_stunts`: The car was just placed somewhere, so nothing under way counts.
 - `tick_stunts`: Free roam pays nothing, stunts included, and neither does driving on after a stage has ended.
@@ -1210,26 +1112,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `FIT_PARTS`: The key of the car pick's button that opens the parts of the car the cards are on.
 - `CROWD_SPREAD`: How much of the tape's width the crowd behind it spreads over.
 - `COIN_LIFT_M`: How high a coin's centre floats over the road.
-- `Screen`: Which screen the run menus show.
-- `(top level)`: Pick the car to race: the unlocked ones, and the rest greyed with the level that opens them.
-- `(top level)`: Pick which owned car to drive against it.
-- `(top level)`: The owned cars and what is fitted to each.
-- `(top level)`: One car's parts: buy them, fit them, take them off.
-- `(top level)`: The roadmap before a stage: where the run stands, and the button to the ready screen.
-- `(top level)`: The last screen before a stage: what is on the car, a way to tune it, and the button that starts the countdown.
-- `(top level)`: A stage is on: no screen.
 - `(top level)`: Just past the finish line: the car brakes to a stop while the margin over the ghost shows; Continue starts the replay.
-- `(top level)`: The stage just driven, replayed on a loop under the director camera, before its results.
-- `(top level)`: A stage was lost (wrecked or too slow) with a free retry left: retry it or give up.
-- `(top level)`: The run is won; if it handed over the opponent's car, the car spins on show (`pages::gift`).
-- `(top level)`: Free roam is on and the car is being driven: no screen.
-- `(top level)`: Create or join a lobby, or leave the one this player is in.
-- `(top level)`: Typing a lobby's room code.
-- `(top level)`: The host picked a rally: join it or not.
-- `(top level)`: This player picked a car; the others haven't yet.
-- `(top level)`: This player's stage is over (finished or wrecked): watching the others until everyone is done.
-- `penalty_text`: The cut penalty's line, under the target time.
-- `tape_points`: The stage's tapes as pairs of 3D ground points.
 - `RACING_LINE_KEY`: The profile setting that hides the racing line when false.
 - `LINE_AHEAD_M`: How far ahead and behind the car chevrons are drawn: seen almost edge-on from the driver's seat, they are under a few pixels past this.
 - `CHEVRON_GAP_M`: Metres from one chevron to the next, and the length their slope is read over.
@@ -1238,7 +1121,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `racing_line_on`: Whether the racing line is drawn on the road (on unless switched off).
 - `racing_line_chevrons`: The chevrons of the drawn racing line around the car, fixed to the road; empty outside a stage or when switched off.
 - `limits_from_here`: The line's speed limits with the stretch just ahead worked out again for the path from where the car really is back onto the line, on the ground under that path. The chevrons stay on the line; only their colour follows the car.
-- `coin_points`: The stage's coins still standing, floating above the road.
 - `ghost_car`: The catalogue id of the car the ghost shows, while a stage is on.
 - `on_ground`: One tyre number (`GRIP` or `SLIP_PEAK`) for the ground at a point, blended over grass, gravel, tarmac and ice as `engine_sim::surface::surface_tire_params` does for the player's car.
 - `road_grip`: The tyre grip multiplier of the road at `p` (tarmac or gravel), as the player's car gets it.
@@ -1257,10 +1139,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pull_table`: The best gear's drive at each whole m/s up to the car's top speed, from the same engine figures the driven car runs on.
 - `GHOST_SAMPLE_S`: Half the time either side the pace's speed and turn are measured over.
 - `ghost_motion`: What the target pace's ghost car is doing, and the stage clock it is read at; `None` outside a stage.
-- `ghost_tune`: The ghost's suspension and lean tuning (`run_ghost_*`).
-- `level_max`: The most a system or part can be levelled to.
 - `part_change`: What changing the driven car from record `before` to `after` does, as one line ("+50 hp"); part `id`'s blurb when the change reads as nothing.
-- `run_active`: A run is being driven (any stage phase).
 - `run_driving`: A stage is being driven past the green light, so the replay records it.
 - `run_finishing`: Just past the finish: the car is braked to a stop on its own while the finish screen shows, or while a lobby waits for the others.
 - `run_held`: The car is held on the line (countdown, or a screen between stages).
@@ -1268,8 +1147,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `can_enter`: Whether a car may start a rally: its PI must reach the rally's minimum, except in a lobby, where a guest may own no car that does.
 - `perf_of`: A car's PI, worked out by driving a lap, so it is kept per car record (car and fitted parts) once the real route exists, never from the fallback route.
 - `owned_ids`: The player's cars, lowest PI with their fitted parts first and ties by id, which puts the fastest last.
-- `catalogue_ids`: Every catalogue car id, in catalogue order.
-- `car_figures`: A car's stock power, weight and layout in one line.
 - `run_points`: The level's rally start and finish points: where the menu's backdrop may park.
 - `run_menu_boot`: Opens the run menus once the world is up; later calls do nothing.
 - `run_menu_boot`: A run quit with the game closed leaves its parts and levels on the saved car.
@@ -1277,7 +1154,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_restore_car`: The car's own parts and look again, as the garage has them, mended.
 - `run_scenic`: Parks the car along the road at a random rally start or finish. The menu camera sometimes flies past it, and free roam begins there when it has no saved spot.
 - `run_start`: Starts a run in owned car `id` against `opponent`: its fitted parts at level 1, the first stage on the line.
-- `run_strip_parts`: The driven car back to stock.
 - `run_build_stage`: Builds the stage `run.k`, puts the car on its line and starts the countdown.
 - `run_place_stage`: A snow stage turns the whole map snowy before anything is built or timed (and a stage after one turns it back).
 - `stand_at_start`: Everything a stage's start puts right, for its first try and a retry alike: the car in its place with fresh dampers and a cool engine, no wreck, trees and people standing, and a new `Attempt`. Anything new a stage must not inherit goes in `Attempt`, or here if it lives elsewhere, not in the callers.
@@ -1289,9 +1165,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_pool`: The upgrades a draft deals from: the systems and an AWD conversion. Bought parts have no cards of their own, they level up with a system.
 - `tick_run`: One game tick of the run: clock, progress, and the end of a stage.
 - `tick_run`: Shown like a stunt's pay, though it is paid with the stage at the finish.
-- `run_key`: A card on a run screen was pressed.
 - `run_key`: A card is only taken once its figures are confirmed.
-- `run_leave`: From a finished run back to the main screen.
 - `run_continue`: From the damage report's Upgrade car button (and the last stage): the victory screen, or the draft.
 - `leaderboard_continue`: The leaderboard's Continue: a cleared stage goes on to the damage report (or victory on the last stage), a failed one settles into the Failed or Over screen.
 - `run_pick`: Refitting the car would mend it; a picked upgrade carries the lost HP over and only Repair mends.
@@ -1305,7 +1179,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `dev_win_rally`: Dev mode's F in the rally pick: pays the highlighted rally's stage pay and victory bonus and gives its car, open or locked. Each press pays again; run stats don't change.
 - `dev_finish_stage`: Dev mode's F: puts the car on the finish line of the stage being driven, which the next tick clears.
 - `run_reset_to_checkpoint`: During a stage a reset goes back to the last checkpoint, facing along the route; false outside one.
-- `run_countdown`: The countdown's remaining whole seconds while it runs.
 - `stage_pay_text`: An opponent's pay line: "£2K per stage", or the first and last stage's pay when they differ.
 
 ## `crates/game/src/world_systems/run/game/lobby_flow.rs`
@@ -1321,32 +1194,27 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world_systems/run/game/mp_menu.rs`
 
-- `multiplayer_page`: The Multiplayer page, given the lobby's code and player count when in one.
 - `mp_screen`: Once a join has gone through, the code page gives way to the Multiplayer page.
-- `mp_page`: The Multiplayer and room-code pages.
 - `mp_key`: Handles a press on the Multiplayer menus (and the main screen's Multiplayer entry); false when the key isn't theirs.
 - `mp_key`: While a join is under way the code can't change underneath it.
 
 ## `crates/game/src/world_systems/run/game/roam.rs`
 
+- `roam_gain`: PI points a free-roam upgrade adds: what its fitted levels add now, or what its first step would add when it is off.
 - `(module)`: Free roam: the main menu's sandbox. The player drives anywhere with no stage, and its pause menu swaps to any catalogue car, sets every system to any level, fits any part, fits any car's engine and teleports to any spot on the map. The car mends itself and never wrecks, and its nitrous (fitted at the start) never runs out. Nothing in it pays money or XP.
 - `CHANGE_CAR`: The pause menu's free-roam rows; each is also the key its press sends to `Game::run_key`.
 - `CLEAR`: The Upgrades page's row that takes every part off.
 - `ENGINE`: The Upgrades page's engine rows: `engine:<car id>` fits that car's engine.
 - `teleport_to`: Places the car on the road at a world spot picked on the full-screen map (`place_car_on_road`), mending it when in free roam.
-- `roaming`: Whether free roam is on (driving, or one of its pages up).
-- `pause_model`: The pause menu's own rows: free roam's, a run's Quit run, or none.
 - `roam_tick`: Every tick of free roam: the car mends a little (`free_roam_heal_hp_per_s`, dents and wear with it) and the nitrous tank stays full.
 - `roam_save` / `roam_restore`: Free roam's car, parts and spot live in the `roam_saved` setting, apart from `level_car`, which is not written while roaming so the menus keep their own car. `active` means the game was closed mid free roam, and `run_menu_boot` goes straight back in. Saved on change of parts, every few seconds, on flush and on leaving.
 - `roam_fresh_car`: The car bare, mended.
 - `roam_start`: From the main menu: the car the player last drove, bare, where the menu had it parked.
 - `roam_leave`: Back to the main menu in the car free roam began with.
-- `roam_key`: A press on a free-roam page, or one of its pause rows.
 - `roam_key`: The new body is put down where the old one was, so it starts on the ground at rest.
 - `roam_engines`: Every engine the driven car can swap to, one per engine, as (the first car with it, the engine's catalogue row).
 - `roam_levels`: The levels part `id` steps through: a system is always there (1 to the top), a part or conversion is off or on.
 - `roam_step_part`: One step up or down, wrapping at the ends.
-- `roam_page`: The free-roam screens' models; `None` while driving.
 
 ## `crates/game/src/world_systems/run/game/run_pages.rs`
 
@@ -1389,16 +1257,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pay_mult`: What a rally against a car of this PI pays against the base, never below it.
 - `stock_pi`: A car's PI without parts, kept per car because each one drives a simulated lap; not kept while the stand-in route is in use.
 - `part_price`: Rounded to the three digits `money` shows, so the shown price is the charge. Measured on the stock car, so it never depends on what is fitted or owned.
-- `roam_gain`: PI points a free-roam upgrade adds: what its fitted levels add now, or what its first step would add when it is off.
 - `part_gain`: PI points `part` adds to `car` with its other fitted parts on. An engine swap that isn't fitted counts the best engine the player owns; none without another engine.
 - `fitted_gain`: PI points all the fitted parts add together over the stock car.
 - `stock_gain`: PI points a part adds to the stock car. An engine swap counts its best engine in the catalogue, because one purchase fits any of them.
 - `can_fit`: Whether bought part `part` can go on `car`: a slot is free and no part of its type is on (a conversion swaps for another).
 - `refund_off_sale_parts`: Runs at the end of `Persist::apply`, after `written` is noted, so the next frame sees the new money and saves it with the garage.
 - `fit_engine`: Fits the engine of `donor`, a car the player owns; naming the car itself puts its own engine back.
-- `toggle_part`: Fits a bought part, or takes a fitted one off; both are free.
 - `switch_part`: `toggle_part` without its sound, so a purchase that also fits the part is heard once.
-- `buy_part`: Buys `part` for owned car `car`, fitting it if there is room.
 - `part_level`: The level a fitted part is worth on a run: 2 for a stock system (its first upgrade step), 1 for any other part.
 - `run_record`: `car` as a run starts it: its fitted parts at level 1, and its fitted stock systems at level 2 (their first upgrade step).
 
@@ -1446,10 +1311,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `(module)`: Rally runs: a chain of timed stages against one opponent's car, paid by the clock, with one level picked after each. `Run` is the pure state machine (no game, no catalogue); `game.rs` ties it to the car, the world and the profile.
 - `PAY_STEP`: Stage pay comes in whole multiples of this.
-- `(top level)`: The car is held on the line while the countdown runs.
-- `(top level)`: Finished inside the target: the pay is shown.
-- `(top level)`: Picking one of the offered cards.
-- `Params`: The tuning (`run_*` in the config) a run reads.
 - `growth`: Each stage of a rally is this many times as long as the one before.
 - `rally`: Which rally this is (opponents lowest PI first, from 0); each one's first stage is `rally_step_m` longer than the last one's.
 - `effort_start`, `catch_up`: The ghost's effort on stage 1, and the share of the PI gap it closes after each pick.
@@ -1471,11 +1332,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `WEATHER_SEED`: Keeps the weather draw apart from the stage and card draws, so a change to one doesn't reshuffle the other.
 - `WEATHER_FLOOR`: The least chance weight any weather keeps, so every one stays possible where allowed.
 - `draw_weather`: A run's weather per stage from the pool (easiest first): the first stage gets the easiest, later stages lean towards harder weather the further in they are, and the last `weather_hard_last` never get the easiest.
-- `Payout`: What a cleared stage paid.
 - `stunts`: Stunt money earned on the stage (already in the purse). Filled in when the driving ends, however it ends, so a player who wrecks or is too slow still has it counted when the lobby clears the stage.
 - `REPAIR`: The old Repair card key, still accepted by `Run::pick` for old saves; repair is chosen on the damage report now.
 - `PACE_SPAN`: Route samples either side of the car's progress the ghost's line is searched over.
-- `opponent`: The car raced against, which a win hands over.
 - `pay_mult`: What this opponent pays against the base.
 - `k`: The stage being driven, from 0.
 - `penalty_s`: Seconds added to the clock for cutting off the road; the stage is judged on `elapsed_s + penalty_s`.
@@ -1489,7 +1348,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `brake_limit`: The speed the player's car may carry at each sample of `shown_line` and still make the bends ahead.
 - `cue_car`: The car `brake_limit` was worked out for, kept so the limits near the car can be worked out again each frame.
 - `earned`: Money the run has earned: stage pay, fast bonuses, coins, the victory bonus, and the stunts of every try, cleared or not.
-- `offer`: Upgrade card keys on offer (no Repair card).
 - `hp_history`: The cleared stage's HP fractions over time, from the tape's keyframes, for the damage report.
 - `repair_advance`: Repair chosen on the damage report: skips any open draft and moves to the next stage; the last stage wins the run instead.
 - `taken`: The upgrades taken this run and how many times each.
@@ -1515,7 +1373,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pace_here`: When the ghost passes where the car is. Read off the ghost's own line, whose samples sit up to a few metres along from the road centre's.
 - `checkpoint`: The route sample of the last checkpoint passed (the start counts as one). While the car is off the route it is the last one before it left: `progress` keeps creeping along beside the car, so counting from there would let a reset skip the road cut with no penalty.
 - `back_to_checkpoint`: The car was put back at the last checkpoint: progress goes back with it.
-- `left_m`: Metres of route left.
 - `tick`: One tick of `dt` seconds with the car at `p`; `final_stunts` settles the stage's stunt money and is called only if the driving ends on this tick. Returns true when the phase changed.
 - `tick`: The car waits behind the first sample, so the start itself never counts as leaving. The stage ends only on the route at its last sample: that sample is also the nearest one to a car far off to the side of the finish.
 - `coin_value`: What one coin pays in this run (paid with the stage's pay at the finish).
@@ -1526,7 +1383,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pick`: Takes card `key`; the run moves on to the next stage (which the host then builds). Returns how many times the card is now held (0 for the old Repair key), or `None` for a key not on offer.
 - `quit`: Ends the run by the player's choice. `stunts` is the stage's stunt money so far, counted only if the car was still driving.
 - `level`: The level `key` is at: 1 as every run starts, one more for each time it was taken.
-- `held`: How often `key` has been taken this run.
 - `steady`: A ghost taking 1.5 s per sample of `straight(n)`.
 - `drive_through`: Starts `r` driving, then takes it through `path`, one point per 0.1 s tick.
 
@@ -1542,9 +1398,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world_systems/run/rng.rs`
 
-- `next_u64`: xorshift64*
 - `from_state`: Resumes from a `state()` value exactly, so a saved run draws the same numbers it would have (a state can be even).
-- `below`: A whole number in `0..n` (0 when `n` is 0).
 
 ## `crates/game/src/world_systems/run/stage.rs`
 
@@ -1621,7 +1475,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `solve`: A rail with no good tarmac (a road narrower than twice the margin) keeps its point on the road centre.
 - `solve`: The spot that bends least, (−p₋₂ + 4p₋₁ + 4p₊₁ − p₊₂) / 6, blended towards the shortest-way spot.
 - `solve`: Points between this scale's ones move by the share of their neighbours' moves, as the start for the next scale.
-- `Car`: The few numbers of a car the profile needs.
 - `drag`: Drag force per (m/s)².
 - `grip`: Tyre grip as a fraction of g, weather included, before the road's surface.
 - `driven`: Share of the weight on driven wheels (1 for four-wheel drive).
@@ -1693,20 +1546,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `blend`: The look `t` (0..1) of the way from one condition to the next.
 - `parse_pool`: A pool string ("dry:4,fog:1") as (id, weight) pairs, dropping unknown ids and empty weights.
 - `draw`: The weather for a hold slot: slot 0 is `first`, and each later slot is a weighted pick that never repeats the one before.
-
-## `crates/game/src/yard.rs`
-
-- `CarSize`: A car's visible bounds in its own space (nose toward -z, origin between the wheels).
-- `YardCar`: One for-sale car standing in the world, nose to the road.
-- `pos`: Its origin on the ground, and the turn about y that takes its model into the world.
-- `yard_layout`: Centres (x, z) for cars of the given (width, length) sizes: rows of up to four, on the yard in front of a building `bx` (`[x0, x1, z0, z1, height]`, front = +z); a missing box gives a row at the shop's origin.
-- `park_stock`: Every shop's for-sale cars. `level` is the level JSON (`shops[i].stock`), `buildings` the baked buildings (each shop entry carries its origin, yaw and `box`), `sizes` each stocked car's bounds by id (a car with none is left out), `ground` the terrain height.
-- `to_world`: A world point of the car's own-space point `p`.
-- `body`: The solid box over the car's visible bounds.
-- `Yard`: The yard's cars, each solid in the world until the player owns that model.
-- `hidden`: Which cars are gone (owned) and so no longer drawn.
-- `set_yard`: Fills the yards with `cars`, leaving out the models the player already owns.
-- `sync_yard`: A bought model's car leaves every yard; its body comes back if the car is no longer owned (a cloud profile swapped in mid-play).
 
 ## `crates/game/tests/hud.rs`
 

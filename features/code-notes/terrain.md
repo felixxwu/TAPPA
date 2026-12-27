@@ -12,7 +12,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/terrain/src/lib.rs`
 
-- `Job`: One square to build: a near tile, a mid or far chunk, or a horizon block.
+- `Chunk::drawn_height`: Height of the ground as the shader draws it: the stitched vertices plus the snow raised by `snow_visual_depth_m` off the road (`terrain.wgsl` does the same sum).
 - `snow`: The whole map is snowy (the snow weather) or not: no part of it is snowy on its own.
 - `new`: `cover` is the decoded grid (`cover::decode_cover`), empty for bare ground; `kinds` is the level JSON's `coverKinds`.
 - `HALO`: Every height grid reaches this many samples past its square on each side, so a border vertex gets its slope from the ground on both sides. Without it, neighbouring chunks shade their shared edge differently.
@@ -27,17 +27,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/terrain/src/mesh.rs`
 
 - `perimeter`: Grid indices of an n x n vertex chunk walking its border: the skirt vertices come after the n * n grid in this order.
-- `indices_for`: Two triangles per cell, then a double-sided skirt strip along the border.
 - `covered`: Whether grid cell (cx, cz) of a chunk lies in a tile set in `mask`.
 - `tile_samples`: The n x n collision samples of one tile, cut out of an m x m height grid that carries a one-sample border.
 - `stitch_mask`: Bit per tile edge (west, east, south, north) set where the neighbouring tile has no near mesh coming.
-- `Chunk::drawn_height`: Height of the ground as the shader draws it: the stitched vertices plus the snow raised by `snow_visual_depth_m` off the road (`terrain.wgsl` does the same sum).
 - `mesh_height`: Height on a square's grid (corner `origin`, side `size`), interpolated across the same two triangles per cell the mesh uses.
 
 ## `crates/terrain/src/placement.rs`
 
 - `Layers`: instance buffers (12 floats per tuft, a 3x4 transform) per "<id>:<layer>" key, in the order the keys were first met.
-- `placements`: the tufts of one cover tile. `near` has every layer; `far` repeats the bush layers at the same transforms, for the simpler mesh drawn further out.
 - `Tuft`: A tuft's mesh arrays; empty `idx` means the recipe has no geometry.
 - `vert`: Vertex colours are rounded to 8 bits per channel, the precision a stored vertex colour has.
 - `build_tuft`: `build_tuft(1, recipe)`: blades or a bush dome, plus flowers.
@@ -48,7 +45,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `CAR_REACH_M`: How far from its centre a car can touch the ground, so a car across a tile edge has ground under every wheel.
 - `PlanSettings`: the terrain `Settings` plus the planner's ring and lead values (`near_lead_s` = `terrain_near_lead_s`) and `full_detail`.
-- `Change`: What the streamer must do to its stored meshes because the planner dropped them.
 - `HoleCut`: A coarse mesh to recut: the chunk's finest mesh (mid or far) with the near tiles in `mask` left out.
 - `Completed`: What finishing a job changed: the level of mesh now attached (none when its square was dropped meanwhile) and the collision bodies built.
 - `collision_block_of`: The 2x2 chunks that carry collision: the four round the chunk corner nearest `p`.
@@ -63,7 +59,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `rush_collision`: Collision under `t` built at once from a grid already there, else its chunk's mid build raised to run now.
 - `guard_collision`: The safety net under the car: every tile within `CAR_REACH_M` of it, and of where it will be in `collision_rush_s`, gets collision now if it has none.
 - `collide_tile`: Tile `t`'s collision from the finest grid there; `None` when it already has one at least as fine or no grid exists.
-- `horizon_cut`: The horizon cells whose chunk draws its own far or mid mesh (1 at `cz * blocks + cx`), or empty.
 - `run_due`: Recuts everything the planner and finished jobs marked: holes first, then horizon blocks.
 - `complete`: A finished build is attached once: its square's state gains the mesh, and its collision is built if the job carried it. A second result for the same job is ignored.
 - `settle`: Finishes every queued job in queue order and recuts what that touched, so a test sees the finished state at once.

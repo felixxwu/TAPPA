@@ -2,10 +2,6 @@
 
 What the code itself does not say: meanings of values, reasons and constraints, by file and symbol. Moved out of code comments (see CLAUDE.md, "Comments"); keep each note next to its symbol's file when the code moves.
 
-## `crates/labs/src/aero.rs`
-
-- `aero_kit`: The kit fitted to a body (`tris`: nine numbers a triangle), as `[{piece, positions, normals, color}]`.
-
 ## `crates/labs/src/ground.rs`
 
 - `NearRoad`: The road nearest a point, searched without a distance limit.
@@ -25,10 +21,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `atlas_pixels`: The shared building atlas as RGBA bytes, `atlas_width()` x `atlas_height()`.
 - `spectator_crowd`: A crowd merged into one model. `roots` holds 16 numbers per person (a column-major 4x4, e.g. three.js `Matrix4.elements`), `seeds` one seed each. `opts_json` is `{limbless, pose, rain, marshals}`.
 - `LabRng`: The generators' seeded random numbers, for pages that place people the same way the models are seeded.
-- `build_farm_building`: One farm building at LOD `detail` (0 full, 2 coarsest).
-- `build_farm`: A whole seeded farmstead merged into one model at LOD `detail`.
 - `farm_layout`: The seeded farmstead's layout as JSON: `{style, slots: [{x, z, yaw, kind}]}`.
-- `build_crop`: A crop plot over the polygon `pts` (flat x, z pairs, as the level's `plots[].pts`), rows along compass `rows` degrees, at LOD `detail`.
+- `build_crop`: A crop plot over the polygon `pts` (flat x, z pairs), rows along compass `rows` degrees, at LOD `detail`.
 
 ## `crates/labs/src/props.rs`
 

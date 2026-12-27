@@ -54,7 +54,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `load`: On web a download that drops, or that a busy or failing server turns away (408, 429, 5xx), is asked for again after each of `RETRY_WAITS_MS`, so one lost request doesn't leave a car or a sound out of the game. Any other status, such as 404, fails at once, because some files are optional. Native builds read the disk, where asking again wouldn't help. On web, a path asked for while it is already downloading waits for that download and gets the same result (`once_at_a_time`): the car previews, the player's car and the pace ghost all read `car.tscn.tapn`, and `web_check.mjs` fails on two downloads of one file at once.
 - `load_many`: Loads every path at once (on web all fetches are in flight together, started in list order) and returns the results in the same order.
 - `share_loads`: Until the returned `SharedLoads` is dropped, `load_many` keeps every file it reads in memory (tens of MB), so each further split-screen seat loads without reading them again. `Player::seat_files` holds it from the first extra seat until the player no longer hosts a lobby.
-- `join2`: Runs two futures together so their fetches overlap; both results come back once both finish.
 - `warn`: Reports a problem the game carries on from: stderr natively, `console.warn` on web, where stderr goes nowhere. Code that runs in the web game uses this, never `eprintln!`, and never passes it tokens, emails or save contents.
 - `signal_ready`: Tells the web page the game has drawn its first frame, so it can drop its loading screen (calls `window.__gameReady`); does nothing natively or when the page has no such hook.
 - `set_graphics_lost`: The page noticed the browser took the WebGPU device or WebGL context away; `graphics_lost` stays true until a reload. The page watches for it because wgpu 25's web backend drops its device-lost callback before it can fire, and reports nothing for WebGL.
@@ -69,7 +68,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/platform/src/memory.rs`
 
-- `used_bytes`: Bytes in use now, or `None` if the system won't say.
 - `used_bytes`: The footprint Activity Monitor shows and iOS limits apps by.
 
 ## `crates/platform/src/pads.rs`
@@ -95,10 +93,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/platform/src/window.rs`
 
-- `window_ready`: The window exists (again, on Android/iOS after a resume); build or rebuild the surface from it.
 - `frame`: Called once per display frame; return false to quit.
 - `runs_hidden`: Whether frames should go on while a web tab is hidden, where the browser stops drawing (a multiplayer host must keep relaying).
-- `fullscreen`: Open borderless fullscreen on the current monitor (desktop only; web and mobile ignore it).
 - `ANDROID_APP`: Android's event loop needs the `AndroidApp` that `android_main` receives; it is stored here before `run`.
 - `active`: False between the OS taking the surface away (`suspended`) and handing it back; no frames are drawn meanwhile.
 - `resumed`: On web the page's `<canvas id="view">` is the window and its CSS sets the size.
@@ -113,7 +109,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/platform/src/soft_keyboard.rs`
 
 - `Agreed`: The text the browser and the game last shared, so the game only rewrites the browser's box when the text changed some other way (a paste); rewriting on every key would move the caret and break the phone's word suggestions.
-- `show`: Opens the keyboard on some text, or closes it on `None`.
 - `keep_text`: Passes on a change the game made to the text itself.
 - `soft_keyboard.js`: winit focuses the canvas on every touch, so the box takes the focus back on `touchend` and `click` while a field is edited. That is also how a tap brings back a keyboard the player dismissed. The 16 px font stops iPhone Safari zooming in.
 

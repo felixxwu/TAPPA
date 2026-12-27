@@ -35,14 +35,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `wants`: What the steering input wants right now: the torque that would bring the car to its turn rate in `YAW_CLOSE_S`.
 - `requested`: The same for what the handling model asks for, eased toward the input (`steer_request_rate`).
 - `tyres`: What the tyres make: the yaw moment of every tyre force this tick.
-- `assist`: The spin assist's push.
 - `scale`: A full-scale torque for this car: its weight times half its wheelbase.
 - `RackReadout`: What the tyres twist the steering with, about each steered wheel's own steering axis (N m, positive = towards a left turn).
-- `torque`: The sum over the steered wheels: what a steering wheel's motor would be asked to push against.
 - `wheels`: Each wheel's share, in the car's wheel order (0 for an unsteered wheel).
 - `ANGULAR_DAMP`: The project default (`physics/3d/default_angular_damp`), which the body adds to its own 0 in combine mode.
 - `CarInput`: One physics tick of driver input in `TickInput` layout: ten action strengths, then a bitmask of the actions that went down this tick.
-- `Tuning`: The `config::Config` fields the car reads each tick.
 - `Wind`: A weather condition's crosswind: a steady push plus a seeded gust along a world heading.
 - `wind_magnitude`: Signed force along the wind heading, a pure function of metres driven and the seed.
 - `spin_assist_accel`: A setup without the key leaves it off.
@@ -56,22 +53,18 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `rack`: The steering torque the tyres make this tick (see `read_rack`).
 - `steer_request`: The steering input as the handling model asks for it: eased toward the real input at `steer_request_rate`.
 - `yaw_rates`: This tick's wanted and requested turn rates about the car's up axis (rad/s), for `yaw`.
-- `felled_trees`: Tree indices the car felled since the game last drained this.
 - `mass_shape`: The authored hull, which `set_mass` works the inertia out from (the body collides with the raised one).
 - `set_mass`: The only way to change a spawned car's mass: the suspension and the Jolt body each hold it, and parts change it after the spawn.
 - `HULL_MIN_THICKNESS_M`: The least height the collision hull keeps between its raised floor and its top.
 - `HULL_LANDING_HEIGHT_M`: How tall the hull that collides is at least. Half of it must be more than the car falls in one step, or it passes through a height map; it must stay lower than the drawn roofs.
 - `stretched_up`: `hull` with its top raised until it is `height` tall; the floor stays. Mass and inertia come from the authored hull, so driving doesn't change.
 - `raised_floor`: `hull` with every point below the floor lifted onto it: the floor is `clearance` above where the ground is when the highest wheel's suspension is fully compressed (hardpoint, less the compressed spring, less the tyre). Never past `HULL_MIN_THICKNESS_M` under the top.
-- `spawn_from`: `spawn` for a `CarSetup` built by the `config` crate.
 - `spawn`: Builds the car from its setup (`config::CarSetup::to_json`) and drops its body into `gw` at `pos`/`rot`.
 - `spawn`: The body collides with a hull whose floor is raised clear of the ground at full bump, so a bottomed-out landing hits on the tyres and bump stops rather than the floor; its mass, centre of mass and inertia stay the authored hull's, so it handles the same.
 - `spawn`: A car with a damping ratio gets its dampers worked out from its springs, rebound 1.5 times compression.
 - `spawn`: How far each spring is compressed standing still: the axle's share of the weight over the spring's force per metre. The share comes from where the centre of mass sits between the axles, so a car with a heavy nose sits lower there.
-- `physics_process`: Read the input, step the drivetrain and queue every force and torque the car adds before Jolt steps.
 - `physics_process`: The tyre's lean off the ground (its camber on the car plus how far the ground tilts under it), towards the car's right.
 - `add_angular_accel`: Turns the body about `axis` at `accel` rad/s² whatever its inertia, returning the torque that took.
-- `downforce`: The aero downforce as (world point, force) at the front and rear axle.
 - `read_yaw`: Deep-snow bog, per wheel at its contact, weighted by how far off the road that wheel is. Fills `yaw` for the overlay from this tick's turn rates, tyre moment and assist.
 - `read_rack`: The tyres' twist on each steered wheel about its steering axis: the patch's force times its lever arm from where the axis meets the ground, projected on the axis. The lever is the mechanical trail and scrub (from the geometry, which moves with suspension travel) plus the tyre's own pneumatic trail, which fades as the tyre reaches its grip limit.
 - `read_rack`: From the axis's foot on the ground to the contact patch, in the car's frame (+z is behind the car).
@@ -83,7 +76,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `update_steering`: Pointing the nose back where the car is going only counts near a centred stick, so holding steer can hold a drift.
 - `update_steering`: Near a standstill there is no direction of travel to aim from, so the input turns the wheels directly.
 - `update_steering`: On the power in a slide, AWD fronts pull the way they point, so they turn into the corner while the driven rears keep pushing.
-- `apply_wheel_steering`: Hands the steering angle (and the damage toe and damper wear) to each wheel.
 - `after_step`: What follows the Jolt step: impact damage, regen, thermal and tree felling, then the suspension sync.
 - `react_to_trees`: Fell every tree the hull touched fast enough, and give back some of the shed forward speed when nothing solid is left. Returns the new linear velocity when it changes.
 - `react_to_trees`: Reads the touches a second time, before anything is felled, only when a tree gives way. That keeps an ordinary scrape free of allocations.
@@ -98,11 +90,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/physics/src/damage.rs`
 
 - `(module)`: Per-car HP and attrition state plus the maths that degrade a damaged car, owned by `car.rs` the way it owns the drivetrain. Events are return values and counters: `register_deceleration` returns the HP lost (the caller plays the impact cue) and `gave_up_count` counts each time the car gave up.
-- `DamageConfig`: The `config::Config` knobs the damage model reads.
 - `engine_cooling_still_share`: The share of that cooling a standing car gets; the rest comes with airflow, all of it by `engine_cooling_ref_mps`.
-- `DamageSnapshot`: The per-tick damage state `Damage::snapshot` writes and `restore` reads back.
-- `impact_loss_total`: HP lost to impacts so far; the game reads the difference per tick.
-- `wear_rng`: The damper rolls' own stream.
 - `new`: A fresh model whose damper RNG stream is seeded from `game_seed` the way `gdcompat` names streams (`<seed>/dampers/0`).
 - `set_toe_from_slice`: Loads toe in `WHEEL_NAMES` order; a short slice leaves the remaining wheels straight.
 - `fit_body`: Tells the model the body box and where the hubs are; without it (unit tests) hits dent nothing.
@@ -111,7 +99,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `load_dents`: Dents from a saved list; an empty or malformed one is an undamaged body.
 - `corners_hurt`: How far this hit pushed each wheel's corner in, 0 to 1; 1 for a car with no known body.
 - `wear_dampers`: Weakens each damper by a small random amount, scaled by the crash and by `corners_hurt`.
-- `damage_fraction`: 0 at full HP, 1 at 0 HP.
 - `damage_ramp`: How far past the "damage starts costing power" point the car is, in [0, 1]; the one ramp behind misfire and the rev cap.
 - `misfire_level`: The damage ramp scaled by the misfire cap, so even a 0 HP engine still makes progress.
 - `rev_limit_fraction`: Fraction of redline still usable: 1 while healthy, falling with the ramp to a positive floor.
@@ -119,9 +106,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `register_deceleration`: The unified entry point: HP lost for the velocity shed in one tick, free below the braking-proof g threshold and capped per hit. Returns the HP lost.
 - `apply_loss`: Drains HP down to 0; with `thermal` on, reaching 0 counts one `gave_up` until a repair or a heal re-arms it.
 - `thermal_step`: One tick of the thermal chain; `rpm_frac` is rpm over redline, `speed_mps` the air through the radiator, `working_mult` scales working cooling (snow) and `ambient_retain` is the per-second retain a broken radiator gets (1.0 in dry weather). Returns the HP the overheat drained.
-- `repair`: The Repair upgrade's fix: full HP, cooling fixed, wheels straight, `gave_up` re-armed.
 - `heal`: Gives back HP, shrinking the dents by the same share of the remaining damage and bending the wheels to match them. Returns the HP regained.
-- `regen`: The self-heal tick. Returns the HP regained.
 
 ## `crates/physics/src/dents.rs`
 
@@ -151,24 +136,19 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `cast_ray`: Closest hit along `from -> to` among bodies whose layer shares a bit with `mask`; back faces count.
 - `contact_points`: Every manifold point of the contacts the last `step` found that touch a `reports_contacts` body, in Jolt's report order, with Godot's impulse estimate (what `get_contact_impulse` reports).
 - `body_state`: Position(3), rotation xyzw(4), linear velocity(3), angular velocity(3).
-- `BoxPart`: One box of a compound shape.
 - `sub_a`: Which box of a compound shape was touched (its `BoxPart::id`), 0 for plain shapes. `Trees::hit` turns it into a tree.
 - `ContactPoint`: One point of a contact manifold. The impulse acts on body `b`; body `a` feels the negative.
-- `normal`: World-space normal pointing from `a` toward `b`.
 - `capsule`: Godot's `CapsuleShape3D`: `height` is the full length including both caps.
 - `boxed_r`: A box with an explicit convex radius (Godot shrinks it for thin boxes).
-- `convex_hull`: The convex hull of `points`, like Godot's `ConvexPolygonShape3D`.
 - `triangle_mesh`: A concave triangle mesh, like Godot's `ConcavePolygonShape3D`; `tris` is three points per triangle, `None` with no triangles.
 - `compound_boxes`: Boxes placed in one body; each reports its `id` in contacts. Needs at least one.
 - `heightfield`: `n * n` samples, row-major; point (x, y) is `offset + scale * (x, samples[y * n + x], y)`.
 - `height_map`: Laid out like Godot's `JoltHeightMapShape3D`: `width * depth` samples, row-major, unit cells centred on the origin.
-- `with_center_of_mass`: Puts the centre of mass at `com` in this shape's frame.
 
 ## `crates/physics/src/ragdoll.rs`
 
 - `RagdollSpec`: The capsule and collision bits of a ragdoll body (mass from `ragdoll_mass_kg` via `game::crowd::Params`, layer `1 << 4`, mask 1).
 - `height`: Full capsule length including both caps, like `CapsuleShape3D.height` (at least `2 * radius`).
-- `RagdollPose`: A ragdoll's position, rotation and velocities.
 - `Ragdolls`: Owns the shared capsule shape and creates, reads and removes ragdoll bodies in a `GameWorld`.
 - `RULES`: Godot's default rigid-body damping (0.1 linear and angular), which the spectators were tuned with.
 - `body_y`: Body origin height for a capsule standing on `ground`: the origin is the capsule centre.
@@ -182,7 +162,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/physics/src/drop_check.rs`
 
 - `plane_height`: World height of the tilted plane at `x` (the heightfield is centred on the origin, 1 m cells).
-- `build_heightfield_shape`: The tilted heightfield; building it touches no world, so it can run on a worker.
 - `drop_box_states_on`: The box body's 13-float state after each of `ticks` steps, dropped onto `ground`.
 - `drop_box_trace_on`: One SHA-256 per tick over the little-endian bytes of the box's state, on a prebuilt heightfield.
 
@@ -204,21 +183,15 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `stand_all`: Forgets every felled tree and drops the tiles they stood in; the next `update` builds those near the car whole again.
 - `Fences`: The level's stock fences and hedges as one static compound per 250 m chunk, all shapes built in `new` at load; `update` only adds and removes the bodies near the car and the camera's focus.
 - `new`: `height` is the ground height; `road` gives (metres to the nearest road, its half width) there.
-- `chunk`: The boxes of chunk `key`.
 
 ## `crates/physics/src/statics.rs`
 
-- `StaticBody`: One static body: its boxes, already in world space.
 - `rotated`: A 2D point turned by an angle, in f32 (Godot's `Vector2.rotated`, so placements match the baked ones).
 - `building_floor`: The height a building's base stands at: a little below the lowest ground under its middle and corners. The drawn building (`viewer/layout.rs` `building_rows`) and its solid box both use it, so they can't part. The level editor lab repeats the sum in `rebuild3DBuildings`.
 - `building`: A building's baked footprint: `height` is the tallest vertex of its mesh. `height_at` is the ground.
 - `shop`: A shop's box: `bx` is the baked `[x0, x1, z0, z1, height]` in the shop's own frame, turned by `yaw` about its origin on the ground.
-- `parked_car`: A for-sale car's box on a shop yard: `half` extents about `center`, turned `yaw` about y.
 - `log_pile`: The solid box round a `props::LogPile`, which decides the size and place.
 - `edge_wall`: The four slabs round the level, `size` metres on a side and centred on the origin, from below the lowest ground at the edge to well above the highest, so no car drives under or flies over it.
-- `upright_boxes`: Ground points to the centres of boxes standing on them.
-- `obstacle_parts`: An obstacle body of one shared box size standing on every point.
-- `StaticBodies`: Every non-tree static body of the level, added to the Jolt world once at load.
 
 ## `crates/physics/src/sys.rs`
 
@@ -229,7 +202,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `CarConfig`: The per-car fields the fixture roster authors; tests copy one and override what they exercise.
 - `wheel_hardpoints`: Wheel hardpoints (x, z) in the order FL, FR, RL, RR, with the origin on the body centre.
 - `fixture_cars`: Four synthetic cars: light RWD, FWD hatch, heavy RWD coupe, AWD.
-- `baseline_car`: The baseline synthetic car the flat-ground tests settle.
 - `template`: A whole car setup to start synthetic cars from: the default config on the catalogue's first car, whose own numbers `synthetic_setup` replaces. Its suspension geometry, tyre trail and camber loss, and dampers are neutral, so a test that needs them sets its own.
 - `synthetic_setup`: A car setup for a synthetic car: body, hull and wheel geometry come from `car`, every other tunable from `template`, so tests never name a catalogue car.
 
@@ -258,7 +230,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/physics/src/world.rs`
 
-- `set_name`: Names a body, so recorded contacts can say what the car touched.
 - `pre_step`: As Godot's `JoltBody3D::_integrate_forces`, for every active dynamic body: damp the velocities, then add gravity as a force.
 
 ## `crates/physics/tests/car_behaviour.rs`
@@ -271,7 +242,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `slide_angle_with`: The average angle between the nose and the direction of travel over ticks `from..to` on the throttle, from a sideways slide.
 - `a_centred_stick_points_the_nose_where_the_car_is_going`: Averaged once the first swing of the slide is over: the car fishtails, so one instant could catch either run mid-swing.
 - `biggest_drift_angle`: The largest angle between nose and travel in 4 s of full throttle and right lock from 20 m/s.
-- `front_heading_x`: ---- suspension geometry (crates/engine_sim/src/geometry.rs) ----
 - `front_heading_x`: The heading (x of the forward vector) of the left and right steered wheels after settling.
 - `slide_left_over`: How much of a sideways slide is left after a short time: the less grip, the more.
 - `the_tyres_own_pneumatic_trail_adds_to_the_pull_while_below_the_limit_and_fades_at_it`: The readout does not feed back into the physics, so two runs stay in step and can be compared tick by tick.

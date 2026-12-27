@@ -7,7 +7,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `(module)`: Wheel spin states, ABS and the combined-slip tyre forces, with no physics world behind it. A `Chassis` and per-wheel `WheelIn`s go in (the body state and wheel raycasts `crates/physics/src/car.rs` → `Car::physics_process` gathers); the forces to apply come out.
 - `DrivetrainConfig`: The slice of `config::Config` the drivetrain reads. `weather`, `deep_snow_depth_m` and `global_grip_mult` are live values that change mid-drive.
 - `brake_grip_mult`: Tyre grip along the wheel while the brake pedal is down, against its grip otherwise.
-- `camber`: What camber does to the tyre (all 0 = camber is ignored).
 - `weather_grip`: `WeatherLibrary.grip_mult` per condition id; an id missing here (or dry) is 1.0.
 - `low_speed_grip_boost_rev_start`: A config without this key ramps from zero revs.
 - `WheelSpec`: A wheel's fixed properties: its rest-pose mount and the suspension numbers `wheel_normal_force` reads.
@@ -24,7 +23,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `surface_params`: The memoised weather μ times the global grip multiplier, re-resolved only when either changes.
 - `rotated`: Uses the `libm` crate's `sinf`/`cosf`, not the platform's, which differ by an ulp on some angles, so every platform computes the same forces.
 - `prime_contact_slip`: The chassis-derived half of a contact's slip state, resolved once per tick; `tire_force` needs it filled first.
-- `deep_snow_force`: The ploughing force one buried wheel adds to the chassis, from its contact's velocity and how much road is under it.
 - `engine_config_from_json`: An `EngineConfig` from a `config::Config` dump; a field the dump lacks panics by name.
 
 ## `crates/engine_sim/src/engine.rs`
@@ -37,14 +35,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `(module)`: Suspension geometry: where a wheel points and sits for a given suspension travel and rack angle. One pure function, [`wheel_frame`], is used by BOTH the physics (the tyre's heading) and the renderer (the drawn wheel pose), so what is drawn can never disagree with what the tyre does. Every number defaults to 0; an all-zero [`AxleGeometry`] is *neutral* and gives back exactly the rack angle with no camber and no hub offset, so a car without authored geometry steers by the plain rack angle. Conventions (the car's own frame, as the physics and the renderer use it): +X right, +Y up, -Z forward. `side` is +1 for a right wheel and -1 for a left one. A positive rack angle turns the nose to the left (rotation about +Y). Toe is positive when toed *in*; camber is positive when the top of the tyre leans *out*; caster is positive when the steering axis leans back at the top; kingpin is positive when it leans in at the top; scrub radius is positive when the axis meets the ground inboard of the tyre centre. Compression `x` is `rest_length - suspension_length` in metres (positive = bumped).
 - `mounted`: Solves the axle's mounting points, after which the table replaces the three curves. `set` on a `_per_m` key drops the table, so `--rig-geometry` can still try a curve.
 - `AxleGeometry`: One axle's authored geometry. Angles in degrees as authored; the curves are `a·x + b·x²` of compression `x` in metres.
-- `CamberTyre`: Tyre-side numbers that read the camber (global, not per axle).
 - `grip_loss`: Grip lost per radian² of camber off the ground.
 - `thrust`: Sideways slip added per radian of camber (towards the lean), as a share of the normalised lateral slip.
 - `pneumatic_trail_m`: How far behind the mechanical trail the tyre's own pull sits at zero slip, in metres.
 - `yaw`: The heading of the wheel about the car's up axis (rack angle, toe and bump steer together), radians, positive left.
 - `camber`: Lean of the tyre relative to the car, radians, positive = top out.
 - `hub_offset`: How far the hub moves from its rest mount because the wheel pivots about an axis that is not through its centre (car space).
-- `axis_ground`: Where the steering axis meets the ground, relative to the tyre's contact patch, in the car's frame (x right, z back).
 - `axis_dir`: The steering axis direction (unit, pointing up the axis) in the car's frame.
 - `trail_m`: Mechanical trail at this travel, metres (positive: the axis meets the ground ahead of the patch).
 - `from_json`: The geometry of one axle read from the merged config (`<key>_front` or `<key>_rear`); missing keys are 0.
