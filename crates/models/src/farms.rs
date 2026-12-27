@@ -429,8 +429,40 @@ pub fn open_solids(kind: &str) -> Option<Vec<crate::Solid>> {
             out.push(Solid { bottom: HAY_M[0], ..Solid::standing(0.0, 0.0, l, w, HAY_M[0] + HAY_M[1]) });
             Some(out)
         }
+        "Silo" => {
+            let rad = w / 2.0 - 0.2;
+            let ladder = Solid::standing(0.0, rad + 0.15, 0.5, 0.08, 9.0);
+            Some(round(rad, 0.0, 10.5).into_iter().chain([ladder]).collect())
+        }
+        "Haystack" => Some([round(1.8, 0.0, 1.6), round(0.9, 1.6, 2.6)].concat()),
+        "Hay bales" => Some([3.8, 2.5, 1.2].iter().enumerate().map(|(i, &long)| Solid { bottom: 0.7 * i as f64, ..Solid::standing(0.0, 0.0, long, 0.9, 0.7 * (i + 1) as f64) }).collect()),
+        "Chicken coop" => Some(vec![Solid::standing(0.0, -0.5, 2.4, 1.8, 2.1)]),
+        "Pig sty" => {
+            let mut out = vec![Solid::standing(0.0, -1.5, 3.0, 2.0, 2.0)];
+            out.extend(sty_walls(l, w).map(|[x, z, sx, sz]| Solid::standing(x, z, sx, sz, STY_WALL_M)));
+            Some(out)
+        }
+        "Tractor" => Some(vec![
+            Solid::standing(0.0, 0.0, 3.0, 1.1, 1.1),
+            Solid { bottom: 1.1, ..Solid::standing(-0.6, 0.0, 1.2, 1.1, 2.5) },
+            Solid { bottom: 1.1, ..Solid::standing(1.0, 0.0, 1.2, 0.8, 1.7) },
+            Solid::standing(-1.0, 0.0, 1.1, 2.1, 1.1),
+            Solid::standing(1.2, 0.0, 0.7, 1.9, 0.7),
+        ]),
         _ => None,
     }
+}
+
+const STY_WALL_M: f64 = 0.9;
+
+fn sty_walls(l: f64, w: f64) -> [[f64; 4]; 3] {
+    let (hx, hz) = (l / 2.0 - 0.3, w / 2.0 - 0.3);
+    [[0.0, hz, 6.0, 0.25], [-hx, 0.0, 0.25, 4.0], [hx, 0.0, 0.25, 4.0]]
+}
+
+fn round(radius: f64, bottom: f64, top: f64) -> Vec<crate::Solid> {
+    let across = 2.0 * radius * (PI / 8.0).cos();
+    (0..4).map(|k| crate::Solid { bottom, yaw: k as f64 * PI / 4.0, ..crate::Solid::standing(0.0, 0.0, across, across * (PI / 8.0).tan(), top) }).collect()
 }
 
 fn bale(m: &mut Builder, x: f64, y: f64, z: f64) {
@@ -615,10 +647,9 @@ fn building(m: &mut Builder, kind: &str, seed: u32, detail: u8) {
             hut.tint = Some([0.85, 0.8, 0.75]);
             gabled(&mut hut, Gable { ox: 0.0, w: 3.0, d: 2.0, h: 1.3, rise: 0.7, over: 0.2, wall: "stone", gable: "stone" });
             m.append(hut, 0.0, 0.0, -1.5, 0.0);
-            let (hx, hz) = (l / 2.0 - 0.3, w / 2.0 - 0.3);
-            for (i, (x, z, sx, sz)) in [(0.0, hz, 6.0, 0.25), (-hx, 0.0, 0.25, 4.0), (hx, 0.0, 0.25, 4.0)].into_iter().enumerate() {
+            for (i, [x, z, sx, sz]) in sty_walls(l, w).into_iter().enumerate() {
                 if i == 0 || fine {
-                    m.boxed(V3(x, 0.0, z), sx, 0.9, sz, "stone", "stone");
+                    m.boxed(V3(x, 0.0, z), sx, STY_WALL_M, sz, "stone", "stone");
                 }
             }
         }
@@ -706,6 +737,29 @@ mod tests {
             }
         }
         assert!(open_solids("Barn").is_none());
+    }
+
+    #[test]
+    fn a_small_farm_thing_is_solid_where_it_is_drawn_and_not_in_the_corners_of_its_plot() {
+        for (kind, clear) in [("Silo", [0.92, 0.92]), ("Haystack", [0.92, 0.92]), ("Chicken coop", [0.9, 0.85]), ("Pig sty", [0.0, 0.3]), ("Tractor", [0.98, 0.0])] {
+            let solids = open_solids(kind).unwrap();
+            for seed in [1, 2, 3] {
+                for p in crate::points_between(&build_building(kind, seed, 0).unwrap(), 0.1, 1.6) {
+                    assert!(solids.iter().any(|s| s.holds(p, 0.25)), "{kind} is drawn at {p:?} but not solid");
+                }
+            }
+            let (l, w) = footprint(kind).unwrap();
+            let at = [clear[0] * l / 2.0, 0.5, clear[1] * w / 2.0];
+            assert!(!solids.iter().any(|s| s.holds(at, 0.0)), "nothing of the {kind} is drawn at {at:?}, but it is solid");
+        }
+    }
+
+    #[test]
+    fn stacked_hay_bales_are_solid_in_steps() {
+        let solids = open_solids("Hay bales").unwrap();
+        let solid = |x: f64, y: f64| solids.iter().any(|s| s.holds([x, y, 0.0], 0.0));
+        assert!(solid(1.8, 0.4) && solid(1.1, 1.0) && solid(0.4, 1.8));
+        assert!(!solid(1.8, 1.0) && !solid(1.1, 1.8));
     }
 
     fn bounds(m: &Mesh) -> ([f32; 3], [f32; 3]) {

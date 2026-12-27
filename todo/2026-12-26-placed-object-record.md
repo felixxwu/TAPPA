@@ -27,7 +27,7 @@ Trees and buildings were measured on Hafren Forest on 2026-12-27, drawn shape ag
 - **Tree trunks** (done): each solid trunk is half its drawn width (`static_world::trunk_widths`), at least 0.2 m.
 - **Shop yard fences** (done): the generator returns them as `Shop::fence`, and all six shops have a solid one with an open gateway.
 - **Open-sided buildings** (done): Dutch barns, machine sheds, hay barns and the lean-to at Tor Du Car Sales are solid only at walls, posts and roof (`open_solids`, `Shop::solids`).
-- **Small farm things:** the box is the whole footprint, so its corners stick out past the silo, haystack, stepped hay bales, tractor and chicken coop, and it fills the pig sty's low-walled yard.
+- **Small farm things** (done): the silo, haystack, stepped hay bales, tractor, chicken coop and pig sty have their own solid boxes (`farms::open_solids`), so their empty corners and the sty's yard are open.
 
 Closed buildings (houses, garages, huts, cowsheds, stables, closed barns) match to within a few centimetres on nearly every wall.
 
