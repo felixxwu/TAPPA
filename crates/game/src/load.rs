@@ -1,5 +1,6 @@
 //! `Game::load`: builds a whole game (level, car, streamer, statics, cameras) from the level files and a car setup, and streams the world around the car each tick.
 
+use crate::build_jobs::{CoverSource, Done, Work};
 use crate::camera::{CameraManager, ChaseCamera, ChaseParams};
 use crate::streamer::Streamer;
 use crate::Game;
@@ -17,7 +18,7 @@ use physics::Shape;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use terrain::cover::{decode_cover, tile_bushes, COVER_TILE};
+use terrain::cover::{decode_cover, COVER_TILE};
 use terrain::planner::{Coord, PlanSettings};
 use terrain::{Settings, Terrain, Tuning};
 
@@ -91,8 +92,6 @@ impl Surface for TerrainSurface {
         self.0.bake.surface_at(x, z)
     }
 }
-
-const SAPLING_RADIUS_M: f64 = 1.0;
 
 pub(crate) fn hull_half(body: &Value, k: usize) -> f32 {
     let at: Vec<f64> = body["shapes"].as_array().into_iter().flatten().flat_map(|s| s["points"].as_array().into_iter().flatten()).filter_map(|p| p[k].as_f64()).collect();
@@ -189,12 +188,19 @@ impl Game {
     }
 
     pub fn place_car_at(&mut self, x: f64, z: f64, yaw: f32) {
-        if let Some(s) = self.streamer.as_mut() {
-            s.settle([x, z], [0.0, 0.0], self.tick_no * TICK_US);
-        }
-        self.stream_world_at([x, z], [0.0, 0.0]);
+        self.build_world_round([x, z]);
         let pose = Transform3D::new(Basis::axis_angle(Vec3::new(0.0, 1.0, 0.0), yaw), Vec3::new(x as f32, (self.ground_height(x, z) + 1.0) as f32, z as f32));
         self.put_car(pose);
+    }
+
+    pub(crate) fn build_world_round(&mut self, at: [f64; 2]) {
+        const STILL: [f64; 2] = [0.0, 0.0];
+        if let Some(s) = self.streamer.as_mut() {
+            s.settle(at, STILL, self.tick_no * TICK_US);
+        }
+        let workers = self.stream_out.take();
+        self.stream_world_at((at, STILL), (at, STILL));
+        self.stream_out = workers;
     }
 
     fn focus(&self) -> ([f64; 2], [f64; 2]) {
@@ -208,19 +214,32 @@ impl Game {
     }
 
     pub(crate) fn stream_world(&mut self) {
-        let (here, vel) = self.focus();
-        self.stream_world_at(here, vel);
+        let (at, vel) = (self.car.vehicle.transform.origin, self.car.vehicle.linear_velocity);
+        self.stream_world_at(self.focus(), ([at.x as f64, at.z as f64], [vel.x as f64, vel.z as f64]));
     }
 
-    pub(crate) fn stream_world_at(&mut self, here: [f64; 2], vel: [f64; 2]) {
+    fn stream_world_at(&mut self, (here, vel): ([f64; 2], [f64; 2]), (car, car_vel): ([f64; 2], [f64; 2])) {
         let (Some(streamer), Some(level)) = (self.streamer.as_mut(), self.level.as_mut()) else { return };
         let now_us = self.tick_no * TICK_US;
-        for (id, built) in std::mem::take(&mut self.stream_done) {
-            streamer.finish(id, built);
+        for done in std::mem::take(&mut self.stream_done) {
+            match done {
+                Done::Ground(id, built) => streamer.finish(id, *built),
+                Done::Trees(built) => {
+                    if let Some(trees) = self.trees.as_mut() {
+                        trees.attach(&mut self.world, built);
+                    }
+                }
+                Done::Cover(tile, layers) => self.cover.attach(tile, layers),
+                Done::Bushes(tile, field) => {
+                    if let Some(bushes) = self.bushes.as_mut() {
+                        bushes.attach(tile, field);
+                    }
+                }
+            }
         }
         for work in streamer.tick(here, vel, crate::tick::TICK_DT, now_us, JOBS_PER_TICK) {
             match self.stream_out.as_mut() {
-                Some(out) => out.push(work),
+                Some(out) => out.push(Work::Ground(work)),
                 None => {
                     let (id, built) = work.run(&streamer.terrain);
                     streamer.finish(id, built);
@@ -228,8 +247,7 @@ impl Game {
             }
         }
         streamer.guard_collision(here, vel);
-        let (car, car_vel) = (self.car.vehicle.transform.origin, self.car.vehicle.linear_velocity);
-        streamer.guard_collision([car.x as f64, car.z as f64], [car_vel.x as f64, car_vel.z as f64]);
+        streamer.guard_collision(car, car_vel);
         let gone: Vec<Coord> = level.ground.keys().filter(|t| !streamer.bodies.contains_key(*t)).copied().collect();
         for t in gone {
             self.world.remove(level.ground.remove(&t).unwrap().0);
@@ -242,26 +260,122 @@ impl Game {
             let shape = Shape::height_map(&c.samples, c.n as u32, c.n as u32).scaled([c.stride as f32, 1.0, c.stride as f32]);
             level.ground.insert(t, (self.world.add_static(&shape, c.position, 1, 1), c.stride));
         }
-        let spots = [[here[0] as f32, here[1] as f32], [car.x, car.z]];
+        let spots = [here, car].map(|p| p.map(|v| v as f32));
         if let Some(trees) = self.trees.as_mut() {
-            trees.update(&mut self.world, &spots);
+            match self.stream_out.as_mut() {
+                Some(out) => {
+                    out.extend(trees.request(&mut self.world, &spots).into_iter().map(Work::Trees));
+                    trees.guard(&mut self.world, spots[1]);
+                }
+                None => trees.update(&mut self.world, &spots),
+            }
         }
         if let Some(fences) = self.fences.as_mut() {
             fences.update(&mut self.world, &spots);
         }
-        let far_reach = self.config.f64("ground_cover_far_reach");
-        let bake = &streamer.terrain.bake;
-        self.cover.stream(here, far_reach, bake.raw.size as i64, &level.cover, &level.json["coverKinds"], &|x, z| bake.height(x, z) as f64);
-        if let Some(bushes) = self.bushes.as_mut() {
-            let size = streamer.terrain.bake.raw.size as i64;
-            bushes.stream([car.x as f64, car.z as f64], COVER_TILE, |t| {
-                let mut bushes = tile_bushes(&level.cover, size, &level.json["coverKinds"], t, &|x, z| streamer.terrain.bake.height(x, z) as f64);
-                if let Some(trees) = &self.trees {
-                    let min = [(t[0] as f64 * COVER_TILE) as f32, (t[1] as f64 * COVER_TILE) as f32];
-                    bushes.extend(trees.saplings(min, COVER_TILE as f32, SAPLING_RADIUS_M));
-                }
-                bushes
-            });
+        let source = CoverSource { cover: level.cover.clone(), json: level.json.clone(), saplings: self.trees.as_ref().map(|t| t.saplings()) };
+        let terrain = &streamer.terrain;
+        if !level.cover.is_empty() {
+            let (far_reach, grid) = (self.config.f64("ground_cover_far_reach"), terrain.bake.raw.size as i64);
+            match self.stream_out.as_mut() {
+                Some(out) => out.extend(self.cover.request(here, far_reach, grid).into_iter().map(|t| Work::Cover(source.clone(), t))),
+                None => self.cover.stream(here, far_reach, grid, |t| source.layers(terrain, t)),
+            }
         }
+        if let Some(bushes) = self.bushes.as_mut() {
+            let build = |t| source.bushes(terrain, t);
+            match self.stream_out.as_mut() {
+                Some(out) => {
+                    out.extend(bushes.request(car, COVER_TILE).into_iter().map(|t| Work::Bushes(source.clone(), t)));
+                    bushes.guard(car, COVER_TILE, build);
+                }
+                None => bushes.stream(car, COVER_TILE, build),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::build_jobs::cover_tiles_built_on_this_thread;
+    use crate::streamer::tests::flat_terrain;
+    use physics::boxes_built_on_this_thread;
+
+    fn wooded_game() -> Game {
+        const SIZE: usize = 1000;
+        let terrain = flat_terrain(SIZE);
+        let tree = |i: usize| [1.0, 0.0, 0.0, (i % 100) as f32 * 10.0 - 495.0, 0.0, 16.0, 0.0, 5.0, 0.0, 0.0, 1.0, (i / 100) as f32 * 10.0 - 495.0];
+        let tile_of = |t: &[f32; 12]| [t[11], t[3]].map(|v| ((v + 500.0) / 100.0) as usize);
+        let mut standing: Vec<[f32; 12]> = (0..100 * 100).map(tree).collect();
+        standing.sort_by_key(tile_of);
+        let params = TreeParams { radius: 0.5, height: 6.0, min_hitbox_height: 2.0, full_height: 16.0, collision_m: 60.0 };
+        let mut gw = GameWorld::new();
+        let setup = physics::testing::synthetic_setup(&physics::testing::baseline_car(), &physics::testing::template());
+        let car = Car::spawn(&mut gw, &setup, [-300.0, 6.0, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
+        let mut game = Game::new(gw, car);
+        let json = serde_json::json!({"coverKinds": {"1": [[{"shape": "blades"}, 3.0], [{"shape": "bush", "bushRadius": 0.7}, 1.0]]}});
+        game.trees = Some(Trees::new(standing.concat(), (0..=100).map(|t| t * 100).collect(), 10, SIZE as f64, params));
+        game.bushes = Some(Bushes::new(BushParams { hit_radius_frac: 1.0, drag_strength: 0.1, drag_torque: 0.0, min_speed_mps: 1.0 }));
+        game.level = Some(LevelState { json: Arc::new(json), cover: Arc::new(vec![1; SIZE * SIZE]), statics: StaticBodies::new(Vec::new()), building_footprints: Vec::new(), ground: BTreeMap::new(), active: Vec::new(), shop_labels: Vec::new(), stale_bake: false, bake_key: String::new() });
+        game.streamer = Some(Streamer::new(terrain, PlanSettings::default()));
+        game.place_car_at(-300.0, 0.0, 0.0);
+        game
+    }
+
+    fn built_here(g: &Game) -> [usize; 3] {
+        [cover_tiles_built_on_this_thread(), boxes_built_on_this_thread(), g.streamer.as_ref().unwrap().built_on_the_tick]
+    }
+
+    #[test]
+    fn a_fast_drive_with_late_workers_builds_no_part_of_the_world_on_the_tick() {
+        const LATE_TICKS: usize = 10;
+        const SPEED: f32 = 70.0;
+        let mut g = wooded_game();
+        g.stream_out = Some(Vec::new());
+        let before = built_here(&g);
+        let mut building = std::collections::VecDeque::new();
+        let mut handed = [0; 4];
+        for tick in 0..480 {
+            let x = -300.0 + SPEED * tick as f32 / 60.0;
+            let seen = ([x as f64, 0.0], [SPEED as f64, 0.0]);
+            g.stream_world_at(seen, seen);
+            let work = std::mem::take(g.stream_out.as_mut().unwrap());
+            for w in &work {
+                handed[match w {
+                    Work::Ground(_) => 0,
+                    Work::Trees(_) => 1,
+                    Work::Cover(..) => 2,
+                    Work::Bushes(..) => 3,
+                }] += 1;
+            }
+            let terrain = g.streamer.as_ref().unwrap().terrain.clone();
+            building.push_back(std::thread::spawn(move || work.into_iter().map(|w| w.run(&terrain)).collect::<Vec<_>>()));
+            if building.len() > LATE_TICKS {
+                g.stream_done.extend(building.pop_front().unwrap().join().unwrap());
+            }
+        }
+        assert!(handed.iter().all(|&n| n > 5), "precondition: every kind of work was handed out ({handed:?})");
+        assert_eq!(built_here(&g), before, "[cover and bush tiles, tree boxes, ground]");
+        let under = [((-300.0 + SPEED as f64 * 479.0 / 60.0) / COVER_TILE).floor() as i64, 0];
+        assert!(g.cover.tiles.contains_key(&under) && g.bushes.as_ref().unwrap().tiles.contains_key(&under), "the workers' tiles were kept");
+    }
+
+    #[test]
+    fn a_car_put_somewhere_new_has_its_surroundings_at_once_without_waiting_for_workers() {
+        let mut g = wooded_game();
+        g.stream_out = Some(Vec::new());
+        g.place_car_at(300.0, 200.0, 0.0);
+        let under = [(300.0 / COVER_TILE).floor() as i64, (200.0 / COVER_TILE).floor() as i64];
+        assert!(g.cover.tiles.contains_key(&under) && g.bushes.as_ref().unwrap().tiles.contains_key(&under));
+        g.world.world.step(1.0 / 60.0);
+        let trees = g.trees.as_ref().unwrap();
+        let near = trees.standing_near(300.0, 200.0, 50.0);
+        assert!(!near.is_empty());
+        for (id, _) in near {
+            let [x, y, z] = trees.center(id);
+            assert!(g.world.world.cast_ray([x, y, z - 1.0], [x, y, z + 1.0], 1, None).is_some(), "tree {id} is not solid");
+        }
+        assert!(g.stream_out.is_some(), "workers carry on afterwards");
     }
 }

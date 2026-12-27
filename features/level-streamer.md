@@ -118,8 +118,20 @@ flight (snow arriving, `Streamer::rebuild_meshes`) is marked stale and rebuilt o
 cache still matches its key. A rush can finish a job that is still on a worker; the worker's
 late result is then ignored, since `Planner::complete` attaches a job only once.
 
+The same queue carries everything else built round the car: `Work` in
+`crates/game/src/build_jobs.rs` is a ground chunk, a tile of tree hitboxes, a tile of drawn ground
+cover or a tile of bushes, and `Game::stream_world_at` attaches each `Done` at the start of a tick.
+Nothing of these is built on the tick itself unless a worker is so late that the car is almost on
+top of the gap: then `Streamer::guard_collision`, `Trees::guard` and `Bushes::guard` build just the
+missing piece (late ground cover only appears late). Fence shapes are all built at load
+(`Fences::new`). `Game::build_world_round`, which every teleport and respawn uses, builds
+everything at the new spot before it returns, workers or not. The tests that hold this count
+builds, not time: `a_fast_drive_with_late_workers_builds_no_part_of_the_world_on_the_tick`
+(`load.rs`), `a_fast_drive_with_late_workers_never_builds_ground_on_the_tick` (`streamer.rs`), and
+`crates/physics/tests/fences.rs` and `trees.rs`.
+
 The planner's clock is `tick_no × TICK_US`, not the wall clock, so what is built when
 depends only on the ticks.
 
 **Boot:** `Streamer::settle` plans and builds the whole queue at once; `Game::load` calls
-it at the spawn and `Game::place_car_at` at every placement, behind the loading cover.
+it at the spawn and `Game::build_world_round` at every placement, behind the loading cover.

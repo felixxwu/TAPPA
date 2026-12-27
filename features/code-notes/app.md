@@ -257,7 +257,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `busy`: Each recent frame's working time in ms, oldest first, for the histogram.
 - `memory`: Memory in use in MB, one value a second, oldest first.
 - `workers`: Each worker's working time in ms, one value a frame, and its total since the last text refresh.
-- `PerfFeed`: What the perf page shows besides frame times: the last GPU read-back, terrain jobs in flight (`None` when terrain builds on the frame thread) and the trees packed and cover tiles around the camera.
+- `PerfFeed`: What the perf page shows besides frame times: the last GPU read-back, world-building jobs in flight (`None` when they run on the frame thread) and the trees packed and cover tiles around the camera.
 - `workers`: Share of the last refresh each worker spent working, and how many there are.
 - `memory_scale`: Pixels per MB: the history's peak reaches the top of its box.
 - `bars`: One pixel-wide bar per value, standing on the bottom of the box whose top-left corner is `(x, y)`.

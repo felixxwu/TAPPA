@@ -1,6 +1,7 @@
 //! Tree hitboxes (`Trees`): which trees get a box, how a contact maps back to a tree, and felling removes exactly that box.
 
-use physics::static_world::{trunk_widths, Trees, TreeParams};
+use physics::boxes_built_on_this_thread;
+use physics::static_world::{trunk_widths, Trees, TreeJob, TreeParams};
 use physics::world::GameWorld;
 
 fn params() -> TreeParams {
@@ -109,4 +110,148 @@ fn a_kind_is_looked_up_by_its_picture_name_and_takes_the_share() {
     let config = serde_json::json!({"tree_trunk_solid_share": 0.5, "tree_trunk_width_fracs": {"oak": 0.2}});
     let kinds = ["levels/trees/oak.png", "tree.png"].map(String::from);
     assert_eq!(trunk_widths(&kinds, &config), [0.1, 0.0]);
+}
+
+const DENSE: usize = 400;
+const FEW: usize = 20;
+
+fn forest(tiles: usize, per_tile: usize) -> Trees {
+    let size = tiles as f32 * 100.0;
+    let across = (per_tile as f32).sqrt().ceil() as usize;
+    let gap = 100.0 / across as f32;
+    let tile = |t: usize| {
+        let (ox, oz) = ((t % tiles) as f32 * 100.0 - size / 2.0, (t / tiles) as f32 * 100.0 - size / 2.0);
+        (0..per_tile).flat_map(move |i| [1.0, 0.0, 0.0, ox + ((i % across) as f32 + 0.5) * gap, 0.0, 16.0, 0.0, 0.0, 0.0, 0.0, 1.0, oz + ((i / across) as f32 + 0.5) * gap])
+    };
+    let xf: Vec<f32> = (0..tiles * tiles).flat_map(tile).collect();
+    Trees::new(xf, (0..=tiles * tiles).map(|t| (t * per_tile) as i32).collect(), tiles as i64, size as f64, params())
+}
+
+fn hits_tree(gw: &GameWorld, trees: &Trees, id: u32) -> bool {
+    let [x, y, z] = trees.center(id);
+    gw.world.cast_ray([x, y, z - 1.0], [x, y, z + 1.0], 1, None).is_some()
+}
+
+#[test]
+fn knocking_down_a_tree_in_a_dense_forest_rebuilds_only_the_few_round_it() {
+    let (mut gw, mut trees) = (GameWorld::new(), forest(1, DENSE));
+    trees.update(&mut gw, &[[0.0, 0.0]]);
+    for id in [0, 199, 200, 399] {
+        let before = boxes_built_on_this_thread();
+        assert!(trees.fell(&mut gw, id));
+        let rebuilt = boxes_built_on_this_thread() - before;
+        assert!(rebuilt <= FEW, "tree {id} rebuilt {rebuilt} of {DENSE}");
+        gw.world.step(1.0 / 60.0);
+        assert!(!hits_tree(&gw, &trees, id));
+        assert!(hits_tree(&gw, &trees, id ^ 1), "the tree beside {id} fell with it");
+    }
+}
+
+#[test]
+fn every_box_of_a_dense_tile_names_its_own_tree_before_and_after_a_neighbour_falls() {
+    let (mut gw, mut trees) = (GameWorld::new(), forest(1, DENSE));
+    trees.update(&mut gw, &[[0.0, 0.0]]);
+    gw.world.step(1.0 / 60.0);
+    let [x, y, z] = trees.center(0);
+    let body = gw.world.cast_ray([x, y, z - 1.0], [x, y, z + 1.0], 1, None).unwrap().body;
+    let named = |trees: &Trees| {
+        let mut ids: Vec<u32> = (0..2 * DENSE as u32).filter_map(|sub| trees.hit(body, sub)).map(|(id, _)| id).collect();
+        ids.sort_unstable();
+        ids
+    };
+    assert_eq!(named(&trees), (0..DENSE as u32).collect::<Vec<_>>());
+    trees.fell(&mut gw, 7);
+    assert_eq!(named(&trees), (0..DENSE as u32).filter(|&i| i != 7).collect::<Vec<_>>());
+}
+
+fn run_elsewhere(jobs: Vec<TreeJob>) -> Vec<physics::static_world::BuiltTrees> {
+    std::thread::spawn(move || jobs.into_iter().map(TreeJob::run).collect()).join().unwrap()
+}
+
+#[test]
+fn driving_through_a_forest_with_late_workers_builds_no_tree_on_the_tick() {
+    const LATE_TICKS: usize = 10;
+    let (mut gw, mut trees) = (GameWorld::new(), forest(8, 100));
+    let start = [-350.0, 5.0];
+    trees.update(&mut gw, &[start]);
+    let before = boxes_built_on_this_thread();
+    let mut building = std::collections::VecDeque::new();
+    let mut built = 0;
+    for tick in 0..600 {
+        let car = [start[0] + tick as f32 * 70.0 / 60.0, start[1]];
+        building.push_back(run_elsewhere(trees.request(&mut gw, &[car])));
+        if building.len() > LATE_TICKS {
+            for done in building.pop_front().unwrap() {
+                built += 1;
+                trees.attach(&mut gw, done);
+            }
+        }
+        trees.guard(&mut gw, car);
+    }
+    assert!(built > 10, "precondition: the workers built {built} tiles");
+    assert_eq!(boxes_built_on_this_thread(), before);
+    gw.world.step(1.0 / 60.0);
+    let near = trees.standing_near(start[0] + 700.0, start[1], 30.0);
+    assert!(!near.is_empty() && near.iter().all(|&(id, _)| hits_tree(&gw, &trees, id)), "the trees round the car are solid");
+}
+
+#[test]
+fn trees_right_by_the_car_are_solid_even_when_no_worker_has_answered() {
+    let (mut gw, mut trees) = (GameWorld::new(), forest(2, 100));
+    let late = trees.request(&mut gw, &[[-50.0, -50.0]]);
+    assert!(!late.is_empty());
+    trees.guard(&mut gw, [-50.0, -50.0]);
+    let solid = |gw: &mut GameWorld, trees: &Trees| {
+        gw.world.step(1.0 / 60.0);
+        trees.standing_near(-50.0, -50.0, 30.0).iter().all(|&(id, _)| hits_tree(gw, trees, id))
+    };
+    assert!(solid(&mut gw, &trees));
+    let id = trees.standing_near(-50.0, -50.0, 30.0)[0].0;
+    trees.fell(&mut gw, id);
+    for done in run_elsewhere(late) {
+        trees.attach(&mut gw, done);
+    }
+    gw.world.step(1.0 / 60.0);
+    assert!(!hits_tree(&gw, &trees, id), "the late answer stood a felled tree up");
+}
+
+#[test]
+fn a_tree_that_falls_or_stands_up_while_its_tile_is_building_is_right_when_it_arrives() {
+    let (mut gw, mut trees) = (GameWorld::new(), forest(1, 100));
+    let settle = |gw: &mut GameWorld, trees: &mut Trees| {
+        let jobs = trees.request(gw, &[[0.0, 0.0]]);
+        for done in run_elsewhere(jobs) {
+            trees.attach(gw, done);
+        }
+        gw.world.step(1.0 / 60.0);
+    };
+    let old = trees.request(&mut gw, &[[0.0, 0.0]]);
+    assert!(trees.request(&mut gw, &[[0.0, 0.0]]).is_empty(), "asked for only once");
+    trees.fell(&mut gw, 3);
+    for done in run_elsewhere(old) {
+        trees.attach(&mut gw, done);
+    }
+    settle(&mut gw, &mut trees);
+    assert!(!hits_tree(&gw, &trees, 3) && hits_tree(&gw, &trees, 4));
+
+    trees.update(&mut gw, &[[5000.0, 0.0]]);
+    let old = trees.request(&mut gw, &[[0.0, 0.0]]);
+    trees.stand_all(&mut gw);
+    for done in run_elsewhere(old) {
+        trees.attach(&mut gw, done);
+    }
+    settle(&mut gw, &mut trees);
+    assert!(hits_tree(&gw, &trees, 3));
+}
+
+#[test]
+fn a_tile_left_behind_while_it_is_building_is_not_added() {
+    let (mut gw, mut trees) = (GameWorld::new(), forest(1, 100));
+    let old = trees.request(&mut gw, &[[0.0, 0.0]]);
+    trees.request(&mut gw, &[[5000.0, 0.0]]);
+    for done in run_elsewhere(old) {
+        trees.attach(&mut gw, done);
+    }
+    gw.world.step(1.0 / 60.0);
+    assert!(!hits_tree(&gw, &trees, 3));
 }

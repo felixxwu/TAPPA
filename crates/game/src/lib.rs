@@ -1,6 +1,7 @@
 //! The game: tick, profile and actions. `Game` owns the simulated state and `Game::tick` advances it one physics step.
 
 pub mod audio;
+pub mod build_jobs;
 pub mod camera;
 pub mod car_visual;
 pub mod cover;
@@ -102,8 +103,8 @@ pub struct Game {
     pub pose_feed: bool,
     pub rally: String,
     pub systems: world_systems::WorldSystems,
-    pub stream_out: Option<Vec<streamer::Work>>,
-    pub stream_done: Vec<(terrain::planner::JobId, terrain::Chunk)>,
+    pub stream_out: Option<Vec<build_jobs::Work>>,
+    pub stream_done: Vec<build_jobs::Done>,
     pub shared: Option<std::sync::Arc<SharedLevel>>,
 }
 

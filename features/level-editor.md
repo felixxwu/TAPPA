@@ -125,7 +125,7 @@ height and satellite colour.
   a road; both cut a line into the same spans with `props::FenceLine`);
 - log piles (`crates/game/src/log_piles.rs`, from the save's `logPiles`);
 - spectators ([spectators.md](spectators.md));
-- ground cover streamed by tile (`crates/game/src/cover.rs` `Cover::stream`, placements from
+- ground cover streamed by tile (`crates/game/src/cover.rs` `Cover`, placements from
   `crates/terrain/src/placement.rs`, the cover grid from `terrain::cover::decode_cover`; bush
   layers also slow the car through `physics::bushes`).
 

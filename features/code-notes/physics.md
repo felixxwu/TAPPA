@@ -22,7 +22,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `step`: Runs after the car's own physics process, before the world step.
 - `soft_drag`: A central impulse shedding `strength` of the car's horizontal velocity as of the last body sync.
 - `Bushes`: The bush fields of the cover tiles round the car, keyed by tile.
-- `Bushes::stream`: Builds the tiles next to the car (not the camera, which can be far away) and drops the ones it has left. They are kept one tile further than they are built, so driving along a tile edge doesn't rebuild them.
+- `Bushes::stream`: Builds here and now the tiles next to the car (not the camera, which can be far away) and drops the ones it has left. They are kept one tile further than they are built, so driving along a tile edge doesn't rebuild them.
+- `Bushes::request`, `attach`: `stream` with the building done elsewhere: which tiles to build, each asked for once, and the answers. An answer for a tile the car has since left is ignored.
+- `Bushes::guard`: Builds here any tile within `GUARD_M` of the car that no worker has delivered yet.
 
 ## `crates/physics/src/car.rs`
 
@@ -187,16 +189,20 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/physics/src/static_world.rs`
 
 - `margin`: The convex radius for a shape, as Godot's Jolt build picks it: the default margin, shrunk for thin shapes.
-- `ids`: Tree index of each box currently in the compound, in compound order.
+- `GROUP_TREES`: A tile's compound is made of smaller compounds of this many trees, so felling one rebuilds one group instead of up to a whole tile (218 trees on Hafren). A contact's box number is group * `GROUP_TREES` + place in the group.
+- `ids`: Tree index of each box currently in the group, in compound order.
+- `Forest`: What never changes after loading, shared with the workers.
+- `TreeJob`, `BuiltTrees`: One tile's shape to build on any thread, and the result. Its ticket lets `attach` ignore an answer that a felling, a `stand_all` or driving away made out of date.
 - `trunk_widths`, `Trees::with_trunks`: A tree's solid trunk is a share (`tree_trunk_solid_share`) of its drawn width, which is its picture's width times the species' `tree_trunk_width_fracs`. `tree_collision_radius_m` is the least half width, and what a kind not listed gets.
 - `Trees`: Tree hitboxes near the car, one static compound body per 100 m tile, built near the car and the camera's focus and dropped far from both (`update`).
-- `saplings`: The trees too short for a hitbox inside the square at `min`, as `props::Bush` records `radius` wide: the car drags through them like bushes. They are drawn as trees, so their `yaw` and `scale` mean nothing.
-- `update`: Builds the tiles within `collision_m` of any of `spots` and drops those past twice that from all of them. The game passes the camera's focus and the car, which are far apart while spectating or in the menu flyover.
+- `Saplings::in_square`: The trees too short for a hitbox inside the square at `min`, as `props::Bush` records `radius` wide: the car drags through them like bushes. They are drawn as trees, so their `yaw` and `scale` mean nothing.
+- `update`: Builds here and now the tiles within `collision_m` of any of `spots` and drops those past twice that from all of them. The game passes the camera's focus and the car, which are far apart while spectating or in the menu flyover. `request` and `attach` are the same with the shapes built elsewhere.
+- `Trees::guard`: Builds here any tile within `GUARD_M` of the car that no worker has delivered yet, so no tree is ever driven through.
 - `hit`: The tree a contact with static body `body`'s box number `sub` touched, and its size factor (1 at `full_height` and above).
 - `standing_near`: Every standing tree with a hitbox within `reach` of a spot, and how far its trunk is.
-- `fell`: Takes the tree's box out of its tile's body. False if the tree was already down: the car touches one tree at several contact points.
+- `fell`: Takes the tree's box out of its group and puts the tile's groups back together. False if the tree was already down: the car touches one tree at several contact points.
 - `stand_all`: Forgets every felled tree and drops the tiles they stood in; the next `update` builds those near the car whole again.
-- `Fences`: The level's stock fences and hedges as one static compound per 250 m chunk, built near the car and the camera's focus.
+- `Fences`: The level's stock fences and hedges as one static compound per 250 m chunk, all shapes built in `new` at load; `update` only adds and removes the bodies near the car and the camera's focus.
 - `new`: `height` is the ground height; `road` gives (metres to the nearest road, its half width) there.
 - `chunk`: The boxes of chunk `key`.
 

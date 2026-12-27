@@ -472,10 +472,7 @@ impl Game {
     }
 
     pub fn place_car_facing(&mut self, p: [f64; 2], dir: [f32; 2]) {
-        if let Some(s) = self.streamer.as_mut() {
-            s.settle(p, [0.0, 0.0], self.tick_no * crate::load::TICK_US);
-        }
-        self.stream_world_at(p, [0.0, 0.0]);
+        self.build_world_round(p);
         let len = dir[0].hypot(dir[1]).max(1e-6);
         let m = level::looking_at([dir[0] / len, 0.0, dir[1] / len], [0.0, 1.0, 0.0]);
         let y = self.ground_height(p[0], p[1]) + 1.0;
@@ -483,10 +480,7 @@ impl Game {
     }
 
     pub fn place_car_on(&mut self, p: [f64; 2]) {
-        if let Some(s) = self.streamer.as_mut() {
-            s.settle(p, [0.0, 0.0], self.tick_no * crate::load::TICK_US);
-        }
-        self.stream_world_at(p, [0.0, 0.0]);
+        self.build_world_round(p);
         let f = self.car_facing();
         let m = level::looking_at([f.x, f.y, f.z], [0.0, 1.0, 0.0]);
         let y = self.ground_height(p[0], p[1]) + 1.0;
@@ -501,10 +495,7 @@ impl Game {
         let f = self.car_facing();
         let pose = terrain.bake.road_pose(p, [f.x, f.y, f.z], &|x, z| terrain.bake.height(x, z));
         let at = [pose.origin[0] as f64, pose.origin[2] as f64];
-        if let Some(s) = self.streamer.as_mut() {
-            s.settle(at, [0.0, 0.0], self.tick_no * crate::load::TICK_US);
-        }
-        self.stream_world_at(at, [0.0, 0.0]);
+        self.build_world_round(at);
         self.put_car(Transform3D::new(basis_of(pose.basis), v3(pose.origin)));
     }
 
@@ -521,10 +512,7 @@ impl Game {
         let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return };
         let pose = terrain.bake.spawn_pose(&|x, z| terrain.bake.height(x, z));
         let at = [pose.origin[0] as f64, pose.origin[2] as f64];
-        if let Some(s) = self.streamer.as_mut() {
-            s.settle(at, [0.0, 0.0], self.tick_no * crate::load::TICK_US);
-        }
-        self.stream_world_at(at, [0.0, 0.0]);
+        self.build_world_round(at);
         self.put_car(Transform3D::new(basis_of(pose.basis), v3(pose.origin)));
     }
 

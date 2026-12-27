@@ -18,8 +18,7 @@ use render::car::CarSource;
 use render::present::Present;
 use render::Gpu;
 use std::sync::mpsc::Receiver;
-use terrain::planner::JobId;
-use terrain::Chunk;
+use game::build_jobs::Done;
 
 type CarLoad = Option<(String, Receiver<Result<(CarSource, Option<config::CarSetup>), String>>)>;
 type SourceLoad = Option<(String, Receiver<Result<CarSource, String>>)>;
@@ -61,7 +60,7 @@ pub struct LocalPlayer {
     pub clock: Clock,
     pub mp: Mp,
     pub car_id: String,
-    pub jobs: Vec<Job<(JobId, Chunk)>>,
+    pub jobs: Vec<Job<Done>>,
     car_rx: CarLoad,
     ghost_id: String,
     ghost_rx: SourceLoad,
@@ -287,7 +286,7 @@ fn sync_previews(gpu: &Gpu, shell: &mut Shell, preview_rx: &mut SourceLoad, fail
     }
 }
 
-fn pump_streaming(game: &mut Game, jobs: &mut Vec<Job<(JobId, Chunk)>>) {
+fn pump_streaming(game: &mut Game, jobs: &mut Vec<Job<Done>>) {
     let terrain = game.streamer.as_ref().map(|s| s.terrain.clone());
     if let (Some(out), Some(t)) = (game.stream_out.as_mut(), terrain) {
         for w in out.drain(..) {
@@ -302,7 +301,7 @@ fn pump_streaming(game: &mut Game, jobs: &mut Vec<Job<(JobId, Chunk)>>) {
             false
         }
         Some(Err(e)) => {
-            platform::warn(&format!("terrain chunk: {e}"));
+            platform::warn(&format!("building the world round the car: {e}"));
             false
         }
         None => true,

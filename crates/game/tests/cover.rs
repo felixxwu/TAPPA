@@ -1,4 +1,4 @@
-use game::cover::Cover;
+use game::cover::{build_tile, Cover};
 use serde_json::json;
 
 const GRID: i64 = 64;
@@ -7,8 +7,12 @@ fn kinds() -> serde_json::Value {
     json!({"1": [[{"shape": "blades"}, 3.0], [{"shape": "bush", "bushRadius": 0.7}, 1.0]]})
 }
 
+fn tile(t: [i64; 2]) -> Vec<game::cover::Layer> {
+    build_tile(GRID, &vec![1u8; (GRID * GRID) as usize], &kinds(), t, &|_, _| 2.0)
+}
+
 fn stream(c: &mut Cover, at: [f64; 2], far: f64) {
-    c.stream(at, far, GRID, &vec![1u8; (GRID * GRID) as usize], &kinds(), &|_, _| 2.0);
+    c.stream(at, far, GRID, tile);
 }
 
 #[test]
@@ -32,15 +36,21 @@ fn outer_tiles_come_a_few_per_tick_and_far_ones_are_dropped() {
     let first = c.tiles.len();
     stream(&mut c, [0.0, 0.0], 400.0);
     assert!(c.tiles.len() > first && c.tiles.len() <= first + 2);
-    c.stream([0.0, 0.0], 400.0, GRID, &vec![1u8; (GRID * GRID) as usize], &kinds(), &|_, _| 0.0);
+    stream(&mut c, [0.0, 0.0], 400.0);
     let full = c.tiles.len();
     stream(&mut c, [0.0, 0.0], 10.0);
     assert!(c.tiles.len() < full);
 }
 
 #[test]
-fn no_cover_data_builds_nothing() {
+fn tiles_are_asked_for_once_and_one_left_behind_while_building_is_not_kept() {
     let mut c = Cover::default();
-    c.stream([0.0, 0.0], 100.0, GRID, &[], &kinds(), &|_, _| 0.0);
+    let asked = c.request([0.0, 0.0], 60.0, GRID);
+    assert!(asked.len() >= 9 && c.tiles.is_empty());
+    assert!(c.request([0.0, 0.0], 60.0, GRID).iter().all(|t| !asked.contains(t)));
+    c.attach(asked[0], tile(asked[0]));
+    assert_eq!(c.tiles.keys().copied().collect::<Vec<_>>(), [asked[0]]);
+    c.request([5000.0, 0.0], 60.0, GRID);
+    c.attach(asked[1], tile(asked[1]));
     assert!(c.tiles.is_empty());
 }

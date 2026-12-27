@@ -387,6 +387,15 @@ TappaShape *shape_compound_boxes(const float *half, const float *radii, const fl
 	return r.HasError() ? nullptr : own(r.Get());
 }
 
+TappaShape *shape_compound_shapes(const TappaShape *const *shapes, uint32_t n) {
+	init_jolt();
+	StaticCompoundShapeSettings s;
+	for (uint32_t i = 0; i < n; i++)
+		s.AddShape(Vec3::sZero(), Quat::sIdentity(), (const Shape *)shapes[i]);
+	ShapeSettings::ShapeResult r = s.Create();
+	return r.HasError() ? nullptr : own(r.Get());
+}
+
 // A concave triangle soup: `tris` is n_tris * 9 floats.
 TappaShape *shape_triangle_mesh(const float *tris, uint32_t n_tris) {
 	init_jolt();

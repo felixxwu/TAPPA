@@ -26,11 +26,12 @@ pub struct Streamer {
     pub horizon_cut: BTreeMap<Coord, Vec<u8>>,
     inflight: HashSet<JobId>,
     stale: HashSet<JobId>,
+    pub built_on_the_tick: usize,
 }
 
 impl Streamer {
     pub fn new(terrain: Arc<Terrain>, settings: PlanSettings) -> Streamer {
-        Streamer { planner: Planner::new(settings), terrain, chunks: HashMap::new(), bodies: HashMap::new(), holes: BTreeMap::new(), horizon_cut: BTreeMap::new(), inflight: HashSet::new(), stale: HashSet::new() }
+        Streamer { planner: Planner::new(settings), terrain, chunks: HashMap::new(), bodies: HashMap::new(), holes: BTreeMap::new(), horizon_cut: BTreeMap::new(), inflight: HashSet::new(), stale: HashSet::new(), built_on_the_tick: 0 }
     }
 
     pub fn tick(&mut self, here: [f64; 2], vel: [f64; 2], dt: f64, now_us: i64, max: usize) -> Vec<Work> {
@@ -99,6 +100,7 @@ impl Streamer {
                 Rush::Built(level) => self.add_body(t, level),
                 Rush::Needs(id) if self.planner.jobs[&id].done => {}
                 Rush::Needs(id) => {
+                    self.built_on_the_tick += 1;
                     let (id, built) = self.work(id).run(&self.terrain);
                     self.finish(id, built);
                 }
@@ -165,13 +167,17 @@ impl Streamer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use assets::bake::LevelBake;
 
     fn terrain() -> Arc<Terrain> {
-        let n = 11usize;
-        let mut raw = LevelBake { size: 100.0, step: 10.0, n: n as i64, height_base: 5.0, frame_n: 51, ..Default::default() };
+        flat_terrain(100)
+    }
+
+    pub(crate) fn flat_terrain(size_m: usize) -> Arc<Terrain> {
+        let n = size_m / 10 + 1;
+        let mut raw = LevelBake { size: size_m as f64, step: 10.0, n: n as i64, height_base: 5.0, frame_n: 51, ..Default::default() };
         for _ in 0..n * n {
             raw.heights.extend_from_slice(&100u16.to_le_bytes());
         }
@@ -238,6 +244,32 @@ mod tests {
         assert!(handed > 0);
         assert_eq!(drawn, handed, "some builds added no mesh");
         assert!(ahead.iter().all(|t| s.bodies.contains_key(t)), "the chunk driven into has no collision");
+    }
+
+    fn emergency_builds_on_a_fast_drive(late_ticks: usize) -> usize {
+        let mut s = Streamer::new(terrain(), PlanSettings::default());
+        s.settle([0.0, 0.0], [0.0, 0.0], 0);
+        let (speed, dt) = (70.0, 1.0 / 60.0);
+        let mut building = std::collections::VecDeque::<Vec<Work>>::new();
+        for i in 1..=900i64 {
+            if building.len() > late_ticks {
+                for work in building.pop_front().into_iter().flatten() {
+                    let (id, built) = work.run(&s.terrain);
+                    s.finish(id, built);
+                }
+            }
+            let here = [speed * dt * i as f64, 0.0];
+            building.push_back(s.tick(here, [speed, 0.0], dt, i * 16_667, 2));
+            s.guard_collision(here, [speed, 0.0]);
+            assert!(s.bodies.contains_key(&s.planner.tile_of(here)), "no ground under the car on tick {i}");
+        }
+        s.built_on_the_tick
+    }
+
+    #[test]
+    fn a_fast_drive_with_late_workers_never_builds_ground_on_the_tick() {
+        assert_eq!(emergency_builds_on_a_fast_drive(10), 0);
+        assert!(emergency_builds_on_a_fast_drive(100_000) > 0, "precondition: workers that never answer are noticed");
     }
 
     #[test]

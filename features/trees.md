@@ -44,8 +44,8 @@ on through where it stood. Hit one slowly and it stays a solid obstacle.
   `approach_velocity` (set at the top of the car's physics step): after the solver, a head-on
   hit's velocity is near zero and would never fell.
 - **Trigger.** After the world step, `Car::react_to_trees` looks through the car's contacts; each
-  tree contact (`Trees::hit`, which turns the touched box's number into a tree) that the speed fells is felled (`Trees::fell` rebuilds that tile's
-  compound shape without the tree, or removes the body with its last tree) and its id is pushed to
+  tree contact (`Trees::hit`, which turns the touched box's number into a tree) that the speed fells is felled (`Trees::fell` rebuilds only the
+  tree's group of up to `GROUP_TREES` in its tile's compound shape, or removes the body with its last tree) and its id is pushed to
   `Car::felled_trees`. Ploughing into a line of trees drops each one.
 - **Plough-through.** The solver stops the car before the reaction runs, so it hands back a
   size-scaled share of the forward momentum it shed: `plough_keep(size)` rises from 0 at full size

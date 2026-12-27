@@ -25,6 +25,9 @@
 - Don't poll shells to wait for background work; the harness sends a completion notification.
 - Two tests count allocator calls and require none: `crates/synth/tests/no_alloc.rs` (the audio callback) and
   `crates/physics/tests/no_alloc.rs` (`Car::tick`, driving and scraping a wall).
+- Tests that slow work stays off the physics tick count what was built on the calling thread
+  (`physics::boxes_built_on_this_thread`, `build_jobs::cover_tiles_built_on_this_thread`,
+  `Streamer::built_on_the_tick`), never time it ([level-streamer.md](level-streamer.md), "Pacing and threads").
 - Synthetic cars: `physics::testing` (`fixture_cars`, `baseline_car`, `synthetic_setup`,
   `template`). `template()` is the default config on the catalogue's first car with
   its suspension geometry, tyre trail, camber loss, dampers and diff locks zeroed; tests that need one of those

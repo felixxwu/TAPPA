@@ -248,6 +248,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `Layer`: One cover layer's tufts in a tile: key `"<kind>:<layer>"`, whether it is the far (bush dome) set, 12 floats per tuft.
 - `stream`: Builds the tiles within `far_reach` of `at` (the 3x3 around it always, the rest a couple per tick, nearest first) and drops the far ones.
+- `request`, `attach`: `stream` with the building done elsewhere: which tiles to build, each asked for once, and the answers. An answer for a tile since dropped is ignored. A late tile only appears late, so nothing is ever built here instead.
+
+## `crates/game/src/build_jobs.rs`
+
+- `cover_tiles_built_on_this_thread`: Counts for the tests that keep this work off the tick.
+- `CoverSource`: All a cover or bush tile is worked out from, cheap to clone into a job.
+- `SAPLING_RADIUS_M`: How wide a tree too small for a hitbox is to the car, as a bush radius.
 
 ## `crates/game/src/crowd.rs`
 
@@ -548,7 +555,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `paused`: The world stands still: only the in-stage (or free roam) pause menu and photo mode freeze it. Set through `hold_for_menu`.
 - `menu_up`: A menu has the input: the car gets none, but the world keeps moving behind it.
 - `debug_overlay`: The H key's debug view: force arrows, collision hull and dev readouts over a body-less car.
-- `stream_out`: With `Some`, ground builds queue here for the app to run on workers instead of running inline; it hands them back through `stream_done`.
+- `stream_out`: With `Some`, everything built round the car (`build_jobs::Work`) queues here for the app to run on workers instead of running inline; it hands them back through `stream_done`.
 
 ## `crates/game/src/load.rs`
 
@@ -562,7 +569,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `ground`: Each tile's body and the sample stride it was built at, so a finer rebuild replaces a coarse one.
 - `active`: Where the shown start lines stand (what the renderer draws).
 - `shop_labels`: Every shop's sign text in world space.
-- `SAPLING_RADIUS_M`: How wide a tree too small for a hitbox is to the car, as a bush radius.
+- `build_world_round`: Builds everything round a spot the car is about to be put at, on this thread even when the app has workers: the car lands before they could answer.
 - `hull_half`: Half the hull's size along axis `k` (0 across, 2 along the car).
 - `load`: `config` is the live tunables; `setup` is the car from `config::apply_car` with its geometry. The ground around `spawn` is built before this returns.
 - `swap_car`: Puts a different car model (`setup`, geometry included) in the driven car's place, where it stands, then fields it from the profile. Fielding a car with a swapped engine calls `swap_car` again, so the new body's pose is synced first; without that the second swap would read an unset pose and put the car at the map's centre. Health and wear carry over: the profile switches to a car before its model has loaded, so the damage on the old body (a continued run's, say) already belongs to the new one. A car at 0 HP comes back whole.
@@ -987,6 +994,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `tick`: Replans when the focus changed chunk or the timer ran out, then returns up to `max` queued jobs not yet handed out (the head of the queue first).
 - `build_waiting_collision`: Does up to `max` queued collision-only jobs here. They draw nothing, so sending them to a worker would build a mesh only to throw it away and hold up the ground ahead.
 - `finish`: Takes a finished build at a tick boundary: attaches the mesh, builds collision, recuts holes. A near tile whose neighbours changed while it was building gets its new edges here, because the planner already counts those edges as drawn.
+- `built_on_the_tick`: How often `guard_collision` had to build ground itself.
 - `guard_collision`: Builds the collision under the car at once if it has none (the safety net under a fast car, a teleport or a car parked far from the camera).
 - `rebuild_meshes`: The ground's look changed (the snow came or went): every mesh already built is built again, here, and builds still out on workers are built again when they come back. Collision and the plan are untouched.
 - `settle`: Replay mode: plan from here and build everything on this thread before returning.

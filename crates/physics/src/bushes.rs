@@ -5,7 +5,7 @@ use crate::world::GameWorld;
 use gdcompat::Vec3;
 use props::Bush;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 #[derive(Clone, Copy, Debug)]
 pub struct BushParams {
@@ -124,26 +124,56 @@ pub fn soft_drag(car: &Car, gw: &mut GameWorld, strength: f64) {
 
 const BUILD_RING: i64 = 1;
 const KEEP_RING: i64 = 2;
+const GUARD_M: f64 = 4.0;
 
 pub struct Bushes {
     pub params: BushParams,
     pub tiles: BTreeMap<[i64; 2], BushField>,
+    building: BTreeSet<[i64; 2]>,
+}
+
+fn tiles_round(car: [f64; 2], tile_m: f64, reach_m: f64) -> impl Iterator<Item = [i64; 2]> {
+    let [xs, zs] = car.map(|v| ((v - reach_m) / tile_m).floor() as i64..=((v + reach_m) / tile_m).floor() as i64);
+    xs.flat_map(move |x| zs.clone().map(move |z| [x, z]))
 }
 
 impl Bushes {
     pub fn new(params: BushParams) -> Bushes {
-        Bushes { params, tiles: BTreeMap::new() }
+        Bushes { params, tiles: BTreeMap::new(), building: BTreeSet::new() }
     }
 
-    pub fn stream(&mut self, car: [f64; 2], tile_m: f64, build: impl Fn([i64; 2]) -> Vec<Bush>) {
+    fn drop_far(&mut self, car: [f64; 2], tile_m: f64) {
         let under = car.map(|v| (v / tile_m).floor() as i64);
-        self.tiles.retain(|t, _| (t[0] - under[0]).abs().max((t[1] - under[1]).abs()) <= KEEP_RING);
-        for dx in -BUILD_RING..=BUILD_RING {
-            for dz in -BUILD_RING..=BUILD_RING {
-                let t = [under[0] + dx, under[1] + dz];
-                self.tiles.entry(t).or_insert_with(|| BushField::new(&build(t)));
-            }
+        let is_near = |t: &[i64; 2]| (t[0] - under[0]).abs().max((t[1] - under[1]).abs()) <= KEEP_RING;
+        self.tiles.retain(|t, _| is_near(t));
+        self.building.retain(is_near);
+    }
+
+    fn build_now(&mut self, tiles: impl Iterator<Item = [i64; 2]>, build: impl Fn([i64; 2]) -> BushField) {
+        for t in tiles {
+            self.tiles.entry(t).or_insert_with(|| build(t));
         }
+    }
+
+    pub fn stream(&mut self, car: [f64; 2], tile_m: f64, build: impl Fn([i64; 2]) -> BushField) {
+        self.drop_far(car, tile_m);
+        self.build_now(tiles_round(car, tile_m, tile_m * BUILD_RING as f64), build);
+    }
+
+    pub fn request(&mut self, car: [f64; 2], tile_m: f64) -> Vec<[i64; 2]> {
+        self.drop_far(car, tile_m);
+        let (tiles, building) = (&self.tiles, &mut self.building);
+        tiles_round(car, tile_m, tile_m * BUILD_RING as f64).filter(|t| !tiles.contains_key(t) && building.insert(*t)).collect()
+    }
+
+    pub fn attach(&mut self, tile: [i64; 2], field: BushField) {
+        if self.building.remove(&tile) {
+            self.tiles.entry(tile).or_insert(field);
+        }
+    }
+
+    pub fn guard(&mut self, car: [f64; 2], tile_m: f64, build: impl Fn([i64; 2]) -> BushField) {
+        self.build_now(tiles_round(car, tile_m, GUARD_M), build);
     }
 
     pub fn step(&mut self, car: &Car, gw: &mut GameWorld) {
@@ -156,7 +186,7 @@ impl Bushes {
 
 #[cfg(test)]
 mod tests {
-    use super::{drag_torque, BushParams, Bushes};
+    use super::{drag_torque, BushField, BushParams, Bushes};
     use std::cell::Cell;
 
     #[test]
@@ -166,7 +196,7 @@ mod tests {
         let mut stream = |x: f64| {
             bushes.stream([x, -5.0], 10.0, |_| {
                 built.set(built.get() + 1);
-                Vec::new()
+                BushField::new(&[])
             });
             bushes.tiles.keys().copied().collect::<Vec<_>>()
         };
@@ -182,6 +212,32 @@ mod tests {
             stream(x);
         }
         assert_eq!(built.get(), before + 3, "crossing back and forth over a tile edge rebuilt tiles");
+    }
+
+    #[test]
+    fn a_bush_tile_is_asked_for_once_and_only_the_ones_touching_the_car_are_built_when_it_is_late() {
+        let mut bushes = Bushes::new(BushParams { hit_radius_frac: 1.0, drag_strength: 0.1, drag_torque: 0.0, min_speed_mps: 1.0 });
+        let asked = bushes.request([16.0, 16.0], 32.0);
+        assert_eq!(asked.len(), 9);
+        assert!(bushes.request([16.0, 16.0], 32.0).is_empty());
+        let built = Cell::new(0);
+        let build = |_| {
+            built.set(built.get() + 1);
+            BushField::new(&[])
+        };
+        bushes.guard([16.0, 16.0], 32.0, build);
+        assert_eq!((built.get(), bushes.tiles.contains_key(&[0, 0])), (1, true));
+        for t in asked {
+            bushes.attach(t, BushField::new(&[]));
+        }
+        bushes.guard([31.0, 31.0], 32.0, build);
+        assert_eq!((built.get(), bushes.tiles.len()), (1, 9));
+        let left = bushes.request([48.0, 16.0], 32.0);
+        bushes.request([4800.0, 16.0], 32.0);
+        for t in left {
+            bushes.attach(t, BushField::new(&[]));
+        }
+        assert!(bushes.tiles.is_empty(), "tiles left behind while building were added");
     }
 
     #[test]

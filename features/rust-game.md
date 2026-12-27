@@ -99,8 +99,8 @@ tufts: `Cover::stream` builds 32 m tiles with `terrain::placement::placements` w
 
 `stream_world` runs every tick centred on `focus` (the flyover, a watched player, or the
 car) while `guard_collision` keeps ground under the car; it derives the planner clock from
-`tick_no` (never wall time). With `Game::stream_out` set, `stream_world_at` queues `Work`
-for the app to run on `platform::Workers`, and results come back through
+`tick_no` (never wall time). With `Game::stream_out` set, `stream_world_at` queues
+`build_jobs::Work` (ground, tree hitboxes, ground cover, bushes) for the app to run on `platform::Workers`, and results come back through
 `Game::stream_done`, finished at the start of the next tick.
 
 The driven car follows `level_car_id`: `sync_car` (called from `LocalPlayer::sync_loads`, `local_player.rs`, every frame) notices a

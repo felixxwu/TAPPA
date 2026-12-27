@@ -20,6 +20,14 @@ mod wasm_stubs;
 
 pub struct World(*mut sys::World);
 
+thread_local! {
+    static BOXES_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+pub fn boxes_built_on_this_thread() -> usize {
+    BOXES_BUILT.get()
+}
+
 pub struct Shape(*mut sys::Shape);
 unsafe impl Send for Shape {}
 
@@ -207,6 +215,7 @@ impl Shape {
         Some(Shape(p))
     }
     pub fn compound_boxes(boxes: &[BoxPart]) -> Shape {
+        BOXES_BUILT.set(BOXES_BUILT.get() + boxes.len());
         let half: Vec<f32> = boxes.iter().flat_map(|b| b.half).collect();
         let radii: Vec<f32> = boxes.iter().map(|b| b.radius).collect();
         let centers: Vec<f32> = boxes.iter().flat_map(|b| b.center).collect();
@@ -214,6 +223,12 @@ impl Shape {
         let ids: Vec<u32> = boxes.iter().map(|b| b.id).collect();
         let p = unsafe { sys::shape_compound_boxes(half.as_ptr(), radii.as_ptr(), centers.as_ptr(), rots.as_ptr(), ids.as_ptr(), ids.len() as u32) };
         assert!(!p.is_null(), "Jolt rejected the compound");
+        Shape(p)
+    }
+    pub fn compound_shapes(shapes: &[&Shape]) -> Shape {
+        let parts: Vec<*const sys::Shape> = shapes.iter().map(|s| s.0.cast_const()).collect();
+        let p = unsafe { sys::shape_compound_shapes(parts.as_ptr(), parts.len() as u32) };
+        assert!(!p.is_null(), "Jolt rejected the compound of shapes");
         Shape(p)
     }
     pub fn heightfield(samples: &[f32], n: u32, scale: [f32; 3], offset: [f32; 3]) -> Shape {

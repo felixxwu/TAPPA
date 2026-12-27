@@ -133,9 +133,9 @@ speed-scaled drag impulse (`physics::bushes::soft_drag`), shedding a fraction of
 speed, and the resulting deceleration feeds the rule above for a light chip.
 
 - **Bushes** (`Bushes`, `BushField`, kept for the cover tiles round the car by
-  `Bushes::stream`, called from `Game::stream_world_at`,
+  `Bushes::request` or, without workers, `Bushes::stream`, called from `Game::stream_world_at`,
   `crates/game/src/load.rs`; small trees under `level_tree_min_hitbox_height_m` join as
-  saplings via `Trees::saplings`). Entering a bush above `bush_min_speed_kmh` (one-shot,
+  saplings via `Saplings::in_square`). Entering a bush above `bush_min_speed_kmh` (one-shot,
   re-arms on leaving) applies `bush_drag_strength` and a yaw torque from `drag_torque` that
   swings the nose toward the bush (zero head-on, strongest side-on). The hit radius is
   `bush_hit_radius_frac` of the radius that bush is drawn at (`props::Bush`, the one record the drawn bush is placed from too; test `every_bush_is_drawn_over_exactly_the_space_the_car_meets` in `crates/terrain/src/cover.rs`), so clipping the edge is forgiven, and is measured

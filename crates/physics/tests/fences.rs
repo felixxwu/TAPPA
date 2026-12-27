@@ -1,6 +1,7 @@
 //! The level's fences and hedges as colliders: they stand exactly where the drawn ones do.
 
 use physics::static_world::Fences;
+use physics::boxes_built_on_this_thread;
 use physics::world::GameWorld;
 use props::{clear_of_road, Surface};
 use serde_json::json;
@@ -72,4 +73,22 @@ fn fences_are_solid_round_every_spot_asked_for_and_dropped_far_from_all_of_them(
     };
     assert!(solid(&[[5000.0, 0.0], [0.0, 0.0]]));
     assert!(!solid(&[[5000.0, 0.0]]));
+}
+
+#[test]
+fn driving_past_fences_builds_no_shapes_because_loading_built_them_all() {
+    let fences: Vec<_> = (0..8).map(|i| json!({"kind": "fence", "pts": [[i as f32 * 250.0 + 20.0, 10.0], [i as f32 * 250.0 + 220.0, 10.0]]})).collect();
+    let mut f = Fences::new(&fences, &|_, _| 0.0, &|_, _| (100.0, ROAD_HALF_M));
+    let mut gw = GameWorld::new();
+    let loaded = boxes_built_on_this_thread();
+    assert!(loaded > 0, "precondition: loading built the fences");
+    let mut solid = 0;
+    for x in (0..2000).step_by(10) {
+        let x = x as f32;
+        f.update(&mut gw, &[[x, 0.0]]);
+        gw.world.step(1.0 / 60.0);
+        solid += usize::from(gw.world.cast_ray([x, 0.5, 5.0], [x, 0.5, 15.0], 1, None).is_some());
+    }
+    assert!(solid > 100, "precondition: the fences driven past are solid ({solid})");
+    assert_eq!(boxes_built_on_this_thread(), loaded);
 }
