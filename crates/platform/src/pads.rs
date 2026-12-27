@@ -159,7 +159,15 @@ mod native {
         let end = seconds.map(|s| Instant::now() + Duration::from_secs_f32(s));
         let mut ranges = AxisRanges::default();
         let mut last_shown: BTreeMap<(usize, String), f32> = BTreeMap::new();
+        #[cfg(target_os = "macos")]
+        let mut dualshock = crate::dualshock::Reader::open();
         while end.is_none_or(|e| Instant::now() < e) {
+            #[cfg(target_os = "macos")]
+            if let Some(dualshock) = &mut dualshock {
+                let mut heard = Vec::new();
+                dualshock.poll(&gilrs, &mut heard);
+                heard.iter().for_each(|ev| println!("full report: {ev:?}"));
+            }
             let Some(ev) = gilrs.next_event_blocking(Some(Duration::from_millis(100))) else { continue };
             let pad = usize::from(ev.id);
             match ev.event {

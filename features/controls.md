@@ -69,6 +69,13 @@ available cornering grip, not a wheel angle ([car-physics.md](car-physics.md)).
 the very first press; its release is ignored, since the value that follows says how far the
 trigger still is. Tests: `a_trigger_reports_how_far_it_is_pulled_…` there, `trigger_tests` in `play/controls.rs`.
 
+**DualShock 4 on a Mac over Bluetooth.** The pad has a simple report (`0x01`) and a full one (`0x11`), and any program
+that asks it for more (it was already in this mode when the bug was found) switches it to the full one until it is turned off.
+macOS passes the full report on as one opaque value, so `gilrs` lists the pad but hears nothing. `crates/platform/src/dualshock.rs` reads the full
+report itself, and `Gamepads::read` sends it as the same `PadButton` / `PadAxis` events under the pad's `gilrs` id.
+In the simple mode the reader stays silent and `gilrs` does the work. `viewer --pads` prints what it hears as `full report: …`.
+A DualSense has a similar full mode with another layout, which is not read.
+
 When a controller disconnects (flat battery, pulled cable), everything it held is released
 (`PadReleases` in `crates/platform/src/input.rs`), so the throttle or steering does not stay on.
 Test: `unplugging_a_pad_lets_go_of_what_it_held_and_leaves_the_other_pad_alone`.

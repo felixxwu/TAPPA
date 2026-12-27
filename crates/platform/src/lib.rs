@@ -10,6 +10,7 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 pub mod clipboard;
 pub mod dinput;
+pub mod dualshock;
 pub mod ffb;
 pub mod input;
 pub mod lifecycle;

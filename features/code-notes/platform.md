@@ -27,6 +27,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `take_pasted`: Text a web `get_text` read has delivered since the last call; always `None` off the web.
 - `android`: Runs `f` with the JNI env, the activity and its `ClipboardManager`; a Java exception becomes `None`.
 
+## `crates/platform/src/dualshock.rs`
+
+- `FULL_REPORT`: The first byte of the Bluetooth report with everything in it; byte positions in `BUTTONS` and `Controls::read` count from that byte.
+- `STICK_REST`: Worn sticks don't rest at exactly the middle; `gilrs` hides that for every other pad.
+- `Reader::poll`: Runs the calling thread's run loop only in the reader's own mode, so reports arrive during this call and at no other time. Reports queue up between calls, so a quick tap is not lost.
+- `Reader::poll`: The nth DualShock heard from is taken to be the nth one `gilrs` lists, as `gilrs` doesn't say which device is which. Simple reports are counted too, to keep that order. Two connected at once was not tried.
+
 ## `crates/platform/src/http.rs`
 
 - `Pending`: Transport failures (no connection, bad URL) are `Err`; any HTTP status, even 4xx/5xx, is `Ok`.

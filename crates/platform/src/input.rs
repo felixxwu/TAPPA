@@ -232,31 +232,43 @@ impl PadReleases {
     }
 }
 
-pub struct Gamepads(Option<gilrs::Gilrs>, crate::dinput::Reader, PadReleases);
+pub struct Gamepads {
+    gilrs: Option<gilrs::Gilrs>,
+    wheel: crate::dinput::Reader,
+    releases: PadReleases,
+    #[cfg(target_os = "macos")]
+    dualshock: Option<crate::dualshock::Reader>,
+}
 
 impl Gamepads {
     pub fn new() -> Self {
-        Self(gilrs::Gilrs::new().ok(), Default::default(), Default::default())
+        Self {
+            gilrs: gilrs::Gilrs::new().ok(),
+            wheel: Default::default(),
+            releases: Default::default(),
+            #[cfg(target_os = "macos")]
+            dualshock: crate::dualshock::Reader::open(),
+        }
     }
 
     pub fn poll(&mut self, out: &mut Vec<DeviceEvent>) {
         let mut events = Vec::new();
         self.read(&mut events);
-        self.2.forward(events, out);
+        self.releases.forward(events, out);
     }
 
     fn read(&mut self, out: &mut Vec<DeviceEvent>) {
         let (mut wheel, mut wheel_buttons) = (Vec::new(), Vec::new());
-        let had_wheel = self.1.has_wheel();
-        self.1.poll(&mut wheel, &mut wheel_buttons);
-        if had_wheel && !self.1.has_wheel() {
+        let had_wheel = self.wheel.has_wheel();
+        self.wheel.poll(&mut wheel, &mut wheel_buttons);
+        if had_wheel && !self.wheel.has_wheel() {
             out.push(DeviceEvent::PadConnected { pad: crate::dinput::READER_PAD, connected: false });
         }
         out.extend(wheel.into_iter().map(|(code, value)| DeviceEvent::PadRawAxis { pad: crate::dinput::READER_PAD, code, value }));
         out.extend(wheel_buttons.into_iter().map(|(code, pressed)| DeviceEvent::PadRawButton { pad: crate::dinput::READER_PAD, code, pressed }));
-        let wheel_vendor = self.1.wheel_vendor();
-        let has_wheel = self.1.has_wheel();
-        let Some(g) = &mut self.0 else { return };
+        let wheel_vendor = self.wheel.wheel_vendor();
+        let has_wheel = self.wheel.has_wheel();
+        let Some(g) = &mut self.gilrs else { return };
         while let Some(ev) = g.next_event() {
             let pad = g.gamepad(ev.id);
             let is_wheel = wheel_vendor.is_some() && pad.vendor_id() == wheel_vendor;
@@ -273,6 +285,10 @@ impl Gamepads {
             if let Some(e) = translate_pad_event(usize::from(ev.id), ev.event) {
                 out.push(e);
             }
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(dualshock) = &mut self.dualshock {
+            dualshock.poll(g, out);
         }
     }
 }
