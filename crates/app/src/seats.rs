@@ -167,7 +167,6 @@ impl Seat {
         game::persist::start_guest(&mut game);
         game.respawn_at_spawn();
         game.run_menu_boot();
-        game.set_yard(world.yard().to_vec());
         world.settle_game(gpu, &game);
         let player = LocalPlayer::guest(&id, device, game, Some(View { world, shell, present }), &car);
         Ok(Seat { id, player })

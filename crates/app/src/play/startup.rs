@@ -143,7 +143,6 @@ impl Player {
             s.attach(&mut game, 1);
         }
         let (gfx, view) = (self.gfx.as_ref().unwrap(), self.first.view.as_mut().unwrap());
-        game.set_yard(view.world.yard().to_vec());
         view.world.settle_game(&gfx.gpu, &game);
         self.settling = Some((0, 0));
         game.systems.can_quit = !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android"));

@@ -1,4 +1,4 @@
-//! A crop plot as one merged mesh: tilled soil with rows of plants, for any convex polygon and row direction (the level's `plots`).
+//! A crop plot as one merged mesh: tilled soil with rows of plants, for any convex polygon and row direction.
 
 use crate::buildings::{strip_uv, Builder, V3};
 use crate::{Mesh, Rng};

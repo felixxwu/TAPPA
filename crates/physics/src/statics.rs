@@ -17,7 +17,6 @@ pub enum Kind {
     YardFence,
     LogPile,
     EdgeWall,
-    ParkedCar,
 }
 
 impl Kind {
@@ -28,7 +27,6 @@ impl Kind {
             Kind::YardFence => "yard_fence",
             Kind::LogPile => "log_pile",
             Kind::EdgeWall => "edge_wall",
-            Kind::ParkedCar => "parked_car",
         }
     }
 }
@@ -103,10 +101,6 @@ pub fn pieces(foot: [f32; 3], yaw: f32, list: &[Piece]) -> Vec<BoxPart> {
 
 pub fn yard_fence(boxes: Vec<BoxPart>) -> StaticBody {
     StaticBody { kind: Kind::YardFence, name: "Collision".into(), boxes }
-}
-
-pub fn parked_car(center: [f32; 3], half: [f32; 3], yaw: f32) -> StaticBody {
-    StaticBody { kind: Kind::ParkedCar, name: "ParkedCar".into(), boxes: vec![part(half, center, yaw_quat(yaw), 0)] }
 }
 
 pub fn log_pile(pile: &LogPile) -> StaticBody {

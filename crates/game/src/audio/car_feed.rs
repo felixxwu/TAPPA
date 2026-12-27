@@ -19,7 +19,6 @@ fn material(struck: Struck) -> Material {
         Struck::Ground => Material::Ground,
         Struck::Stone => Material::Stone,
         Struck::Wood => Material::Wood,
-        Struck::Metal => Material::Metal,
         Struck::Tree => Material::Tree,
         Struck::Fence => Material::Fence,
     }

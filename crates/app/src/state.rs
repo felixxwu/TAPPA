@@ -25,7 +25,6 @@ fn floats<const N: usize>(v: &Value) -> Result<[f32; N], String> {
 pub struct Frozen {
     pub wheels: Vec<([f32; 3], f32, f32, f32)>,
     pub crowd: Vec<Vec<f32>>,
-    pub yard_hidden: Vec<bool>,
     pub seconds: f32,
 }
 
@@ -69,9 +68,8 @@ pub fn apply(world: &mut World, game: &mut Game, state: &Value) -> Result<(), St
         wheels.push(([x, y, z], steer, spin, lean));
     }
     let crowd = serde_json::from_value(state["crowd"].clone()).map_err(|e| format!("state crowd: {e}"))?;
-    let yard_hidden = serde_json::from_value(state["yard_hidden"].clone()).map_err(|e| format!("state yard: {e}"))?;
     world.eye = Some(camera);
-    world.frozen = Some(Frozen { wheels, crowd, yard_hidden, seconds: state["seconds"].as_f64().unwrap_or(0.0) as f32 });
+    world.frozen = Some(Frozen { wheels, crowd, seconds: state["seconds"].as_f64().unwrap_or(0.0) as f32 });
     Ok(())
 }
 
@@ -83,7 +81,6 @@ pub async fn load(gpu: &Gpu, paths: &Paths, files: &GameFiles, path: &str, size:
     files.car = car.clone();
     let mut world = World::new(gpu, viewer::load_car_as(paths, state["model"].as_str().or(car.as_deref())).await?, size.0, size.1)?;
     let mut game = game_loop::load_game_on(&files, Level::Baked(world.bake())).await?;
-    game.set_yard(world.yard().to_vec());
     apply(&mut world, &mut game, &state)?;
     Ok((world, game))
 }

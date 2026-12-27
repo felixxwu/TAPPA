@@ -136,7 +136,7 @@ The road graph and sat-nav routes live in `game::world_systems::roads`.
 - `static_world.rs`: `Trees` (one compound body per 100 m tile near the car, boxes from the
   bake's trees; hits feed `tree_fall`) and `Fences` (span boxes per chunk). Tiles are added and
   removed in sorted order, never `HashMap` order, because Jolt reuses freed body ids.
-- `statics.rs`: buildings, shops, parked cars, log piles, start lines, upright obstacles and
+- `statics.rs`: buildings, shops, log piles, start lines, upright obstacles and
   the edge wall as box bodies (`StaticBodies`).
 - `bushes.rs`: ground-cover bushes have no body; entering one above a minimum speed applies
   `soft_drag` and a yaw tug (`BushField`, `Bushes`).

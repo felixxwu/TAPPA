@@ -268,7 +268,6 @@ impl Game {
     fn step_weather(&mut self) {
         if self.level.is_some() {
             self.tick_weather();
-            self.sync_yard();
         }
     }
 

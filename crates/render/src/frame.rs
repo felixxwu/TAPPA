@@ -432,12 +432,6 @@ impl Renderer {
         }
     }
 
-    pub fn set_stock_hidden(&mut self, hidden: &[bool]) {
-        if let Some(props) = &mut self.props {
-            props.set_stock_hidden(hidden);
-        }
-    }
-
     pub fn set_arrow(&mut self, rows: Option<[f32; 12]>) {
         if let Some(props) = &mut self.props {
             props.set_arrow(&self.queue, rows);

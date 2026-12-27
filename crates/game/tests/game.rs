@@ -422,38 +422,6 @@ fn the_look_stick_turns_the_bonnet_and_cockpit_cameras_at_once_and_only_while_no
     }
 }
 
-fn parked(car: &str, x: f32) -> game::yard::YardCar {
-    let size = game::yard::CarSize { lo: [-1.0, 0.0, -2.0], hi: [1.0, 1.5, 2.0] };
-    game::yard::YardCar { shop: 0, car: car.into(), pos: [x, 0.0, 0.0], yaw: 0.0, size }
-}
-
-#[test]
-fn a_for_sale_car_leaves_once_its_model_is_owned() {
-    let Some(mut game) = quiet_game() else { return };
-    game.set_yard(vec![parked("a", 10_000.0), parked("b", 20_000.0)]);
-    assert_eq!(game.systems.yard.hidden(), [false, false]);
-    game.profile.cars.push(serde_json::json!("a"));
-    game.sync_yard();
-    assert_eq!(game.systems.yard.hidden(), [true, false], "only the owned model leaves");
-}
-
-#[test]
-fn an_owned_model_is_not_parked_when_the_yard_is_set() {
-    let Some(mut game) = quiet_game() else { return };
-    game.profile.cars.push(serde_json::json!("a"));
-    game.set_yard(vec![parked("a", 10_000.0), parked("b", 20_000.0)]);
-    assert_eq!(game.systems.yard.hidden(), [true, false]);
-}
-
-#[test]
-fn a_for_sale_car_leaves_when_the_owned_record_is_an_object() {
-    let Some(mut game) = quiet_game() else { return };
-    game.set_yard(vec![parked("a", 10_000.0), parked("b", 20_000.0)]);
-    game.profile.cars.push(serde_json::json!({"model_id": "a", "instance_id": 1, "tuning": {}}));
-    game.sync_yard();
-    assert_eq!(game.systems.yard.hidden(), [true, false], "an owned record counts as owning its model");
-}
-
 #[test]
 fn owning_every_car_adds_none_the_player_already_has_as_a_record() {
     let Some(mut game) = quiet_game() else { return };

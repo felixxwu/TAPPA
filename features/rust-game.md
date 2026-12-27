@@ -123,7 +123,7 @@ active camera's `View` (replay, spectate or flyover first).
 
 Input: `Game::look_stick` (the angle the `look_*` actions point at, `Input::look`), `Game::look_mouse(dx,
 may_look)` from `play/controls.rs` (on wasm only while the left button is held, `Player.mouse_down`),
-and touch look through `Game::look_touch_pressed/drag/released`. The shop orbit camera and
+and touch look through `Game::look_touch_pressed/drag/released`. The orbit camera round a parked car and
 photo mode are in `shell/` (below).
 
 ## world

@@ -7,7 +7,6 @@ pub enum Struck {
     Ground,
     Stone,
     Wood,
-    Metal,
     Tree,
     Fence,
 }
@@ -16,7 +15,6 @@ impl Struck {
     pub fn from_body_name(name: &str) -> Struck {
         match name {
             "" => Struck::Ground,
-            "ParkedCar" => Struck::Metal,
             "Collision" => Struck::Fence,
             log if log.starts_with("LogPile") => Struck::Wood,
             _ => Struck::Stone,

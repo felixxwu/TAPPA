@@ -44,7 +44,7 @@ To look at it: `--wheel-scene=landing`, or `--wheel-rig=300;0`. Both frame a fro
 
 ## Which cars have it
 
-The player's car, ghosts, other players' cars and the car cards, since they all load through `viewer::load::load_car`. For-sale yard cars don't: `stock_model` ignores the rig. A drivetrain conversion adds `+drive<mode>` to the model key (`fitting::model_key`), so the shafts follow the driven wheels.
+The player's car, ghosts, other players' cars and the car cards, since they all load through `viewer::load::load_car`. A drivetrain conversion adds `+drive<mode>` to the model key (`fitting::model_key`), so the shafts follow the driven wheels.
 
 It costs one draw per car (two for a ghost, which draws twice), listed as "car suspension" in the P overlay. It is hidden with the body in the cockpit view.
 

@@ -226,10 +226,6 @@ impl World {
         self.inp.bake.clone()
     }
 
-    pub fn yard(&self) -> &[game::yard::YardCar] {
-        &self.inp.yard
-    }
-
     pub fn ticks(&self) -> usize {
         self.inp.path.ticks as usize
     }
@@ -384,10 +380,8 @@ impl World {
         if let Some(rows) = live_crowd(game) {
             self.renderer.set_crowd(&rows);
         }
-        self.renderer.set_stock_hidden(&game.systems.yard.hidden());
         if let Some(frozen) = &self.frozen {
             self.renderer.set_crowd(&frozen.crowd);
-            self.renderer.set_stock_hidden(&frozen.yard_hidden);
         }
         let moved = self.eye.is_some() || game.look_stick.is_some();
         let seat = game.cameras.as_ref().filter(|_| moved).map_or(view12, |c| game_pose(&c.cockpit_view(&crate::state::xf_from_list(&pose)).transform));
@@ -442,7 +436,6 @@ impl World {
             "weather": game.systems.shown,
             "brake": game.car.brake_lamp,
             "crowd": crowd,
-            "yard_hidden": game.systems.yard.hidden(),
             "felled": felled,
         })
     }

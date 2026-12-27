@@ -1,4 +1,4 @@
-//! The meshes the level is drawn with, and where its buildings, crop plots and start lines stand.
+//! The meshes the level is drawn with, and where its buildings and start lines stand.
 
 use super::load::{Kept, LevelSource};
 use super::tree_sheets::{padded_sheets, tree_looks};
@@ -9,7 +9,7 @@ use assets::texture::Texture;
 use glam::Vec3;
 use render::params::{self, Look};
 use render::{props, Assets, Material, MeshSource, Pipe, Renderer, TerrainLevel, Vertex};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 
 const STAR_CARDS: usize = 6;
@@ -186,22 +186,8 @@ fn line_slot() -> MeshSource {
     MeshSource { vertices, lods: vec![(0..n as u32).collect()], pipe: Pipe::Prop, coarse }
 }
 
-fn plot_building(plot: &Value, seed: u32, bake: &LevelBake) -> Option<(MeshSource, [[f32; 4]; 3])> {
-    let crop = plot["crop"].as_str().unwrap_or(models::crops::CROPS[0]);
-    let pts: Vec<(f64, f64)> = plot["pts"].as_array()?.iter().filter_map(|q| Some((q["x"].as_f64()?, q["z"].as_f64()?))).collect();
-    let n = pts.len() as f64;
-    let (cx, cz) = (pts.iter().map(|q| q.0).sum::<f64>() / n, pts.iter().map(|q| q.1).sum::<f64>() / n);
-    let height = |x: f64, z: f64| ground(bake, x as f32, z as f32) as f64;
-    let mid = height(cx, cz);
-    let local = |x: f64, z: f64| height(cx + x, cz + z) - mid;
-    let (m, lods) = models::crops::build_with_lods(crop, seed, &pts, plot["rows"].as_f64().unwrap_or(0.0), &local)?;
-    let b = Building { head: json!({ "lods": lods }), p: m.pos, n: m.nrm, uv: m.uv, c: m.col };
-    Some((building_mesh_on(&b, &|x, z| local(x as f64, z as f64) as f32), translation([cx as f32, mid as f32, cz as f32])))
-}
-
-fn placed_buildings(buildings: &[Building], plots: &Value, bake: &LevelBake) -> Result<Vec<(MeshSource, [[f32; 4]; 3])>, String> {
-    let plots = plots.as_array().into_iter().flatten().enumerate().map(|(i, p)| plot_building(p, i as u32 + 1, bake).ok_or("bad crop plot")).collect::<Result<Vec<_>, _>>()?;
-    Ok(buildings.iter().filter_map(|b| building_rows(&b.head, bake).map(|rows| (building_mesh(b, &rows, bake), rows))).chain(plots).collect())
+fn placed_buildings(buildings: &[Building], bake: &LevelBake) -> Vec<(MeshSource, [[f32; 4]; 3])> {
+    buildings.iter().filter_map(|b| building_rows(&b.head, bake).map(|rows| (building_mesh(b, &rows, bake), rows))).collect()
 }
 
 fn ground_n(level: usize) -> usize {
@@ -226,7 +212,7 @@ pub(super) fn assemble(inp: &Kept, level: LevelSource) -> Result<(Assets, Layout
     a.meshes.push(star_card());
     let card = a.meshes.len() - 1;
     let mut placed = Vec::new();
-    for (mesh, rows) in placed_buildings(&level.buildings, &level.plots, &inp.bake.raw)? {
+    for (mesh, rows) in placed_buildings(&level.buildings, &inp.bake.raw) {
         placed.push((a.meshes.len(), rows));
         a.meshes.push(mesh);
     }
@@ -268,6 +254,7 @@ pub(super) fn assemble(inp: &Kept, level: LevelSource) -> Result<(Assets, Layout
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn a_building_on_a_slope_stands_on_its_lowest_corner() {
@@ -304,29 +291,6 @@ mod tests {
     }
 
     #[test]
-    fn a_crop_plot_takes_only_the_room_its_own_crop_needs() {
-        let bake = LevelBake { size: 100.0, step: 100.0, n: 2, heights: vec![0; 8], ..Default::default() };
-        let plot = |crop: &str| json!({ "crop": crop, "rows": 0, "pts": [{ "x": 10, "z": 5 }, { "x": 30, "z": 5 }, { "x": 30, "z": 25 }, { "x": 10, "z": 25 }] });
-        let placed = placed_buildings(&[], &json!([plot("Empty"), plot("Maize")]), &bake).unwrap();
-        let [(bare, at), (grown, _)] = &placed[..] else { panic!("two plots, two meshes") };
-        assert!(bare.vertices.len() * 2 < grown.vertices.len(), "bare soil holds no room for plants: {} {}", bare.vertices.len(), grown.vertices.len());
-        assert!(bare.coarse.is_empty() && bare.lods[0].len() == bare.vertices.len(), "bare soil has one level, all of it drawn");
-        assert!(!grown.coarse.is_empty() && grown.coarse.iter().all(|(_, ids)| !ids.is_empty()));
-        assert_eq!([at[0][3], at[2][3]], [20.0, 15.0]);
-        assert!(placed_buildings(&[], &json!([plot("Turnips")]), &bake).is_err());
-    }
-
-    #[test]
-    fn a_crop_plot_on_a_slope_is_no_darker_downhill() {
-        let bake = LevelBake { size: 100.0, step: 100.0, n: 2, heights: [0u16, 1000, 0, 1000].iter().flat_map(|h| h.to_le_bytes()).collect(), ..Default::default() };
-        let plot = json!([{ "crop": "Empty", "rows": 0, "pts": [{ "x": 10, "z": 5 }, { "x": 30, "z": 5 }, { "x": 30, "z": 25 }, { "x": 10, "z": 25 }] }]);
-        let (mesh, _) = &placed_buildings(&[], &plot, &bake).unwrap()[0];
-        let reds = || mesh.vertices.iter().map(|v| v.color[0]);
-        let (dark, bright) = (reds().fold(f32::MAX, f32::min), reds().fold(f32::MIN, f32::max));
-        assert!(bright - dark < 0.01 * bright, "bare soil on an even slope is one shade: {dark} to {bright}");
-    }
-
-    #[test]
     fn a_farm_on_a_slope_darkens_each_building_from_its_own_foot() {
         let bake = LevelBake { size: 100.0, step: 100.0, n: 2, heights: [0u16, 1000, 0, 1000].iter().flat_map(|h| h.to_le_bytes()).collect(), ..Default::default() };
         let (origin, high, top) = (ground(&bake, 0.0, 0.0), ground(&bake, 20.0, 0.0), TUNED.building_base_height_m);
@@ -339,7 +303,7 @@ mod tests {
             uv: vec![0.0; 6],
             c: vec![1.0; 9],
         };
-        let (mesh, _) = &placed_buildings(&[farm], &Value::Null, &bake).unwrap()[0];
+        let (mesh, _) = &placed_buildings(&[farm], &bake)[0];
         let red = |x: f32, y: f32| mesh.vertices.iter().find(|v| v.pos[0] == x && v.pos[1] == y).unwrap().color[0];
         assert!((red(20.0, foot) - (1.0 - TUNED.building_base_dark)).abs() < 1e-3, "the uphill wall is darkest at its foot");
         assert!((red(20.0, foot + top) - 1.0).abs() < 1e-3);

@@ -93,7 +93,7 @@ see [rust-game.md](rust-game.md)). Replay timing reports for the benchmark come 
 
 ## Saved game state (look-only)
 
-Reproduces one frame (`crates/app/src/state.rs`): car, wheels, camera, spectators (including fallen), felled trees, parked cars, weather, brake lamp, cargo and tick. Ground and scenery are rebuilt from the level. Nothing keeps simulating; tyre marks, smoke and the HUD are not saved, and the fitted profile is not saved (only the car id).
+Reproduces one frame (`crates/app/src/state.rs`): car, wheels, camera, spectators (including fallen), felled trees, weather, brake lamp and tick. Ground and scenery are rebuilt from the level. Nothing keeps simulating; tyre marks, smoke and the HUD are not saved, and the fitted profile is not saved (only the car id).
 
 - Save: F9 in the game. Native writes `snapshots/<time>/state.json`; web posts it to the dev server (`tools/bench_collector.py`), which keeps it in `build/rust-web/state.json`. `--game-shot` also writes `state-<tick>.json` beside each PNG.
 - Draw natively: `viewer --state=path/state.json [--out=dir] [--size=WxH]` writes `state.png`. A state holds six numbers per wheel (hub x y z, steer, spin, lean = camber); older files with five load with lean 0.

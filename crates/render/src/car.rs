@@ -218,80 +218,6 @@ pub fn from_scene(scene: &Scene, body: &str, spec: &WheelSpec, wheel_texture: Op
     Ok(CarSource { parts, wheels, rig: None })
 }
 
-const CELL: usize = 256;
-
-fn base_rgba(t: &Texture) -> Vec<u8> {
-    let (w, h) = (t.width.max(0) as usize, t.height.max(0) as usize);
-    let rgb = t.pixels.len() < w * h * 4;
-    if rgb {
-        t.pixels.chunks_exact(3).take(w * h).flat_map(|p| [p[0], p[1], p[2], 255]).collect()
-    } else {
-        t.pixels[..w * h * 4].to_vec()
-    }
-}
-
-pub fn stock_model(car: &CarSource) -> (Texture, Vec<crate::props::PropVertex>) {
-    let usable = |t: &Texture| t.width > 0 && t.height > 0 && t.pixels.len() >= (t.width * t.height * 3) as usize;
-    let mut bodies: Vec<&Texture> = Vec::new();
-    for t in car.parts.iter().filter(|p| !p.wheel).filter_map(|p| p.texture.as_ref()).filter(|t| usable(t)) {
-        if !bodies.iter().any(|b| b.source == t.source) {
-            bodies.push(t);
-        }
-    }
-    let wheel_tex = car.parts.iter().filter(|p| p.wheel).find_map(|p| p.texture.as_ref()).filter(|t| usable(t));
-    let w = bodies.first().map_or(CELL * 2, |t| t.width as usize).max(CELL * 2);
-    let h = bodies.first().map_or(CELL, |t| t.height as usize);
-    let total = h * bodies.len().max(1) + CELL;
-    let mut px = vec![255u8; w * total * 4];
-    for (n, t) in bodies.iter().enumerate() {
-        let src = base_rgba(t);
-        for y in 0..h {
-            for x in 0..w {
-                let (sx, sy) = (x * t.width as usize / w, y * t.height as usize / h);
-                let at = ((n * h + y) * w + x) * 4;
-                px[at..at + 4].copy_from_slice(&src[(sy * t.width as usize + sx) * 4..][..4]);
-            }
-        }
-    }
-    if let Some(t) = wheel_tex {
-        let src = base_rgba(t);
-        for y in 0..CELL {
-            for x in 0..CELL {
-                let (sx, sy) = (x * t.width as usize / CELL, y * t.height as usize / CELL);
-                let at = ((h * bodies.len().max(1) + y) * w + x) * 4;
-                px[at..at + 4].copy_from_slice(&src[(sy * t.width as usize + sx) * 4..][..4]);
-            }
-        }
-    }
-    let (wf, hf, base) = (w as f32, total as f32, (h * bodies.len().max(1)) as f32);
-    let white = [(CELL as f32 * 1.5) / wf, (base + CELL as f32 * 0.5) / hf];
-    let mut out = Vec::new();
-    for p in &car.parts {
-        let hub = car.wheels.get(p.wheel_index).filter(|_| p.wheel).map_or(Mat4::IDENTITY, |m| wheel_matrix(&WheelPose { hub: m.hub, steer: 0.0, spin: 0.0, lean: 0.0 }));
-        let slot = p.texture.as_ref().and_then(|t| bodies.iter().position(|b| b.source == t.source));
-        for &i in &p.indices {
-            let v = &p.vertices[i as usize];
-            let pos = hub.transform_point3(Vec3::from(v.pos)).to_array();
-            let n = Vec3::from(v.normal);
-            let (uv, color) = if p.wheel {
-                if v.color[3].abs() > 0.8 {
-                    let (cu, cv) = (((v.u - 0.5) * 2.0).rem_euclid(1.0).clamp(0.02, 0.98), (v.v * 2.0).rem_euclid(1.0).clamp(0.02, 0.98));
-                    ([cu * CELL as f32 / wf, (base + cv * CELL as f32) / hf], [1.0, 1.0, 1.0, 1.0])
-                } else {
-                    (white, [p.color[0], p.color[1], p.color[2], 1.0])
-                }
-            } else if let Some(n) = slot {
-                let wrap = |t: f32| if (0.0..=1.0).contains(&t) { t } else { t.rem_euclid(1.0) };
-                ([wrap(v.u), (n as f32 + wrap(v.v)) * h as f32 / hf], [p.color[0] * v.color[0], p.color[1] * v.color[1], p.color[2] * v.color[2], 1.0])
-            } else {
-                (white, [p.color[0] * v.color[0], p.color[1] * v.color[1], p.color[2] * v.color[2], 1.0])
-            };
-            out.push(crate::props::PropVertex { pos, uv, color, extra: hub.transform_vector3(n).to_array() });
-        }
-    }
-    (Texture::rgba8("stock car", w as i64, total as i64, px), out)
-}
-
 fn tyre_size(pos: &[f32]) -> (f32, f32) {
     let radial = pos.chunks_exact(3).map(|v| v[0].hypot(v[2])).fold(0.0f32, f32::max).max(1e-6);
     let (lo, hi) = pos.chunks_exact(3).fold((f32::MAX, f32::MIN), |a, v| (a.0.min(v[1]), a.1.max(v[1])));
@@ -1112,17 +1038,6 @@ mod tests {
             let starts = [s.shadow, s.flare, s.part(0), s.part(1), s.pieces(2)];
             assert!(starts.iter().zip(ends).all(|(start, end)| start % align == 0 && *start >= end), "{starts:?} {ends:?}");
         }
-    }
-
-    #[test]
-    fn stock_model_samples_the_atlas_and_keeps_normals() {
-        let tex = Texture::rgba8("body", 4, 4, vec![200; 64]);
-        let v = |x: f32, u: f32| Vertex { pos: [x, 0.0, 0.0], u, normal: [0.0, 1.0, 0.0], v: 0.5, color: [1.0; 4] };
-        let part = CarPart { vertices: vec![v(0.0, 0.0), v(1.0, 1.0), v(2.0, 0.5)], indices: vec![0, 1, 2], texture: Some(tex), color: [0.5, 0.5, 0.5, 1.0], wheel: false, wheel_index: 0 };
-        let (atlas, tris) = stock_model(&CarSource { parts: vec![part], ..Default::default() });
-        assert_eq!(tris.len(), 3);
-        assert_eq!(atlas.pixels.len() as i64, atlas.width * atlas.height * 4);
-        assert!(tris.iter().all(|t| t.uv.iter().all(|c| (0.0..=1.0).contains(c)) && t.extra == [0.0, 1.0, 0.0] && t.color[0] == 0.5));
     }
 
     #[test]

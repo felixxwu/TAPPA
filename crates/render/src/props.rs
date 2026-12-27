@@ -20,11 +20,7 @@ pub struct PropsSource {
     pub meshes: Vec<PropMesh>,
     pub crowd: Vec<Vec<PropVertex>>,
     pub arrow: Vec<PropVertex>,
-    pub stock: Vec<PropMesh>,
-    pub atlases: Vec<Texture>,
 }
-
-const SURFACES: [Surface; 5] = [Surface::Leaf, Surface::Bark, Surface::Plain, Surface::Net, Surface::Crowd];
 
 const CROWD_CAPACITY: usize = 1024;
 
@@ -223,8 +219,6 @@ pub struct Props {
     draws: Vec<Draw>,
     visible: Vec<bool>,
     arrow: Option<usize>,
-    stock_first: usize,
-    stock_hidden: Vec<bool>,
     fog: Cell<[[f32; 4]; 3]>,
     _textures: Vec<wgpu::Texture>,
 }
@@ -283,8 +277,7 @@ impl Props {
         let modes = [[0.0, 0.0, 0.0, 0.0], [2.0, 0.0, log_base[0], log_base[1]], [1.0, 0.0, 0.0, 0.0], [0.0, 0.25, 0.0, 0.0], [3.0, 0.0, 0.0, 0.0]];
         let mut textures = Vec::new();
         let mut surfaces = Vec::new();
-        let atlas_modes = source.atlases.iter().map(|_| [4.0, 0.0, 0.0, 0.0]);
-        for (picture, mode) in pictures.iter().chain(&source.atlases).zip(modes.into_iter().chain(atlas_modes)) {
+        for (picture, mode) in pictures.iter().zip(modes) {
             let texture = upload_rgba8(device, queue, picture)?;
             let view = texture.create_view(&Default::default());
             let buf = buffer(device, "props surface", wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, 16);
@@ -372,21 +365,12 @@ impl Props {
         if arrow.is_some() {
             make(&source.arrow, Surface::Plain, None, true, &[]);
         }
-        let stock_first = source.meshes.len() + source.crowd.len() + arrow.is_some() as usize;
-        for m in &source.stock {
-            make(&m.vertices, m.surface, Some((m.center, m.radius, m.range_end)), false, &[]);
-        }
-        let beam = source.meshes.len() + source.crowd.len() + arrow.is_some() as usize + source.stock.len();
+        let beam = source.meshes.len() + source.crowd.len() + arrow.is_some() as usize;
         make(&tube(24), Surface::Plain, None, true, &[(0.114, tube(8))]);
         let tape = beam + 1;
         make(&vec![PropVertex::default(); TAPE_VERTS], Surface::Plain, None, true, &[]);
         let line = tape + 1;
         make(&vec![PropVertex::default(); LINE_VERTS], Surface::Plain, None, true, &[]);
-        for (d, m) in draws[stock_first..].iter_mut().zip(&source.stock) {
-            if let Some(a) = m.atlas {
-                d.surface = SURFACES.len() + a;
-            }
-        }
         for (i, d) in draws.iter_mut().enumerate() {
             d.name = match source.meshes.get(i).map(|m| m.surface) {
                 Some(Surface::Bark) => "log piles",
@@ -396,15 +380,12 @@ impl Props {
                 None if i == tape => "stage tape + coins",
                 None if i == line => "racing line",
                 None if Some(i) == arrow => "nav arrow",
-                None if i >= stock_first => "yard cars",
                 None => "spectators",
             };
         }
         let n = draws.len();
         Ok(Props {
             arrow,
-            stock_first,
-            stock_hidden: vec![false; source.stock.len()],
             pipeline,
             beam_pipeline,
             line_pipeline,
@@ -449,11 +430,7 @@ impl Props {
             let level = props::level_for(d.lods.iter().map(|l| l.0), near, px);
             d.range = if level == 0 { 0..d.count } else { d.lods[level - 1].1.clone() };
         }
-        for (i, (d, show)) in self.draws.iter_mut().zip(&mut self.visible).enumerate() {
-            if self.stock_hidden.get(i.wrapping_sub(self.stock_first)).copied().unwrap_or(false) {
-                *show = false;
-                continue;
-            }
+        for (d, show) in self.draws.iter_mut().zip(&mut self.visible) {
             *show = match d.bounds {
                 Some((center, radius, range_end)) => {
                     let c = Vec3::from(center);
@@ -478,11 +455,6 @@ impl Props {
                 queue.write_buffer(&d.instances, 0, cast_slice(&rows[..n * 12]));
             }
         }
-    }
-
-    pub fn set_stock_hidden(&mut self, hidden: &[bool]) {
-        self.stock_hidden.clear();
-        self.stock_hidden.extend_from_slice(hidden);
     }
 
     pub fn set_arrow(&mut self, queue: &wgpu::Queue, rows: Option<[f32; 12]>) {

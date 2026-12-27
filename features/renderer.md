@@ -172,7 +172,7 @@ renderer through `viewer/effects.rs` `apply_weather`.
 
 The CPU side of props (`PropVertex`, `PropMesh`, `Surface`, `fences`, `FenceLine`, `LogPile`, `Bush`, leaf and net
 pixels) lives in the wgpu-free `crates/props`, shared with the labs. `props.rs` + `props.wgsl`
-draw fences and hedges (merged per 250 m), netting, roadside log piles, for-sale cars, the sat-nav route arrow and finish beam, the
+draw fences and hedges (merged per 250 m), netting, roadside log piles, the sat-nav route arrow and finish beam, the
 racing line, tapes and coins, and the crowds. One pipeline, world-space vertices plus a
 per-instance 3×4; each mesh carries a bounding sphere and `range_end`, culled on the CPU in
 `Props::upload`. The viewer builds the `PropsSource` in `viewer/load.rs` `load_car_as` and `build_props`.
@@ -187,7 +187,7 @@ draw (up to `CROWD_CAPACITY` people per model), its rows set each frame by
 Web is draw-call bound: each draw costs main-thread time and WebGL issues them only from the main
 thread, so draw count, not game logic, sets the web frame rate. In November 2026 the Hafren replay hit
 3,100 draws and 70 ms frames from parts that each looked harmless (shops of 300 meshes, a 3-mesh
-teleport beacon, one batch per crowd group). So: merge static parts into one mesh with one material
+sat-nav beam, one batch per crowd group). So: merge static parts into one mesh with one material
 (vertex colours for colour, the shared atlas for textures); draw repeats as instances of one batch; give
 far things a draw distance; turn shadows off for anything flat, floating, tiny or self-shadowing. Never
 ship a draw-per-instance or mesh-per-part design for something that repeats. Check peak-draw changes
@@ -196,8 +196,8 @@ with the web replay benchmark ([benchmark.md](benchmark.md)).
 ## Level of detail
 
 A level is used once its error covers under a pixel (`props::level_for`, `Camera::px_per_m`,
-`crates/props/src/lod.rs`). Every world object has levels except cars, which are exempt (the player's
-car and the for-sale cars on shop yards alike). Generated objects get their levels from the same
+`crates/props/src/lod.rs`). Every world object has levels except cars, which are exempt.
+Generated objects get their levels from the same
 generator, with the same seed so silhouette and colours match.
 
 Switch distances come from maths. At vertical FOV `f`, a 720 px tall frame and distance `d`, something

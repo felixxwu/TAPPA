@@ -89,7 +89,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         let c = cells(i.world * i.extra.x * 3.0);
         albedo = albedo * mix(0.8, 1.15, c.y) * (0.95 + 0.15 * c.z) * mix(1.0, 0.75, smoothstep(0.45, 0.75, c.x));
         albedo = albedo * mix(0.6, 1.0, smoothstep(0.0, 0.6, i.extra.y)) * SKY_AMBIENT;
-    } else if kind < 0.5 || kind > 3.5 {
+    } else if kind < 0.5 {
         if t.a < 0.5 && surface.mode.y > 0.0 {
             discard;
         }

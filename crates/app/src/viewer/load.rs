@@ -8,7 +8,6 @@ use assets::buildings::{self, Building};
 use assets::camera::{self, CameraPath};
 use assets::scene::Scene;
 use assets::texture::Texture;
-use glam::{Mat4, Vec3};
 use render::car::{CarSource, WheelSpec};
 use render::{props, PropsSource};
 use serde_json::Value;
@@ -21,7 +20,6 @@ const SKY: &str = "textures/sky_overcast.png";
 const NIGHT_SKY: &str = "textures/sky-night.jpg";
 const CAR_SCENE: &str = "car.tscn.tapn";
 const ATLAS: &str = "tools/levels/buildings_atlas.png";
-const STOCK_DRAW_M: f32 = 200.0;
 
 #[derive(Clone)]
 pub struct Paths {
@@ -48,7 +46,6 @@ pub(super) struct Kept {
     pub(super) tree_layer_of: [Vec<f32>; 2],
     pub(super) season_layers: [Vec<usize>; 2],
     pub(super) car: CarSource,
-    pub(super) yard: Vec<game::yard::YardCar>,
 }
 
 pub(super) struct Upload {
@@ -63,7 +60,6 @@ pub(super) struct LevelSource {
     pub(super) textures: Vec<Texture>,
     pub(super) ground_ao: Texture,
     pub(super) cover_kinds: Value,
-    pub(super) plots: Value,
 }
 
 pub async fn load(paths: &Paths) -> Result<Inputs, String> {
@@ -131,83 +127,21 @@ pub async fn load_car_on(paths: &Paths, car: Option<&str>, bake: Option<Arc<leve
     let car = load_car(a, car_id, &scene_bytes).await?;
     let level_json: Option<Value> = json
         .and_then(|j| serde_json::from_slice(&j).map_err(|e| format!("{LEVEL}.json: {e}")))
-        .map_err(|e| platform::warn(&format!("level drawn without its crowd, parked cars and plots: {e}")))
+        .map_err(|e| platform::warn(&format!("level drawn without its cover, fences and log piles: {e}")))
         .ok();
     let mut props = level_json.as_ref().map(|j| build_props(j, &level)).transpose()?.unwrap_or_default();
     props.crowd = spectator_meshes(&buildings);
     props.arrow = arrow_mesh();
-    let yard = match &level_json {
-        Some(level_json) => park_yard(a, &scene_bytes, level_json, &buildings, &level).await,
-        None => (Vec::new(), Vec::new(), Vec::new()),
-    };
-    props.stock = yard.1;
-    props.atlases = yard.2;
     let ground_ao = ground_ao(&level, &buildings, level_json.as_ref())?;
-    let (cover_kinds, plots) = level_json.map(|mut j| (j["coverKinds"].take(), j["plots"].take())).unwrap_or_default();
+    let cover_kinds = level_json.map(|mut j| j["coverKinds"].take()).unwrap_or_default();
     Ok(Inputs {
-        kept: Kept { bake: level, path, sheets, tree_layers, tree_layer_of, season_layers, car, yard: yard.0 },
-        upload: Upload { level: LevelSource { buildings, textures, ground_ao, cover_kinds, plots }, sky, night_sky, props },
+        kept: Kept { bake: level, path, sheets, tree_layers, tree_layer_of, season_layers, car },
+        upload: Upload { level: LevelSource { buildings, textures, ground_ao, cover_kinds }, sky, night_sky, props },
     })
 }
 
 fn decode_texture(source: &str, raw: Result<Vec<u8>, String>) -> Result<Texture, String> {
     Texture::load(&raw?).map_err(|e| format!("{source}: {e}"))
-}
-
-async fn park_yard(root: &str, scene_bytes: &[u8], level_json: &Value, buildings: &[Building], bake: &level::Bake) -> (Vec<game::yard::YardCar>, Vec<props::PropMesh>, Vec<assets::texture::Texture>) {
-    let mut ids: Vec<String> = level_json["shops"].as_array().into_iter().flatten().flat_map(|s| s["stock"].as_array().into_iter().flatten()).filter_map(|i| i["car"].as_str().map(String::from)).collect();
-    ids.sort();
-    ids.dedup();
-    let (mut models, mut atlases, mut sizes) = (BTreeMap::new(), Vec::new(), BTreeMap::new());
-    for id in ids {
-        match load_car(root, &id, scene_bytes).await {
-            Ok(src) if src.parts.iter().any(|p| !p.vertices.is_empty()) => {
-                sizes.insert(id.clone(), stock_size(&src));
-                let (atlas, tris) = render::car::stock_model(&src);
-                atlases.push(atlas);
-                models.insert(id, (atlases.len() - 1, tris));
-            }
-            Ok(_) => platform::warn(&format!("yard car {id}: no geometry")),
-            Err(e) => platform::warn(&format!("yard car {id}: {e}")),
-        }
-    }
-    let cars = game::yard::park_stock(level_json, buildings, &sizes, &|x, z| bake.height(x, z));
-    let meshes = cars
-        .iter()
-        .map(|c| {
-            let (atlas, tris) = &models[&c.car];
-            props::PropMesh { atlas: Some(*atlas), ..props::PropMesh::new(props::Surface::Plain, stock_vertices(tris, c), STOCK_DRAW_M) }
-        })
-        .collect();
-    (cars, meshes, atlases)
-}
-
-fn posed(car: &CarSource, p: &render::car::CarPart) -> Vec<Vec3> {
-    let local = match car.wheels.get(p.wheel_index).filter(|_| p.wheel) {
-        Some(m) => render::car::wheel_matrix(&render::car::WheelPose { hub: m.hub, steer: 0.0, lean: 0.0, spin: 0.0 }),
-        None => Mat4::IDENTITY,
-    };
-    p.vertices.iter().map(|v| local.transform_point3(Vec3::from(v.pos))).collect()
-}
-
-fn stock_size(car: &CarSource) -> game::yard::CarSize {
-    let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-    for p in car.parts.iter().flat_map(|p| posed(car, p)) {
-        lo = lo.min(p);
-        hi = hi.max(p);
-    }
-    game::yard::CarSize { lo: lo.to_array(), hi: hi.to_array() }
-}
-
-fn stock_vertices(model: &[props::PropVertex], at: &game::yard::YardCar) -> Vec<props::PropVertex> {
-    let origin = at.to_world([0.0; 3]);
-    model
-        .iter()
-        .map(|v| {
-            let n = at.to_world(v.extra);
-            props::PropVertex { pos: at.to_world(v.pos), extra: [n[0] - origin[0], n[1] - origin[1], n[2] - origin[2]], ..*v }
-        })
-        .collect()
 }
 
 fn ground_ao(level: &level::Bake, buildings: &[Building], save: Option<&Value>) -> Result<Texture, String> {

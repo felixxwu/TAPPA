@@ -27,7 +27,6 @@
   <select id="type"></select>
   <div id="plotOpts" hidden>
     <label>Crop</label><select id="crop"></select>
-    <label>Plot</label><select id="plotSrc"><option value="rect">Rectangle</option></select>
     <div class="row"><label>Width m<input id="plotW" type="number" value="30"></label><label>Depth m<input id="plotD" type="number" value="20"></label></div>
     <label>Rows run (° from north)</label><input id="plotRows" type="number" value="0" step="5">
   </div>
@@ -65,18 +64,7 @@ ground.rotation.x = -Math.PI / 2; scene.add(ground);
 
 const CROPS = LABS.crop_types();
 $("crop").innerHTML = CROPS.map(c => `<option>${c}</option>`).join("");
-let levelPlots = [];
-fetch("levels/hafren_5km.json").then(r => r.json()).then(l => {
-  levelPlots = l.plots ?? [];
-  $("plotSrc").innerHTML += levelPlots.map((p, i) => `<option value="${i}">Level plot ${i}${p.crop ? " (" + p.crop + ")" : ""}</option>`).join("");
-  if (q.get("plot") !== null) { $("plotSrc").value = q.get("plot"); $("plotSrc").onchange(); }
-}).catch(() => {});
 function plotGeometry() {
-  const src = $("plotSrc").value;
-  if (src !== "rect") {
-    const p = levelPlots[+src];
-    return LABS.build_crop($("crop").value, +$("seed").value, new Float64Array(p.pts.flatMap(q => [q.x, q.z])), +$("plotRows").value, +$("detail").value);
-  }
   const w = +$("plotW").value / 2, d = +$("plotD").value / 2;
   return LABS.build_crop($("crop").value, +$("seed").value, new Float64Array([-w, -d, w, -d, w, d, -w, d]), +$("plotRows").value, +$("detail").value);
 }
@@ -133,11 +121,6 @@ function regen() {
   $("stats").textContent = `triangles   ${tris}\ndraw calls  ${types.length}\natlas       ${ATLAS_W}x${ATLAS_H}\ntexel       ${PPM} px/m`;
 }
 $("type").onchange = $("seed").oninput = $("lineup").onchange = $("mode").onchange = $("detail").onchange = $("crop").onchange = $("plotW").oninput = $("plotD").oninput = $("plotRows").oninput = regen;
-$("plotSrc").onchange = () => {
-  const p = levelPlots[+$("plotSrc").value];
-  if (p) { $("plotRows").value = p.rows ?? 0; if (p.crop) $("crop").value = p.crop; }
-  regen();
-};
 $("rnd").onclick = () => { $("seed").value = Math.floor(Math.random() * 1e6); regen(); };
 $("pixel").onchange = () => { tex.magFilter = $("pixel").checked ? THREE.NearestFilter : THREE.LinearFilter; tex.needsUpdate = true; };
 $("showAtlas").onchange = () => $("atlasView").style.display = $("showAtlas").checked ? "block" : "none";

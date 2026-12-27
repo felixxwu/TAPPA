@@ -27,7 +27,7 @@ def curve(P):
 road_pts = np.array([q for r in d["roads"] if any(abs(p["x"] - 740) < 250 and abs(p["z"] - 1900) < 250 for p in r) for q in (curve([(p["x"], p["z"]) for p in r]) if len(r) > 2 else [(p["x"], p["z"]) for p in r])])
 farm = next(f for f in d["farms"] if f["id"] == 2)
 parts = [(p["x"], p["z"]) for p in farm["parts"]]
-boxes = [(min(q["x"] for q in p["pts"]) - 9, max(q["x"] for q in p["pts"]) + 9, min(q["z"] for q in p["pts"]) - 9, max(q["z"] for q in p["pts"]) + 9) for p in d["plots"]]
+boxes = [(689, 740, 1813, 1871), (721, 773, 1815, 1873)]  # x0, x1, z0, z1: the open field in front of the farm
 
 
 def free(x, z):

@@ -6,8 +6,7 @@ struct Screen {
 @group(0) @binding(0) var<uniform> screen: Screen;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var image: texture_2d<f32>;
-@group(0) @binding(3) var portrait: texture_2d<f32>;
-@group(0) @binding(4) var preview: texture_2d<f32>;
+@group(0) @binding(3) var preview: texture_2d<f32>;
 
 struct VIn {
     @builtin(vertex_index) vi: u32,
@@ -53,10 +52,6 @@ fn fs(v: VOut) -> @location(0) vec4<f32> {
     if v.mode > 3.5 {
         let dims = vec2<i32>(textureDimensions(preview));
         return textureLoad(preview, clamp(vec2<i32>(floor(v.uv)), vec2<i32>(0), dims - 1), 0) * v.color;
-    }
-    if v.mode > 2.5 {
-        let dims = vec2<i32>(textureDimensions(portrait));
-        return textureLoad(portrait, clamp(vec2<i32>(floor(v.uv)), vec2<i32>(0), dims - 1), 0) * v.color;
     }
     if v.mode > 1.5 {
         let dims = vec2<i32>(textureDimensions(image));

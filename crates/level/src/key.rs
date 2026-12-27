@@ -9,7 +9,7 @@ pub const BAKE_VERSION: i64 = 15;
 pub static FLAT_MARGIN: LazyLock<f64> = LazyLock::new(|| Config::defaults().f64("level_road_flat_margin"));
 pub static MAX_BEND_DEG: LazyLock<f64> = LazyLock::new(|| Config::defaults().f64("level_road_max_bend_deg"));
 
-const KEY_IGNORES: [&str; 14] = ["coverWebp", "coverKinds", "logPiles", "fences", "spectators", "teleports", "shops", "rallies", "biomeRle", "farms", "farmSites", "plots", "farmCameras", "neutralKey"];
+const KEY_IGNORES: [&str; 10] = ["coverWebp", "coverKinds", "logPiles", "fences", "spectators", "shops", "rallies", "biomeRle", "farms", "neutralKey"];
 
 fn parse(save: &[u8]) -> Result<Value, String> {
     serde_json::from_slice(save).map_err(|e| format!("save isn't JSON: {e}"))

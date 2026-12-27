@@ -1308,7 +1308,6 @@ fn a_crash_reports_its_side_its_strength_and_what_was_struck() {
         ("Shop", Struck::Stone),
         ("EdgeWall", Struck::Stone),
         ("LogPile3", Struck::Wood),
-        ("ParkedCar", Struck::Metal),
         ("Collision", Struck::Fence),
         ("", Struck::Ground),
     ] {

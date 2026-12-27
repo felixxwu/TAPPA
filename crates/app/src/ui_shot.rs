@@ -294,18 +294,12 @@ struct MinimapShot {
     left_m: Option<f32>,
 }
 
-async fn spawn_minimap(screen: [f32; 2], levels: &str, at_teleport: bool, with_route: bool) -> Result<MinimapShot, String> {
+async fn spawn_minimap(screen: [f32; 2], levels: &str, with_route: bool) -> Result<MinimapShot, String> {
     let (data, json) = level_map_data(levels).await?;
     let node = |i: usize| [json["roads"][31][i]["x"].as_f64().unwrap_or(0.0) as f32, json["roads"][31][i]["z"].as_f64().unwrap_or(0.0) as f32];
-    let (mut pos, to) = (node(4), node(3));
+    let (pos, to) = (node(4), node(3));
     let len = (to[0] - pos[0]).hypot(to[1] - pos[1]).max(1e-6);
-    let mut fwd = [(to[0] - pos[0]) / len, (to[1] - pos[1]) / len];
-    if at_teleport {
-        let t = &json["teleports"][0];
-        pos = [t["x"].as_f64().unwrap_or(0.0) as f32, t["z"].as_f64().unwrap_or(0.0) as f32];
-        let h = (t["heading"].as_f64().unwrap_or(0.0) as f32).to_radians();
-        fwd = [h.sin(), -h.cos()];
-    }
+    let fwd = [(to[0] - pos[0]) / len, (to[1] - pos[1]) / len];
     let cfg = MinimapCfg::default();
     let d = minimap::home_rect(screen, cfg.size_frac, HUD_GAP)[2] as usize;
     let frame = Minimap::default().refresh(&cfg, pos, fwd, false);
@@ -341,7 +335,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
             let tyres = [tyre(2600.0, 0.13, 0.06), tyre(5200.0, 0.16, 0.155), tyre(2000.0, 0.14, 0.34), None];
             chrome::paint_tyre_curves([8.0, 130.0], 8000.0, &tyres, &font, &mut list);
         }
-        let shot = spawn_minimap(frame, levels, false, st.route).await?;
+        let shot = spawn_minimap(frame, levels, st.route).await?;
         chrome::paint_pause_button(frame, &mut list);
         chrome::paint_minimap(frame, &mut list);
         if let Some(left) = shot.left_m {
@@ -360,7 +354,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
     } else if name == "map" {
         let (data, json) = level_map_data(levels).await?;
         let mut hud = live::LiveHud::with_data(data);
-        let at = |key: &str| json["teleports"][0][key].as_f64().unwrap_or(0.0) as f32;
+        let at = |key: &str| json["roads"][31][4][key].as_f64().unwrap_or(0.0) as f32;
         let car = [at("x"), at("z")];
         hud.open_at(car, frame);
         hud.paint_map((car, [0.0, -1.0]), frame, &font, &mut list);
@@ -369,7 +363,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
     } else {
         if name == "wreck" {
             let d = Dial { rpm: 1000.0, scale_rpm: 8000.0, redline_rpm: 7000.0, gear_text: "1".into(), hp: 1.0, hp_color: gauge_color(HP_HUE_FULL), abs: Some(true), ..Dial::default() };
-            minimap = Some(spawn_minimap(frame, levels, true, false).await?);
+            minimap = Some(spawn_minimap(frame, levels, false).await?);
             chrome::paint_minimap(frame, &mut list);
             let r = dial::home_rect(frame, HUD_GAP);
             d.paint([r[0], r[1]], r[2], &font, 0.0, &mut list);

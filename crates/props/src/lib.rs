@@ -69,7 +69,6 @@ pub struct PropMesh {
     pub center: [f32; 3],
     pub radius: f32,
     pub range_end: f32,
-    pub atlas: Option<usize>,
     pub lods: Vec<(f32, Vec<PropVertex>)>,
 }
 
@@ -81,7 +80,7 @@ impl PropMesh {
             hi = hi.max(Vec3::from(v.pos));
         }
         let (center, radius) = if vertices.is_empty() { (Vec3::ZERO, 0.0) } else { ((lo + hi) / 2.0, (hi - lo).length() / 2.0) };
-        PropMesh { surface, vertices, center: center.to_array(), radius, range_end, atlas: None, lods: Vec::new() }
+        PropMesh { surface, vertices, center: center.to_array(), radius, range_end, lods: Vec::new() }
     }
 }
 

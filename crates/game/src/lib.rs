@@ -29,7 +29,6 @@ pub mod cloud;
 pub mod shell;
 pub mod world;
 pub mod world_systems;
-pub mod yard;
 
 mod load;
 pub mod tick;
