@@ -4,13 +4,10 @@ use super::game::{nitrous_hold_s, nitrous_share, sim_fielded};
 use crate::fitting;
 use crate::pages::common::CardStat;
 use crate::Game;
-use physics::damage::Damage;
 use serde_json::Value;
 
 const MPH: f64 = 0.44704;
-const CRASH_MPH: f64 = 15.0;
 const PERFORMANCE: &str = "Performance";
-const CRASH_DAMAGE: &str = "15 mph crash damage";
 const NITROUS: &str = "Nitrous";
 const NOT_FITTED: &str = "-";
 
@@ -20,6 +17,10 @@ pub struct Stat {
     pub before: String,
     pub after: String,
     pub better: Option<bool>,
+}
+
+pub fn durability(max_hp: f64, hp_per_point: f64) -> i64 {
+    (max_hp / hp_per_point).round().clamp(1.0, 10.0) as i64
 }
 
 fn nitrous_figure(hp: &str, hold_s: f64) -> String {
@@ -34,8 +35,7 @@ fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
     let sprint = car.sprint_s(60.0 * MPH).unwrap_or(f64::INFINITY);
     let stop = car.stopping_m(60.0 * MPH).unwrap_or(f64::INFINITY);
     let grip = |mph: f64| car.tyre_accel(mph * MPH, 1.0) / 9.81;
-    let dcfg = &g.car.dcfg;
-    let crash = if f.invulnerable { 0.0 } else { 100.0 } * Damage::hp_loss_for_speed(CRASH_MPH * MPH, dcfg).min(dcfg.impact_max_loss) / f.max_hp;
+    let tough = if f.invulnerable { (f64::INFINITY, "Indestructible".into()) } else { (f.max_hp, durability(f.max_hp, g.config.f64("durability_hp_per_point")).to_string()) };
     let shift = car.shift_s * 1000.0;
     let g_at = |name, mph| (name, grip(mph), format!("{:.2} g", grip(mph)), true);
     let pi = super::perf::score(&car, g.perf_benchmark(), super::perf::Scale::from_config(&g.config)) as f64;
@@ -50,8 +50,7 @@ fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
         ("60-0 braking", stop, if stop.is_finite() { format!("{stop:.0} m") } else { "-".into() }, false),
         g_at("Grip at 30 mph", 30.0),
         g_at("Grip at 90 mph", 90.0),
-        if f.invulnerable { ("Health", f64::INFINITY, "Indestructible".into(), true) } else { ("Health", f.max_hp, n(f.max_hp), true) },
-        (CRASH_DAMAGE, crash, format!("{crash:.0}%"), false),
+        ("Durability", tough.0, tough.1, true),
         ("Gear change", shift, format!("{shift:.0} ms"), false),
         (NITROUS, nos * nitrous_share(&g.config, &f.cfg), if nos > 0.0 { nitrous_figure(&n(nos), nitrous_hold_s(&g.config, &f.cfg)) } else { NOT_FITTED.into() }, true),
     ]
@@ -76,7 +75,7 @@ pub fn garage_stats(g: &Game, cars: &[Value]) -> Vec<Vec<CardStat>> {
     sheets
         .iter()
         .map(|sheet| {
-            let shown = sheet.iter().filter(|f| ![PERFORMANCE, CRASH_DAMAGE].contains(&f.0) && (f.0 != NITROUS || f.2 != NOT_FITTED));
+            let shown = sheet.iter().filter(|f| f.0 != PERFORMANCE && (f.0 != NITROUS || f.2 != NOT_FITTED));
             shown.map(|(name, _, value, _)| CardStat { name: name.to_string(), value: value.clone(), best: best(name).as_ref() == Some(value) }).collect()
         })
         .collect()

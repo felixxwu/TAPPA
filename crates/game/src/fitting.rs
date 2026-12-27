@@ -685,7 +685,7 @@ pub fn change_line(cat: &Catalogue, authored: &Config, base: &Config, before: &V
     }
     let tough = pct(a.max_hp, b.max_hp);
     if tough != 0 {
-        out.push(format!("{tough:+}% toughness"));
+        out.push(format!("{tough:+}% durability"));
     }
     if b.invulnerable && !a.invulnerable {
         out.push("no damage".into());

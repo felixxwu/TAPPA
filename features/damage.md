@@ -271,7 +271,8 @@ navigation).
 `snow_ambient_cooling_retain_per_s`, `storm_ambient_cooling_retain_per_s`, `overheat_temp_threshold_c`,
 `engine_temp_max_c`, `overheat_hp_drain_per_s`; soft contacts `bush_drag_strength`,
 `bush_drag_torque`, `bush_min_speed_kmh`, `bush_hit_radius_frac`, `spectator_drag_strength`;
-HUD `hud_hp_enabled`, `hud_low_hp_warn_frac`. Per-car `max_hp` is catalogue data.
+HUD `hud_hp_enabled`, `hud_low_hp_warn_frac`. Per-car `max_hp` is catalogue data. Menus never show HP: they show **Durability**, 1 to 10,
+which is `max_hp / durability_hp_per_point` (`compare::durability`).
 
 **Snapshot:** `Damage::snapshot` / `restore` carry HP, dents, toe, mounts, damper wear, the thermal chain
 and the damper RNG stream, `wear_rng_state`

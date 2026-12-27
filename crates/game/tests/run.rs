@@ -289,8 +289,8 @@ fn each_garage_card_carries_its_cars_full_figures_with_the_best_of_the_garage_ma
     let owned = game::fitting::record("light", &[]);
     let sheet = game::world_systems::run::compare::sheet(&g, &owned, &owned);
     let shown: Vec<(String, String)> = card(&page, "light").into_iter().map(|s| (s.name, s.value)).collect();
-    let expected: Vec<(String, String)> = sheet.into_iter().filter(|s| !["Performance", "15 mph crash damage"].contains(&s.name.as_str())).map(|s| (s.name, s.before)).collect();
-    assert_eq!(shown, expected, "the whole sheet but the PI, which the card shows on its own, and the crash damage, which the health covers");
+    let expected: Vec<(String, String)> = sheet.into_iter().filter(|s| s.name != "Performance").map(|s| (s.name, s.before)).collect();
+    assert_eq!(shown, expected, "the whole sheet but the PI, which the card shows on its own");
     let best = |id: &str, name: &str| card(&page, id).into_iter().find(|s| s.name == name).unwrap().best;
     assert_eq!((best("light", "Weight"), best("heavy", "Weight")), (true, false), "less weight is better");
     assert_eq!((best("light", "Power"), best("heavy", "Power")), (false, false), "nothing stands out when every car is the same");
@@ -957,6 +957,12 @@ fn an_automatic_reset_is_free() {
     g.tick_road_recovery(false);
     assert!(g.car.vehicle.transform.origin.y > fallen, "it was put back");
     assert_eq!(g.systems.run().unwrap().penalty_s, 0.0);
+}
+
+#[test]
+fn durability_rises_with_health_and_stays_between_one_and_ten() {
+    use game::world_systems::run::compare::durability;
+    assert_eq!([0.0, 100.0, 500.0, 1000.0, 9000.0].map(|hp| durability(hp, 100.0)), [1, 1, 5, 10, 10]);
 }
 
 #[test]

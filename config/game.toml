@@ -306,6 +306,8 @@ impact_max_loss = 640.0
 # The radiator breaks once dents have pushed the middle of the nose back this far (metres; dent_deepest_m is the most it can go).
 radiator_breaks_at_m = 0.5
 max_hp_mult = 1.0
+# A car's durability in the menus is its health over this, from 1 to 10.
+durability_hp_per_point = 170.0
 overheat_temp_threshold_c = 120.0
 engine_temp_max_c = 140.0
 engine_heat_c_per_s = 4

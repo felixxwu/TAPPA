@@ -235,7 +235,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         }
         "draft_confirm" => {
             let stat = |name: &str, before: &str, after: &str, better: Option<bool>| game::world_systems::run::compare::Stat { name: name.into(), before: before.into(), after: after.into(), better };
-            let stats = vec![stat("Power", "100 hp", "150 hp", Some(true)), stat("Weight", "950 kg", "950 kg", None), stat("Top speed", "104 mph", "119 mph", Some(true)), stat("0-60 mph", "12.4 s", "8.9 s", Some(true)), stat("60-0 braking", "42 m", "42 m", None), stat("Grip at 30 mph", "0.98 g", "0.98 g", None), stat("Grip at 90 mph", "0.99 g", "0.99 g", None), stat("Health", "900", "900", None), stat("15 mph crash damage", "40%", "40%", None), stat("Gear change", "200 ms", "200 ms", None), stat("Nitrous", "+20 hp", "+30 hp", Some(true))];
+            let stats = vec![stat("Power", "100 hp", "150 hp", Some(true)), stat("Weight", "950 kg", "950 kg", None), stat("Top speed", "104 mph", "119 mph", Some(true)), stat("0-60 mph", "12.4 s", "8.9 s", Some(true)), stat("60-0 braking", "42 m", "42 m", None), stat("Grip at 30 mph", "0.98 g", "0.98 g", None), stat("Grip at 90 mph", "0.99 g", "0.99 g", None), stat("Durability", "5", "5", None), stat("Gear change", "200 ms", "200 ms", None), stat("Nitrous", "+20 hp", "+30 hp", Some(true))];
             let actions = ["Cancel", "Repair", "Take engine"].map(|a| game::pages::confirm::Action::new(a, a)).to_vec();
             game::pages::confirm::build(tree, &game::pages::confirm::ConfirmSpec { title: "Take engine?".into(), body: "Radiator damaged: without a repair the engine may overheat before the end of the next stage.".into(), stats, actions, default_index: 1, back_index: 0 })
         }
