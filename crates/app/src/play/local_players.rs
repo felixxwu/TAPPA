@@ -65,14 +65,16 @@ impl Player {
         }
         if shared != self.was_shared && self.first.device.is_none_or(seats::Device::is_keyboard) {
             self.first.controls.release_all();
-            if let Some(g) = &mut self.gfx {
-                g.shell.let_go_of_keys();
+            if let Some(view) = &mut self.first.view {
+                view.shell.let_go_of_keys();
             }
         }
         (self.was_split, self.was_shared) = (split, shared);
         for s in &mut self.seats {
             s.player.controls.release_all();
-            s.shell.let_go_of_keys();
+            if let Some(view) = &mut s.player.view {
+                view.shell.let_go_of_keys();
+            }
         }
         true
     }
@@ -80,13 +82,10 @@ impl Player {
     pub(super) fn relayout(&mut self) {
         let panes = if self.split_active() { 1 + self.seats.len() } else { 1 };
         let rects = seats::pane_rects(panes, self.window_size());
-        let Some(g) = self.gfx.as_mut() else { return };
-        let size = (rects[0][2].max(1), rects[0][3].max(1));
-        g.world.fit_window(size);
-        g.present.set_source(&g.gpu.device, g.world.renderer.color_view(), g.world.size);
-        g.shell.set_window(size);
-        for (s, r) in self.seats.iter_mut().zip(rects.iter().skip(1)) {
-            s.resize(&g.gpu, *r);
+        let Some(gfx) = &self.gfx else { return };
+        let players = std::iter::once(&mut self.first).chain(self.seats.iter_mut().map(|s| &mut s.player));
+        for (view, rect) in players.filter_map(|p| p.view.as_mut()).zip(rects) {
+            view.fit(&gfx.gpu, seats::pane_window(rect));
         }
     }
 
@@ -172,26 +171,21 @@ impl Player {
 
     pub(super) fn draw_split_screen(&mut self, period_s: f64, dt: f64, seconds: f32) {
         let rects = seats::pane_rects(1 + self.seats.len(), self.window_size());
-        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.first.play) else { return };
-        gfx.present.soft = gfx.shell.softens_world();
+        let Some(gfx) = &self.gfx else { return };
         for s in &mut self.seats {
-            s.shell.feed_period(period_s as f32);
+            if let Some(view) = &mut s.player.view {
+                view.shell.feed_period(period_s as f32);
+            }
             s.frame(&gfx.gpu, dt, seconds);
-            s.present.soft = s.shell.softens_world();
         }
         let mut enc = gfx.gpu.device.create_command_encoder(&Default::default());
-        gfx.world.draw_game(&play.game, seconds, &mut enc);
+        self.first.draw(seconds, &mut enc);
         for s in &mut self.seats {
-            if let Some(game) = s.player.game() {
-                s.world.draw_game(game, seconds, &mut enc);
-            }
+            s.player.draw(seconds, &mut enc);
         }
-        let primary_ui = |p: &mut wgpu::RenderPass<'_>| gfx.shell.draw(p);
-        let seat_uis: Vec<_> = self.seats.iter().map(|s| move |p: &mut wgpu::RenderPass<'_>| s.shell.draw(p)).collect();
-        let mut panes = vec![present::Pane { present: &gfx.present, rect: rects[0], ui: &primary_ui }];
-        for ((s, ui), r) in self.seats.iter().zip(&seat_uis).zip(&rects[1..]) {
-            panes.push(present::Pane { present: &s.present, rect: *r, ui });
-        }
+        let views: Vec<_> = std::iter::once(&self.first).chain(self.seats.iter().map(|s| &s.player)).filter_map(|p| p.view.as_ref()).collect();
+        let uis: Vec<_> = views.iter().map(|v| |p: &mut wgpu::RenderPass<'_>| v.shell.draw(p)).collect();
+        let panes: Vec<_> = views.iter().zip(&uis).zip(rects).map(|((v, ui), rect)| present::Pane { present: &v.present, rect, ui }).collect();
         present::finish_panes(&gfx.gpu, enc, &gfx.surface, &panes);
     }
 }

@@ -70,7 +70,7 @@ impl Player {
         let (split, shared) = (self.split_active(), self.keyboard_shared());
         let from = seats::source(&ev, shared);
         if let Some(seat) = self.seats.iter_mut().filter(|_| split).find(|s| s.player.device == from) {
-            let ev = if shared && seat.player.device == Some(seats::Device::Keyboard) { seats::right_half_key(ev, seat.shell.wants_keyboard()) } else { Some(ev) };
+            let ev = if shared && seat.player.device == Some(seats::Device::Keyboard) { seats::right_half_key(ev, seat.player.view.as_ref().is_some_and(|view| view.shell.wants_keyboard())) } else { Some(ev) };
             if let Some(ev) = ev {
                 seat.input(&ev);
             }
@@ -82,12 +82,12 @@ impl Player {
         if !seats::first_player_hears(&ev, self.first.device, |d| self.seats.iter().any(|s| s.player.device == Some(d)), &self.wheel) {
             return;
         }
-        let typing = self.gfx.as_ref().is_some_and(|g| g.shell.wants_keyboard());
+        let typing = self.first.view.as_ref().is_some_and(|view| view.shell.wants_keyboard());
         let Some(ev) = (if shared { seats::right_half_key(ev, typing) } else { Some(ev) }) else { return };
         if let DeviceEvent::PadRawButton { pad, code, pressed } = &ev {
-            if let (Some(g), Some(p)) = (&mut self.gfx, &mut self.first.play) {
-                if g.shell.wheel_setup_takes_button(*pressed) {
-                    g.shell.wheel_press(code, &mut p.game);
+            if let (Some(view), Some(p)) = (&mut self.first.view, &mut self.first.play) {
+                if view.shell.wheel_setup_takes_button(*pressed) {
+                    view.shell.wheel_press(code, &mut p.game);
                     return;
                 }
             }
@@ -145,18 +145,18 @@ impl Player {
             }
             DeviceEvent::PadRawAxis { pad, code, value } if !self.opts.wheel_script => {
                 self.wheel.feed_from(*pad, code, *value);
-                if let Some(g) = &mut self.gfx {
-                    g.shell.wheel_axis(code, *value);
+                if let Some(view) = &mut self.first.view {
+                    view.shell.wheel_axis(code, *value);
                 }
             }
             _ => {}
         }
         let Some(ev) = heard.for_menus else { return };
-        if let (Some(g), Some(p)) = (&mut self.gfx, &mut self.first.play) {
-            g.shell.input(&ev, &mut p.game);
+        if let (Some(view), Some(p)) = (&mut self.first.view, &mut self.first.play) {
+            view.shell.input(&ev, &mut p.game);
         }
         let toggle = matches!(&ev, DeviceEvent::Key { code, pressed: true } if code == "F11");
-        let asked = self.gfx.as_mut().and_then(|g| g.shell.take_fullscreen_request());
+        let asked = self.first.view.as_mut().and_then(|view| view.shell.take_fullscreen_request());
         let on = asked.or_else(|| toggle.then(|| self.window.as_ref().is_some_and(|w| w.fullscreen().is_none())));
         if let (Some(on), Some(w)) = (on, &self.window) {
             w.set_fullscreen(on.then_some(winit::window::Fullscreen::Borderless(None)));
@@ -167,13 +167,13 @@ impl Player {
         let extra = self.extra_input();
         if let Some(p) = &mut self.first.play {
             p.game.wheel_driving = extra.steers_alone;
-            p.game.touch_driving = !extra.steers_alone && self.gfx.as_ref().is_some_and(|g| g.shell.touch.active);
+            p.game.touch_driving = !extra.steers_alone && self.first.view.as_ref().is_some_and(|view| view.shell.touch.active);
         }
         self.first.drive_input(extra)
     }
 
     fn extra_input(&mut self) -> ExtraInput {
-        let touch = match self.gfx.as_mut().map(|g| &mut g.shell.touch) {
+        let touch = match self.first.view.as_mut().map(|view| &mut view.shell.touch) {
             Some(t) if t.active => {
                 let tilt = (t.scheme() == game::touch::SCHEME_TILT_GAS_BRAKE).then(platform::input::tilt).flatten();
                 t.update(tilt.map(|(b, g, a)| game::touch::gravity_from_orientation(b, g, a)))
@@ -206,7 +206,7 @@ impl Player {
             self.scripted = true;
             self.wheel = Wheel::new(script_config());
         }
-        if let Some(p) = self.first.play.as_mut().filter(|p| p.game.menu_up && self.script_from_tick.is_none() && self.gfx.is_some()) {
+        if let Some(p) = self.first.play.as_mut().filter(|p| p.game.menu_up && self.script_from_tick.is_none() && self.first.view.is_some()) {
             p.game.run_key("roam");
             self.script_from_tick = Some(p.game.tick_no as u64);
             self.log.line(format_args!("script: free roam started at tick {}", p.game.tick_no));
@@ -222,17 +222,17 @@ impl Player {
     }
 
     fn touch(&mut self, id: u64, kind: TouchKind, window_pos: [f32; 2]) {
-        let (Some(gfx), Some(play)) = (self.gfx.as_mut(), self.first.play.as_mut()) else { return };
+        let (Some(view), Some(play)) = (self.first.view.as_mut(), self.first.play.as_mut()) else { return };
         if play.game.menu_up {
-            gfx.shell.touch.clear();
+            view.shell.touch.clear();
             self.look_touch = None;
             return;
         }
-        let pos = gfx.shell.hud_logical(window_pos);
+        let pos = view.shell.hud_logical(window_pos);
         let looking = self.look_touch.is_some_and(|(l, _)| l == id);
         match kind {
-            TouchKind::Down if gfx.shell.pause_button_hit(window_pos) || gfx.shell.fullscreen_button_hit(window_pos) => {}
-            TouchKind::Down if gfx.shell.touch.owns(pos) => gfx.shell.touch.press(id, pos),
+            TouchKind::Down if view.shell.pause_button_hit(window_pos) || view.shell.fullscreen_button_hit(window_pos) => {}
+            TouchKind::Down if view.shell.touch.owns(pos) => view.shell.touch.press(id, pos),
             TouchKind::Down if self.look_touch.is_none() => {
                 play.game.look_touch_pressed(id, false);
                 self.look_touch = Some((id, pos[0]));
@@ -242,23 +242,23 @@ impl Player {
                 let last = self.look_touch.replace((id, pos[0])).map_or(pos[0], |(_, x)| x);
                 play.game.look_touch_drag(id, (pos[0] - last) as f64);
             }
-            TouchKind::Move => gfx.shell.touch.drag(id, pos),
+            TouchKind::Move => view.shell.touch.drag(id, pos),
             TouchKind::Up | TouchKind::Cancel => {
                 if looking {
                     play.game.look_touch_released(id);
                     self.look_touch = None;
                 }
-                gfx.shell.touch.release(id);
+                view.shell.touch.release(id);
             }
         }
     }
 
     fn touch_mode(&mut self, on: bool) {
-        if let Some(g) = &mut self.gfx {
-            if g.shell.touch.active && !on {
-                g.shell.touch.clear();
+        if let Some(view) = &mut self.first.view {
+            if view.shell.touch.active && !on {
+                view.shell.touch.clear();
             }
-            g.shell.touch.active = on;
+            view.shell.touch.active = on;
         }
     }
 
@@ -277,7 +277,7 @@ impl Player {
     fn mouse_pedal(&mut self, trigger: &str, pressed: bool) {
         let slot = (trigger == "RightTrigger") as usize;
         if pressed {
-            let driving = !self.mouse_forced() && self.gfx.as_ref().is_some_and(|g| g.shell.pedal_click(self.mouse_pos));
+            let driving = !self.mouse_forced() && self.first.view.as_ref().is_some_and(|view| view.shell.pedal_click(self.mouse_pos));
             if driving {
                 self.mouse_pedal_held[slot] = true;
                 self.first.controls.pad_axis(trigger, 1.0);

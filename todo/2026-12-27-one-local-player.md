@@ -1,6 +1,6 @@
 # The first player becomes a seat like any other
 
-**Status:** 2026-12-27. Approved: do all five steps. Steps 1 to 4 are built (`crates/app/src/local_player.rs`).
+**Status:** 2026-12-27. Approved: do all five steps. All five steps are built (`crates/app/src/local_player.rs`).
 
 **Depends on:** nothing. Touches the same files as any split-screen or controls work, so don't run it beside that.
 
@@ -14,7 +14,7 @@ the first player, and the guests get it only if someone remembers. These fixes w
 `crates/app/src/play/every_action_tests.rs` now catches a control that reaches one and not the other. It does not
 catch a missed step in the frame, the sound or the drawing.
 
-## 2. What is there twice
+## 2. What was there twice
 
 | | First player | Guest |
 |---|---|---|
@@ -52,7 +52,8 @@ Each step is its own commit, leaves the game working and can be the last one.
 4. **(Built) One frame step.** `LocalPlayer::take_input` does look, camera button and driving input; `run_frame`
    was already shared, and the idle and fly-in views are worked out between the two, so it stays its own call. The first
    player's extras (photo mode, `FrameTimes`, drawing inside the step when not split) stay in `Player::frame`.
-5. **Move `world`, `shell` and `present` in as well.** `Gfx` keeps the format, `Gpu` and surface.
+5. **(Built) Move `world`, `shell` and `present` in as well**, as `LocalPlayer::view` (`View`, an `Option`).
+   `Gfx` keeps the format, `Gpu` and surface.
    `draw_split_screen` and `relayout` then loop over all the panes instead of treating `rects[0]` apart, and
    `Seat` is only an id and a `LocalPlayer`.
 

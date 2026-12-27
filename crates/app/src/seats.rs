@@ -1,8 +1,8 @@
 //! Split screen: every extra local player is a full game of their own (world, HUD, menus) joined to the host's lobby in-process, and the window shows them side by side.
 
 use crate::game_loop::{self, GameFiles, Level};
-use crate::local_player::{ExtraInput, LocalPlayer};
-use crate::play::{later, Play};
+use crate::local_player::{ExtraInput, LocalPlayer, View};
+use crate::play::later;
 use crate::shell::Shell;
 use crate::viewer::{self, Inputs, Paths, World};
 use game::input::wheel::Wheel;
@@ -121,7 +121,7 @@ pub fn pane_rects(count: usize, window: (u32, u32)) -> Vec<[u32; 4]> {
         .collect()
 }
 
-fn pane_window(rect: [u32; 4]) -> (u32, u32) {
+pub fn pane_window(rect: [u32; 4]) -> (u32, u32) {
     (rect[2].max(1), rect[3].max(1))
 }
 
@@ -145,22 +145,6 @@ pub fn load_parts(paths: Paths, files: GameFiles, car: String, shared: Option<st
 pub struct Seat {
     pub id: String,
     pub player: LocalPlayer,
-    pub world: World,
-    pub shell: Shell,
-    pub present: Present,
-}
-
-pub(crate) fn prepare_scene(gpu: &Gpu, shell: &mut Shell, world: &mut World, play: &Play, dt_s: f32, seconds: f32) {
-    let game = &play.game;
-    shell.prepare(gpu, Some(game), world.size, dt_s, seconds);
-    world.alpha = play.alpha as f32;
-    world.mirror_away = shell.mirror_away();
-    world.set_beam(shell.beam());
-    world.set_arrow(shell.arrow_rows(game));
-    shell.sync_signs(game, world);
-    world.set_tape(&game::world_systems::run::game::tape_points(game), &game::world_systems::run::game::coin_points(game), seconds);
-    let chevrons: Vec<_> = game::world_systems::run::game::racing_line_chevrons(game).into_iter().map(|c| render::props::Chevron { at: c.at, dir: c.dir, brake: c.brake }).collect();
-    world.set_racing_line(&chevrons);
 }
 
 impl Seat {
@@ -185,31 +169,24 @@ impl Seat {
         game.run_menu_boot();
         game.set_yard(world.yard().to_vec());
         world.settle_game(gpu, &game);
-        let player = LocalPlayer::guest(&id, device, game, &car);
-        Ok(Seat { id, player, world, shell, present })
-    }
-
-    pub fn resize(&mut self, gpu: &Gpu, rect: [u32; 4]) {
-        let window = pane_window(rect);
-        self.world.fit_window(window);
-        self.present.set_source(&gpu.device, self.world.renderer.color_view(), self.world.size);
-        self.shell.set_window(window);
+        let player = LocalPlayer::guest(&id, device, game, Some(View { world, shell, present }), &car);
+        Ok(Seat { id, player })
     }
 
     pub fn input(&mut self, ev: &DeviceEvent) {
         let heard = self.player.hear(ev);
-        if let (Some(ev), Some(game)) = (heard.for_menus, self.player.game_mut()) {
-            self.shell.input(&ev, game);
+        let LocalPlayer { play: Some(play), view: Some(view), .. } = &mut self.player else { return };
+        if let Some(ev) = heard.for_menus {
+            view.shell.input(&ev, &mut play.game);
         }
     }
 
     pub fn frame(&mut self, gpu: &Gpu, dt_s: f64, seconds: f32) {
         let input = self.player.drive_input(ExtraInput::default());
         self.player.take_input(input);
-        let LocalPlayer { play: Some(play), clock, .. } = &mut self.player else { return };
-        let (world, shell) = (&mut self.world, &mut self.shell);
-        game_loop::run_frame(clock, dt_s, play, &mut |s| prepare_scene(gpu, shell, world, s, dt_s as f32, seconds));
-        shell.run_step(&mut play.game);
+        self.player.step(gpu, dt_s, seconds, &mut |_, _| ());
+        let LocalPlayer { play: Some(play), view: Some(view), .. } = &mut self.player else { return };
+        view.shell.run_step(&mut play.game);
     }
 
     pub fn sync(&mut self, gpu: &Gpu, paths: &Paths, now_s: f64, shared: bool) {
@@ -217,10 +194,8 @@ impl Seat {
             game.systems.net_now = now_s;
         }
         self.player.sync_bindings(shared);
-        self.player.sync_players(&mut self.world, paths);
-        self.player.sync_car(&mut self.world, paths);
-        self.player.sync_ghost(&mut self.world, paths);
-        self.player.sync_previews(gpu, &mut self.shell, paths);
+        self.player.sync_players(paths);
+        self.player.sync_loads(gpu, paths);
         self.player.pump_streaming();
     }
 }
@@ -370,7 +345,7 @@ mod tests {
         let Some(parts) = assets::testing::or_skip(parts) else { return };
         let mut seat = Seat::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, parts, "local2".into(), Device::Pad(0), &car, [640, 0, 640, 720]).unwrap();
         let shared = &host.shared.as_ref().unwrap().bake;
-        assert!(std::sync::Arc::ptr_eq(shared, &seat.world.bake()), "the seat draws the host's level bake, not a copy");
+        assert!(std::sync::Arc::ptr_eq(shared, &seat.player.view.as_ref().unwrap().world.bake()), "the seat draws the host's level bake, not a copy");
         host.systems.enter_lobby(Lobby::host("K7Q2", "host"));
         seat.player.game_mut().unwrap().systems.enter_lobby(Lobby::guest("K7Q2", "local2", "host"));
         seat.player.game_mut().unwrap().lobby_joined("host");
@@ -412,9 +387,9 @@ mod tests {
         assert!(remap.rebind(PAUSE, "controller", trigger));
         seat.player.controls.set_bindings(&remap);
         seat.input(&DeviceEvent::PadButton { pad: 0, button: PadButton::Start, pressed: true });
-        assert!(!seat.shell.menu_open(), "Start no longer pauses");
+        assert!(!seat.player.view.as_ref().unwrap().shell.menu_open(), "Start no longer pauses");
         seat.input(&DeviceEvent::PadAxis { pad: 0, axis: platform::input::PadAxis::RightTrigger, value: 1.0 });
-        assert!(seat.shell.menu_open(), "the trigger the guest chose pauses");
+        assert!(seat.player.view.as_ref().unwrap().shell.menu_open(), "the trigger the guest chose pauses");
     }
 
     #[test]

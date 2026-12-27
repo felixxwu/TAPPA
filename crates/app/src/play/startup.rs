@@ -5,6 +5,7 @@ use super::{later, Gfx, Play, Player};
 use crate::game_loop;
 use crate::link::Sound;
 use crate::present;
+use crate::local_player::View;
 use crate::shell::Shell;
 use crate::viewer::{self, Paths, World};
 use game::tick::TickInput;
@@ -37,7 +38,9 @@ fn startup_pending() -> Option<Result<bool, String>> {
     None
 }
 
-pub(super) async fn setup(window: Arc<Window>, paths: Paths, cam: Option<String>, car: Option<String>) -> Result<(Gfx, Option<Sound>), String> {
+pub(super) type Loaded = (Gfx, View, Option<Sound>);
+
+pub(super) async fn setup(window: Arc<Window>, paths: Paths, cam: Option<String>, car: Option<String>) -> Result<Loaded, String> {
     #[cfg(not(target_arch = "wasm32"))]
     let target = wgpu::SurfaceTarget::Window(Box::new(window.clone()));
     #[cfg(target_arch = "wasm32")]
@@ -62,7 +65,7 @@ pub(super) async fn setup(window: Arc<Window>, paths: Paths, cam: Option<String>
         s.load_music(&paths.assets).await;
     }
     shell.set_window((size.width.max(1), size.height.max(1)));
-    Ok((Gfx { format, gpu, surface, present, world, shell }, sound))
+    Ok((Gfx { format, gpu, surface }, View { world, shell, present }, sound))
 }
 
 fn settle_step(quiet: u32, waited: u32, menu_open: bool) -> Option<(u32, u32)> {
@@ -91,9 +94,10 @@ impl Player {
         }
         if self.gfx.is_none() {
             match self.gfx_rx.as_ref().map(|rx| rx.try_recv()) {
-                Some(Ok(Ok((g, sound)))) => {
+                Some(Ok(Ok((g, view, sound)))) => {
                     self.log.line(format_args!("adapter {}", g.gpu.adapter_name));
                     self.gfx = Some(g);
+                    self.first.view = Some(view);
                     self.sound = sound;
                     if let Some(size) = self.window.as_ref().map(|w| w.inner_size()) {
                         self.resized(size.width, size.height);
@@ -108,16 +112,16 @@ impl Player {
     }
 
     pub(super) fn loading_frame(&mut self, dt: f64, seconds: f32) -> Result<(), String> {
-        let Some(gfx) = &mut self.gfx else { return Ok(()) };
-        gfx.shell.prepare(&gfx.gpu, None, gfx.world.size, dt as f32, seconds);
-        let shell = &gfx.shell;
-        present::frame(&gfx.gpu, &mut gfx.world, None, Some((&gfx.present, &gfx.surface)), seconds, &mut |p| shell.draw(p));
+        let (Some(gfx), Some(view)) = (&self.gfx, &mut self.first.view) else { return Ok(()) };
+        view.shell.prepare(&gfx.gpu, None, view.world.size, dt as f32, seconds);
+        let shell = &view.shell;
+        present::frame(&gfx.gpu, &mut view.world, None, Some((&view.present, &gfx.surface)), seconds, &mut |p| shell.draw(p));
         platform::signal_ready();
         self.frame_no += 1;
         if self.frame_no >= 2 && self.game_rx.is_none() {
             let mut files = self.opts.files.clone();
             files.car = self.start_car();
-            let level = self.gfx.as_ref().map_or(game_loop::Level::Files, |g| game_loop::Level::Baked(g.world.bake()));
+            let level = self.first.view.as_ref().map_or(game_loop::Level::Files, |view| game_loop::Level::Baked(view.world.bake()));
             self.game_rx = Some(later(async move { game_loop::load_game_on(&files, level).await }));
         }
         match self.game_rx.as_ref().map(|rx| rx.try_recv()) {
@@ -138,25 +142,25 @@ impl Player {
         if let Some(s) = &mut self.sound {
             s.attach(&mut game, 1);
         }
-        let gfx = self.gfx.as_mut().unwrap();
-        game.set_yard(gfx.world.yard().to_vec());
-        gfx.world.settle_game(&gfx.gpu, &game);
+        let (gfx, view) = (self.gfx.as_ref().unwrap(), self.first.view.as_mut().unwrap());
+        game.set_yard(view.world.yard().to_vec());
+        view.world.settle_game(&gfx.gpu, &game);
         self.settling = Some((0, 0));
         game.systems.can_quit = !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android"));
         game.systems.can_multiplayer = true;
         let query = Some(platform::storage::take_page_query()).filter(|q| !q.is_empty()).or_else(platform::storage::take_launch_link).unwrap_or_default();
         self.persist.start_in(&mut game, &query, self.opts.files.car.as_deref());
         self.persist.cloud.set_suspended(self.opts.inputs.is_some());
-        gfx.shell.touch.active = platform::input::touchscreen() || game.config.bool("mobile_controls_force");
+        view.shell.touch.active = platform::input::touchscreen() || game.config.bool("mobile_controls_force");
         self.first.play = Some(Play { game, input: TickInput::default(), log: Vec::new(), replay, alpha: 1.0 });
         Ok(())
     }
 
     pub(super) fn lift_loading_when_settled(&mut self) {
-        let (Some((quiet, waited)), Some(_), Some(gfx)) = (self.settling, &self.first.play, &mut self.gfx) else { return };
-        self.settling = settle_step(quiet, waited, gfx.shell.menu_open());
+        let (Some((quiet, waited)), Some(_), Some(view)) = (self.settling, &self.first.play, &mut self.first.view) else { return };
+        self.settling = settle_step(quiet, waited, view.shell.menu_open());
         if self.settling.is_none() {
-            gfx.shell.end_loading();
+            view.shell.end_loading();
         }
     }
 }

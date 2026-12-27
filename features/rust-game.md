@@ -103,7 +103,7 @@ car) while `guard_collision` keeps ground under the car; it derives the planner 
 for the app to run on `platform::Workers`, and results come back through
 `Game::stream_done`, finished at the start of the next tick.
 
-The driven car follows `level_car_id`: `LocalPlayer::sync_car` (`local_player.rs`, every frame) notices a
+The driven car follows `level_car_id`: `sync_car` (called from `LocalPlayer::sync_loads`) (`local_player.rs`, every frame) notices a
 different id, loads `viewer::load_car_source` + `game_loop::load_setup` and swaps the drawn
 car (`World::set_car_source`) and the physics car (`Game::swap_car`: spawns the new one where
 the old stood, retargets the chase camera, bumps `Game::car_swaps`, which makes

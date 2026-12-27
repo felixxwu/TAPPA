@@ -66,15 +66,15 @@ impl Player {
     }
 
     pub(super) fn apply_wheel_settings(&mut self) {
-        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.first.play) else { return };
-        if std::mem::take(&mut gfx.shell.ffb_retry) {
+        let (Some(view), Some(play)) = (&mut self.first.view, &self.first.play) else { return };
+        if std::mem::take(&mut view.shell.ffb_retry) {
             self.ffb_next_try_ms = 0.0;
         }
-        if std::mem::take(&mut gfx.shell.wheel_off) {
+        if std::mem::take(&mut view.shell.wheel_off) {
             self.wheel.disabled = true;
             self.ffb_error = None;
         }
-        if let Some(json) = gfx.shell.wheel_config.take() {
+        if let Some(json) = view.shell.wheel_config.take() {
             if let Some(config) = game::input::wheel::WheelConfig::from_json(&json) {
                 self.wheel.config = config;
                 self.wheel.disabled = false;
@@ -88,7 +88,7 @@ impl Player {
 
     pub(super) fn open_force_feedback(&mut self) {
         let wheel_drives = self.wheel_drives();
-        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.first.play) else { return };
+        let (Some(view), Some(play)) = (&mut self.first.view, &self.first.play) else { return };
         let now_ms = platform::now_ms();
         if self.ffb.is_none() && wheel_drives && !self.opts.wheel_script && now_ms >= self.ffb_next_try_ms && self.window.as_deref().is_some_and(|w| w.has_focus()) {
             match self.window.as_deref().map_or(Err("no window".to_string()), platform::ffb::Ffb::open) {
@@ -96,7 +96,7 @@ impl Player {
                     self.log.line(format_args!("ffb opened on {}", f.name));
                     self.ffb = Some(f);
                     self.ffb_error = None;
-                    gfx.shell.dismiss_ffb_failed();
+                    view.shell.dismiss_ffb_failed();
                 }
                 Err(e) => {
                     self.ffb_next_try_ms = now_ms + FFB_RETRY_MS;
@@ -108,15 +108,15 @@ impl Player {
                 }
             }
         }
-        if !gfx.shell.is_loading() && !play.game.menu_up {
-            let _ = self.ffb_error.take_if(|e| gfx.shell.show_ffb_failed(e));
+        if !view.shell.is_loading() && !play.game.menu_up {
+            let _ = self.ffb_error.take_if(|e| view.shell.show_ffb_failed(e));
         }
     }
 
     pub(super) fn send_force_feedback(&mut self, dt: f64) -> SentForce {
         let wheel_drives = self.wheel_drives();
         let mut sent = SentForce { force: f32::NAN, spring: f32::NAN, send_ms: 0.0 };
-        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.first.play) else { return sent };
+        let (Some(view), Some(play)) = (&mut self.first.view, &self.first.play) else { return sent };
         if self.ffb.is_none() && !self.opts.wheel_script {
             return sent;
         }
@@ -127,11 +127,11 @@ impl Player {
             paused: game.paused,
             replaying: game.systems.playback().is_some(),
             spectating: game.systems.spectating().is_some(),
-            loading: gfx.shell.is_loading(),
+            loading: view.shell.is_loading(),
         });
         let out = self.feel.step(feel_in(game, live, dt as f32));
         (sent.force, sent.spring) = (out.force, out.spring);
-        gfx.shell.feed_ffb(out.force);
+        view.shell.feed_ffb(out.force);
         if let Some(ffb) = &mut self.ffb {
             let at = platform::now_ms();
             ffb.set(out.force, out.spring, out.damper);

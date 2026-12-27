@@ -15,6 +15,7 @@ use game::Game;
 use platform::input::DeviceEvent;
 use platform::{Job, Workers};
 use render::car::CarSource;
+use render::present::Present;
 use render::Gpu;
 use std::sync::mpsc::Receiver;
 use terrain::planner::JobId;
@@ -23,8 +24,38 @@ use terrain::Chunk;
 type CarLoad = Option<(String, Receiver<Result<(CarSource, Option<config::CarSetup>), String>>)>;
 type SourceLoad = Option<(String, Receiver<Result<CarSource, String>>)>;
 
+pub struct View {
+    pub world: World,
+    pub shell: Shell,
+    pub present: Present,
+}
+
+impl View {
+    pub fn fit(&mut self, gpu: &Gpu, window: (u32, u32)) {
+        self.world.fit_window(window);
+        self.present.set_source(&gpu.device, self.world.renderer.color_view(), self.world.size);
+        self.shell.set_window(window);
+    }
+
+    fn prepare(&mut self, gpu: &Gpu, play: &Play, dt_s: f32, seconds: f32) {
+        let View { world, shell, present } = self;
+        let game = &play.game;
+        shell.prepare(gpu, Some(game), world.size, dt_s, seconds);
+        world.alpha = play.alpha as f32;
+        world.mirror_away = shell.mirror_away();
+        world.set_beam(shell.beam());
+        world.set_arrow(shell.arrow_rows(game));
+        shell.sync_signs(game, world);
+        world.set_tape(&game::world_systems::run::game::tape_points(game), &game::world_systems::run::game::coin_points(game), seconds);
+        let chevrons: Vec<_> = game::world_systems::run::game::racing_line_chevrons(game).into_iter().map(|c| render::props::Chevron { at: c.at, dir: c.dir, brake: c.brake }).collect();
+        world.set_racing_line(&chevrons);
+        present.soft = shell.softens_world();
+    }
+}
+
 pub struct LocalPlayer {
     pub play: Option<Play>,
+    pub view: Option<View>,
     pub device: Option<Device>,
     pub controls: Input,
     pub clock: Clock,
@@ -60,6 +91,7 @@ impl Default for LocalPlayer {
     fn default() -> LocalPlayer {
         LocalPlayer {
             play: None,
+            view: None,
             device: None,
             controls: Input::new(&Remap::default()),
             clock: Clock::default(),
@@ -77,8 +109,8 @@ impl Default for LocalPlayer {
 }
 
 impl LocalPlayer {
-    pub fn guest(id: &str, device: Device, game: Game, car_id: &str) -> LocalPlayer {
-        LocalPlayer { play: Some(Play::new(game)), device: Some(device), mp: Mp::local(id), car_id: car_id.to_string(), ..LocalPlayer::default() }
+    pub fn guest(id: &str, device: Device, game: Game, view: Option<View>, car_id: &str) -> LocalPlayer {
+        LocalPlayer { play: Some(Play::new(game)), view, device: Some(device), mp: Mp::local(id), car_id: car_id.to_string(), ..LocalPlayer::default() }
     }
 
     pub fn game(&self) -> Option<&Game> {
@@ -149,22 +181,28 @@ impl LocalPlayer {
         }
     }
 
-    pub fn sync_players(&mut self, world: &mut World, paths: &Paths) {
-        let Some(play) = &self.play else { return };
-        self.mp.sync_players(&play.game, world, paths);
+    pub fn step(&mut self, gpu: &Gpu, dt: f64, seconds: f32, shown: &mut dyn FnMut(&Play, &mut View)) {
+        let (Some(play), Some(view)) = (&mut self.play, &mut self.view) else { return };
+        game_loop::run_frame(&mut self.clock, dt, play, &mut |s| {
+            view.prepare(gpu, s, dt as f32, seconds);
+            shown(s, view);
+        });
     }
 
-    pub fn sync_car(&mut self, world: &mut World, paths: &Paths) {
-        let Some(play) = &mut self.play else { return };
+    pub fn draw(&mut self, seconds: f32, enc: &mut wgpu::CommandEncoder) {
+        let (Some(play), Some(view)) = (&self.play, &mut self.view) else { return };
+        view.world.draw_game(&play.game, seconds, enc);
+    }
+
+    pub fn sync_players(&mut self, paths: &Paths) {
+        let (Some(play), Some(view)) = (&self.play, &mut self.view) else { return };
+        self.mp.sync_players(&play.game, &mut view.world, paths);
+    }
+
+    pub fn sync_loads(&mut self, gpu: &Gpu, paths: &Paths) {
+        let (Some(play), Some(View { world, shell, .. })) = (&mut self.play, &mut self.view) else { return };
         sync_car(&mut play.game, world, &mut self.car_id, &mut self.car_rx, paths);
-    }
-
-    pub fn sync_ghost(&mut self, world: &mut World, paths: &Paths) {
-        let Some(play) = &self.play else { return };
         sync_ghost(&play.game, world, &mut self.ghost_id, &mut self.ghost_rx, paths);
-    }
-
-    pub fn sync_previews(&mut self, gpu: &Gpu, shell: &mut Shell, paths: &Paths) {
         sync_previews(gpu, shell, &mut self.preview_rx, &mut self.preview_failed, paths);
     }
 
@@ -368,7 +406,7 @@ mod drive_input_tests {
         use game::camera::manager::{CameraManager, Mode};
         let mut game = crate::play::test_game();
         game.cameras = Some(CameraManager::new(&config::Config::defaults(), None));
-        let mut player = LocalPlayer::guest("local2", Device::Keyboard, game, "");
+        let mut player = LocalPlayer::guest("local2", Device::Keyboard, game, None, "");
         player.controls.key("KeyC", true);
         player.controls.pad_axis("RightX", -1.0);
         for _ in 0..3 {
