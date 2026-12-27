@@ -1,6 +1,6 @@
 # One record for each placed object
 
-**Status:** 2026-12-26. Not started. Log piles already work this way (`44ad738`) and are the model to copy.
+**Status:** 2026-12-26. Updated 2026-12-27: bushes are done (section 3). Trees and buildings wait until something touches them (section 4). Log piles (`44ad738`) are the model to copy.
 
 **Depends on:** nothing.
 
@@ -14,13 +14,9 @@ Work out an object's final position, size, foot height and rotation once, in one
 
 `props::LogPile` (`crates/props/src/log_pile.rs`) does this: `beside_road` builds it, and `mesh`, `physics::statics::log_pile` and `labs::ground` read it. A test checks that the solid box fits the drawn logs.
 
-## 3. Bushes (first)
+## 3. Bushes: done
 
-Today both sides start from `cover::tile_patches`, but then finish the sum separately: `placement::placements` turns a `Tuft` into a drawing matrix, and `cover::bush_spots` turns it into the `[x, top, z, radius]` the car hits.
-
-1. Add a placed bush in `crates/terrain`: position, foot, height, radius, yaw. Built in one function from the patch and the ground height.
-2. `placements` builds its rows from it, and `bush_spots` returns it instead of `[f32; 4]`. `physics::bushes::Bushes::stream` takes its numbers from it.
-3. Test, on a slope and with scales at both ends of the range: the drawn mesh's bounds under its row matrix match the shape the car meets.
+`props::Bush` (`crates/props/src/bush.rs`) holds the foot, height, radius, yaw and scale. It is in `crates/props`, next to `LogPile`, because `physics` already depends on that crate and not on `terrain`. `terrain::placement::placements` draws from it, `terrain::cover::tile_bushes` hands it to `physics::bushes::Bushes::stream`, and saplings use it too. Test: `every_bush_is_drawn_over_exactly_the_space_the_car_meets`.
 
 ## 4. Others, as they come up
 

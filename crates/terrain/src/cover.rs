@@ -2,6 +2,7 @@
 
 use assets::level_json::{base64_to_raw, decode_cover as decode_webp};
 use gdcompat::Color;
+use props::{Bush, BushSize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
@@ -140,14 +141,25 @@ pub fn tile_patches<'a>(cov: &'a [u8], grid: i64, kinds: &'a Value, tile: [i64; 
     })
 }
 
-pub fn bush_spots(cov: &[u8], grid: i64, kinds: &Value, tile: [i64; 2], height: &dyn Fn(f64, f64) -> f64) -> Vec<[f32; 4]> {
-    let mut spots = Vec::new();
-    for patch in tile_patches(cov, grid, kinds, tile).filter(|p| is_bush(p.recipe)) {
-        let size = |k: &str| patch.recipe[k].as_f64().unwrap_or(0.0);
-        let (tall, radius) = (size("bushHeight"), size("bushRadius"));
-        spots.extend(patch.tufts.map(|t| [t.x, crate::placement::bush_foot(patch.recipe, height, &t) + tall * t.scale, t.z, radius * t.scale].map(|v| v as f32)));
+pub fn bush_size(recipe: &Value) -> Option<BushSize> {
+    let size = |k: &str| recipe[k].as_f64().unwrap_or(0.0);
+    is_bush(recipe).then(|| BushSize { height: size("bushHeight"), radius: size("bushRadius") })
+}
+
+impl Tuft {
+    pub fn bush(&self, size: &BushSize, height: &dyn Fn(f64, f64) -> f64) -> Bush {
+        Bush::on_ground([self.x, self.z], self.yaw, self.scale, size, height)
     }
-    spots
+}
+
+pub fn tile_bushes(cov: &[u8], grid: i64, kinds: &Value, tile: [i64; 2], height: &dyn Fn(f64, f64) -> f64) -> Vec<Bush> {
+    let mut bushes = Vec::new();
+    for patch in tile_patches(cov, grid, kinds, tile) {
+        if let Some(size) = bush_size(patch.recipe) {
+            bushes.extend(patch.tufts.map(|t| t.bush(&size, height)));
+        }
+    }
+    bushes
 }
 
 pub fn cover_id(cov: &[u8], grid: i64, x: f64, z: f64) -> i64 {
@@ -187,27 +199,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bush_spots_scatter_only_bush_layers_inside_the_tile() {
+    fn tile_bushes_scatter_only_bush_layers_inside_the_tile() {
         let grid = 128;
         let cov = vec![1u8; (grid * grid) as usize];
         let kinds = serde_json::json!({"1": [[{"shape": "blades"}, 3.0], [{"shape": "bush", "bushRadius": 0.7, "bushHeight": 0.6}, 2.0]]});
-        let spots = bush_spots(&cov, grid, &kinds, [1, -1], &|_, _| 0.0);
-        assert!(spots.len() >= 2 * 32 * 32);
-        assert!(spots.iter().all(|p| (32.0..=64.0).contains(&p[0]) && (-32.0..=0.0).contains(&p[2])), "a bush left its tile");
+        let bushes = tile_bushes(&cov, grid, &kinds, [1, -1], &|_, _| 0.0);
+        assert!(bushes.len() >= 2 * 32 * 32);
+        assert!(bushes.iter().all(|b| (32.0..=64.0).contains(&b.foot[0]) && (-32.0..=0.0).contains(&b.foot[2])), "a bush left its tile");
     }
 
     #[test]
-    fn the_car_meets_every_bush_where_it_is_drawn_and_at_the_size_it_is_drawn() {
+    fn every_bush_is_drawn_over_exactly_the_space_the_car_meets() {
         let grid = 64;
         let cov = vec![1u8; (grid * grid) as usize];
-        let kinds = serde_json::json!({"1": [[{"shape": "bush", "bushRadius": 0.5, "bushHeight": 2.0}, 1.5]]});
+        let dome = serde_json::json!({"shape": "bush", "base": "#000000", "tip": "#ffffff", "bushRadius": 0.5, "bushHeight": 2.0, "fuzz": 0.0});
+        let kinds = serde_json::json!({"1": [[dome, 1.5]]});
         let bank = |x: f64, z: f64| x * 0.8 - z * 0.1;
-        let met = bush_spots(&cov, grid, &kinds, [0, 0], &bank);
-        let drawn = crate::placement::placements(&cov, grid, &kinds, [0, 0], &bank);
-        let drawn: Vec<[f32; 4]> = drawn.near[0].1.chunks_exact(12).map(|t| [t[3], t[7] + t[5] * 2.0, t[11], t[5] * 0.5]).collect();
-        assert_eq!(met.len(), drawn.len());
-        for (met, drawn) in met.iter().zip(&drawn) {
-            assert!(met.iter().zip(drawn).all(|(a, b)| (a - b).abs() < 1e-5), "met {met:?}, drawn {drawn:?} (x, top, z, radius)");
+        let met = tile_bushes(&cov, grid, &kinds, [0, 0], &bank);
+        let placed = crate::placement::placements(&cov, grid, &kinds, [0, 0], &bank);
+        let scales = met.iter().map(|b| b.scale);
+        assert!(scales.clone().fold(1.0, f64::min) < 0.71 && scales.fold(1.0, f64::max) > 1.29);
+        let near = (&placed.near[0].1, crate::placement::build_tuft(1, &dome));
+        let far = (&placed.far[0].1, crate::placement::build_far_bush(&dome));
+        for (rows, mesh) in [near, far] {
+            assert_eq!(met.len(), rows.len() / 12);
+            for (b, m) in met.iter().zip(rows.chunks_exact(12)) {
+                let at = |p: &[f32; 3], r: usize| (m[r] * p[0] + m[r + 1] * p[1] + m[r + 2] * p[2] + m[r + 3]) as f64;
+                let (mut foot, mut top, mut radius) = (f64::MAX, f64::MIN, 0.0f64);
+                for p in &mesh.pos {
+                    let [x, y, z] = [0, 4, 8].map(|r| at(p, r));
+                    (foot, top, radius) = (foot.min(y), top.max(y), radius.max((x - b.foot[0]).hypot(z - b.foot[2])));
+                }
+                let (drawn, met) = ([foot, top, radius], [b.foot[1], b.top(), b.radius]);
+                assert!(drawn.iter().zip(&met).all(|(a, b)| (a - b).abs() < 2e-5), "drawn {drawn:?}, met {met:?} (foot, top, radius)");
+            }
         }
     }
 

@@ -17,7 +17,7 @@ use physics::Shape;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use terrain::cover::{bush_spots, decode_cover, COVER_TILE};
+use terrain::cover::{decode_cover, tile_bushes, COVER_TILE};
 use terrain::planner::{Coord, PlanSettings};
 use terrain::{Settings, Terrain, Tuning};
 
@@ -92,7 +92,7 @@ impl Surface for TerrainSurface {
     }
 }
 
-const SAPLING_RADIUS_M: f32 = 1.0;
+const SAPLING_RADIUS_M: f64 = 1.0;
 
 pub(crate) fn hull_half(body: &Value, k: usize) -> f32 {
     let at: Vec<f64> = body["shapes"].as_array().into_iter().flatten().flat_map(|s| s["points"].as_array().into_iter().flatten()).filter_map(|p| p[k].as_f64()).collect();
@@ -254,12 +254,12 @@ impl Game {
         if let Some(bushes) = self.bushes.as_mut() {
             let size = streamer.terrain.bake.raw.size as i64;
             bushes.stream([car.x as f64, car.z as f64], COVER_TILE, |t| {
-                let mut spots = bush_spots(&level.cover, size, &level.json["coverKinds"], t, &|x, z| streamer.terrain.bake.height(x, z) as f64);
+                let mut bushes = tile_bushes(&level.cover, size, &level.json["coverKinds"], t, &|x, z| streamer.terrain.bake.height(x, z) as f64);
                 if let Some(trees) = &self.trees {
                     let min = [(t[0] as f64 * COVER_TILE) as f32, (t[1] as f64 * COVER_TILE) as f32];
-                    spots.extend(trees.saplings(min, COVER_TILE as f32).into_iter().map(|[x, top, z]| [x, top, z, SAPLING_RADIUS_M]));
+                    bushes.extend(trees.saplings(min, COVER_TILE as f32, SAPLING_RADIUS_M));
                 }
-                spots
+                bushes
             });
         }
     }

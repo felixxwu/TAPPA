@@ -8,6 +8,7 @@ publish = false
 gdcompat = { path = "../gdcompat" }
 level = { path = "../level" }
 assets = { path = "../assets" }
+props = { path = "../props" }
 serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 
 [lints]

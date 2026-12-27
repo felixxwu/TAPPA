@@ -6,9 +6,11 @@ use glam::{EulerRot, Mat3, Vec2, Vec3};
 use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
+mod bush;
 mod fence_line;
 mod lod;
 mod log_pile;
+pub use bush::{standing_row, Bush, BushSize};
 pub use fence_line::{clear_of_road, FenceLine};
 pub use lod::{big_parts, level_for, PART_ERRORS_M};
 pub use log_pile::{LogPile, RoadPoint};

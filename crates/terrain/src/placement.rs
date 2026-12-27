@@ -1,7 +1,8 @@
 //! Ground-cover placement and tuft meshes (`placements`, `build_tuft`, `build_far_bush`): where every tuft stands and what one looks like.
 
-use crate::cover::{self, is_bush};
+use crate::cover::{self, bush_size, is_bush};
 use gdcompat::{Color, Rng, Vec3};
+use props::standing_row;
 use serde_json::Value;
 
 const DEG: f64 = std::f64::consts::PI / 180.0;
@@ -27,31 +28,14 @@ fn slot<'a>(lists: &'a mut Layers, key: &str) -> &'a mut Vec<f32> {
     &mut lists[at].1
 }
 
-const BUSH_SINK_LIMIT: f64 = 1.0 / 3.0;
-
-pub fn sunk_height(height: &dyn Fn(f64, f64) -> f64, x: f64, z: f64, radius: f64, deepest: f64) -> f64 {
-    let centre = height(x, z);
-    let lowest = (0..8).map(|i| i as f64 * TAU / 8.0).map(|a| height(x + a.cos() * radius, z + a.sin() * radius)).fold(centre, f64::min);
-    lowest.max(centre - deepest)
-}
-
-pub fn bush_foot(recipe: &Value, height: &dyn Fn(f64, f64) -> f64, tuft: &cover::Tuft) -> f64 {
-    sunk_height(height, tuft.x, tuft.z, num(recipe, "bushRadius") * tuft.scale, num(recipe, "bushHeight") * BUSH_SINK_LIMIT * tuft.scale)
-}
-
 pub fn placements(cov: &[u8], grid: i64, kinds: &Value, tile: [i64; 2], height: &dyn Fn(f64, f64) -> f64) -> Placed {
     let mut placed = Placed::default();
     for patch in cover::tile_patches(cov, grid, kinds, tile) {
-        let bush = is_bush(patch.recipe);
-        let mut rows = Vec::with_capacity(patch.tufts.len() * 12);
-        for tuft in patch.tufts {
-            let y = if bush { bush_foot(patch.recipe, height, &tuft) } else { height(tuft.x, tuft.z) };
-            let cover::Tuft { x, z, yaw, scale: sc } = tuft;
-            let (cy, sy) = (yaw.cos() * sc, yaw.sin() * sc);
-            rows.extend([cy, 0.0, sy, x, 0.0, sc, 0.0, y, -sy, 0.0, cy, z].map(|v| v as f32));
-        }
+        let size = bush_size(patch.recipe);
+        let row = |t: cover::Tuft| size.as_ref().map_or_else(|| standing_row([t.x, height(t.x, t.z), t.z], t.yaw, t.scale), |s| t.bush(s, height).row());
+        let rows: Vec<f32> = patch.tufts.flat_map(row).collect();
         let key = format!("{}:{}", patch.id, patch.layer);
-        if bush {
+        if size.is_some() {
             slot(&mut placed.far, &key).extend(&rows);
         }
         slot(&mut placed.near, &key).extend(rows);
@@ -281,25 +265,7 @@ fn add_flowers(g: &mut Tuft, rng: &mut Rng, s: &Value) {
 
 #[cfg(test)]
 mod sink_tests {
-    use super::{placements, sunk_height};
-
-    #[test]
-    fn a_bush_on_a_slope_sits_at_the_lowest_ground_under_its_rim() {
-        let slope = |x: f64, _z: f64| x * 0.5;
-        assert!((sunk_height(&slope, 10.0, 0.0, 1.0, 9.0) - 4.5).abs() < 1e-9);
-        assert_eq!(sunk_height(&|_, _| 3.0, 0.0, 0.0, 1.0, 9.0), 3.0, "flat ground: no sinking");
-    }
-
-    #[test]
-    fn a_bush_on_a_steep_bank_keeps_two_thirds_of_its_height_above_ground() {
-        let kinds = serde_json::json!({"1": [[{"shape": "bush", "bushRadius": 0.8, "bushHeight": 0.6}, 1.0]]});
-        let placed = placements(&[1u8; 64], 8, &kinds, [0, 0], &|x, _| x * 2.0);
-        assert!(!placed.near[0].1.is_empty());
-        for t in placed.near[0].1.chunks_exact(12) {
-            let (x, y, scale) = (t[3], t[7], t[5]);
-            assert!((x * 2.0 - y - 0.2 * scale).abs() < 1e-4, "{y} at {x}");
-        }
-    }
+    use super::placements;
 
     #[test]
     fn every_bush_sinks_into_a_slope_and_grass_stands_on_it() {

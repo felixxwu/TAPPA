@@ -193,7 +193,7 @@ The save's `coverRle` / `coverWebp` (one byte per 1 m cell, row 0 = north) and `
 tile by a cell hash on the baked height, and dither in and out with distance
 (`crates/render/shaders/cover.wgsl`). Beyond the tufts, the ground vertex colour is multiplied by
 each cover type's tint (`terrain::cover::tints` / `ground_multiplier`). Bush layers' spots
-(`terrain::cover::bush_spots`) slow the car. See [trees.md](trees.md) for the tufts.
+(`terrain::cover::tile_bushes`) slow the car. See [trees.md](trees.md) for the tufts.
 
 ### Trees and baked visibility
 

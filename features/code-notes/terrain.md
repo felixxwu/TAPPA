@@ -6,8 +6,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `decode_cover`: a level without cover gives an empty grid; cover that is there but cannot be read is an error.
 - `tufts_in_cell`: where one cover layer's tufts stand in a 1 m cell, how they are turned and their size (`scale`, 0.7 to 1.3 of the recipe).
-- `tile_patches`: every tuft of one 32 m (`COVER_TILE`) cover tile, a cell and layer at a time. The drawn tufts (`placement::placements`) and the bushes the car hits (`bush_spots`) both walk it, so they match.
-- `bush_spots`: the bushes of one cover tile as `[x, top, z, radius]`, at the size each is drawn; `top` is a world height, from the same `placement::bush_foot` the drawn bush stands on.
+- `tile_patches`: every tuft of one 32 m (`COVER_TILE`) cover tile, a cell and layer at a time. The drawn tufts (`placement::placements`) and the bushes the car hits (`tile_bushes`) both walk it, so they match.
+- `bush_size`: a bush recipe's size before a tuft's `scale`; `None` for a layer of blades.
+- `tile_bushes`: the bushes of one cover tile as `props::Bush`, the record `placements` draws them from.
 
 ## `crates/terrain/src/lib.rs`
 
@@ -36,8 +37,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/terrain/src/placement.rs`
 
 - `Layers`: instance buffers (12 floats per tuft, a 3x4 transform) per "<id>:<layer>" key, in the order the keys were first met.
-- `sunk_height`: Ground height a bush of base `radius` stands at: the lowest point under its rim, so on a slope it sinks in rather than showing its underside, but at most `deepest` below its centre so a steep bank doesn't swallow it.
-- `bush_foot`: World height a bush tuft stands at, sunk by at most a third of its height.
 - `placements`: the tufts of one cover tile. `near` has every layer; `far` repeats the bush layers at the same transforms, for the simpler mesh drawn further out.
 - `Tuft`: A tuft's mesh arrays; empty `idx` means the recipe has no geometry.
 - `vert`: Vertex colours are rounded to 8 bits per channel, the precision a stored vertex colour has.

@@ -3,6 +3,7 @@
 use crate::car::Car;
 use crate::world::GameWorld;
 use gdcompat::Vec3;
+use props::Bush;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 
@@ -21,8 +22,15 @@ impl BushParams {
     }
 }
 
+struct Soft {
+    x: f32,
+    z: f32,
+    top: f32,
+    radius: f32,
+}
+
 pub struct BushField {
-    bushes: Vec<[f32; 4]>,
+    bushes: Vec<Soft>,
     inside: HashSet<usize>,
 }
 
@@ -60,8 +68,9 @@ impl CarSpine {
 }
 
 impl BushField {
-    pub fn new(bushes: Vec<[f32; 4]>) -> BushField {
-        BushField { bushes, inside: HashSet::new() }
+    pub fn new(bushes: &[Bush]) -> BushField {
+        let soft = |b: &Bush| Soft { x: b.foot[0] as f32, z: b.foot[2] as f32, top: b.top() as f32, radius: b.radius as f32 };
+        BushField { bushes: bushes.iter().map(soft).collect(), inside: HashSet::new() }
     }
 
     fn step(&mut self, car: &Car, spine: &CarSpine, gw: &mut GameWorld, p: &BushParams) {
@@ -72,7 +81,7 @@ impl BushField {
         let lv = car.vehicle.linear_velocity;
         let speed = lv.length() as f64;
         let mut now = HashSet::new();
-        for (idx, &[x, top, z, radius]) in self.bushes.iter().enumerate() {
+        for (idx, &Soft { x, z, top, radius }) in self.bushes.iter().enumerate() {
             let touch = spine.nearest(x, z);
             if (x - touch.x).hypot(z - touch.z) as f64 >= radius as f64 * p.hit_radius_frac {
                 continue;
@@ -126,13 +135,13 @@ impl Bushes {
         Bushes { params, tiles: BTreeMap::new() }
     }
 
-    pub fn stream(&mut self, car: [f64; 2], tile_m: f64, build: impl Fn([i64; 2]) -> Vec<[f32; 4]>) {
+    pub fn stream(&mut self, car: [f64; 2], tile_m: f64, build: impl Fn([i64; 2]) -> Vec<Bush>) {
         let under = car.map(|v| (v / tile_m).floor() as i64);
         self.tiles.retain(|t, _| (t[0] - under[0]).abs().max((t[1] - under[1]).abs()) <= KEEP_RING);
         for dx in -BUILD_RING..=BUILD_RING {
             for dz in -BUILD_RING..=BUILD_RING {
                 let t = [under[0] + dx, under[1] + dz];
-                self.tiles.entry(t).or_insert_with(|| BushField::new(build(t)));
+                self.tiles.entry(t).or_insert_with(|| BushField::new(&build(t)));
             }
         }
     }

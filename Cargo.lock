@@ -4293,6 +4293,7 @@ dependencies = [
  "assets",
  "gdcompat",
  "level",
+ "props",
  "serde_json",
 ]
 

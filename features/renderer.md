@@ -170,7 +170,7 @@ renderer through `viewer/effects.rs` `apply_weather`.
 
 ## Props and crowds
 
-The CPU side of props (`PropVertex`, `PropMesh`, `Surface`, `fences`, `FenceLine`, `LogPile`, leaf and net
+The CPU side of props (`PropVertex`, `PropMesh`, `Surface`, `fences`, `FenceLine`, `LogPile`, `Bush`, leaf and net
 pixels) lives in the wgpu-free `crates/props`, shared with the labs. `props.rs` + `props.wgsl`
 draw fences and hedges (merged per 250 m), netting, roadside log piles, for-sale cars, the sat-nav route arrow and finish beam, the
 racing line, tapes and coins, and the crowds. One pipeline, world-space vertices plus a
