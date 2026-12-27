@@ -807,6 +807,8 @@ run_draw_line_margin_m = 0.5
 run_draw_brake_grip = 1.0
 # On stage 1 the ghost is the opponent's stock car driven perfectly with this share of its grip, power and braking.
 run_effort_start = 0.5
+# The share of its grip the ghost uses on a stage, on top of the effort its PI asks for; its shown PI stays the same. Below 1 eases fast cars most, as they lose more time in corners.
+run_ghost_grip = 0.92
 # After each upgrade or repair the ghost closes this share of the PI gap to the player, and never slows down.
 # `cargo run --release -p bake --example run_balance` shows the lead each stage leaves.
 run_catch_up = 0.35

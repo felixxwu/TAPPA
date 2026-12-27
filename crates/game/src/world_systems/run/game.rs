@@ -529,6 +529,7 @@ impl Game {
     fn ghost_car_for(&self, run: &Run) -> Option<super::target::Car> {
         let mut car = stock_car(&self.catalogue, &self.authored, &self.config, &run.opponent, run.params.weather_for(run.k))?;
         car.ease(self.rival_effort(run)?);
+        car.grip *= self.config.f64("run_ghost_grip");
         Some(car)
     }
 
