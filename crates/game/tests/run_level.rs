@@ -652,6 +652,33 @@ fn tuning_the_car_before_or_during_a_stage_moves_the_lines_braking_points() {
 }
 
 #[test]
+fn each_racing_line_choice_draws_its_own_chevrons() {
+    use game::world_systems::run::game::{racing_line, racing_line_chevrons, RacingLine, RACING_LINE_KEY};
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    game.systems.run_seed = Some(7);
+    assert!(game.run_start(&car, &opponent));
+    let mut drawn = |saved: serde_json::Value, speed: f32| -> Vec<f32> {
+        game.profile.set_setting(RACING_LINE_KEY, saved, 0.0);
+        game.car.vehicle.linear_velocity.x = speed;
+        racing_line_chevrons(&game).iter().map(|c| c.brake).collect()
+    };
+    let full = drawn(json!(RacingLine::Full as i64), 25.0);
+    let red = full.iter().filter(|b| **b > 0.0).count();
+    assert!(red > 0 && red < full.len(), "{red} of {} warn", full.len());
+    assert_eq!(drawn(json!(RacingLine::Braking as i64), 25.0), full.iter().copied().filter(|b| *b > 0.0).collect::<Vec<_>>());
+    assert_eq!(drawn(json!(RacingLine::Line as i64), 25.0), vec![0.0; full.len()]);
+    assert!(drawn(json!(RacingLine::Off as i64), 25.0).is_empty());
+    for (saved, choice) in [(json!(true), RacingLine::Full), (json!(false), RacingLine::Off), (json!("?"), RacingLine::Full)] {
+        game.profile.set_setting(RACING_LINE_KEY, saved, 0.0);
+        assert_eq!(racing_line(&game), choice);
+    }
+}
+
+#[test]
 fn the_racing_line_warns_by_brake_bias_and_by_where_the_car_really_is() {
     let Some(mut game) = load() else { return };
     let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();

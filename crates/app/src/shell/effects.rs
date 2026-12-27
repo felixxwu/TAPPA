@@ -75,7 +75,7 @@ impl Shell {
                 }
                 Effect::Scheme(v) => save(game, game::touch::SETTING_KEY, v.into()),
                 Effect::Fullscreen(on) => self.fullscreen_request = Some(on),
-                Effect::RacingLine(on) => save(game, game::world_systems::run::game::RACING_LINE_KEY, on.into()),
+                Effect::RacingLine(v) => save(game, game::world_systems::run::game::RACING_LINE_KEY, v.into()),
                 Effect::Mirror(on) => save(game, game::hud::live::MIRROR_KEY, on.into()),
                 Effect::SteerAssist(on) => save(game, game::tick::STEER_ASSIST_KEY, on.into()),
                 Effect::ManualGearbox(on) => save(game, game::tick::MANUAL_GEARBOX_KEY, on.into()),
@@ -87,7 +87,7 @@ impl Shell {
 
     pub(super) fn show_saved_settings(&mut self, game: &Game) {
         let m = &mut self.menus.model;
-        m.racing_line = game::world_systems::run::game::racing_line_on(game);
+        m.racing_line = game::world_systems::run::game::racing_line(game) as i64;
         m.mirror = game::hud::live::mirror_on(game);
         m.steer_assist = game::tick::steer_assist_on(game);
         m.manual_gearbox = game::tick::manual_gearbox_on(game);
@@ -140,20 +140,24 @@ mod tests {
             (Effect::PedalDeadzone, |s| s.menus.model.pedal_deadzone),
             (Effect::WheelLinearity, |s| s.menus.model.wheel_linearity),
         ];
-        let switches: [Switch; 5] = [
+        let switches: [Switch; 4] = [
             (Effect::FfbInvert, |s| s.menus.model.ffb_invert),
-            (Effect::RacingLine, |s| s.menus.model.racing_line),
             (Effect::Mirror, |s| s.menus.model.mirror),
             (Effect::SteerAssist, |s| s.menus.model.steer_assist),
             (Effect::ManualGearbox, |s| s.menus.model.manual_gearbox),
         ];
         let values: Vec<f32> = (0..sliders.len()).map(|i| 0.125 + i as f32 / 16.0).collect();
+        for line in 0..4 {
+            shell.apply(vec![Effect::RacingLine(line)], &mut game);
+            shell.prepare(&gpu, Some(&game), (640, 360), 0.0, 0.0);
+            assert_eq!(shell.menus.model.racing_line, line);
+        }
         for on in [true, false] {
             let fx = sliders.iter().zip(&values).map(|((set, _), v)| set(*v)).chain(switches.iter().map(|(set, _)| set(on))).collect();
             shell.apply(fx, &mut game);
             shell.prepare(&gpu, Some(&game), (640, 360), 0.0, 0.0);
             assert_eq!(sliders.map(|(_, shown)| shown(&shell)).to_vec(), values);
-            assert_eq!(switches.map(|(_, shown)| shown(&shell)), [on; 5]);
+            assert_eq!(switches.map(|(_, shown)| shown(&shell)), [on; 4]);
         }
     }
 

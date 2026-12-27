@@ -321,6 +321,27 @@ mod menus {
     }
 
     #[test]
+    fn the_racing_line_choices_are_picked_by_keyboard_or_pad_and_back_returns_to_display() {
+        use game::world_systems::run::game::RACING_LINES;
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        for key in ["Settings", "display", "racing_line"] {
+            laid_out(&mut m, &font);
+            focus(&mut m, key);
+            m.press(Nav::Accept);
+        }
+        for (choice, name) in RACING_LINES {
+            laid_out(&mut m, &font);
+            focus(&mut m, &format!("option:{}", choice as i64));
+            assert_eq!(m.press(Nav::Accept), vec![Effect::RacingLine(choice as i64)], "{name}");
+        }
+        laid_out(&mut m, &font);
+        m.press(Nav::Back);
+        assert_eq!(m.settings.page, SettingsPage::Display);
+    }
+
+    #[test]
     fn force_feedback_slider_is_reachable_by_keyboard_and_steps_the_scale() {
         let Some(font) = font() else { return };
         let mut m = Menus::default();

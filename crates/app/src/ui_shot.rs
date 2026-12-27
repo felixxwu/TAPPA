@@ -22,12 +22,12 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 pub const FRAME: (u32, u32) = (1280, 720);
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 62] = [
+const PAGES: [&str; 63] = [
     "map", "touch_buttons", "touch_slider",
     "pause_car", "tune", "loading", "finish_behind", "finish_dnf", "replay",
     "stats", "leaderboard", "damage",
     "settings_controls", "settings_dev", "confirm", "results", "results_settled", "results_dnf", "results_multiplayer", "finish", "draft", "draft_confirm", "roadmap", "ready", "gift", "opponents", "list",
-    "settings_account", "settings_text", "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_stage", "restart_confirm", "pause_roam", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
+    "settings_account", "settings_text", "settings_display", "settings_framerate", "settings_camera", "settings_racing_line", "settings_schemes", "pause_resume", "pause_stage", "restart_confirm", "pause_roam", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
     "multiplayer", "local_players", "local_players_shared", "join_code", "main_in_lobby", "parts", "parts_group", "engines", "garage",
     "settings_bindings", "settings_wheel", "settings_devices",
     "resume", "failed", "lobby_wait_host", "lobby_offer", "lobby_wait_cars", "lobby_ready", "lobby_failed",
@@ -254,6 +254,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         }
         "settings_display" => settings::build(tree, SettingsPage::Display, &SettingsModel { fps: game::shell::fps::UNCAPPED, ..SettingsModel::default() }),
         "settings_framerate" => settings::build(tree, SettingsPage::FrameRate, &SettingsModel { fps: game::shell::fps::UNCAPPED, ..SettingsModel::default() }),
+        "settings_racing_line" => settings::build(tree, SettingsPage::RacingLine, &SettingsModel::default()),
         "settings_camera" => settings::build(tree, SettingsPage::Camera, &SettingsModel::default()),
         "settings_bindings" => settings::build(tree, SettingsPage::Bindings, &SettingsModel::default()),
         "settings_wheel" => settings::build(tree, SettingsPage::Wheel, &SettingsModel::default()),

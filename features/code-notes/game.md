@@ -1113,13 +1113,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `CROWD_SPREAD`: How much of the tape's width the crowd behind it spreads over.
 - `COIN_LIFT_M`: How high a coin's centre floats over the road.
 - `(top level)`: Just past the finish line: the car brakes to a stop while the margin over the ghost shows; Continue starts the replay.
-- `RACING_LINE_KEY`: The profile setting that hides the racing line when false.
+- `RACING_LINE_KEY`: The profile setting that says how much of the racing line is drawn; saves from when it was on or off hold true or false.
 - `LINE_AHEAD_M`: How far ahead and behind the car chevrons are drawn: seen almost edge-on from the driver's seat, they are under a few pixels past this.
 - `CHEVRON_GAP_M`: Metres from one chevron to the next, and the length their slope is read over.
 - `BRAKE_BLEND_MPS`: The range of speed over a chevron's limit across which it turns from go to brake.
 - `Chevron`: One chevron of the racing line: its place above the ground, the way it points and how much it says brake (0 to 1).
-- `racing_line_on`: Whether the racing line is drawn on the road (on unless switched off).
-- `racing_line_chevrons`: The chevrons of the drawn racing line around the car, fixed to the road; empty outside a stage or when switched off.
+- `racing_line`: How much of the racing line is drawn on the road (all of it unless the player picked less).
+- `racing_line_chevrons`: The chevrons of the drawn racing line around the car, fixed to the road; empty outside a stage or when switched off, and only the ones that say brake with `RacingLine::Braking`.
 - `limits_from_here`: The line's speed limits with the stretch just ahead worked out again for the path from where the car really is back onto the line, on the ground under that path. The chevrons stay on the line; only their colour follows the car.
 - `ghost_car`: The catalogue id of the car the ghost shows, while a stage is on.
 - `on_ground`: One tyre number (`GRIP` or `SLIP_PEAK`) for the ground at a point, blended over grass, gravel, tarmac and ice as `engine_sim::surface::surface_tire_params` does for the player's car.

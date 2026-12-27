@@ -2,6 +2,7 @@
 
 use super::common::{back_button, bar_button, cover_button, frame, row_panel, row_room, wrapped, Entry, Page, Rows, PANEL_GAP, ROW_PAD};
 use crate::camera::manager::MODES;
+use crate::world_systems::run::game::{RacingLine, RACING_LINES};
 use ui::layout::{Align, Kind};
 use ui::nav::{Nav, Opts};
 use ui::theme::{self, BoxStyle, Role};
@@ -47,6 +48,7 @@ pub enum SettingsPage {
     Display,
     FrameRate,
     Camera,
+    RacingLine,
     Controls,
     Bindings,
     Wheel,
@@ -74,7 +76,7 @@ impl Settings {
             SettingsPage::Device(_) => SettingsPage::Devices,
             SettingsPage::Bindings | SettingsPage::Wheel | SettingsPage::Devices => SettingsPage::Controls,
             SettingsPage::Schemes if !touch => SettingsPage::Controls,
-            SettingsPage::FrameRate | SettingsPage::Camera => SettingsPage::Display,
+            SettingsPage::FrameRate | SettingsPage::Camera | SettingsPage::RacingLine => SettingsPage::Display,
             SettingsPage::Reset | SettingsPage::Text(_) => SettingsPage::Account,
             _ => SettingsPage::List,
         };
@@ -102,11 +104,12 @@ impl Default for Settings {
     }
 }
 
-const PAGES: [(&str, SettingsPage); 12] = [
+const PAGES: [(&str, SettingsPage); 13] = [
     ("audio", SettingsPage::Audio),
     ("display", SettingsPage::Display),
     ("frame_rate", SettingsPage::FrameRate),
     ("camera", SettingsPage::Camera),
+    ("racing_line", SettingsPage::RacingLine),
     ("controls", SettingsPage::Controls),
     ("bindings", SettingsPage::Bindings),
     ("wheel", SettingsPage::Wheel),
@@ -173,7 +176,7 @@ pub struct SettingsModel {
     pub fps: i64,
     pub fullscreen: bool,
     pub can_fullscreen: bool,
-    pub racing_line: bool,
+    pub racing_line: i64,
     pub mirror: bool,
     pub steer_assist: bool,
     pub manual_gearbox: bool,
@@ -230,7 +233,7 @@ impl AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { ffb: 0.3464, ffb_damper: 0.35, ffb_rumble: 1.0, ffb_invert: true, wheel_lock: 1.0, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, effects: crate::audio::DEFAULT_EFFECTS_VOLUME as f32, engine: crate::audio::DEFAULT_ENGINE_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, mirror: false, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, dev_teleport_anywhere: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
+        SettingsModel { ffb: 0.3464, ffb_damper: 0.35, ffb_rumble: 1.0, ffb_invert: true, wheel_lock: 1.0, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, effects: crate::audio::DEFAULT_EFFECTS_VOLUME as f32, engine: crate::audio::DEFAULT_ENGINE_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: RacingLine::Full as i64, mirror: false, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, dev_teleport_anywhere: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
     }
 }
 
@@ -258,6 +261,7 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
         SettingsPage::Display => "Display".into(),
         SettingsPage::FrameRate => "Frame rate: pick a limit".into(),
         SettingsPage::Camera => "Camera: pick your angle".into(),
+        SettingsPage::RacingLine => "Racing line: pick what it shows".into(),
         SettingsPage::Schemes => "Mobile controls: pick a touch layout".into(),
         SettingsPage::Reset => "Reset progress".into(),
         SettingsPage::Controls => "Controls".into(),
@@ -296,12 +300,14 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             if m.can_fullscreen {
                 r.row(toggle("fullscreen", "Fullscreen", m.fullscreen));
             }
-            r.row(toggle("racing_line", "Racing line", m.racing_line));
+            let line = RACING_LINES.iter().find(|o| o.0 as i64 == m.racing_line).map_or("", |o| o.1);
+            r.row(Entry::new("racing_line", "Racing line").value(line, Role::Ink).opens());
             r.row(toggle("mirror", "Rear-view mirror", m.mirror));
             r.row(toggle("steer_assist", "Steering assist", m.steer_assist));
         }
         SettingsPage::FrameRate => first = options(&mut r, &FPS_OPTIONS, m.fps, false),
         SettingsPage::Camera => first = options(&mut r, &MODES.map(|(mode, name, desc)| (mode as i64, name, desc)), m.camera, false),
+        SettingsPage::RacingLine => first = options(&mut r, &RACING_LINES.map(|(line, name)| (line as i64, name, "")), m.racing_line, false),
         SettingsPage::Schemes => first = options(&mut r, &SCHEME_OPTIONS, m.scheme, true),
         SettingsPage::Reset => {
             r.text(RESET_WARNING, Role::Ink);
@@ -552,6 +558,9 @@ pub fn build_display(tree: &mut Tree) -> NodeId {
 }
 pub fn build_camera(tree: &mut Tree) -> NodeId {
     build(tree, SettingsPage::Camera, &SettingsModel::default()).root
+}
+pub fn build_racing_line(tree: &mut Tree) -> NodeId {
+    build(tree, SettingsPage::RacingLine, &SettingsModel::default()).root
 }
 pub fn build_schemes(tree: &mut Tree) -> NodeId {
     build(tree, SettingsPage::Schemes, &SettingsModel::default()).root

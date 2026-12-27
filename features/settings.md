@@ -24,7 +24,7 @@ Test: `the_settings_list_fits_a_window_without_scrolling_and_back_lands_on_the_r
 
 1. **It must be read back at boot or wherever it is used.** Writing `set_setting` at toggle
    time only means the choice silently won't survive a restart unless the code that uses it
-   reads the profile. `racing_line_on` (`world_systems/run/game.rs`) and `steer_assist_on`
+   reads the profile. `racing_line` (`world_systems/run/game.rs`) and `steer_assist_on`
    (`crates/game/src/tick.rs`) are the pattern to copy: the consumer reads
    `profile.get_setting(KEY)` with a default each time it needs it.
 2. **Its row must be keyboard + gamepad navigable**, with a nav test — see
@@ -41,7 +41,7 @@ it, which also owns its default:
 | Setting | Key const | Read by |
 |---|---|---|
 | Mobile control scheme | `game::touch::SETTING_KEY` | `touch::scheme_from_setting` (each HUD frame, `Shell::paint_hud`) |
-| Racing line | `world_systems::run::game::RACING_LINE_KEY` | `racing_line_on` |
+| Racing line | `world_systems::run::game::RACING_LINE_KEY` | `racing_line` |
 | Rear-view mirror | `game::hud::live::MIRROR_KEY` | `hud::live::mirror_on` (off unless true) |
 | Steering assist | `game::tick::STEER_ASSIST_KEY` | `steer_assist_on` |
 | Key bindings | `game::input::remap::SETTING_KEY` | `local_player.rs` `sync_bindings`, `Shell::show_saved_settings` |
@@ -67,8 +67,11 @@ from the pause menu or the main screen. Test: `a_rebind_from_the_main_menus_sett
   A **Reset to defaults** button (`reset_audio`) under them sets all four to `SettingsModel::default` and saves them, with no confirm.
 - **Display:** its own **Frame rate** submenu (`SettingsPage::FrameRate`, opened by key `frame_rate`, back returns to Display) with the frame-rate options (`FPS_OPTIONS`: Auto, 30, 60, Uncapped; Auto = `fps::AUTO`, resolved each frame by `fps::resolve_auto` to the monitor refresh rate rounded down, read from winit every 2 s in `play.rs` and 60 when unknown; saved as `fps_cap`; `play.rs` waits out the rest of
   each frame's budget, `game::shell::fps::wait_ms`; the desktop default is `target_fps = -1` (Auto): with vsync (`present_mode = fifo`) an uncapped game queues frames in bursts, a quick few then a long wait, which measured as a 95th-percentile frame of 34 ms against 19 ms with a 58-60 cap), plus the Display toggles: Fullscreen (only where
-  `SettingsModel::can_fullscreen`, i.e. not iOS/Android; toggles the window), Racing line,
+  `SettingsModel::can_fullscreen`, i.e. not iOS/Android; toggles the window),
   Rear-view mirror (off by default, `Effect::Mirror`), Steering assist.
+- **Racing line** (`SettingsPage::RacingLine`, inside Display): Off, Braking only, Line only or Full
+  (`run::game::RACING_LINES`, names only, no descriptions) → `Effect::RacingLine`, saved as a number in `racing_line`.
+  An older save's `true` reads as Full and `false` as Off.
 - **Camera** (inside Display): Chase / Bonnet / Cockpit (`camera::manager::MODES`) → `CameraManager::set_mode`, saved as `camera_mode` and
   restored at start.
 - **Controls:** a menu (`SettingsPage::Controls`) with the Gearbox automatic/manual toggle and submenus, each its own `SettingsPage`: Mobile controls (below), Key bindings (`Bindings`), Racing wheel (`Wheel`: set-up button and the wheel sliders) and Connected devices (`Devices`, then `Device(n)`). Back steps out one level. What follows describes the contents of those pages, top to bottom: key bindings, racing wheel, connected devices. Bindings: one row per action (`BINDINGS`), a keyboard and a controller column;

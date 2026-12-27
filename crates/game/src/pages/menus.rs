@@ -43,7 +43,7 @@ pub enum Effect {
     WheelConfig(String),
     Fps(i64),
     Fullscreen(bool),
-    RacingLine(bool),
+    RacingLine(i64),
     Mirror(bool),
     SteerAssist(bool),
     ManualGearbox(bool),
@@ -1064,6 +1064,10 @@ impl Menus {
                     self.model.camera = v;
                     Effect::Camera(v)
                 }
+                SettingsPage::RacingLine => {
+                    self.model.racing_line = v;
+                    Effect::RacingLine(v)
+                }
                 _ => {
                     self.model.scheme = v;
                     Effect::Scheme(v)
@@ -1081,11 +1085,6 @@ impl Menus {
                 self.model.fullscreen = !self.model.fullscreen;
                 self.refresh(key);
                 vec![Effect::Fullscreen(self.model.fullscreen)]
-            }
-            "racing_line" => {
-                self.model.racing_line = !self.model.racing_line;
-                self.refresh(key);
-                vec![Effect::RacingLine(self.model.racing_line)]
             }
             "mirror" => {
                 self.model.mirror = !self.model.mirror;

@@ -119,17 +119,36 @@ pub struct Chevron {
     pub brake: f32,
 }
 
-pub fn racing_line_on(g: &Game) -> bool {
-    g.profile.get_setting(RACING_LINE_KEY).and_then(Value::as_bool).unwrap_or(true)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RacingLine {
+    Off,
+    Braking,
+    Line,
+    Full,
+}
+
+pub const RACING_LINES: [(RacingLine, &str); 4] = [
+    (RacingLine::Off, "Off"),
+    (RacingLine::Braking, "Braking only"),
+    (RacingLine::Line, "Line only"),
+    (RacingLine::Full, "Full"),
+];
+
+pub fn racing_line(g: &Game) -> RacingLine {
+    match g.profile.get_setting(RACING_LINE_KEY) {
+        Some(Value::Bool(false)) => RacingLine::Off,
+        saved => saved.and_then(Value::as_i64).and_then(|v| RACING_LINES.iter().find(|l| l.0 as i64 == v)).map_or(RacingLine::Full, |l| l.0),
+    }
 }
 
 pub fn racing_line_chevrons(g: &Game) -> Vec<Chevron> {
-    let Some(r) = g.systems.run().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving) && racing_line_on(g)) else { return Vec::new() };
+    let shown = racing_line(g);
+    let Some(r) = g.systems.run().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving) && shown != RacingLine::Off) else { return Vec::new() };
     let v = g.car.vehicle.linear_velocity;
     let speed = v.x.hypot(v.z) as f64;
     let ground = |p: [f32; 2]| g.ground_height(p[0] as f64, p[1] as f64) as f32 + LINE_LIFT_M;
     let here = r.shown_here_m();
-    let limits = limits_from_here(g, r, here, speed);
+    let limits = if shown == RacingLine::Line { Vec::new() } else { limits_from_here(g, r, here, speed) };
     let (mut out, mut from) = (Vec::new(), 0.0);
     for (i, w) in r.shown_line.windows(2).enumerate() {
         let d = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
@@ -142,7 +161,9 @@ pub fn racing_line_chevrons(g: &Game) -> Vec<Chevron> {
                 let (y, ahead) = (ground(at), ground([at[0] + dir[0] * CHEVRON_SPAN_M, at[1] + dir[1] * CHEVRON_SPAN_M]));
                 let limit = limits.get(i..i + 2).map_or(f64::MAX, |l| l[0] + (l[1] - l[0]) * f as f64);
                 let brake = ((speed - limit) / BRAKE_BLEND_MPS + 0.5).clamp(0.0, 1.0) as f32;
-                out.push(Chevron { at: [at[0], y, at[1]], dir: [dir[0] * CHEVRON_SPAN_M, ahead - y, dir[1] * CHEVRON_SPAN_M], brake });
+                if shown != RacingLine::Braking || brake > 0.0 {
+                    out.push(Chevron { at: [at[0], y, at[1]], dir: [dir[0] * CHEVRON_SPAN_M, ahead - y, dir[1] * CHEVRON_SPAN_M], brake });
+                }
             }
             s += CHEVRON_GAP_M;
         }

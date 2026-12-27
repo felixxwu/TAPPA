@@ -38,7 +38,7 @@ pub const TIPS: [&str; 28] = [
     "Heavy damage makes an engine misfire.",
     "Tarmac roads grip harder than the forest gravel. Snow grips least of all.",
     "Hit a small tree fast enough and it falls over. Big trees take far more speed.",
-    "The racing line can be switched off in Settings, under Display.",
+    "The racing line can show only where to brake, or nothing: see Settings, under Display.",
     "These roads are mapped from real laser scans of Hafren Forest in Wales.",
 ];
 
