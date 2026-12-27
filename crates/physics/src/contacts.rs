@@ -6,7 +6,6 @@ pub fn last_contacts(gw: &GameWorld, id: u32) -> Value {
     let list: Vec<Value> = gw
         .world
         .contact_points()
-        .into_iter()
         .filter_map(|p| {
             let (other, sub, sign, pos) = if p.a == id {
                 (p.b, p.sub_b, -1.0, p.point_a)

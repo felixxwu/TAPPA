@@ -7,7 +7,8 @@ geometry from its catalogue entry: `apply_car`, `hull_points`, `wheels`, `body`)
 
 **Tests:** `crates/physics/tests/car_behaviour.rs` (synthetic cars on flat ground: driving,
 steering, assists, aero, crosswind, deep snow, geometry, snapshot), `crates/physics/src/car.rs`
-`raised_floor_tests`, `crates/physics/src/vehicle.rs` unit tests, `crates/config/tests/config.rs`.
+`raised_floor_tests`, `crates/physics/src/vehicle.rs` unit tests, `crates/physics/tests/no_alloc.rs`
+(a tick never allocates), `crates/config/tests/config.rs`.
 
 The car is one Jolt rigid body with Godot's `VehicleBody3D` suspension rebuilt on top
 (`vehicle.rs`: ray casts, springs, dampers), whose own tyre friction is unused: every tyre force

@@ -102,15 +102,13 @@ impl World {
         let hit = unsafe { sys::cast_ray(self.0, from.as_ptr(), to.as_ptr(), mask, exclude.unwrap_or(u32::MAX), o.as_mut_ptr(), &mut body) };
         (hit != 0).then(|| RayHit { point: [o[0], o[1], o[2]], normal: [o[3], o[4], o[5]], fraction: o[6], body })
     }
-    pub fn contact_points(&self) -> Vec<ContactPoint> {
-        (0..unsafe { sys::contact_point_count(self.0) })
-            .map(|i| {
-                let mut o = [0.0f32; 12];
-                let mut ids = [0u32; 4];
-                unsafe { sys::contact_point_get(self.0, i, o.as_mut_ptr(), ids.as_mut_ptr()) };
-                ContactPoint { a: ids[0], b: ids[1], sub_a: ids[2], sub_b: ids[3], point_a: [o[0], o[1], o[2]], point_b: [o[3], o[4], o[5]], impulse_on_b: [o[6], o[7], o[8]], normal: [o[9], o[10], o[11]] }
-            })
-            .collect()
+    pub fn contact_points(&self) -> impl Iterator<Item = ContactPoint> + '_ {
+        (0..unsafe { sys::contact_point_count(self.0) }).map(|i| {
+            let mut o = [0.0f32; 12];
+            let mut ids = [0u32; 4];
+            unsafe { sys::contact_point_get(self.0, i, o.as_mut_ptr(), ids.as_mut_ptr()) };
+            ContactPoint { a: ids[0], b: ids[1], sub_a: ids[2], sub_b: ids[3], point_a: [o[0], o[1], o[2]], point_b: [o[3], o[4], o[5]], impulse_on_b: [o[6], o[7], o[8]], normal: [o[9], o[10], o[11]] }
+        })
     }
     pub(crate) fn raw(&self) -> *mut sys::World {
         self.0

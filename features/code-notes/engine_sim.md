@@ -17,6 +17,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `WheelContact`: One wheel's context for a tick: chassis-derived values fixed across the spin substeps, and what the substeps accumulate.
 - `lean`: Lean off the ground, radians, positive towards `side`.
 - `forces`: `(force, offset from the chassis origin)` in the order `car.apply_force` was called: longitudinal then lateral, per live contact.
+- `Scratch`, `Drivetrain::out`: Buffers `step` refills every tick, so driving never allocates (`crates/physics/tests/no_alloc.rs`). `step` returns a borrow of `out`; clone it to keep it past the next step.
 - `grip_force`: The most sideways force all the tyres on the ground can make right now, in newtons: what caps how fast the car can turn.
 - `tire_force`: A leaning tyre pushes sideways towards its lean, as if it carried a little extra lateral slip; the push is also let past the "stop the slide in one tick" cap below, which would otherwise zero it at no sideslip.
 - `tire_force`: Never push sideways harder than stops the slide in one tick, or a parked car shakes; half, as a push at the ground also rolls the car.

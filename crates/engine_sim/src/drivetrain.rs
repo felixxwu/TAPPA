@@ -274,6 +274,15 @@ pub struct Drivetrain {
     weather_mu_global: f64,
     braking: bool,
     burnout: bool,
+    out: DriveOut,
+    scratch: Scratch,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Scratch {
+    fronts: Vec<usize>,
+    rears: Vec<usize>,
+    react: Vec<f64>,
 }
 
 impl Drivetrain {
@@ -298,6 +307,8 @@ impl Drivetrain {
             weather_mu_global: 1.0,
             braking: false,
             burnout: false,
+            out: DriveOut::default(),
+            scratch: Scratch::default(),
         }
     }
 
@@ -342,6 +353,8 @@ impl Drivetrain {
             live,
             braking,
             burnout,
+            out,
+            scratch: _,
             cfg: _,
             drive_mode: _,
             specs: _,
@@ -355,10 +368,11 @@ impl Drivetrain {
         wheel_w.fill(0.0);
         contacts.fill(WheelContact::default());
         live.clear();
+        out.forces.clear();
         (*braking, *burnout) = (false, false);
     }
 
-    pub fn step(&mut self, ch: &Chassis, wheels: &[WheelIn], surface: Option<&dyn Surface>, delta: f64, ctl: &Controls) -> DriveOut {
+    pub fn step(&mut self, ch: &Chassis, wheels: &[WheelIn], surface: Option<&dyn Surface>, delta: f64, ctl: &Controls) -> &DriveOut {
         let r = self.cfg.wheel_radius;
         let n = self.specs.len();
         self.live.clear();
@@ -412,8 +426,11 @@ impl Drivetrain {
         let front_brake_foot = total_brake * self.cfg.brake_bias_front;
         let rear_brake_foot = total_brake * (1.0 - self.cfg.brake_bias_front);
         let rear_brake_hb = if ctl.handbrake { self.cfg.handbrake_torque } else { 0.0 };
-        let fronts: Vec<usize> = self.front_indices().collect();
-        let rears: Vec<usize> = self.rear_indices().collect();
+        let Scratch { mut fronts, mut rears, mut react } = std::mem::take(&mut self.scratch);
+        fronts.clear();
+        fronts.extend(self.front_indices());
+        rears.clear();
+        rears.extend(self.rear_indices());
         let (front_n, rear_n) = (fronts.len().max(1) as f64, rears.len().max(1) as f64);
         let front_inertia = self.cfg.axle_inertia * 0.5;
         let rear_inertia = self.cfg.axle_inertia / rear_n;
@@ -426,7 +443,8 @@ impl Drivetrain {
         let centre_coupled = self.drive_mode == DriveMode::Awd && !ctl.handbrake;
         let release = 1.0 - self.cfg.abs_release_ratio;
         for _ in 0..SPIN_SUBSTEPS {
-            let mut react = vec![0.0; n];
+            react.clear();
+            react.resize(n, 0.0);
             for k in 0..self.live.len() {
                 let i = self.live[k];
                 let f = self.tire_force(ch, i, self.omega_of(i) * r, h);
@@ -462,10 +480,11 @@ impl Drivetrain {
                 couple_centre(&mut self.wheel_w, &fronts, &rears, [front_inertia, rear_inertia], self.cfg.diff_lock_center, drive_torque, preload, h);
             }
         }
-        self.rear_omega = avg_of(&self.wheel_w, &rears);
+        self.rear_omega = avg_of(&self.wheel_w, rears.iter().copied());
+        self.scratch = Scratch { fronts, rears, react };
 
         let up = ch.transform.basis.column(1);
-        let mut out = DriveOut::default();
+        self.out.forces.clear();
         for k in 0..self.live.len() {
             let i = self.live[k];
             let c = &mut self.contacts[i];
@@ -474,14 +493,14 @@ impl Drivetrain {
             let offset = c.cp - ch.transform.origin;
             let vertical = up * up.dot(offset);
             let rolled_offset = (offset - vertical) + vertical * self.cfg.wheel_roll_influence as f32;
-            out.forces.push((long_force, rolled_offset));
-            out.forces.push((lat_force, rolled_offset));
+            self.out.forces.push((long_force, rolled_offset));
+            self.out.forces.push((lat_force, rolled_offset));
             c.force_n = (long_force + lat_force).length() as f64;
         }
         for i in 0..n {
             self.spin_angle[i] = (self.spin_angle[i] + self.omega_of(i) * delta) % TAU;
         }
-        out
+        &self.out
     }
 
     fn omega_of(&self, i: usize) -> f64 {
@@ -501,13 +520,7 @@ impl Drivetrain {
     }
 
     pub fn driveline_omega(&self) -> f64 {
-        let all: Vec<usize> = (0..self.specs.len()).collect();
-        let driven: Vec<usize> = match self.drive_mode {
-            DriveMode::Fwd => self.front_indices().collect(),
-            DriveMode::Rwd => self.rear_indices().collect(),
-            DriveMode::Awd => all,
-        };
-        avg_of(&self.wheel_w, &driven)
+        avg_of(&self.wheel_w, (0..self.specs.len()).filter(|&i| self.is_wheel_driven(i)))
     }
 
     fn rear_indices(&self) -> impl Iterator<Item = usize> + '_ {
@@ -774,11 +787,12 @@ pub fn engine_config_from_json(config: &Value) -> EngineConfig {
     }
 }
 
-fn avg_of(w: &[f64], idx: &[usize]) -> f64 {
-    if idx.is_empty() {
+fn avg_of(w: &[f64], idx: impl Iterator<Item = usize>) -> f64 {
+    let (sum, count) = idx.fold((0.0, 0usize), |(sum, count), i| (sum + w[i], count + 1));
+    if count == 0 {
         return 0.0;
     }
-    idx.iter().map(|&i| w[i]).sum::<f64>() / idx.len() as f64
+    sum / count as f64
 }
 
 fn couple_axle(w: &mut [f64], axle: &[usize], inertia: f64, lock: f64, torque_in: f64, preload: f64, h: f64) {
@@ -786,7 +800,7 @@ fn couple_axle(w: &mut [f64], axle: &[usize], inertia: f64, lock: f64, torque_in
         return;
     }
     if lock >= 1.0 || axle.len() > 2 {
-        let m = avg_of(w, axle);
+        let m = avg_of(w, axle.iter().copied());
         axle.iter().for_each(|&i| w[i] = m);
         return;
     }
@@ -802,7 +816,7 @@ fn couple_centre(w: &mut [f64], fronts: &[usize], rears: &[usize], inertia: [f64
     if fronts.is_empty() || rears.is_empty() || lock <= 0.0 {
         return;
     }
-    let (fa, ra) = (avg_of(w, fronts), avg_of(w, rears));
+    let (fa, ra) = (avg_of(w, fronts.iter().copied()), avg_of(w, rears.iter().copied()));
     let (fi, ri) = (inertia[0] * fronts.len() as f64, inertia[1] * rears.len() as f64);
     let (df, dr) = if lock >= 1.0 {
         let m = (fi * fa + ri * ra) / (fi + ri);

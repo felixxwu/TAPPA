@@ -84,7 +84,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `apply_wheel_steering`: Hands the steering angle (and the damage toe and damper wear) to each wheel.
 - `after_step`: What follows the Jolt step: impact damage, regen, thermal and tree felling, then the suspension sync.
 - `react_to_trees`: Fell every tree the hull touched fast enough, and give back some of the shed forward speed when nothing solid is left. Returns the new linear velocity when it changes.
-- `tick`: One whole game tick: `physics_process`, the Jolt step, then `after_step`.
+- `react_to_trees`: Reads the touches a second time, before anything is felled, only when a tree gives way. That keeps an ordinary scrape free of allocations.
+- `tick`: One whole game tick: `physics_process`, the Jolt step, then `after_step`. It must not allocate while driving or scraping; reuse a buffer on `Car` or `Drivetrain` (such as `wheels_in`) instead of collecting a `Vec`.
 - `snapshot`: The car's state as JSON at the top of a tick, for comparing two runs tick by tick (`crates/game/tests/game.rs`).
 - `the_floor_clears_the_ground_at_full_bump_and_the_top_stays`: The highest wheel at full bump puts the ground at 0.05 - 0.1 - 0.3 = -0.35, so the floor is at -0.1.
 
@@ -273,6 +274,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `travel_after`: Slow enough that the engine in its low start-up gear is not itself braking as hard as the tyres can.
 - `braking_on_flat_ground_dives_the_nose_and_lifts_the_tail`: On flat ground, braking pitches the body forward: against a coasting car, the front springs are more compressed and the rear ones less, and every wheel stays on the ground.
 - `wheel_input`: A tick of input with analog left/right strengths (the way a wheel drives the car) and the throttle.
+
+## `crates/physics/tests/no_alloc.rs`
+
+- `JOLT_MIN_ALIGN`: Jolt allocates through `sys::tappa_alloc`, which asks for at least 16-byte alignment, and its broad phase makes a tree node on most steps. Those are Jolt's own, so blocks aligned to 16 or more are not counted. Nothing the car code stores needs more than 8; a SIMD type that did would slip past the test.
+- Not covered, because they are events rather than driving: felling a tree, streaming tree tiles, driving through a bush (`BushField::step` collects the bushes the car is in), and `impacts` growing until the game drains it.
 
 ## `crates/physics/tests/trees.rs`
 

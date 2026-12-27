@@ -90,7 +90,7 @@ impl Rig {
     }
 
     fn step(&mut self, ctl: Controls) -> DriveOut {
-        self.d.step(&self.chassis, &self.wheels, None, DT, &ctl)
+        self.d.step(&self.chassis, &self.wheels, None, DT, &ctl).clone()
     }
 
     fn right_and_forward(&mut self, ctl: Controls) -> (f64, f64) {

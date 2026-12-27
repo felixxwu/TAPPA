@@ -55,8 +55,8 @@ pub struct CarInput(pub [f32; 11]);
 
 impl CarInput {
     pub const ACCELERATE: usize = 0;
-    const BRAKE_REVERSE: usize = 1;
-    const STEER_LEFT: usize = 2;
+    pub const BRAKE_REVERSE: usize = 1;
+    pub const STEER_LEFT: usize = 2;
     const STEER_RIGHT: usize = 3;
     pub const HANDBRAKE: usize = 4;
     const SHIFT_UP: usize = 5;
@@ -294,6 +294,7 @@ pub struct Car {
     mass_shape: Shape,
     front_axle: Vec3,
     rear_axle: Vec3,
+    wheels_in: Vec<WheelIn>,
 }
 
 const HULL_MIN_THICKNESS_M: f32 = 0.1;
@@ -485,6 +486,7 @@ impl Car {
             mass_shape: authored,
             front_axle: front,
             rear_axle: rear,
+            wheels_in: Vec::new(),
         };
         car.set_mass(gw, mass);
         car
@@ -538,30 +540,24 @@ impl Car {
             sprung_mass: self.vehicle.mass as f64,
         };
         let cambered = self.drivetrain.cfg.camber.uses_camber();
-        let wheels: Vec<WheelIn> = self
-            .vehicle
-            .wheels
-            .iter()
-            .zip(&self.vehicle.params)
-            .enumerate()
-            .map(|(i, (w, p))| {
-                let frame = wheel_frame(&p.geometry, p.side, self.vehicle.geometry_travel(i), w.steering, p.radius as f64, p.steers);
-                let lean = if cambered && w.in_contact {
-                    let n = self.vehicle.transform.basis.transposed().xform(w.contact_normal);
-                    p.side * ground_camber(frame.camber + p.side * w.mount.lean(), p.side, n)
-                } else {
-                    0.0
-                };
-                WheelIn { in_contact: w.in_contact, contact_point: w.contact_point, contact_normal: w.contact_normal, steering: frame.yaw, lean }
-            })
-            .collect();
+        self.wheels_in.clear();
+        self.wheels_in.extend(self.vehicle.wheels.iter().zip(&self.vehicle.params).enumerate().map(|(i, (w, p))| {
+            let frame = wheel_frame(&p.geometry, p.side, self.vehicle.geometry_travel(i), w.steering, p.radius as f64, p.steers);
+            let lean = if cambered && w.in_contact {
+                let n = self.vehicle.transform.basis.transposed().xform(w.contact_normal);
+                p.side * ground_camber(frame.camber + p.side * w.mount.lean(), p.side, n)
+            } else {
+                0.0
+            };
+            WheelIn { in_contact: w.in_contact, contact_point: w.contact_point, contact_normal: w.contact_normal, steering: frame.yaw, lean }
+        }));
         let ctl = Controls { throttle: inputs.drive, brake: inputs.brake_input, handbrake: inputs.handbrake, declutch: inputs.declutch };
-        let out = self.drivetrain.step(&chassis, &wheels, surface, delta, &ctl);
+        let out = self.drivetrain.step(&chassis, &self.wheels_in, surface, delta, &ctl);
         let up = self.vehicle.transform.basis.column(1);
         let c = gw.world.mass_state(self.id).center_of_mass;
         let com = Vec3::new(c[0], c[1], c[2]) - self.vehicle.transform.origin;
         let mut tyres = 0.0;
-        for (f, offset) in out.forces {
+        for &(f, offset) in &out.forces {
             tyres += (offset - com).cross(f).dot(up) as f64;
             gw.world.add_force_at(self.id, arr(f), arr(offset));
         }
@@ -814,6 +810,7 @@ impl Car {
             mass_shape: _,
             front_axle: _,
             rear_axle: _,
+            wheels_in: _,
         } = self;
         (*steering, *steer_request) = (0.0, 0.0);
         *hold_anchor_set = false;
@@ -1045,16 +1042,8 @@ impl Car {
         let mut any_felled = false;
         let mut solid = false;
         let mut felled = Vec::new();
-        let mut others = Vec::new();
-        for c in gw.world.contact_points() {
-            let (other, sub, away) = if c.a == self.id { (c.b, c.sub_b, -1.0) } else if c.b == self.id { (c.a, c.sub_a, 1.0) } else { continue };
-            let Some((idx, size)) = trees.hit(other, sub) else {
-                let normal = vec3_from(c.normal) * away;
-                if others.last() != Some(&normal) {
-                    others.push(normal);
-                }
-                continue;
-            };
+        for (other, sub, _) in self.touches(gw) {
+            let Some((idx, size)) = trees.hit(other, sub) else { continue };
             if should_fell_sized(speed, size, &self.fall) {
                 felled.push(idx);
                 keep = keep.min(plough_keep(size, &self.fall));
@@ -1063,12 +1052,35 @@ impl Car {
                 solid = true;
             }
         }
+        let ploughed = (any_felled && !solid).then(|| {
+            let mut velocity = plough_restore_velocity(approach, state_lv, keep, speed);
+            let mut last = None;
+            for (_, _, away) in self.touches(gw).filter(|&(other, sub, _)| trees.hit(other, sub).is_none()) {
+                if last != Some(away) {
+                    velocity = stopped_by(velocity, state_lv, away);
+                    last = Some(away);
+                }
+            }
+            velocity
+        });
         for idx in felled {
             if trees.fell(gw, idx) {
                 self.felled_trees.push(idx);
             }
         }
-        (any_felled && !solid).then(|| others.iter().fold(plough_restore_velocity(approach, state_lv, keep, speed), |v, &away| stopped_by(v, state_lv, away)))
+        ploughed
+    }
+
+    fn touches<'a>(&self, gw: &'a GameWorld) -> impl Iterator<Item = (u32, u32, Vec3)> + 'a {
+        let id = self.id;
+        gw.world.contact_points().filter_map(move |c| {
+            let normal = vec3_from(c.normal);
+            match id {
+                id if id == c.a => Some((c.b, c.sub_b, normal * -1.0)),
+                id if id == c.b => Some((c.a, c.sub_a, normal * 1.0)),
+                _ => None,
+            }
+        })
     }
 
     pub fn tick(&mut self, gw: &mut GameWorld, input: &CarInput, surface: Option<&dyn Surface>, trees: Option<&mut Trees>, bushes: Option<&mut Bushes>) {

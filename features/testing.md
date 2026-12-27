@@ -23,6 +23,8 @@
 - Fix every failing test you see, including ones already failing. If a green test breaks, suspect the
   new change first; change the test only if the user asked for the behaviour to change.
 - Don't poll shells to wait for background work; the harness sends a completion notification.
+- Two tests count allocator calls and require none: `crates/synth/tests/no_alloc.rs` (the audio callback) and
+  `crates/physics/tests/no_alloc.rs` (`Car::tick`, driving and scraping a wall).
 - Synthetic cars: `physics::testing` (`fixture_cars`, `baseline_car`, `synthetic_setup`,
   `template`). `template()` is the default config on the catalogue's first car with
   its suspension geometry, tyre trail, camber loss, dampers and diff locks zeroed; tests that need one of those

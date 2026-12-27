@@ -165,7 +165,7 @@ mod tests {
         let spec = BodySpec { reports_contacts: true, mass: 50.0, ..BodySpec::default() };
         w.add_dynamic(&cube, [0.0, 0.52, 0.0], [0.0, 0.0, 0.0, 1.0], spec, DynamicRules::default());
         w.step(1.0 / 60.0);
-        let c = w.world.contact_points();
+        let c: Vec<_> = w.world.contact_points().collect();
         assert!(!c.is_empty() && c.iter().all(|c| c.a == g || c.b == g));
     }
 
@@ -178,7 +178,7 @@ mod tests {
         let id = w.add_dynamic(&cube, [0.0, 0.52, 0.0], [0.0, 0.0, 0.0, 1.0], spec, DynamicRules::default());
         w.world.set_body_state(id, [0.0, 0.52, 0.0], [0.0, 0.0, 0.0, 1.0], [0.0, -5.0, 0.0], [0.0; 3]);
         w.step(1.0 / 60.0);
-        let pts = w.world.contact_points();
+        let pts: Vec<_> = w.world.contact_points().collect();
         assert!(!pts.is_empty());
         let up: f32 = pts
             .iter()
@@ -202,7 +202,7 @@ mod tests {
             w.step(1.0 / 60.0);
         }
         assert!((w.world.body_state(quiet)[1] - 0.5).abs() < 0.05, "the quiet box still lands");
-        let points = w.world.contact_points();
+        let points: Vec<_> = w.world.contact_points().collect();
         assert!(!points.is_empty() && points.iter().all(|p| p.a == reporting || p.b == reporting), "{points:?}");
     }
 }
