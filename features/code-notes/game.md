@@ -836,6 +836,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/shell/orbit.rs`
 
 - `start`: Starts circling `centre` from wherever the camera `from` is now.
+- `transform_moved`: The orbit's view with its eye moved by `moved`, still aimed at the centre.
 - `is_for`: Whether a request for `centre` is the orbit already running, so it should carry on rather than restart.
 - `FlyIn`: The flight from the run page orbit to the driving camera once a stage is started.
 - `FlyIn::turn`: How far round the car is still to go. Kept from step to step, so a flight from dead ahead can't change its mind about which way round to go.
@@ -1042,6 +1043,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `popup`: The one open confirm popup on a run page (`Popup`): repair, take a card or buy a part. `show` closes it with every page change.
 - `Attempt`: What belongs to one try at a stage: the wreck, the stuck and off-road clocks, the tape, and where stunt money is counted from. `Game::stand_at_start` replaces it whole, so nothing in it can carry over. Free roam uses the wreck and the clocks too.
 - `wreck_s`: Seconds since the car was wrecked; `None` when it isn't.
+- `wreck_facing_rad`: The angle round the car the outside view of the wreck starts from.
 - `run_gift`: The car a won run just handed over, for the gift screen, and the one it showed last.
 - `parts_car`: The car whose parts are open (or last were), the screen Back leaves them for, the part last pressed and the one being bought.
 - `run_rev`: Bumped whenever the run's screen changes; the shell shows the new page.

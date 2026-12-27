@@ -323,7 +323,7 @@ snow_ambient_cooling_retain_per_s = 0.9896
 storm_ambient_cooling_retain_per_s = 0.985
 overheat_hp_drain_per_s = 3.0
 # How long after a wreck the player watches the car crash before the wreck screen or the stage's result.
-wreck_page_delay_s = 2.0
+wreck_page_delay_s = 3.0
 damage_regen_hp_per_s = 0.0
 # Free roam mends the car this fast all the time, easing its dents, bent wheels and damper wear with it.
 free_roam_heal_hp_per_s = 30.0
@@ -728,6 +728,10 @@ stunt_sfx_freq_hz = 1600.0
 stunt_sfx_duration_s = 0.1
 level_shop_orbit_m = 28.0
 level_damage_orbit_m = 18.0
+# The outside view of a wreck: how far out, how fast it turns, how far it stays off the ground.
+wreck_orbit_m = 10.0
+wreck_orbit_rad_s = 0.35
+wreck_orbit_clearance_m = 1.0
 level_shop_orbit_rad_s = 0.12
 level_idle_orbit_after_s = 20.0
 level_idle_orbit_m = 15.0

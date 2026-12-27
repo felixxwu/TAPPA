@@ -337,6 +337,16 @@ mod native {
                 }
                 if wreck {
                     knock_to_zero(game, nose, side);
+                    world.eye = None;
+                    for (view, ticks) in [("cut", 1), ("orbit", 150)] {
+                        for _ in 0..ticks {
+                            game.tick(&idle);
+                        }
+                        world.settle_game(gpu, game);
+                        let rgba = world.renderer.read_color().await;
+                        let file = out.join(format!("scene-{scene}-{view}.png"));
+                        std::fs::write(&file, app::shot::encode_png(world.size.0, world.size.1, &rgba)).map_err(|e| format!("{}: {e}", file.display()))?;
+                    }
                 }
                 if let Ok(weather) = std::env::var("CRASH_WEATHER") {
                     game.systems.forced_weather = weather.clone();

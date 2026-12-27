@@ -43,10 +43,19 @@ picked on the settings page's Camera list (`SettingsPage::Camera`), which shows 
 in the profile setting `camera_mode` (`manager::SETTING_KEY`), and
 `CameraManager::activate_current` restores it, falling back to chase for an unknown value.
 `Game::cycle_camera` does nothing while a menu is up or something else has the view (`Game::borrowed_view`:
-the replay, a spectated player or the flyover), as the player would not see what they had picked.
+the replay, a spectated player, the flyover or a wreck), as the player would not see what they had picked.
 
 `Game::view` decides what the screen shows: the stage replay's director camera, a spectated
-player, the menu flyover ([rally-runs.md](rally-runs.md)) if any is active, else the chosen mode.
+player, the menu flyover ([rally-runs.md](rally-runs.md)) or a wreck if any is active, else the chosen mode.
+
+**A wreck is watched from outside.** From the tick the car is wrecked, `Game::wreck_view` circles it
+(`Orbit::round_wreck`; `wreck_orbit_m`, `wreck_orbit_rad_s`) until it is mended or put at a start; the chosen mode
+then comes back. `Game::clearest_wreck_angle` picks where the circle starts: behind the car, or the nearest angle
+from which no building or slope hides the car for `wreck_page_delay_s`. If something still gets between them, the
+camera moves in front of it, and it stays `wreck_orbit_clearance_m` off the ground. Tests:
+`a_car_at_zero_hp_wrecks_then_respawns_mended`, `a_wall_beside_a_wreck_never_hides_it_from_the_camera`
+(`crates/game/tests/game.rs`).
+
 On top of that the shell may override the eye (`Shell::photo_eye`): photo mode, the orbit round the car
 on run pages, or the idle orbit.
 

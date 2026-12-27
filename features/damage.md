@@ -187,8 +187,8 @@ together, so "the car is hurt" reads as one state. Each tick `Car` feeds:
    the overheat ramp feeds the misfire / rev cap.
 4. **Giving up:** reaching 0 HP sets `gave_up` and bumps `gave_up_count` once (re-armed when HP
    is back above 0). `Game` sees the count change, marks the car wrecked and kills the engine.
-   For `wreck_page_delay_s` the car crashes on, still steerable but with a dead engine, and nothing
-   else happens (on a stage the clock and ghost run on, and rolling over the finish in time still clears it;
+   For `wreck_page_delay_s` the car crashes on, still steerable but with a dead engine, watched from outside
+   ([camera.md](camera.md)), and nothing else happens (on a stage the clock and ghost run on, and rolling over the finish in time still clears it;
    a car then upgraded instead of repaired starts the next stage on 1 HP, so its next hit wrecks it). Then:
    off a stage the Wrecked page offers Respawn (`Game::respawn`: back to the level spawn,
    repaired, engine cold); on a stage the run's retry/over rules apply

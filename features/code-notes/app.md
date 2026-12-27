@@ -62,7 +62,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `wheel_rig`: `--rig-geometry=key=value,...` overrides the authored geometry on both axles for this rig only (try toe or bump steer without retuning a car).
 - `wheel_rig`: The spawn drops the car from a height: let it come to rest on its springs first.
 - `snap`: One close-up set (front, side, front-outboard) of `wheel` as the game poses it now, plus a `STAT` line of what the geometry says about it.
-- `wheel_scene`: `--wheel-scene=<name>`: drives the real physics into a situation and photographs the front wheels there. Scenes: rest, dive, corner, slide, air, landing, flipped.
+- `wheel_scene`: `--wheel-scene=<name>`: drives the real physics into a situation and photographs the front wheels there. Scenes: rest, dive, corner, slide, air, landing, flipped, and the crashes; `crash-wreck` also saves the game's own view of the wreck.
 - `wheel_scene`: The yard is small and walled in: the driving scenes start from the recorded run, out on the road and already at speed, then take over with scripted inputs (`WHEEL_REPLAY_TICK` picks the moment: by default a near-straight 175 km/h stretch for `dive`, a 76 km/h one for `corner` and `slide`).
 - `wheel_scene`: Lifts the car `up` metres and sets it falling from rest with the given orientation (x, y, z, w).
 - `wheel_scene`: The tick just after the peak: compression has begun to fall.

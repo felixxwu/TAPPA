@@ -15,6 +15,7 @@ pub const TICK_SHIFT_UP: usize = 5;
 pub const TICK_SHIFT_DOWN: usize = 6;
 pub const TICK_RESET: usize = 8;
 pub const TICK_DT: f64 = 1.0 / 60.0;
+const WRECK_VIEW_PULL_IN: f32 = 0.85;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TickInput(pub [f32; 11]);
@@ -238,7 +239,44 @@ impl Game {
     }
 
     fn borrowed_view(&self) -> Option<View> {
-        self.replay_view().or_else(|| self.spectate_view()).or_else(|| self.flyover_view())
+        self.replay_view().or_else(|| self.spectate_view()).or_else(|| self.flyover_view()).or_else(|| self.wreck_view())
+    }
+
+    fn wreck_view(&self) -> Option<View> {
+        let attempt = &self.systems.attempt;
+        let (since_s, chase) = (attempt.wreck_s?, self.chase.as_ref()?);
+        let centre = self.car.vehicle.transform.origin;
+        let orbit = crate::shell::orbit::Orbit::round_wreck(&self.config, centre, attempt.wreck_facing_rad);
+        let transform = orbit.transform_moved(since_s, |p| {
+            let eye = self.above_ground(p);
+            let seen = self.seen_share(centre, eye);
+            if seen < 1.0 { centre + (eye - centre) * (seen * WRECK_VIEW_PULL_IN) } else { eye }
+        });
+        Some(View { transform, fov: chase.fov })
+    }
+
+    fn above_ground(&self, mut p: gdcompat::Vec3) -> gdcompat::Vec3 {
+        p.y = p.y.max((self.ground_height(p.x as f64, p.z as f64) + self.config.f64("wreck_orbit_clearance_m")) as f32);
+        p
+    }
+
+    fn seen_share(&self, car: gdcompat::Vec3, eye: gdcompat::Vec3) -> f32 {
+        self.world.world.cast_ray(physics::vehicle::arr(car), physics::vehicle::arr(eye), 1, Some(self.car.id)).map_or(1.0, |hit| hit.fraction)
+    }
+
+    pub(crate) fn clearest_wreck_angle(&self, facing_rad: f64) -> f64 {
+        let centre = self.car.vehicle.transform.origin;
+        let lasts_s = self.config.f64("wreck_page_delay_s");
+        let mut best = (facing_rad, 0.0);
+        for step in [0.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 4.0, -4.0, 5.0, -5.0, 6.0] {
+            let from_rad = facing_rad + step * std::f64::consts::FRAC_PI_6;
+            let orbit = crate::shell::orbit::Orbit::round_wreck(&self.config, centre, from_rad);
+            let seen = (0..=4).map(|i| self.seen_share(centre, self.above_ground(orbit.transform(lasts_s * i as f64 / 4.0).origin))).fold(1.0, f32::min);
+            if seen > best.1 {
+                best = (from_rad, seen);
+            }
+        }
+        best.0
     }
 
     pub fn view(&self) -> Option<View> {

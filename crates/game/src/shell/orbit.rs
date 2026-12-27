@@ -31,6 +31,17 @@ impl Orbit {
         }
     }
 
+    pub fn round_wreck(c: &Config, centre: Vec3, from_rad: f64) -> Orbit {
+        Orbit { centre, radius_m: c.f64("wreck_orbit_m"), rad_s: c.f64("wreck_orbit_rad_s"), a0: from_rad, t0_s: 0.0 }
+    }
+
+    pub fn transform_moved(&self, now_s: f64, moved: impl Fn(Vec3) -> Vec3) -> Transform3D {
+        let eye = moved(self.transform(now_s).origin);
+        let z = (eye - self.centre).normalized();
+        let x = Vec3::UP.cross(z).normalized();
+        Transform3D::new(Basis::from_columns(x, z.cross(x), z), eye)
+    }
+
     pub fn radius_m(&self) -> f64 {
         self.radius_m
     }
@@ -126,5 +137,23 @@ impl IdleOrbit {
         let z = from.basis.column(2).lerp(to.basis.column(2), w).normalized();
         let x = Vec3::UP.cross(z).normalized();
         Some(Transform3D::new(Basis::from_columns(x, z.cross(x), z), from.origin.lerp(to.origin, w)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wreck_orbit_moved_out_of_the_way_still_looks_at_the_car() {
+        let c = Config::defaults();
+        let centre = Vec3::new(5.0, 2.0, -3.0);
+        let orbit = Orbit::round_wreck(&c, centre, 0.0);
+        let free = orbit.transform_moved(1.0, |eye| eye);
+        assert_eq!(free.origin, orbit.transform(1.0).origin);
+        let high = orbit.transform_moved(1.0, |eye| Vec3::new(eye.x, 40.0, eye.z));
+        assert_eq!(high.origin.y, 40.0);
+        let ahead = -high.basis.column(2);
+        assert!(ahead.dot((centre - high.origin).normalized()) > 0.9999);
     }
 }

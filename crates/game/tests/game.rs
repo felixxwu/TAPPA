@@ -445,10 +445,16 @@ fn wreck_game() -> Option<Game> {
 fn a_car_at_zero_hp_wrecks_then_respawns_mended() {
     let Some(mut game) = wreck_game() else { return };
     game.car.damage.thermal = true;
+    let cfg = config::Config::defaults();
+    game.chase = Some(game::camera::ChaseCamera::new(game::camera::ChaseParams::from_config(&cfg, 9.8)));
+    game.cameras = Some(game::camera::CameraManager::new(&cfg, None));
+    game.cameras.as_mut().unwrap().set_mode(game::camera::Mode::Cockpit as i64);
+    assert!(game.in_cockpit());
     let hp = game.car.damage.hp;
     game.car.damage.apply_loss(hp);
     game.tick(&TickInput::default());
     assert!(game.systems.wrecked() && game.car.drivetrain.engine.killed);
+    assert!(!game.in_cockpit(), "a wreck is watched from outside");
     let delay = (game.config.f64("wreck_page_delay_s") * 60.0) as usize + 2;
     for _ in 0..delay {
         game.tick(&TickInput::default());
@@ -457,5 +463,37 @@ fn a_car_at_zero_hp_wrecks_then_respawns_mended() {
     game.respawn();
     game.tick(&TickInput::default());
     assert!(!game.systems.wrecked() && !game.car.drivetrain.engine.killed);
+    assert!(game.in_cockpit(), "the player's own camera is back");
     assert_eq!(game.car.damage.hp, game.car.damage.max_hp);
+}
+
+#[test]
+fn a_wall_beside_a_wreck_never_hides_it_from_the_camera() {
+    let wall = |game: &mut Game, at: [f32; 3], half: [f32; 3]| {
+        let c = game.car.vehicle.transform.origin;
+        let spec = physics::BodySpec { layer: 1, mask: 1, ..Default::default() };
+        game.world.world.add_body_ex(&physics::Shape::boxed(half), [c.x + at[0], c.y + at[1], c.z + at[2]], [0.0, 0.0, 0.0, 1.0], physics::Motion::Static, spec);
+    };
+    let sides = [([0.0, 0.0, 5.0], [9.0, 9.0, 0.5]), ([0.0, 0.0, -5.0], [9.0, 9.0, 0.5]), ([5.0, 0.0, 0.0], [0.5, 9.0, 9.0]), ([-5.0, 0.0, 0.0], [0.5, 9.0, 9.0])];
+    for walls in [&sides[..1], &sides[1..2], &sides[..]] {
+        let Some(mut game) = wreck_game() else { return };
+        game.car.damage.thermal = true;
+        let cfg = config::Config::defaults();
+        game.chase = Some(game::camera::ChaseCamera::new(game::camera::ChaseParams::from_config(&cfg, 9.8)));
+        game.cameras = Some(game::camera::CameraManager::new(&cfg, None));
+        for (at, half) in walls {
+            wall(&mut game, *at, *half);
+        }
+        game.car.damage.apply_loss(game.car.damage.hp);
+        for tick in 0..(cfg.f64("wreck_page_delay_s") * 60.0) as usize {
+            game.tick(&TickInput::default());
+            assert!(game.systems.wrecked());
+            let (car, eye) = (game.car.vehicle.transform.origin, game.view().unwrap().transform.origin);
+            let hidden = game.world.world.cast_ray([car.x, car.y, car.z], [eye.x, eye.y, eye.z], 1, Some(game.car.id));
+            assert!(hidden.is_none(), "{} walls, tick {tick}: the view is blocked", walls.len());
+            if walls.len() == 1 {
+                assert!((eye - car).length() > 0.9 * cfg.f64("wreck_orbit_m") as f32, "one wall leaves room for the full orbit");
+            }
+        }
+    }
 }

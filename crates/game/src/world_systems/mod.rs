@@ -21,6 +21,7 @@ const DT: f64 = 1.0 / 60.0;
 #[derive(Default)]
 pub struct Attempt {
     pub wreck_s: Option<f64>,
+    pub(crate) wreck_facing_rad: f64,
     pub stuck_s: f64,
     pub off_road_s: f64,
     pub(crate) stunt_base: i64,
@@ -388,6 +389,8 @@ impl Game {
         if self.car.damage.gave_up_count != self.systems.gave_up_seen {
             self.systems.gave_up_seen = self.car.damage.gave_up_count;
             self.systems.attempt.wreck_s = Some(0.0);
+            let back = self.car.vehicle.transform.basis.column(2);
+            self.systems.attempt.wreck_facing_rad = self.clearest_wreck_angle((back.x as f64).atan2(back.z as f64));
             self.audio.note(crate::audio::noise::Noise { id: "wreck", gain_db: 0.0, pan: 0.0, at: None });
             self.stat(|s| s.add("wrecks", 1.0));
             self.car.drivetrain.engine.killed = true;

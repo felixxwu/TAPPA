@@ -207,7 +207,7 @@ within `REACH_M`); no shadow. Fence banners and gazebo valances with a designed 
 
 `Game::load` and `swap_car` turn `Damage::thermal` on, so 0 HP (impact or overheating)
 counts a give-up; `after_car` then kills the engine and starts `systems.attempt.wreck_s`, the seconds since the wreck (`None` when not wrecked). Once the
-car is driverless (`wreck_page_delay_s`), `Shell::wreck_step` opens `Menus::open_wreck`
+car is driverless (`wreck_page_delay_s`, watched from outside until then, [camera.md](camera.md)), `Shell::wreck_step` opens `Menus::open_wreck`
 (`pages/wreck.rs`); it closes the page when the car is no longer wrecked. That page does not
 pause the game. See [damage.md](damage.md).
 
