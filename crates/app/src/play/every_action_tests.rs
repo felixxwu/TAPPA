@@ -1,6 +1,7 @@
 //! Every action in the input table, tried on every device a local player can hold.
 
 use super::{idle_player, test_game, Play, Player};
+use crate::local_player::ExtraInput;
 use crate::seats::{self, Device, Seat};
 use game::input::bindings::godot_key_to_code;
 use game::input::{ACTIONS, HANDBRAKE, ACCELERATE, BRAKE_REVERSE, NITROUS, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
@@ -30,7 +31,7 @@ fn is_down(player: &Player, guest: bool, action: usize) -> bool {
 }
 
 fn read(player: &mut Player, guest: bool) -> TickInput {
-    if guest { player.seats[0].drive_input() } else { player.drive_input() }
+    if guest { player.seats[0].player.drive_input(ExtraInput::default()) } else { player.drive_input() }
 }
 
 fn session(first: Device, guest: Option<(Device, Seat)>) -> Player {

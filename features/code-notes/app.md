@@ -54,6 +54,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `sync_car`: Only another car needs new physics geometry; swapping it would also reset the car on the road.
 - `sync_ghost`: Loads the model of the car the stage's pace ghost shows, when it changes.
 - `sync_previews`: Loads, one at a time, the cars the page on screen shows in 3D on its cards, and hands each to the shell.
+- `steers_alone`: A wheel steers on its own: the keys and sticks would add to its angle.
 - `sync_bindings`: Picks up a changed `input_bindings` setting, so a rebind applies at once and saved bindings apply at startup.
 
 ## `crates/app/src/main.rs`
@@ -125,7 +126,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `shell_event`: What the shell hears of an event, for the first player and every split-screen seat alike: a menu gets it as it is, driving follows the player's bindings.
 - `follow_bindings`: The shell opens pause and the map on Escape / Start and M / Select, and cycles the overlays on H and P; this makes the bound input stand in for them, and drops the default one while it is bound to something else.
 - `touch`: Routes one finger: on a control it drives that control, anywhere else it looks around, and it stays with whichever took it until it lifts.
-- `drive_input`: A wheel steers on its own: the keys and sticks would add to its angle.
+- `extra_input`: What the wheel, touch and `--autodrive` ask for. Only the first player has them, so a guest's `LocalPlayer::drive_input` gets `ExtraInput::default()`.
 - `touch_mode`: Touch controls show while the player is using touch, and give way to a key, a pad button, or a stick or trigger pushed past its deadzone (and drop any held finger).
 - `mouse_forced`: `mobile_controls_force`: a left-click drag stands in for a finger, so the overlay can be tried on a desktop.
 - `mouse_pedal`: Left click is gas and right click brake while driving (a Steam Deck's triggers in its desktop layouts); they act as the pad triggers, so remapping applies.

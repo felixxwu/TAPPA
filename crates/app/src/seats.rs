@@ -1,13 +1,12 @@
 //! Split screen: every extra local player is a full game of their own (world, HUD, menus) joined to the host's lobby in-process, and the window shows them side by side.
 
 use crate::game_loop::{self, GameFiles, Level};
-use crate::local_player::LocalPlayer;
+use crate::local_player::{ExtraInput, LocalPlayer};
 use crate::play::{later, shell_event, Play};
 use crate::shell::Shell;
 use crate::viewer::{self, Inputs, Paths, World};
 use game::input::wheel::Wheel;
-use game::input::{ACCELERATE, BRAKE_REVERSE, CYCLE_CAMERA, HANDBRAKE, LOOK_LEFT, LOOK_RIGHT, NITROUS, PAUSE, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
-use game::tick::TickInput;
+use game::input::{CYCLE_CAMERA, LOOK_LEFT, LOOK_RIGHT, PAUSE};
 use game::Game;
 use platform::input::{DeviceEvent, PadButton};
 use render::present::Present;
@@ -213,17 +212,8 @@ impl Seat {
         }
     }
 
-    pub fn drive_input(&mut self) -> TickInput {
-        let c = &self.player.controls;
-        let s = [c.strength(ACCELERATE), c.strength(BRAKE_REVERSE), c.strength(STEER_LEFT), c.strength(STEER_RIGHT), c.strength(HANDBRAKE), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS), 0.0, 0.0];
-        let edges = self.player.controls.take_tick_edges();
-        let pressed: Vec<usize> = [(RESET_TO_ROAD, game::tick::TICK_RESET), (SHIFT_UP, game::tick::TICK_SHIFT_UP), (SHIFT_DOWN, game::tick::TICK_SHIFT_DOWN)].into_iter().filter(|(a, _)| edges.just_pressed(*a)).map(|(_, bit)| bit).collect();
-        let fitted = self.player.game().is_some_and(|g| g.car.drivetrain.engine.config.has_nitrous());
-        TickInput::pack(&s, &pressed).with_nitrous_throttle(fitted)
-    }
-
     pub fn frame(&mut self, gpu: &Gpu, dt_s: f64, seconds: f32) {
-        let input = self.drive_input();
+        let input = self.player.drive_input(ExtraInput::default());
         let LocalPlayer { play: Some(play), controls, clock, .. } = &mut self.player else { return };
         play.take_input(input);
         play.game.look_stick = controls.strength(LOOK_RIGHT) - controls.strength(LOOK_LEFT);
@@ -266,6 +256,7 @@ pub(crate) fn test_seat(device: Device) -> Option<(Gpu, Seat)> {
 mod tests {
     use super::*;
     use game::input::actions::Input;
+    use game::input::{ACCELERATE, BRAKE_REVERSE, HANDBRAKE, NITROUS, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
     use game::input::remap::Remap;
 
     #[test]

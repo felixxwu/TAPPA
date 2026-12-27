@@ -2,9 +2,10 @@
 
 use super::wheel::unplug_wheel;
 use super::Player;
+use crate::local_player::ExtraInput;
 use crate::seats;
 use game::input::actions::{Ev, Input};
-use game::input::{ACCELERATE, BRAKE_REVERSE, HANDBRAKE, NITROUS, PAUSE, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT, TOGGLE_DEBUG_ARROWS, TOGGLE_MAP, TOGGLE_PERF_OVERLAY};
+use game::input::{PAUSE, TOGGLE_DEBUG_ARROWS, TOGGLE_MAP, TOGGLE_PERF_OVERLAY};
 use game::tick::TickInput;
 use platform::input::{Button, DeviceEvent, PadButton, TouchKind};
 
@@ -170,8 +171,16 @@ impl Player {
     }
 
     pub(super) fn drive_input(&mut self) -> TickInput {
-        let c = &self.first.controls;
-        let t = match self.gfx.as_mut().map(|g| &mut g.shell.touch) {
+        let extra = self.extra_input();
+        if let Some(p) = &mut self.first.play {
+            p.game.wheel_driving = extra.steers_alone;
+            p.game.touch_driving = !extra.steers_alone && self.gfx.as_ref().is_some_and(|g| g.shell.touch.active);
+        }
+        self.first.drive_input(extra)
+    }
+
+    fn extra_input(&mut self) -> ExtraInput {
+        let touch = match self.gfx.as_mut().map(|g| &mut g.shell.touch) {
             Some(t) if t.active => {
                 let tilt = (t.scheme() == game::touch::SCHEME_TILT_GAS_BRAKE).then(platform::input::tilt).flatten();
                 t.update(tilt.map(|(b, g, a)| game::touch::gravity_from_orientation(b, g, a)))
@@ -179,47 +188,44 @@ impl Player {
             _ => game::touch::Outputs::default(),
         };
         let on = |b: bool| b as u8 as f32;
-        let throttle = c.strength(ACCELERATE).max(on(self.opts.autodrive)).max(on(t.gas));
-        let brake = c.strength(BRAKE_REVERSE).max(on(t.brake));
-        if self.opts.wheel_script {
-            if !self.scripted {
-                self.scripted = true;
-                self.wheel = game::input::wheel::Wheel::new(game::input::wheel::script_config());
-            }
-            if let Some(p) = self.first.play.as_mut().filter(|p| p.game.menu_up && self.script_from_tick.is_none() && self.gfx.is_some()) {
-                p.game.run_key("roam");
-                self.script_from_tick = Some(p.game.tick_no as u64);
-                self.log.line(format_args!("script: free roam started at tick {}", p.game.tick_no));
-            }
-            let t = match (self.script_from_tick, self.first.play.as_ref()) {
-                (Some(from), Some(p)) if !p.game.menu_up => (p.game.tick_no as u64).saturating_sub(from) as f64 / 60.0,
-                _ => -1.0,
-            };
-            let (steer, throttle, brake) = if t < 0.0 { (0.0, 0.0, 0.0) } else { game::input::wheel::script_drive(t) };
-            self.wheel.feed(game::input::wheel::SCRIPT_STEER, steer);
-            self.wheel.feed(game::input::wheel::SCRIPT_THROTTLE, throttle * 2.0 - 1.0);
-            self.wheel.feed(game::input::wheel::SCRIPT_BRAKE, brake * 2.0 - 1.0);
-        }
         let wheel = self.wheel_drives();
-        let wheel_handbrake = self.wheel.handbrake() && seats::first_player_holds_wheel(self.first.device, &self.wheel);
-        let (throttle, brake) = if wheel { (throttle.max(self.wheel.throttle()), brake.max(self.wheel.brake())) } else { (throttle, brake) };
-        let pedal_dz = self.first.play.as_ref().and_then(|p| game::persist::saved_wheel_feel(&p.game, game::persist::PEDAL_DEADZONE_KEY)).unwrap_or(game::input::wheel::DEFAULT_PEDAL_DEADZONE);
-        let (throttle, brake) = (game::input::wheel::apply_pedal_deadzone(throttle, pedal_dz), game::input::wheel::apply_pedal_deadzone(brake, pedal_dz));
-        let (left, right) = if wheel {
-            let s = self.wheel.steer();
-            ((-s).max(0.0), s.max(0.0))
-        } else {
-            (c.strength(STEER_LEFT).max((-t.steer).max(0.0)), c.strength(STEER_RIGHT).max(t.steer.max(0.0)))
-        };
-        if let Some(p) = &mut self.first.play {
-            p.game.wheel_driving = wheel;
-            p.game.touch_driving = !wheel && self.gfx.as_ref().is_some_and(|g| g.shell.touch.active);
+        let pedal = |pushed: f32| if wheel { pushed } else { 0.0 };
+        let holds_wheel = seats::first_player_holds_wheel(self.first.device, &self.wheel);
+        let saved_deadzone = self.first.game().and_then(|g| game::persist::saved_wheel_feel(g, game::persist::PEDAL_DEADZONE_KEY));
+        ExtraInput {
+            throttle: on(self.opts.autodrive || touch.gas).max(pedal(self.wheel.throttle())),
+            brake: on(touch.brake).max(pedal(self.wheel.brake())),
+            steer: if wheel { self.wheel.steer() } else { touch.steer },
+            steers_alone: wheel,
+            handbrake: on(self.wheel.handbrake() && holds_wheel),
+            nitrous: on(touch.nitrous),
+            clutch: pedal(self.wheel.clutch()),
+            pedal_deadzone: saved_deadzone.unwrap_or(game::input::wheel::DEFAULT_PEDAL_DEADZONE),
         }
-        let s = [throttle, brake, left, right, c.strength(HANDBRAKE).max(on(wheel_handbrake)), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS).max(on(t.nitrous)), 0.0, if wheel { self.wheel.clutch() } else { 0.0 }];
-        let edges = self.first.controls.take_tick_edges();
-        let pressed: Vec<usize> = [(RESET_TO_ROAD, game::tick::TICK_RESET), (SHIFT_UP, game::tick::TICK_SHIFT_UP), (SHIFT_DOWN, game::tick::TICK_SHIFT_DOWN)].into_iter().filter(|(a, _)| edges.just_pressed(*a)).map(|(_, bit)| bit).collect();
-        let fitted = self.first.play.as_ref().is_some_and(|p| p.game.car.drivetrain.engine.config.has_nitrous());
-        TickInput::pack(&s, &pressed).with_nitrous_throttle(fitted)
+    }
+
+    pub(super) fn follow_wheel_script(&mut self) {
+        use game::input::wheel::{script_config, script_drive, Wheel, SCRIPT_BRAKE, SCRIPT_STEER, SCRIPT_THROTTLE};
+        if !self.opts.wheel_script {
+            return;
+        }
+        if !self.scripted {
+            self.scripted = true;
+            self.wheel = Wheel::new(script_config());
+        }
+        if let Some(p) = self.first.play.as_mut().filter(|p| p.game.menu_up && self.script_from_tick.is_none() && self.gfx.is_some()) {
+            p.game.run_key("roam");
+            self.script_from_tick = Some(p.game.tick_no as u64);
+            self.log.line(format_args!("script: free roam started at tick {}", p.game.tick_no));
+        }
+        let t = match (self.script_from_tick, self.first.game()) {
+            (Some(from), Some(game)) if !game.menu_up => (game.tick_no as u64).saturating_sub(from) as f64 / 60.0,
+            _ => -1.0,
+        };
+        let (steer, throttle, brake) = if t < 0.0 { (0.0, 0.0, 0.0) } else { script_drive(t) };
+        self.wheel.feed(SCRIPT_STEER, steer);
+        self.wheel.feed(SCRIPT_THROTTLE, throttle * 2.0 - 1.0);
+        self.wheel.feed(SCRIPT_BRAKE, brake * 2.0 - 1.0);
     }
 
     fn touch(&mut self, id: u64, kind: TouchKind, window_pos: [f32; 2]) {
@@ -292,6 +298,7 @@ impl Player {
 #[cfg(test)]
 mod trigger_tests {
     use game::input::remap::{Remap, SETTING_KEY as BINDINGS_KEY};
+    use game::input::{ACCELERATE, HANDBRAKE, NITROUS};
     use super::*;
     use crate::play::{idle_player, test_game, Play};
 

@@ -3,7 +3,7 @@
 Every action, its deadzone and its default keys and pad buttons live in
 `crates/game/src/input/table.rs` (`ACTIONS`). `crates/game/src/input/actions.rs`
 (`Input`) turns raw device events into action strengths and press edges;
-`crates/app/src/play/controls.rs` (`drive_input`) packs the driving actions into the tick's
+`crates/app/src/local_player.rs` (`LocalPlayer::drive_input`, the same for the first player and every split-screen guest) packs the driving actions into the tick's
 `TickInput` for the car (`crates/physics/src/car.rs` `Car::physics_process`).
 
 Keys and pad buttons are stored in Godot's key and button numbering
@@ -133,7 +133,7 @@ The camera can also be **picked directly** on the Settings → Display → Camer
 ## Touch / mobile
 
 On touch devices the same driving inputs come from on-screen controls
-(`crates/game/src/touch.rs`, merged into the actions in `drive_input`), see
+(`crates/game/src/touch.rs`, merged into the actions in `LocalPlayer::drive_input`), see
 [mobile-controls.md](mobile-controls.md). A steering wheel is read by
 `crates/game/src/input/wheel.rs` ([wheel-input.md](wheel-input.md)).
 

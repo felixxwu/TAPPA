@@ -361,6 +361,7 @@ impl App for Player {
         }
         self.first.sync_bindings(self.keyboard_shared());
         self.sync_window();
+        self.follow_wheel_script();
         let input = Some(self.drive_input()).filter(|_| self.settling.is_none()).unwrap_or_default();
         if let Some(p) = &mut self.first.play {
             p.game.look_stick = self.first.controls.strength(LOOK_RIGHT) - self.first.controls.strength(LOOK_LEFT);

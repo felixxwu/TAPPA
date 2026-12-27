@@ -8,6 +8,9 @@ use crate::shell::Shell;
 use crate::viewer::{self, Paths, World};
 use game::input::actions::Input;
 use game::input::remap::{bindings_from_json, Remap, SETTING_KEY as BINDINGS_KEY};
+use game::input::wheel::apply_pedal_deadzone;
+use game::input::{ACCELERATE, BRAKE_REVERSE, HANDBRAKE, NITROUS, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
+use game::tick::{TickInput, TICK_RESET, TICK_SHIFT_DOWN, TICK_SHIFT_UP};
 use game::Game;
 use platform::{Job, Workers};
 use render::car::CarSource;
@@ -33,6 +36,18 @@ pub struct LocalPlayer {
     preview_rx: SourceLoad,
     preview_failed: Vec<String>,
     bound: Option<serde_json::Value>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct ExtraInput {
+    pub throttle: f32,
+    pub brake: f32,
+    pub steer: f32,
+    pub steers_alone: bool,
+    pub handbrake: f32,
+    pub nitrous: f32,
+    pub clutch: f32,
+    pub pedal_deadzone: f32,
 }
 
 impl Default for LocalPlayer {
@@ -76,6 +91,28 @@ impl LocalPlayer {
             self.bound = saved.cloned();
             self.controls.set_bindings(&Remap::new(saved.map(bindings_from_json).unwrap_or_default()));
         }
+    }
+
+    pub fn drive_input(&mut self, extra: ExtraInput) -> TickInput {
+        let c = &self.controls;
+        let own = |action: usize| if extra.steers_alone { 0.0 } else { c.strength(action) };
+        let strengths = [
+            apply_pedal_deadzone(c.strength(ACCELERATE).max(extra.throttle), extra.pedal_deadzone),
+            apply_pedal_deadzone(c.strength(BRAKE_REVERSE).max(extra.brake), extra.pedal_deadzone),
+            own(STEER_LEFT).max(-extra.steer),
+            own(STEER_RIGHT).max(extra.steer),
+            c.strength(HANDBRAKE).max(extra.handbrake),
+            c.strength(SHIFT_UP),
+            c.strength(SHIFT_DOWN),
+            c.strength(NITROUS).max(extra.nitrous),
+            0.0,
+            extra.clutch,
+        ];
+        let edges = self.controls.take_tick_edges();
+        let taps = [(RESET_TO_ROAD, TICK_RESET), (SHIFT_UP, TICK_SHIFT_UP), (SHIFT_DOWN, TICK_SHIFT_DOWN)];
+        let pressed: Vec<usize> = taps.into_iter().filter(|(action, _)| edges.just_pressed(*action)).map(|(_, bit)| bit).collect();
+        let fitted = self.game().is_some_and(|g| g.car.drivetrain.engine.config.has_nitrous());
+        TickInput::pack(&strengths, &pressed).with_nitrous_throttle(fitted)
     }
 
     pub fn sync_players(&mut self, world: &mut World, paths: &Paths) {
@@ -260,5 +297,35 @@ mod tests {
         assert_ne!(first, swapped, "the other car looks different");
         game.show_weather("snow");
         assert_ne!(swapped, picture(&mut world, &game), "snow changes the ground, trees and sky");
+    }
+}
+
+#[cfg(test)]
+mod drive_input_tests {
+    use super::*;
+
+    fn steering(extra: ExtraInput) -> [f32; 2] {
+        let mut player = LocalPlayer::default();
+        player.controls.key("KeyA", true);
+        let slots = player.drive_input(extra).0;
+        [slots[2], slots[3]]
+    }
+
+    #[test]
+    fn a_finger_steers_beside_the_keys_and_a_wheel_steers_instead_of_them() {
+        assert_eq!(steering(ExtraInput::default()), [1.0, 0.0]);
+        assert_eq!(steering(ExtraInput { steer: 0.5, ..ExtraInput::default() }), [1.0, 0.5]);
+        assert_eq!(steering(ExtraInput { steer: 0.5, steers_alone: true, ..ExtraInput::default() }), [0.0, 0.5]);
+        assert_eq!(steering(ExtraInput { steer: -0.5, steers_alone: true, ..ExtraInput::default() }), [0.5, 0.0]);
+    }
+
+    #[test]
+    fn the_harder_of_two_pedals_counts_and_a_resting_one_reads_nothing() {
+        let mut player = LocalPlayer::default();
+        let drive = |player: &mut LocalPlayer, throttle| player.drive_input(ExtraInput { throttle, pedal_deadzone: 0.1, ..ExtraInput::default() }).0[0];
+        assert_eq!(drive(&mut player, 0.05), 0.0);
+        assert!((drive(&mut player, 0.55) - 0.5).abs() < 1e-6);
+        player.controls.key("KeyW", true);
+        assert_eq!(drive(&mut player, 0.55), 1.0);
     }
 }
