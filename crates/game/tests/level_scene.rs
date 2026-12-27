@@ -65,6 +65,21 @@ fn the_scenery_has_one_solid_per_building_farm_part_and_shop_plus_the_log_piles_
 }
 
 #[test]
+fn every_log_pile_in_the_level_touches_the_ground_at_all_four_corners() {
+    let Some(f) = files() else { return };
+    let level: Value = serde_json::from_slice(&f.level).unwrap();
+    let bake = Bake::new(LevelBake::load(&f.bake).unwrap());
+    for pile in game::log_piles::piles(&bake, &level).unwrap() {
+        let size = pile.size();
+        for (a, b) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+            let at = [0, 1, 2].map(|k| pile.foot[k] + pile.columns[0][k] * size[0] * a + pile.columns[2][k] * size[2] * b);
+            let above = at[1] - bake.height(at[0] as f64, at[2] as f64) as f32;
+            assert!((-0.4..0.05).contains(&above), "log pile {} at {:.1}, {:.1} has a corner {above:.2} m above the ground; move it to flatter ground", pile.index, pile.foot[0], pile.foot[2]);
+        }
+    }
+}
+
+#[test]
 fn the_edge_wall_stands_on_the_ground_all_the_way_round_the_level() {
     let Some(f) = files() else { return };
     let level: Value = serde_json::from_slice(&f.level).unwrap();

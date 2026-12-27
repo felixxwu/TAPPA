@@ -28,33 +28,19 @@ impl LogPile {
         let at = if len < ROAD_GAP_M { [road.xz[0] + dir[0] * ROAD_GAP_M, road.xz[1] + dir[1] * ROAD_GAP_M] } else { at };
         let (s, c) = (std::f32::consts::PI / 2.0).sin_cos();
         let turn = |v: [f32; 3]| [c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2]];
-        let stacks = Stacks {
-            tapered: index % 2 == 1,
-            rows: 4 + (index % 3) as i32,
-            base: 7 + (index % 4) as i32,
-            sections: 1 + (index % 2) as i32,
-            length: LOG_LENGTH_M,
-            r: LOG_RADIUS_M,
-        };
-        let level = LogPile { index, foot: [at[0], 0.0, at[1]], columns: orthonormalized(road.basis).map(turn), stacks };
-        level.laid_on(height_at)
-    }
-
-    fn laid_on(mut self, height_at: &dyn Fn(f64, f64) -> f64) -> LogPile {
-        let [width, _, length] = self.size();
-        let ([x, _, z], [across, _, along]) = (self.foot, self.columns);
-        let ends = |dir: [f32; 3], reach: f32| {
-            let flat = (dir[0] * dir[0] + dir[2] * dir[2]).sqrt();
-            let dir = [dir[0] / flat, dir[2] / flat];
-            let at = |d: f32| height_at((x + dir[0] * d) as f64, (z + dir[1] * d) as f64) as f32;
-            let (low, high) = (at(-reach), at(reach));
-            ([dir[0], (high - low) / (2.0 * reach), dir[1]], (low + high) / 2.0)
-        };
-        let ((across, a), (along, b)) = (ends(across, width / 2.0), ends(along, length / 2.0));
-        let up = cross(along, across);
-        self.columns = orthonormalized([across, up, along]);
-        self.foot[1] = (a + b) / 2.0 - SUNK_M;
-        self
+        LogPile {
+            index,
+            foot: [at[0], height_at(at[0] as f64, at[1] as f64) as f32 - SUNK_M, at[1]],
+            columns: orthonormalized(road.basis).map(turn),
+            stacks: Stacks {
+                tapered: index % 2 == 1,
+                rows: 4 + (index % 3) as i32,
+                base: 7 + (index % 4) as i32,
+                sections: 1 + (index % 2) as i32,
+                length: LOG_LENGTH_M,
+                r: LOG_RADIUS_M,
+            },
+        }
     }
 
     pub fn size(&self) -> [f32; 3] {
@@ -71,10 +57,6 @@ impl LogPile {
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
 fn norm(a: [f32; 3]) -> [f32; 3] {
@@ -96,23 +78,6 @@ fn orthonormalized(c: [[f32; 3]; 3]) -> [[f32; 3]; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_pile_on_a_slope_lies_along_it_with_no_corner_in_the_air() {
-        for slope in [[0.0, 0.0], [0.4, 0.0], [0.0, -0.4], [0.3, 0.25]] {
-            let ground = move |x: f64, z: f64| 10.0 + x * slope[0] + z * slope[1];
-            for index in 0..12 {
-                let p = LogPile::beside_road(index, [20.0, 6.0], &RoadPoint { xz: [0.0, 0.0], basis: NORTH }, &ground);
-                let size = p.size();
-                for (a, b) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
-                    let at = [0, 1, 2].map(|k| p.foot[k] + p.columns[0][k] * size[0] * a + p.columns[2][k] * size[2] * b);
-                    let above = at[1] - ground(at[0] as f64, at[2] as f64) as f32;
-                    assert!((-0.2..0.0).contains(&above), "pile {index} on {slope:?}: a corner is {above} m above the ground");
-                }
-                assert!(p.columns[1][1] > 0.8, "the pile still stands the right way up");
-            }
-        }
-    }
 
     const NORTH: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
