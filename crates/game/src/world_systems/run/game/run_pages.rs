@@ -311,9 +311,9 @@ impl Game {
             _ => format!("Too slow by {:.2} s: {}   Target {}", (run.total_s() - run.target_s).max(0.01), time_text(run.total_s()), time_text(run.target_s)),
         }];
         if run.lost_to_penalty() {
-            header.push(format!("You beat the target on the clock, but the {:.2} s cut penalty lost the stage", run.penalty_s));
+            header.push(format!("You beat the target on the clock, but the {:.2} s time penalty lost the stage", run.penalty_s));
         } else if run.phase == Phase::Over(Reason::TooSlow) && run.penalty_s > 0.0 {
-            header.push(format!("Includes a {:.2} s cut penalty", run.penalty_s));
+            header.push(format!("Includes a {:.2} s time penalty", run.penalty_s));
         }
         header.push(format!("Free retries left for this stage {} of {}", run.retries_left, run.params.retries));
         page.header = header;
@@ -325,7 +325,7 @@ impl Game {
     fn over_page(&self, run: &Run, page: &mut RunPage) {
         let won = self.systems.run_screen == Screen::Victory;
         let why = match run.phase {
-            Phase::Over(Reason::TooSlow) if run.lost_to_penalty() => "Too slow after the cut penalty".to_string(),
+            Phase::Over(Reason::TooSlow) if run.lost_to_penalty() => "Too slow after the time penalty".to_string(),
             Phase::Over(reason) => reason.text().to_string(),
             _ => format!("You beat the {}", self.car_name(&run.opponent)),
         };

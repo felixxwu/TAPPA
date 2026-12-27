@@ -113,7 +113,7 @@ fn time_rows(r: &Results) -> Vec<Line> {
     let (label, color) = if spare >= 0.0 { ("Ahead by", theme::GREEN) } else { ("Behind by", theme::RED) };
     out.push(Line::new(label, format!("{:.2} s", spare.abs()), color, 0.3));
     if r.penalty_s > 0.0 {
-        out.push(Line::new("Incl. cut penalty", format!("+{:.2} s", r.penalty_s), theme::RED, 0.4));
+        out.push(Line::new("Incl. time penalty", format!("+{:.2} s", r.penalty_s), theme::RED, 0.4));
     }
     out
 }

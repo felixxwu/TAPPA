@@ -70,7 +70,7 @@ with `chrome::past_edges`, which also covers the strips beside a notch or home b
 
 `LiveHud::paint_top` stacks everything centred at the top, one item per row (`top_items`, `paint_top_stack`),
 starting below the rear-view mirror when it is on: the spectating label, that player's gap to the ghost
-(`Game::spectate_delta`) and the wait; or your own gap and cut penalty; then the off-road warning and reset
+(`Game::spectate_delta`) and the wait; or your own gap and time penalty; then the off-road warning and reset
 countdown (`chrome::off_road_text`), the lobby wreck notice (`Game::lobby_wreck_hud`, red, "Player N wrecked")
 and the lobby wait. The gap comes first so it doesn't jump when a warning appears. A banner ("Wrong way")
 moves down below the stack when the two would meet (look check `--ui-shot=hud_top_full`). While spectating, the own run's delta is hidden

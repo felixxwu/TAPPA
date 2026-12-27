@@ -21,7 +21,7 @@ const DT: f64 = 1.0 / 60.0;
 #[derive(Default)]
 pub struct Attempt {
     pub wreck_s: Option<f64>,
-    pub(crate) stuck_s: f64,
+    pub stuck_s: f64,
     pub off_road_s: f64,
     pub(crate) stunt_base: i64,
     pub tape: crate::stage_replay::Tape,
@@ -522,22 +522,40 @@ impl Game {
     }
 
     pub fn reset_to_road(&mut self) {
+        let skipped_s = self.wait_left_s();
+        if self.put_back_on_road() && self.run_driving() {
+            if let Some(run) = self.systems.run_mut() {
+                run.penalty_s += skipped_s;
+            }
+            self.systems.stunts.say(format!("+{skipped_s:.1} s reset"), self.config.f64("stunt_message_s"));
+        }
+    }
+
+    fn wait_left_s(&self) -> f64 {
+        let (a, c) = (&self.systems.attempt, &self.config);
+        let full = c.f64("off_road_reset_timeout_s");
+        let stuck = if a.stuck_s > 0.0 { c.f64("recovery_timeout_s") - a.stuck_s } else { full };
+        (full - a.off_road_s).min(stuck).max(0.0)
+    }
+
+    fn put_back_on_road(&mut self) -> bool {
         self.systems.attempt.stuck_s = 0.0;
         self.systems.attempt.off_road_s = 0.0;
         if self.run_finishing() || self.car.damage.thermal && self.car.damage.hp <= 0.0 {
-            return;
+            return false;
         }
         if self.run_reset_to_checkpoint() {
             self.hear_driving("reset");
-            return;
+            return true;
         }
-        let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return };
+        let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return false };
         let (p, f) = (self.car_pos(), self.car_facing());
         let pose = terrain.bake.road_pose([p.x, p.z], [f.x, f.y, f.z], &|x, z| terrain.bake.height(x, z));
         let charge = self.car.drivetrain.engine.nitrous_charge;
         self.put_car(Transform3D::new(basis_of(pose.basis), v3(pose.origin)));
         self.car.drivetrain.engine.nitrous_charge = charge;
         self.hear_driving("reset");
+        true
     }
 
     pub fn off_road_hud(&self) -> Option<String> {
@@ -548,7 +566,7 @@ impl Game {
         crate::hud::chrome::off_road_text(self.systems.attempt.off_road_s, c.f64("off_road_warning_after_s"), c.f64("off_road_reset_timeout_s"))
     }
 
-    pub(crate) fn tick_road_recovery(&mut self, throttling: bool) {
+    pub fn tick_road_recovery(&mut self, throttling: bool) {
         if self.run_finishing() {
             self.systems.attempt.stuck_s = 0.0;
             self.systems.attempt.off_road_s = 0.0;
@@ -583,7 +601,7 @@ impl Game {
         };
         let fell = enabled && (p.y as f64) < ground - c.f64("recovery_void_depth_m");
         if stuck || off_done || fell {
-            self.reset_to_road();
+            self.put_back_on_road();
         }
     }
 }

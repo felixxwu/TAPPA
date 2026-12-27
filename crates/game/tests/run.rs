@@ -916,6 +916,49 @@ fn a_reset_during_a_stage_goes_back_to_the_last_checkpoint() {
 }
 
 #[test]
+fn a_manual_reset_costs_what_was_left_of_the_automatic_one() {
+    let Some(mut g) = game() else { return };
+    g.config.set_num("off_road_reset_timeout_s", 10.0).unwrap();
+    g.config.set_num("recovery_timeout_s", 3.0).unwrap();
+    let mut cost = |phase, off_road_s, stuck_s| {
+        let mut run = Run::new("x", "o", 1.0, 3, Params::from_config(&g.config));
+        run.begin_stage(straight(), (0..12).map(f64::from).collect());
+        run.phase = phase;
+        g.systems.start_run(run);
+        g.systems.run_screen = Screen::Stage;
+        (g.systems.attempt.off_road_s, g.systems.attempt.stuck_s) = (off_road_s, stuck_s);
+        g.reset_to_road();
+        g.systems.run().unwrap().penalty_s
+    };
+    assert_eq!(cost(Phase::Driving, 8.0, 0.0), 2.0, "off the road");
+    assert_eq!(cost(Phase::Driving, 0.0, 1.0), 2.0, "stuck");
+    assert_eq!(cost(Phase::Driving, 4.0, 2.5), 0.5, "both: the one that would come first");
+    assert_eq!(cost(Phase::Driving, 0.0, 0.0), 10.0, "on the road");
+    assert_eq!(cost(Phase::Countdown, 0.0, 0.0), 0.0, "before the start");
+    let run = g.systems.run_mut().unwrap();
+    run.phase = Phase::Driving;
+    g.systems.attempt.off_road_s = 8.0;
+    g.reset_to_road();
+    assert_eq!(g.systems.stunts.message(), Some("+2.0 s reset"));
+}
+
+#[test]
+fn an_automatic_reset_is_free() {
+    let Some(mut g) = game() else { return };
+    let mut run = Run::new("x", "o", 1.0, 3, Params::from_config(&g.config));
+    run.begin_stage(straight(), (0..12).map(f64::from).collect());
+    run.phase = Phase::Driving;
+    g.systems.start_run(run);
+    g.systems.run_screen = Screen::Stage;
+    let ground = g.ground_height(0.0, 0.0);
+    g.car.vehicle.transform.origin.y = (ground - 2.0 * g.config.f64("recovery_void_depth_m")) as f32;
+    let fallen = g.car.vehicle.transform.origin.y;
+    g.tick_road_recovery(false);
+    assert!(g.car.vehicle.transform.origin.y > fallen, "it was put back");
+    assert_eq!(g.systems.run().unwrap().penalty_s, 0.0);
+}
+
+#[test]
 fn a_reset_before_the_first_checkpoint_goes_back_behind_the_ghosts_start_not_ahead_to_the_line() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();

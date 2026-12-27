@@ -40,7 +40,7 @@ impl Finish {
     pub fn warning(&self) -> Option<String> {
         match &self.stopped {
             Some(why) => Some(format!("{why}. Cleared by another player")),
-            None => (self.penalty_s > 0.0).then(|| format!("Includes a {:.2} s cut penalty", self.penalty_s)),
+            None => (self.penalty_s > 0.0).then(|| format!("Includes a {:.2} s time penalty", self.penalty_s)),
         }
     }
 }
@@ -119,7 +119,7 @@ mod tests {
     #[test]
     fn the_warning_names_the_penalty_or_why_the_player_was_stopped() {
         assert_eq!(board(Some(1.0)).warning(), None);
-        assert_eq!(Finish { penalty_s: 2.5, ..board(Some(1.0)) }.warning().as_deref(), Some("Includes a 2.50 s cut penalty"));
+        assert_eq!(Finish { penalty_s: 2.5, ..board(Some(1.0)) }.warning().as_deref(), Some("Includes a 2.50 s time penalty"));
         assert!(Finish { stopped: Some("Wrecked".into()), ..board(None) }.warning().unwrap().starts_with("Wrecked"));
     }
 }

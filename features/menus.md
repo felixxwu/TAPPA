@@ -73,7 +73,7 @@ in free roam; Back returns to the pause list. During a run only Tune car would b
 - Opening always lands the cursor on Resume; coming back from Settings or photo mode puts it
   on the row that left (`Pause::return_card`).
 - **Reset to road** closes the menu and sends `Effect::ResetToRoad`; during a stage it goes
-  back to the last checkpoint.
+  back to the last checkpoint and costs time ([rally-runs.md](rally-runs.md)).
 - **Photo Mode** closes the menu and enters the free-fly camera ([camera.md](camera.md)).
 - **Settings** shows the settings page ([settings.md](settings.md)); Back steps out of a
   sub-page first, then back to the pause list. A camera or touch-scheme pick applies at once.

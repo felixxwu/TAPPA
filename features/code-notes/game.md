@@ -1082,7 +1082,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `place_car_on`: The ground around `p` is built before the car lands there.
 - `place_car_on_road`: Places the car on the nearest road point to `p`, facing along the road the way nearest its current heading (`level::Bake::road_pose`); falls back to `place_car_on` with no streamer.
 - `respawn`: A wreck goes back to the spawn, mended and cold.
-- `reset_to_road`: Onto the nearest road point, facing along it the way the car pointed; the nitrous charge is kept. Does nothing once the car is done with its stage (`run_finishing`): its player may be watching someone else, and moving the parked car would jerk that camera and rebuild the ground around the wrong car.
+- `reset_to_road`: Onto the nearest road point, facing along it the way the car pointed; the nitrous charge is kept. The player's own reset costs what was left of the automatic one (`wait_left_s`); the automatic one goes through `put_back_on_road` and is free. Does nothing once the car is done with its stage (`run_finishing`): its player may be watching someone else, and moving the parked car would jerk that camera and rebuild the ground around the wrong car.
 - `off_road_hud`: The off-road countdown for the top of the screen. The clock stops where it was in a wreck, and while spectating it is not about the car on screen, so both hide it.
 - `tick_road_recovery`: A stuck, off-road or fallen car goes back on the road, unless it is done with its stage; `throttling` is the driver's pedal.
 
@@ -1175,7 +1175,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `behind_ghost`: Drives the failed stage again from its start, on a free retry: the same route, ghost and coins, the car's damage all mended. Where the car waits: `run_start_behind_ghost_cars` of the run car's lengths (`run_car_half_length`) behind the ghost's start, so the race reads at the green light.
 - `run_retry`: The replay shows the attempt that cleared the stage, not the one that failed.
 - `run_quit`: The pause menu's Quit run: the run is lost, the money earned stays.
-- `run_hud`: What the HUD shows during a stage: the delta against the target pace, the metres left and the cut penalty line once there is one; `None` outside driving.
+- `run_hud`: What the HUD shows during a stage: the delta against the target pace, the metres left and the time penalty line once there is one; `None` outside driving.
 - `dev_win_rally`: Dev mode's F in the rally pick: pays the highlighted rally's stage pay and victory bonus and gives its car, open or locked. Each press pays again; run stats don't change.
 - `dev_finish_stage`: Dev mode's F: puts the car on the finish line of the stage being driven, which the next tick clears.
 - `run_reset_to_checkpoint`: During a stage a reset goes back to the last checkpoint, facing along the route; false outside one.
@@ -1337,7 +1337,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `PACE_SPAN`: Route samples either side of the car's progress the ghost's line is searched over.
 - `pay_mult`: What this opponent pays against the base.
 - `k`: The stage being driven, from 0.
-- `penalty_s`: Seconds added to the clock for cutting off the road; the stage is judged on `elapsed_s + penalty_s`.
+- `penalty_s`: Seconds added to the clock for cutting off the road and for resets the player asked for; the stage is judged on `elapsed_s + penalty_s`.
 - `left_route`: While the car is off the route: the sample it left at and the clock then.
 - `pace`: Seconds into the stage the target pace reaches each route sample (the last is `target_s`): the delta and the ghost.
 - `ghost_grip`: The ghost car's cornering limit in g.
@@ -1366,10 +1366,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `can_retry`: Whether the stage just lost can be driven again: wrecked or too slow, with a retry left.
 - `retry`: Spends a retry on the failed stage: the same route, ghost and coins, from the start. False when none can be used.
 - `delta_s`: How far ahead (negative) or behind (positive) the target pace the run is at this point of the route, in seconds.
-- `total_s`: The time the stage is judged on: the clock plus any cut penalty.
+- `total_s`: The time the stage is judged on: the clock plus any time penalty.
 - `stopped_by`: Why this player never reached the finish of a stage someone else in the lobby cleared.
 - `finish_s`: `total_s`, or none when the player never reached the finish: their clock stopped early, so it says nothing against the target.
-- `lost_to_penalty`: Too slow only because of the cut penalty: the clock alone beat the target.
+- `lost_to_penalty`: Too slow only because of the time penalty: the clock alone beat the target.
 - `pace_here`: When the ghost passes where the car is. Read off the ghost's own line, whose samples sit up to a few metres along from the road centre's.
 - `checkpoint`: The route sample of the last checkpoint passed (the start counts as one). While the car is off the route it is the last one before it left: `progress` keeps creeping along beside the car, so counting from there would let a reset skip the road cut with no penalty.
 - `back_to_checkpoint`: The car was put back at the last checkpoint: progress goes back with it.
@@ -1449,7 +1449,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `add`: Samples may come late, twice or not at all, as other players' arrive on an unordered channel; one is kept per half second.
 - `MAX_POINTS`: Past this many, the spacing doubles and the points thin out, so a long stage is kept whole.
 - `over_with_finish_by`: A finish later than anyone could honestly have is ignored and the line ends at its last sample.
-- `finish`: The official time, cut penalty included. The line then ends there at the finish, whatever samples come later.
+- `finish`: The official time, time penalty included. The line then ends there at the finish, whatever samples come later.
 
 ## `crates/game/src/world_systems/run/target.rs`
 

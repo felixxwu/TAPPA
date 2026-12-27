@@ -96,7 +96,7 @@ pub fn time_text(s: f64) -> String {
 }
 
 pub fn penalty_text(penalty_s: f64) -> String {
-    format!("Cut penalty: +{penalty_s:.2}s")
+    format!("Time penalty: +{penalty_s:.2}s")
 }
 
 pub fn tape_points(g: &Game) -> Vec<[[f32; 3]; 2]> {
