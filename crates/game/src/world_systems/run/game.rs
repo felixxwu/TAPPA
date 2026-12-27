@@ -37,6 +37,7 @@ const HEADING_LOOKAHEAD: usize = 4;
 
 const ENGINE_KEY: &str = "engine:";
 pub const FIT_PARTS: &str = "fit";
+pub const REROLL: &str = "run:reroll";
 const CROWD_SPREAD: f64 = 0.7;
 const COIN_LIFT_M: f32 = 1.0;
 const SEED_MIX: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -763,6 +764,7 @@ impl Game {
             }
             (Screen::Resume, "back") => self.run_goto(Screen::Main),
             (Screen::Draft, "save_quit") => self.run_save_quit(),
+            (Screen::Draft, REROLL) => self.run_reroll(),
             (Screen::Main, "garage") => {
                 self.systems.parts_car.clear();
                 self.run_goto(Screen::Garage);
@@ -1083,6 +1085,17 @@ impl Game {
         });
         if let Some(screen) = screen.flatten() {
             self.run_goto(screen);
+        }
+    }
+
+    fn run_reroll(&mut self) {
+        let dealt = self.with_run(|game, run| {
+            let pool = game.run_pool(run);
+            run.reroll(&pool)
+        });
+        if dealt == Some(true) {
+            self.systems.run_deal += 1;
+            self.run_goto(Screen::Draft);
         }
     }
 

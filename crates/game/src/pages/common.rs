@@ -141,6 +141,7 @@ pub const CARD_H: f32 = 292.0;
 
 pub struct Carousel {
     pub card_w: f32,
+    stats_card_w: f32,
     pub step: f32,
     drag_step: f32,
     unselected_alpha: f32,
@@ -151,7 +152,7 @@ pub static CAROUSEL: std::sync::LazyLock<Carousel> = std::sync::LazyLock::new(||
     let c = config::Config::defaults();
     let f = |k: &str| c.f64(k) as f32;
     let card_w = f("card_carousel_card_width").round();
-    Carousel { card_w, step: card_w + f("card_carousel_gap").round(), drag_step: f("card_carousel_drag_step_fraction"), unselected_alpha: f("card_carousel_unselected_alpha"), glide_s: f("card_carousel_snap_duration_s") }
+    Carousel { card_w, stats_card_w: f("card_carousel_stats_card_width").round(), step: card_w + f("card_carousel_gap").round(), drag_step: f("card_carousel_drag_step_fraction"), unselected_alpha: f("card_carousel_unselected_alpha"), glide_s: f("card_carousel_snap_duration_s") }
 });
 
 fn card_alpha(selected: bool) -> f32 {
@@ -162,14 +163,19 @@ fn card_alpha(selected: bool) -> f32 {
     }
 }
 
-pub const CARD_ICONS: [&str; 28] = [
-    "aero", "brakes", "car", "drive_awd", "drive_fwd", "drive_rwd", "engine_swap", "garage", "gearbox", "generic", "lightweight", "lock", "multiplayer", "nitrous", "quit", "race", "repair", "reset_road", "resume_run", "roam", "settings", "shield", "stats", "streamline", "supercharger", "tire", "trophy", "turbo",
+pub const CARD_ICONS: [&str; 29] = [
+    "aero", "brakes", "car", "dice", "drive_awd", "drive_fwd", "drive_rwd", "engine_swap", "garage", "gearbox", "generic", "lightweight", "lock", "multiplayer", "nitrous", "quit", "race", "repair", "reset_road", "resume_run", "roam", "settings", "shield", "stats", "streamline", "supercharger", "tire", "trophy", "turbo",
 ];
 
 const CARD_VIEW_PAD: f32 = 4.0;
+const UNDER_CARDS_W: f32 = 360.0;
+const UNDER_CARDS_GAP: f32 = 12.0;
+const UNDER_CARDS_ICON: f32 = 40.0;
 const ART_H: f32 = 124.0;
 const CAR_ART_H: f32 = 130.0;
 const CARD_ICON_INSET: f32 = 0.22;
+const STATS_CAR_PX: f32 = 144.0;
+const STATS_ART: [f32; 2] = [STATS_CAR_PX / 1.2, 104.0];
 const CARD_COL_SEP: f32 = 6.0;
 const CARD_PAD: i32 = 10;
 
@@ -379,6 +385,14 @@ pub struct Entry {
     pub opens: bool,
     pub main: bool,
     pub danger: bool,
+    pub stats: Vec<CardStat>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct CardStat {
+    pub name: String,
+    pub value: String,
+    pub best: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -462,6 +476,7 @@ pub struct CardSpec {
     pub back: Option<String>,
     pub back_key: Option<String>,
     pub actions: Vec<Entry>,
+    pub under_cards: Option<Entry>,
     pub strip: Option<Strip>,
     pub cards_centred: bool,
     pub reels: Vec<Vec<Entry>>,
@@ -476,7 +491,7 @@ fn card_face(tree: &mut Tree, parent: NodeId, e: &Entry, art_h: f32, centred: bo
     let inset = art_h * CARD_ICON_INSET * 0.8;
     let top = if centred { 0.0 } else { inset };
     tree.m(art).min = [0.0, art_h - inset + top];
-    let kind = if e.car.is_empty() { Kind::Icon { name: if e.icon.is_empty() { "generic".into() } else { e.icon.clone() } } } else { Kind::CarPreview { id: e.car.clone() } };
+    let kind = if e.car.is_empty() { Kind::Icon { name: if e.icon.is_empty() { "generic".into() } else { e.icon.clone() } } } else { Kind::CarPreview { id: e.car.clone(), px: ui::PREVIEW_PX } };
     let icon = tree.add(Some(art), kind);
     if let Some(r) = e.icon_role {
         tree.m(icon).color = theme::role_color(r);
@@ -501,6 +516,54 @@ fn card_face(tree: &mut Tree, parent: NodeId, e: &Entry, art_h: f32, centred: bo
     (col, b)
 }
 
+fn stats_face(tree: &mut Tree, parent: NodeId, e: &Entry) -> (NodeId, NodeId) {
+    let col = tree.add(Some(parent), Kind::VBox { sep: 0.0 });
+    let head = tree.add(Some(col), Kind::HBox { sep: PANEL_GAP });
+    let art = tree.add(Some(head), Kind::CarPreview { id: e.car.clone(), px: STATS_CAR_PX });
+    tree.m(art).min = STATS_ART;
+    let lines = tree.add(Some(head), Kind::VBox { sep: 0.0 });
+    tree.m(lines).h_expand = true;
+    let b = tree.add(Some(lines), Kind::Button { text: theme::caps(&e.title), disabled: false, mult: theme::TITLE });
+    tree.m(b).h_align = Align::Begin;
+    tree.m(b).style = Some(BoxStyle::EMPTY);
+    tree.m(b).focus_style = Some(BoxStyle::EMPTY);
+    for (t, role) in [(&e.perf, Role::Accent), (&e.desc, Role::Dim), (&e.subtitle, Role::Dim)] {
+        if !t.is_empty() {
+            let l = tree.label(lines, t, role);
+            if let Kind::Label { center, wrap, .. } = &mut tree.m(l).kind {
+                (*center, *wrap) = (false, true);
+            }
+        }
+    }
+    for s in &e.stats {
+        let line = tree.add(Some(col), Kind::HBox { sep: PANEL_GAP });
+        let name = tree.add(Some(line), Kind::Flow { sep: 0.0, dots: true, clear_corner: false });
+        tree.m(name).h_expand = true;
+        let l = tree.label(name, &s.name, Role::Dim);
+        wrapped(tree, l);
+        tree.label(line, &s.value, if s.best { Role::Green } else { Role::Ink });
+    }
+    (col, b)
+}
+
+fn under_cards_button(tree: &mut Tree, page: &mut Page, parent: NodeId, e: &Entry) -> NodeId {
+    let b = bar_button(tree, page, parent, &Entry { title: String::new(), ..e.clone() });
+    let line = tree.add(Some(b), Kind::HBox { sep: PANEL_GAP });
+    let role = |r| if e.greyed { Role::Muted } else { r };
+    let icon = tree.add(Some(line), Kind::Icon { name: e.icon.clone() });
+    tree.m(icon).min = [UNDER_CARDS_ICON; 2];
+    tree.m(icon).v_align = Align::Center;
+    tree.m(icon).color = theme::role_color(role(Role::Ink));
+    for (text, r) in [(&e.title, Role::Ink), (&e.extra, e.role.unwrap_or(Role::Gold))] {
+        if !text.is_empty() {
+            let l = tree.label(line, text, role(r));
+            tree.m(l).v_align = Align::Center;
+            tree.m(l).h_expand = text == &e.title;
+        }
+    }
+    b
+}
+
 pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     let notes: Vec<(String, Role)> = spec.header.iter().enumerate().map(|(i, h)| (h.clone(), spec.header_roles.get(i).copied().unwrap_or(Role::Ink))).collect();
     let f = frame(tree, &spec.title, &notes, spec.strip, true);
@@ -508,7 +571,8 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     let body = f.wide_content(tree);
     let art_h = if spec.entries.iter().any(|e| !e.car.is_empty()) { CAR_ART_H } else { ART_H };
     let card_h = CARD_H + art_h - ART_H;
-    let view = tree.add(Some(body), Kind::Control);
+    let stack = tree.add(Some(body), Kind::VBox { sep: UNDER_CARDS_GAP });
+    let view = tree.add(Some(stack), Kind::Control);
     tree.m(view).min = [0.0, card_h + 2.0 * CARD_VIEW_PAD];
     let row = tree.add(Some(view), Kind::HBox { sep: CAROUSEL.step - CAROUSEL.card_w });
     tree.m(row).anchors = [0.5, 0.0, 0.5, 0.0];
@@ -517,7 +581,7 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     for (i, e) in spec.entries.iter().enumerate() {
         let reel = spec.reels.get(i);
         let card = tree.add(Some(row), Kind::Panel);
-        tree.m(card).min = [CAROUSEL.card_w, card_h];
+        tree.m(card).min = [if e.stats.is_empty() { CAROUSEL.card_w } else { CAROUSEL.stats_card_w }, card_h];
         tree.m(card).style = Some(theme::mark_panel_focused(false, CARD_PAD));
         tree.m(card).focus_style = reel.is_none().then(|| theme::mark_panel_focused(true, CARD_PAD));
         let parent = match reel {
@@ -528,7 +592,7 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
             }
             None => card,
         };
-        let (col, b) = card_face(tree, parent, e, art_h, spec.cards_centred);
+        let (col, b) = if e.stats.is_empty() { card_face(tree, parent, e, art_h, spec.cards_centred) } else { stats_face(tree, parent, e) };
         if reel.is_none() {
             tree.m(col).alpha = card_alpha(i == spec.selected);
         }
@@ -545,6 +609,10 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     let mut order = vec![];
     if !buttons.is_empty() {
         order.push(buttons.clone());
+    }
+    if let Some(e) = &spec.under_cards {
+        tree.m(stack).min[0] = UNDER_CARDS_W;
+        order.push(vec![under_cards_button(tree, &mut page, stack, e)]);
     }
     let mut first = buttons.get(spec.selected.min(buttons.len().saturating_sub(1))).copied();
     let back: Vec<Entry> = spec.back.iter().map(|label| Entry::new("back", label)).collect();

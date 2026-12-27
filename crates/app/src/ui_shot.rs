@@ -22,13 +22,13 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 pub const FRAME: (u32, u32) = (1280, 720);
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 61] = [
+const PAGES: [&str; 62] = [
     "map", "touch_buttons", "touch_slider",
     "pause_car", "tune", "loading", "finish_behind", "finish_dnf", "replay",
     "stats", "leaderboard", "damage",
     "settings_controls", "settings_dev", "confirm", "results", "results_settled", "results_dnf", "results_multiplayer", "finish", "draft", "draft_confirm", "roadmap", "ready", "gift", "opponents", "list",
     "settings_account", "settings_text", "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_stage", "restart_confirm", "pause_roam", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
-    "multiplayer", "local_players", "local_players_shared", "join_code", "main_in_lobby", "parts", "parts_group", "engines",
+    "multiplayer", "local_players", "local_players_shared", "join_code", "main_in_lobby", "parts", "parts_group", "engines", "garage",
     "settings_bindings", "settings_wheel", "settings_devices",
     "resume", "failed", "lobby_wait_host", "lobby_offer", "lobby_wait_cars", "lobby_ready", "lobby_failed",
 ];
@@ -236,7 +236,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
                 e
             };
             let entries = vec![card("engine", "Engine", "engine_swap", "+34 hp, +21 hp for 60 s", "Turbo, Supercharger, Nitrous too"), card("downforce", "Downforce", "aero", "+157 kg downforce at 100 km/h", "Aero kit too"), card("gearbox", "Gearbox", "gearbox", "Near-instant shifts", "")];
-            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick one".into(), strip: Some(game::pages::common::Strip { stages: 6, done: 1, current: None }), header: vec!["Levels last for this run".into(), "Rival PI 412".into()], entries, selected: 1, ..Default::default() })
+            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick one".into(), strip: Some(game::pages::common::Strip { stages: 6, done: 1, current: None }), header: vec!["Levels last for this run".into(), "Rival PI 412".into()], entries, selected: 1, back_key: Some("back".into()), actions: vec![game::pages::common::Entry::new("save_quit", "Save & quit")], reroll: Some(game::pages::common::Entry::new("run:reroll", "Reroll").icon("dice").value("1 left this rally", ui::theme::Role::Gold)), ..Default::default() })
         }
         "draft_confirm" => {
             let stat = |name: &str, before: &str, after: &str, better: Option<bool>| game::world_systems::run::compare::Stat { name: name.into(), before: before.into(), after: after.into(), better };
@@ -380,10 +380,13 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
         }
         for _ in 0..2 {
             tree.layout(page.root, Rect::new(0.0, 0.0, frame[0], frame[1]), &font);
+            page.sync_carousel(&mut tree);
         }
+        tree.layout(page.root, Rect::new(0.0, 0.0, frame[0], frame[1]), &font);
         let cars: Vec<String> = match name {
             "gift" => vec![sample_gift().car],
             "roadmap" => vec![sample_roadmap().you.car, sample_roadmap().opponent.car],
+            "garage" => game_page(name).into_iter().flat_map(|p| p.entries).map(|e| e.car).filter(|c| !c.is_empty()).collect(),
             _ => vec![],
         };
         if !cars.is_empty() {
@@ -466,11 +469,16 @@ pub fn damage_page() -> game::pages::run::RunPage {
     }
 }
 
+fn garage_cars(ids: &[String]) -> Vec<String> {
+    ids.iter().take(6).cloned().collect()
+}
+
 pub fn game_page(name: &str) -> Option<game::pages::run::RunPage> {
     use game::world_systems::run::game::Screen;
     use game::world_systems::run::lobby::{Lobby, Msg};
     use game::world_systems::run::{Params, Phase, Reason, Run};
     let screen = match name {
+        "garage" => Screen::Garage,
         "resume" => Screen::Draft,
         "failed" | "lobby_failed" => Screen::Failed,
         "lobby_wait_host" | "lobby_offer" => Screen::Invite,
@@ -482,6 +490,13 @@ pub fn game_page(name: &str) -> Option<game::pages::run::RunPage> {
     let ids = g.catalogue_ids();
     let (mine, rival) = (ids.first()?.clone(), ids.last()?.clone());
     g.profile.cars = vec![serde_json::json!(mine)];
+    if name == "garage" {
+        g.profile.cars = garage_cars(&ids).into_iter().map(serde_json::Value::from).collect();
+        g.profile.set_setting("garage", serde_json::json!({ mine.as_str(): { "bought": ["turbo"], "fitted": ["turbo"] } }), 0.0);
+        g.systems.run_screen = screen;
+        g.systems.parts_car = mine;
+        return g.run_page();
+    }
     let mut run = Run::new(&mine, &rival, 1.0, 3, Params::from_config(&g.config));
     run.k = 2;
     run.phase = Phase::Over(Reason::Wrecked);

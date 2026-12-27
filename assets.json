@@ -42,6 +42,7 @@
  "icons/cards/aero.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},
  "icons/cards/brakes.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},
  "icons/cards/car.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},
+ "icons/cards/dice.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},
  "icons/cards/drive_awd.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},
  "icons/cards/drive_fwd.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},
  "icons/cards/drive_rwd.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},

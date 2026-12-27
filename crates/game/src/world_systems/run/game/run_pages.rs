@@ -1,6 +1,6 @@
 //! What each screen of a run shows: the title, rows and cards the menus draw.
 
-use super::{points, stage_pay_text, time_text, Entry, Popup, RunPage, Screen, FIT_PARTS, LEVEL_STALE_NOTICE, LIMPING_HP};
+use super::{points, stage_pay_text, time_text, Entry, Popup, RunPage, Screen, FIT_PARTS, LEVEL_STALE_NOTICE, LIMPING_HP, REROLL};
 use crate::fitting;
 use crate::pages::common::{Row, Strip};
 use crate::pages::confirm::{Action, ConfirmSpec};
@@ -128,7 +128,12 @@ impl Game {
         page.title = "Garage".into();
         page.header = vec![money(self.profile.money)];
         page.header_roles = vec![Role::Money];
-        page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.slots_text(id)).perf(&self.perf_text(id))).collect();
+        let records: Vec<_> = owned.iter().map(|id| self.run_record(id)).collect();
+        let card = |((id, record), stats): ((&String, &serde_json::Value), _)| {
+            let e = Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id));
+            Entry { stats, ..e.desc(&self.slots_text(id)).sub(&fitting::engine_text(&self.catalogue, fitting::swap_donor(record).unwrap_or(id))).perf(&self.perf_text(id)) }
+        };
+        page.entries = owned.iter().zip(&records).zip(compare::garage_stats(self, &records)).map(card).collect();
         let left = self.catalogue.cars.len().saturating_sub(owned.len());
         if left > 0 {
             page.entries.push(Entry::new("", &format!("{left} to win")).icon("trophy").greyed());
@@ -276,7 +281,9 @@ impl Game {
         page.back_key = Some("back".into());
         page.entries = run.offer.iter().filter(|k| *k != REPAIR).map(|k| self.upgrade_card(run, k)).collect();
         page.deal = self.systems.run_deal;
-        page.reel = self.run_pool(run).iter().map(|k| self.upgrade_card(run, k)).collect();
+        let pool = self.run_pool(run);
+        page.reel = pool.iter().map(|k| self.upgrade_card(run, k)).collect();
+        page.reroll = Some(reroll_button(run, &pool));
         if self.systems.lobby().is_none() {
             page.actions = vec![Entry::new("save_quit", "Save & quit")];
         }
@@ -366,4 +373,17 @@ fn damage_choices(run: &Run, damage: &physics::damage::Damage) -> Vec<Entry> {
     let mut upgrade = Entry::new("damage:upgrade", "Upgrade car").icon("engine_swap");
     upgrade.note = format!("Start stage {} on {}% health", run.k + 2, percent(damage.hp.max(LIMPING_HP)));
     vec![repair, upgrade]
+}
+
+fn reroll_button(run: &Run, pool: &[String]) -> Entry {
+    let left = run.rerolls_left;
+    if left <= 0 {
+        return Entry::new(REROLL, "Reroll used").icon("dice").greyed();
+    }
+    let button = Entry::new(REROLL, "Reroll").icon("dice");
+    if run.can_reroll(pool) {
+        button.value(&format!("{left} left this rally"), Role::Gold)
+    } else {
+        button.value("No other upgrades", Role::Muted).greyed()
+    }
 }

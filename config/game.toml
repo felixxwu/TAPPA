@@ -669,6 +669,8 @@ run_nitrous_level_tank_s = 40.0
 # The pace model spreads the tank over this many seconds of a stage's full-throttle driving, as extra power throughout.
 run_sim_nitrous_full_s = 90.0
 card_carousel_card_width = 220.0
+# A garage card, which lists the car's full figures.
+card_carousel_stats_card_width = 340.0
 card_carousel_unselected_alpha = 0.6
 card_carousel_snap_duration_s = 0.22
 card_carousel_drag_step_fraction = 0.35
@@ -813,7 +815,7 @@ run_draw_brake_grip = 1.0
 # On stage 1 the ghost is the opponent's stock car driven perfectly with this share of its grip, power and braking.
 run_effort_start = 0.5
 # The share of its grip the ghost uses on a stage, on top of the effort its PI asks for; its shown PI stays the same. Below 1 eases fast cars most, as they lose more time in corners.
-run_ghost_grip = 0.92
+run_ghost_grip = 0.88
 # After each upgrade or repair the ghost closes this share of the PI gap to the player, and never slows down.
 # `cargo run --release -p bake --example run_balance` shows the lead each stage leaves.
 run_catch_up = 0.35
@@ -825,6 +827,8 @@ run_progress_window = 60
 run_cards = 3
 # Free retries of a stage lost by a wreck or a slow time, per run of run_stages.
 run_retries = 3
+# How many times per run a player can swap their own upgrade cards for new ones.
+run_rerolls = 1
 # The stage replay before the results (features/stage-replay.md): the lens of the tracking shots, and the roadside and
 # helicopter shots' zoom, which holds a car of subject_size metres at screen_fraction of the frame's height within fov_min..max.
 replay_fov = 75.0

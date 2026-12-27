@@ -276,6 +276,28 @@ fn the_garage_shows_the_owned_cars_the_money_and_how_many_are_left_to_win() {
     assert_eq!(page.back_key.as_deref(), Some("back"));
 }
 
+#[test]
+fn each_garage_card_carries_its_cars_full_figures_with_the_best_of_the_garage_marked() {
+    let Some(mut g) = game() else { return };
+    let (template, mass) = fastest_car(&g);
+    g.catalogue.cars = vec![car_like(&template, "light", mass), car_like(&template, "heavy", mass * 2.0)];
+    g.profile.cars = vec![json!("light"), json!("heavy")];
+    g.run_menu_boot();
+    g.run_key("garage");
+    let page = g.run_page().unwrap();
+    let card = |g: &game::pages::run::RunPage, id: &str| g.entries.iter().find(|e| e.key == format!("car:{id}")).unwrap().stats.clone();
+    let owned = game::fitting::record("light", &[]);
+    let sheet = game::world_systems::run::compare::sheet(&g, &owned, &owned);
+    let shown: Vec<(String, String)> = card(&page, "light").into_iter().map(|s| (s.name, s.value)).collect();
+    let expected: Vec<(String, String)> = sheet.into_iter().filter(|s| !["Performance", "15 mph crash damage"].contains(&s.name.as_str())).map(|s| (s.name, s.before)).collect();
+    assert_eq!(shown, expected, "the whole sheet but the PI, which the card shows on its own, and the crash damage, which the health covers");
+    let best = |id: &str, name: &str| card(&page, id).into_iter().find(|s| s.name == name).unwrap().best;
+    assert_eq!((best("light", "Weight"), best("heavy", "Weight")), (true, false), "less weight is better");
+    assert_eq!((best("light", "Power"), best("heavy", "Power")), (false, false), "nothing stands out when every car is the same");
+    g.profile.cars = vec![json!("light")];
+    assert!(card(&g.run_page().unwrap(), "light").iter().all(|s| !s.best), "a lone car has nothing to beat");
+}
+
 fn car_like(template: &config::Value, id: &str, mass: f64) -> config::Value {
     let config::Value::Map(mut car) = template.clone() else { panic!("a car is a map") };
     car.retain(|(k, _)| k != "id" && k != "mass");
@@ -2323,4 +2345,41 @@ fn a_popup_closes_when_the_page_under_it_changes() {
     assert!(g.run_page().unwrap().confirm.is_some() && g.systems.popup.is_some());
     g.run_quit();
     assert_eq!(g.systems.popup, None, "the card's popup outlived its draft");
+}
+
+#[test]
+fn a_reroll_deals_a_new_hand_once_per_rally_and_survives_save_and_quit() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    let before = g.run_page().unwrap();
+    let reroll = before.reroll.clone().expect("a reroll button");
+    assert!(!reroll.greyed);
+    g.run_key(&reroll.key);
+    let after = g.run_page().unwrap();
+    assert_eq!(g.systems.run_screen, Screen::Draft);
+    assert!(after.deal > before.deal, "the new hand spins in");
+    assert!(after.entries.iter().all(|e| before.entries.iter().all(|b| b.key != e.key)));
+    assert!(after.reroll.as_ref().unwrap().greyed);
+    let hand = keys(&g);
+    g.run_key(&reroll.key);
+    assert_eq!((keys(&g), g.run_page().unwrap().deal), (hand.clone(), after.deal), "a spent reroll does nothing");
+    g.run_key("save_quit");
+    g.run_key("start");
+    g.run_key("continue");
+    assert_eq!(keys(&g), hand);
+    assert!(g.run_page().unwrap().reroll.unwrap().greyed, "saving does not hand the reroll back");
+}
+
+#[test]
+fn a_run_saved_before_rerolls_existed_still_has_its_reroll() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    g.run_key("save_quit");
+    let key = game::world_systems::run::game::saved::SAVED_KEY;
+    let mut saved = g.profile.get_setting(key).unwrap().clone();
+    saved.as_object_mut().unwrap().remove("rerolls_left").expect("the reroll is saved");
+    g.profile.set_setting(key, saved, 0.0);
+    g.run_key("start");
+    g.run_key("continue");
+    assert!(!g.run_page().unwrap().reroll.unwrap().greyed);
 }
