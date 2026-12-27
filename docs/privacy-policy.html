@@ -16,14 +16,15 @@
 </head>
 <body>
 <h1>Privacy Policy for TAPPA</h1>
-<p><em>Last updated: 28 November 2026</em></p>
+<p><em>Last updated: 27 December 2026</em></p>
 
 <p>This privacy policy applies to the <strong>TAPPA</strong> game ("the game"),
-a single-player rally driving game for the web, desktop and mobile.</p>
+a rally driving game for the web, desktop and mobile, with optional
+multiplayer.</p>
 
 <h2>Playing without an account</h2>
-<p>An account is optional. Without one the game collects, transmits and shares
-no personal data: it has no analytics, no advertising and no third-party
+<p>An account is optional. Without one, and unless you use multiplayer (see below),
+the game collects, transmits and shares no personal data. It has no analytics, no advertising and no third-party
 tracking. Your progress (owned cars, upgrades and so on) is saved only on your
 device, in a file named <code>profile.json</code>, and uninstalling the game or
 clearing its site data removes it.</p>
@@ -47,6 +48,28 @@ up and let you continue it on another device. Signing in stores:</p>
 between sessions. Firebase may process technical data such as your IP address to
 deliver these services; see <a href="https://firebase.google.com/support/privacy">Firebase's
 privacy information</a>.</p>
+
+<h2>Multiplayer</h2>
+<p>Multiplayer is optional. When you create or join a lobby:</p>
+<ul>
+  <li><strong>An anonymous account.</strong> If you are not signed in, Firebase
+  gives you a guest account: a random identifier with no name or email address.
+  It is kept in a small file on your device, separate from your progress, and
+  used again the next time you play. Clearing the game's data removes it from
+  your device. If you are signed in, your own account ID is used instead.</li>
+  <li><strong>Connection details.</strong> To let players find each other, the
+  game stores the lobby's room code, account IDs and connection details, which
+  include IP addresses, in Cloud Firestore. Connection messages are normally
+  deleted as soon as they are read, and everything stored for a lobby is marked
+  to expire after six hours. Your device also contacts a public Google server to
+  learn its own internet address.</li>
+  <li><strong>Direct connections.</strong> Players' devices connect directly to
+  the device hosting the lobby, so the host and the players who join can see each
+  other's IP addresses. What you do in the game, such as your car, its position
+  and damage, and your stage times, is sent over that connection to the other
+  players. It is not stored on a server.</li>
+</ul>
+<p>Only share a room code with people you want to play with.</p>
 
 <h2>Deleting your account</h2>
 <p>You can delete your account at any time from inside the game: Settings →

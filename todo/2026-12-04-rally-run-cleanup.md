@@ -14,5 +14,5 @@
 - `config/game.toml` `run_*` keys are placeholders (pay, speeds, class pay); tune after the AI-driver targets (plan phase 7).
 
 ## 4. Docs
-- **`docs/`** checked 2026-12-27: `sign-in.html` is right. `privacy-policy.html` calls the game single-player and leaves out multiplayer: a player who isn't signed in gets an anonymous Firebase account, joining stores a room code and connection details (which include IP addresses) in Firestore for a short time, and players connect to each other directly, found through Google's public STUN server. Needs wording the developer agrees with.
+- **`docs/`** checked 2026-12-27: `sign-in.html` is right. `privacy-policy.html` gained a multiplayer section. It says lobby data is marked to expire after six hours; the Firestore time-to-live policy that does the deleting is switched on by hand (`features/multiplayer.md`).
 - The store listing's outside-the-repo checklist (itch.io, Google Play, GitHub About) still has to be walked by hand.
