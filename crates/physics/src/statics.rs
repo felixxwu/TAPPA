@@ -14,6 +14,7 @@ const IDENT: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 pub enum Kind {
     Building,
     Shop,
+    YardFence,
     LogPile,
     EdgeWall,
     ParkedCar,
@@ -24,6 +25,7 @@ impl Kind {
         match self {
             Kind::Building => "building",
             Kind::Shop => "shop",
+            Kind::YardFence => "yard_fence",
             Kind::LogPile => "log_pile",
             Kind::EdgeWall => "edge_wall",
             Kind::ParkedCar => "parked_car",
@@ -75,6 +77,32 @@ pub fn shop(x: f64, z: f64, yaw: f64, bx: [f32; 5], height_at: &dyn Fn(f64, f64)
     let center = [x as f32 + c * local[0] + s * local[2], height_at(x, z) as f32 + local[1], z as f32 - s * local[0] + c * local[2]];
     let half = [(bx[1] - bx[0]) / 2.0, bx[4] / 2.0, (bx[3] - bx[2]) / 2.0];
     StaticBody { kind: Kind::Shop, name: "Shop".into(), boxes: vec![part(half, center, yaw_quat(y), 0)] }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Piece {
+    pub x: f32,
+    pub z: f32,
+    pub l: f32,
+    pub w: f32,
+    pub bottom: f32,
+    pub top: f32,
+    pub yaw: f32,
+}
+
+pub fn pieces(foot: [f32; 3], yaw: f32, list: &[Piece]) -> Vec<BoxPart> {
+    let (s, c) = yaw.sin_cos();
+    list.iter()
+        .enumerate()
+        .map(|(id, p)| {
+            let center = [foot[0] + c * p.x + s * p.z, foot[1] + (p.bottom + p.top) / 2.0, foot[2] - s * p.x + c * p.z];
+            part([p.l / 2.0, (p.top - p.bottom) / 2.0, p.w / 2.0], center, yaw_quat(yaw + p.yaw), id as u32)
+        })
+        .collect()
+}
+
+pub fn yard_fence(boxes: Vec<BoxPart>) -> StaticBody {
+    StaticBody { kind: Kind::YardFence, name: "Collision".into(), boxes }
 }
 
 pub fn parked_car(center: [f32; 3], half: [f32; 3], yaw: f32) -> StaticBody {
@@ -178,6 +206,25 @@ mod tests {
         assert!((p.center[0] - 10.0).abs() < 1e-5 && (p.center[2] - 18.0).abs() < 1e-5, "{:?}", p.center);
         assert!((p.center[1] - 11.5).abs() < 1e-5);
         assert_eq!(p.half, [2.0, 1.5, 1.0]);
+    }
+
+    #[test]
+    fn one_piece_filling_the_box_is_the_same_solid_as_the_box() {
+        let (yaw, bounds) = (0.7, [-5.0, 9.0, -3.0, 4.0, 4.0]);
+        let whole = Piece { x: 2.0, z: 0.5, l: 14.0, w: 7.0, bottom: 0.0, top: 4.0, yaw: 0.0 };
+        let (a, b) = (shop(100.0, 50.0, yaw, bounds, FLAT).boxes[0], pieces([100.0, 10.0, 50.0], yaw as f32, &[whole])[0]);
+        assert_eq!((a.half, a.rot), (b.half, b.rot));
+        assert!(a.center.iter().zip(b.center).all(|(a, b)| (a - b).abs() < 1e-4), "{a:?} {b:?}");
+    }
+
+    #[test]
+    fn a_turned_piece_keeps_its_own_turn_and_place_on_top_of_the_buildings() {
+        let quarter = std::f32::consts::FRAC_PI_2;
+        let roof = Piece { x: 4.0, z: 0.0, l: 2.0, w: 6.0, bottom: 3.0, top: 5.0, yaw: 0.3 };
+        let p = pieces([10.0, 1.0, 20.0], quarter, &[roof, roof])[1];
+        assert!((p.center[0] - 10.0).abs() < 1e-5 && (p.center[2] - 16.0).abs() < 1e-5, "{:?}", p.center);
+        assert_eq!((p.center[1], p.half, p.id), (5.0, [1.0, 1.0, 3.0], 1));
+        assert!((p.rot[1] - ((quarter + 0.3) / 2.0).sin()).abs() < 1e-6);
     }
 
     #[test]

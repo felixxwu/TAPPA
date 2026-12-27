@@ -612,6 +612,22 @@ pub struct Size {
     pub h: Option<f64>,
 }
 
+const BARN_WALL_M: f64 = 4.2;
+
+fn barn_rise(d: f64) -> f64 {
+    3.5f64.min(d * 0.25)
+}
+
+fn barn_posts(w: f64) -> impl Iterator<Item = f64> {
+    let bays = js_round(w / 4.5) as usize;
+    (0..=bays).map(move |i| -w / 2.0 + 0.1 + (w - 0.2) * i as f64 / bays as f64)
+}
+
+pub fn open_solids(kind: &str, l: f64, w: f64) -> Option<Vec<crate::Solid>> {
+    let roof = [BARN_WALL_M, BARN_WALL_M + barn_rise(w)];
+    (kind == "Dutch barn").then(|| crate::open_front(l, w, BARN_WALL_M, barn_posts(l), w / 2.0 - 0.1, 0.2, roof))
+}
+
 pub fn build(kind: &str, seed: u32, size: Size) -> Option<Mesh> {
     if crate::farms::footprint(kind).is_some() {
         return crate::farms::build_building(kind, seed, 0);
@@ -701,8 +717,8 @@ pub fn build(kind: &str, seed: u32, size: Size) -> Option<Mesh> {
         "Dutch barn" => {
             let w = rv(&mut r, size.l, 14.0, 10.0);
             let d = size.w.unwrap_or_else(|| 9.0 + r.next() * 3.0);
-            let h = 4.2;
-            let rise = 3.5f64.min(d * 0.25);
+            let h = BARN_WALL_M;
+            let rise = barn_rise(d);
             let (over, segs) = (0.4, 8usize);
             let (hw, hd) = (w / 2.0, d / 2.0);
             m.quad(V3(hw, 0.0, -hd), X.neg(), Y, w, h, "bluetin");
@@ -728,9 +744,8 @@ pub fn build(kind: &str, seed: u32, size: Size) -> Option<Mesh> {
                 let b = V3(q.0 - p.0, q.1 - p.1, q.2 - p.2);
                 m.quad(V3(-hw - 0.3, p.1, p.2), X, b.norm(), w + 0.6, b.len(), "rust");
             }
-            let bays = js_round(w / 4.5) as usize;
-            for i in 0..=bays {
-                m.boxed(V3(-hw + 0.1 + (w - 0.2) * i as f64 / bays as f64, 0.0, hd - 0.1), 0.2, h, 0.2, "bluetin", "bluetin");
+            for x in barn_posts(w) {
+                m.boxed(V3(x, 0.0, hd - 0.1), 0.2, h, 0.2, "bluetin", "bluetin");
             }
         }
         _ => return None,
@@ -741,6 +756,22 @@ pub fn build(kind: &str, seed: u32, size: Size) -> Option<Mesh> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dutch_barn_is_solid_where_it_is_drawn_and_open_at_the_front() {
+        for (l, w) in [(14.0, 9.0), (22.0, 12.0)] {
+            let solids = open_solids("Dutch barn", l, w).unwrap();
+            let mesh = build("Dutch barn", 3, Size { l: Some(l), w: Some(w), h: None }).unwrap();
+            for p in crate::points_between(&mesh, 0.0, 4.2) {
+                assert!(solids.iter().any(|s| s.holds(p, 0.02)), "drawn at {p:?} but not solid");
+            }
+            let between_posts = (barn_posts(l).next().unwrap() + barn_posts(l).nth(1).unwrap()) / 2.0;
+            for z in [w, w / 2.0, 0.0, -w / 2.0 + 0.5] {
+                assert!(!solids.iter().any(|s| s.holds([between_posts, 1.0, z], 0.0)), "the way in is blocked at z {z}");
+            }
+        }
+        assert!(open_solids("Stone garage", 6.0, 4.0).is_none());
+    }
 
     #[test]
     fn same_seed_same_building_and_all_types_build() {

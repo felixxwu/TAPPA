@@ -1,6 +1,6 @@
 //! Tree hitboxes (`Trees`): which trees get a box, how a contact maps back to a tree, and felling removes exactly that box.
 
-use physics::static_world::{Trees, TreeParams};
+use physics::static_world::{trunk_widths, Trees, TreeParams};
 use physics::world::GameWorld;
 
 fn params() -> TreeParams {
@@ -86,4 +86,27 @@ fn trees_stood_up_again_get_their_hitboxes_back() {
     assert_eq!(blocked(&gw, 0.0), Some(body), "still one body per tile");
     assert_eq!(trees.hit(body, 0).unwrap().0, 0);
     assert_eq!(trees.standing_near(-10.0, 0.0, 1.0), vec![(0, 0.0)]);
+}
+
+#[test]
+fn each_trunk_is_as_solid_as_its_own_drawn_width_says_and_never_thinner_than_the_least() {
+    let turned = |x: f32, crown: f32| [crown * 0.6, 0.0, 0.0, x, 0.0, 16.0, 0.0, 0.0, crown * 0.8, 0.0, 1.0, 0.0];
+    let xf: Vec<f32> = [turned(-10.0, 20.0), turned(0.0, 40.0), turned(10.0, 20.0)].concat();
+    let mut trees = Trees::new(xf, vec![0, 3], 1, 100.0, TreeParams { radius: 0.1, ..params() }).with_trunks(vec![0, 0, 1], vec![0.05, 0.0]);
+    let mut gw = GameWorld::new();
+    trees.update(&mut gw, &[[0.0, 0.0]]);
+    gw.world.step(1.0 / 60.0);
+    for (x, half) in [(-10.0, 0.5), (0.0, 1.0), (10.0, 0.1)] {
+        for side in [-1.0, 1.0] {
+            assert!(blocked(&gw, x + side * (half - 0.05)).is_some(), "the trunk at {x} is thinner than {half}");
+            assert_eq!(blocked(&gw, x + side * (half + 0.05)), None, "the trunk at {x} is thicker than {half}");
+        }
+    }
+}
+
+#[test]
+fn a_kind_is_looked_up_by_its_picture_name_and_takes_the_share() {
+    let config = serde_json::json!({"tree_trunk_solid_share": 0.5, "tree_trunk_width_fracs": {"oak": 0.2}});
+    let kinds = ["levels/trees/oak.png", "tree.png"].map(String::from);
+    assert_eq!(trunk_widths(&kinds, &config), [0.1, 0.0]);
 }

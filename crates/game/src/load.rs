@@ -10,7 +10,7 @@ use gdcompat::{Basis, Transform3D, Vec3};
 use level::Bake;
 use physics::bushes::{BushParams, Bushes};
 use physics::car::Car;
-use physics::static_world::{Fences, TreeParams, Trees};
+use physics::static_world::{Fences, trunk_widths, TreeParams, Trees};
 use physics::statics::StaticBodies;
 use physics::world::GameWorld;
 use physics::Shape;
@@ -115,7 +115,8 @@ impl Game {
         statics.add_to(&mut gw);
         let car = Car::spawn_from(&mut gw, setup, spawn.pos, spawn.rot, seed);
         let b = &terrain.bake.raw;
-        let trees = Trees::new(b.tree_xf.clone(), b.tree_tile_first.clone(), b.tree_tile_n, b.size, TreeParams::from_config(&car_json["config"]));
+        let trees = Trees::new(b.tree_xf.clone(), b.tree_tile_first.clone(), b.tree_tile_n, b.size, TreeParams::from_config(&car_json["config"]))
+            .with_trunks(b.tree_kind.clone(), trunk_widths(&b.tree_kinds, &car_json["config"]));
         let fences = Fences::new(json["fences"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), &|x, z| terrain.bake.height(x, z), &|x, z| {
             terrain.bake.road_nearest(x, z).map_or((f32::INFINITY, 0.0), |n| (n.dist_m, n.half_width_m))
         });

@@ -9,7 +9,38 @@ pub fn shop_body(h: &Value, height: &dyn Fn(f64, f64) -> f64) -> Result<StaticBo
     let f = |k: &str| h[k].as_f64().ok_or_else(|| format!("shop has no {k}"));
     let raw = h["box"].as_array().filter(|a| a.len() == 5).ok_or("shop has no 5-value box")?;
     let bx: [f32; 5] = std::array::from_fn(|k| raw[k].as_f64().unwrap_or(0.0) as f32);
-    Ok(statics::shop(f("x")?, f("z")?, f("yaw")?, bx, height))
+    let (x, z, yaw) = (f("x")?, f("z")?, f("yaw")?);
+    let mut body = statics::shop(x, z, yaw, bx, height);
+    if let Some(list) = pieces(&h["solids"])? {
+        body.boxes = statics::pieces([x as f32, height(x, z) as f32, z as f32], yaw as f32, &list);
+    }
+    Ok(body)
+}
+
+fn yard_fence(h: &Value, height: &dyn Fn(f64, f64) -> f64) -> Result<Option<StaticBody>, String> {
+    let f = |k: &str| h[k].as_f64().unwrap_or(0.0);
+    let (x, z) = (f("x"), f("z"));
+    let list = pieces(&h["fence"])?.filter(|l| !l.is_empty());
+    Ok(list.map(|l| statics::yard_fence(statics::pieces([x as f32, height(x, z) as f32, z as f32], f("yaw") as f32, &l))))
+}
+
+fn pieces(rows: &Value) -> Result<Option<Vec<statics::Piece>>, String> {
+    let Some(rows) = rows.as_array() else { return Ok(None) };
+    let one = |row: &Value| -> Option<statics::Piece> {
+        let v: Vec<f32> = row.as_array()?.iter().map(|v| v.as_f64().map(|v| v as f32)).collect::<Option<_>>()?;
+        let [x, z, l, w, bottom, top, yaw] = v[..] else { return None };
+        Some(statics::Piece { x, z, l, w, bottom, top, yaw })
+    };
+    rows.iter().map(|r| one(r).ok_or_else(|| format!("{r} is not a 7-value solid"))).collect::<Result<_, _>>().map(Some)
+}
+
+fn building_body(foot: &assets::buildings::Foot, top: f32, solids: &Value, height: &dyn Fn(f64, f64) -> f64) -> Result<StaticBody, String> {
+    let mut body = statics::building(foot.x, foot.z, foot.rot, foot.l, foot.w, top, height);
+    if let Some(list) = pieces(solids)? {
+        let floor = statics::building_floor(foot.x, foot.z, foot.rot, foot.l, foot.w, height);
+        body.boxes = statics::pieces([foot.x as f32, floor, foot.z as f32], -foot.rot as f32, &list);
+    }
+    Ok(body)
 }
 
 pub fn building_footprints(buildings: &[Building]) -> Vec<level::Footprint> {
@@ -33,16 +64,20 @@ pub fn scenery(bake: &Bake, level: &Value, buildings: &[Building]) -> Result<Vec
         let h = &b.head;
         let f = |k: &str| h[k].as_f64().ok_or_else(|| format!("building has no {k}"));
         match h["kind"].as_str().unwrap_or("") {
-            "shop" => out.push(shop_body(h, &height)?),
+            "shop" => {
+                out.push(shop_body(h, &height)?);
+                out.extend(yard_fence(h, &height)?);
+            }
             "plot" | "spectator" => {}
             "farm" => {
-                for foot in assets::buildings::footprints(h) {
-                    out.push(statics::building(foot.x, foot.z, foot.rot, foot.l, foot.w, foot.h as f32, &height));
+                for (k, foot) in assets::buildings::footprints(h).iter().enumerate() {
+                    out.push(building_body(foot, foot.h as f32, &h["parts"][k]["solids"], &height)?);
                 }
             }
             _ => {
                 let top = b.p.chunks(3).map(|v| v[1]).fold(0.0f32, f32::max);
-                out.push(statics::building(f("x")?, f("z")?, f("rot")?, f("L")?, f("W")?, top, &height));
+                let foot = assets::buildings::Foot { x: f("x")?, z: f("z")?, rot: f("rot")?, l: f("L")?, w: f("W")?, h: 0.0 };
+                out.push(building_body(&foot, top, &h["solids"], &height)?);
             }
         }
     }

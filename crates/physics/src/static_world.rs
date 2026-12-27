@@ -38,6 +38,12 @@ impl TreeParams {
     }
 }
 
+pub fn trunk_widths(kinds: &[String], c: &Value) -> Vec<f32> {
+    let share = c["tree_trunk_solid_share"].as_f64().unwrap() as f32;
+    let species = |kind: &String| kind.rsplit('/').next().and_then(|f| f.split('.').next()).map(str::to_owned).unwrap_or_default();
+    kinds.iter().map(|k| c["tree_trunk_width_fracs"][species(k)].as_f64().map_or(0.0, |w| w as f32 * share)).collect()
+}
+
 struct TileBody {
     body: u32,
     ids: Vec<u32>,
@@ -51,11 +57,25 @@ pub struct Trees {
     pub params: TreeParams,
     tiles: HashMap<usize, TileBody>,
     fallen: HashSet<u32>,
+    kind: Vec<u8>,
+    trunk_widths: Vec<f32>,
 }
 
 impl Trees {
     pub fn new(xf: impl Into<Arc<Vec<f32>>>, tile_first: Vec<i32>, tile_n: i64, level_size: f64, params: TreeParams) -> Trees {
-        Trees { xf: xf.into(), tile_first, tile_n, size: level_size as f32, params, tiles: HashMap::new(), fallen: HashSet::new() }
+        Trees { xf: xf.into(), tile_first, tile_n, size: level_size as f32, params, tiles: HashMap::new(), fallen: HashSet::new(), kind: Vec::new(), trunk_widths: Vec::new() }
+    }
+
+    pub fn with_trunks(mut self, kind: Vec<u8>, trunk_widths: Vec<f32>) -> Trees {
+        (self.kind, self.trunk_widths) = (kind, trunk_widths);
+        self
+    }
+
+    fn half_width(&self, i: u32) -> f32 {
+        let k = i as usize * 12;
+        let crown = self.xf[k].hypot(self.xf[k + 8]);
+        let trunk = self.kind.get(i as usize).and_then(|&n| self.trunk_widths.get(n as usize)).unwrap_or(&0.0);
+        (crown * trunk * 0.5).max(self.params.radius)
     }
 
     pub fn transforms(&self) -> &Arc<Vec<f32>> {
@@ -92,9 +112,15 @@ impl Trees {
     }
 
     fn shape(&self, ids: &[u32]) -> Shape {
-        let half = [self.params.radius, self.params.height * 0.5, self.params.radius];
-        let radius = margin(half.iter().cloned().fold(f32::MAX, f32::min));
-        let parts: Vec<BoxPart> = ids.iter().enumerate().map(|(n, &i)| BoxPart { half, radius, center: self.center(i), rot: [0.0, 0.0, 0.0, 1.0], id: n as u32 }).collect();
+        let parts: Vec<BoxPart> = ids
+            .iter()
+            .enumerate()
+            .map(|(n, &i)| {
+                let wide = self.half_width(i);
+                let half = [wide, self.params.height * 0.5, wide];
+                BoxPart { half, radius: margin(wide.min(half[1])), center: self.center(i), rot: [0.0, 0.0, 0.0, 1.0], id: n as u32 }
+            })
+            .collect();
         Shape::compound_boxes(&parts)
     }
 

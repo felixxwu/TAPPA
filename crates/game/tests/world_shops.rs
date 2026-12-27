@@ -13,6 +13,16 @@ fn a_shop_with_a_five_value_box_becomes_one_solid() {
 }
 
 #[test]
+fn a_shop_with_listed_solids_is_those_and_a_bad_row_is_an_error() {
+    let mut head = json!({"kind": "shop", "x": 100.0, "z": 50.0, "yaw": 0.0, "box": [-5.0, 5.0, -3.0, 3.0, 4.0]});
+    head["solids"] = json!([[-1.0, 0.0, 8.0, 6.0, 0.0, 4.0, 0.0], [4.9, 2.9, 0.1, 0.1, 0.0, 2.0, 0.0]]);
+    let boxes = shop_body(&head, &flat).unwrap().boxes;
+    assert_eq!((boxes.len(), boxes[0].center, boxes[0].half), (2, [99.0, 2.0, 50.0], [4.0, 2.0, 3.0]));
+    head["solids"] = json!([[1.0, 2.0]]);
+    assert!(shop_body(&head, &flat).is_err());
+}
+
+#[test]
 fn a_shop_with_a_short_box_is_an_error_not_a_panic() {
     let head = json!({"kind": "shop", "x": 100.0, "z": 50.0, "yaw": 0.0, "box": [-5.0, 5.0]});
     assert!(shop_body(&head, &flat).is_err());

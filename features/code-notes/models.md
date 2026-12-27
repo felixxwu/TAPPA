@@ -62,6 +62,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `check_placed`: The game refuses to load a level whose building has no position or size, so the bake stops here and names the entry, before writing anything.
 - `main`: UVs are written as they are, unlike positions, which are rounded to 3 decimals: that rounding would move an advert's edge by up to four texels.
 - `main`: Each farmstead is one entry (one draw): its parts stand at their own heights in the mesh, and the header lists their footprints for the colliders.
+- `solids`: The boxes a car hits, written only where one box over the footprint would be wrong (open-sided buildings) and for every shop. They come from the generators, so change them with the mesh.
 - `main`: Shops (`shops[i].model`) are baked without their ground pad or sign text, which the game draws itself.
 
 ## `crates/models/src/bin/farm_layout.rs`

@@ -396,8 +396,40 @@ fn lean_to(m: &mut Builder, w: f64, d: f64, hf: f64, hb: f64, over: f64, wall: &
 fn posts(m: &mut Builder, xs: &[f64], zs: &[f64], h: f64) {
     for &x in xs {
         for &z in zs {
-            m.boxed(V3(x, -SKIRT_M, z), 0.25, h + SKIRT_M, 0.25, "darkwood", "darkwood");
+            m.boxed(V3(x, -SKIRT_M, z), POST_M, h + SKIRT_M, POST_M, "darkwood", "darkwood");
         }
+    }
+}
+
+const POST_M: f64 = 0.25;
+const SHED_M: [f64; 2] = [3.0, 4.2];
+const HAY_M: [f64; 2] = [4.5, 2.2];
+const HAY_POSTS: [f64; 3] = [-1.0, 0.0, 1.0];
+
+const BALE_STEP_M: f64 = 1.25;
+
+fn hay_columns(l: f64) -> usize {
+    ((l - 2.0) / BALE_STEP_M) as usize
+}
+
+fn shed_posts(l: f64) -> [f64; 3] {
+    [-l / 2.0 + 0.2, 0.0, l / 2.0 - 0.2]
+}
+
+pub fn open_solids(kind: &str) -> Option<Vec<crate::Solid>> {
+    use crate::Solid;
+    let (l, w) = footprint(kind)?;
+    match kind {
+        "Machine shed" => Some(crate::open_front(l, w, SHED_M[0], shed_posts(l).into_iter(), w / 2.0 - 0.2, POST_M, SHED_M)),
+        "Hay barn" => {
+            let (hx, hd) = (l / 2.0 - 0.3, w / 2.0 - 0.3);
+            let mut out: Vec<Solid> = [-hd, hd].iter().flat_map(|&z| HAY_POSTS.map(|k| Solid::standing(k * hx, z, POST_M, POST_M, HAY_M[0]))).collect();
+            let bales = (hay_columns(l) - 1) as f64 * BALE_STEP_M;
+            out.push(Solid::standing(1.4 - l / 2.0 + bales / 2.0, 1.3 - hd, bales + 1.2, 1.9, 1.4));
+            out.push(Solid { bottom: HAY_M[0], ..Solid::standing(0.0, 0.0, l, w, HAY_M[0] + HAY_M[1]) });
+            Some(out)
+        }
+        _ => None,
     }
 }
 
@@ -462,10 +494,10 @@ fn building(m: &mut Builder, kind: &str, seed: u32, detail: u8) {
             }
         }
         "Hay barn" => {
-            let (h, rise) = (4.5, 2.2);
+            let (h, rise) = (HAY_M[0], HAY_M[1]);
             let (hx, hd) = (l / 2.0 - 0.3, w / 2.0 - 0.3);
             if fine {
-                posts(m, &[-hx, 0.0, hx], &[-hd, hd], h);
+                posts(m, &HAY_POSTS.map(|k| k * hx), &[-hd, hd], h);
             }
             gabled_roof(m, 0.0, l, w, h, rise, 0.5);
             let cl = l / 2.0;
@@ -473,9 +505,9 @@ fn building(m: &mut Builder, kind: &str, seed: u32, detail: u8) {
             m.poly(&[V3(-cl, h, -w / 2.0), V3(-cl, h, w / 2.0), V3(-cl, h + rise, 0.0)], Z, Y, "clad");
             if full {
                 for layer in 0..2 {
-                    for i in 0..((l - 2.0) / 1.25) as usize {
+                    for i in 0..hay_columns(l) {
                         for row in 0..2 {
-                            bale(m, -l / 2.0 + 1.4 + 1.25 * i as f64, layer as f64 * 0.7, -hd + 0.8 + row as f64 * 1.0);
+                            bale(m, -l / 2.0 + 1.4 + BALE_STEP_M * i as f64, layer as f64 * 0.7, -hd + 0.8 + row as f64 * 1.0);
                         }
                     }
                 }
@@ -486,9 +518,9 @@ fn building(m: &mut Builder, kind: &str, seed: u32, detail: u8) {
             }
         }
         "Machine shed" => {
-            lean_to(m, l, w, 3.0, 4.2, 0.4, "bluetin", "bluetin", false);
+            lean_to(m, l, w, SHED_M[0], SHED_M[1], 0.4, "bluetin", "bluetin", false);
             if fine {
-                posts(m, &[-l / 2.0 + 0.2, 0.0, l / 2.0 - 0.2], &[w / 2.0 - 0.2], 3.0);
+                posts(m, &shed_posts(l), &[w / 2.0 - 0.2], SHED_M[0]);
             }
         }
         "Silo" => {
@@ -660,6 +692,21 @@ fn building(m: &mut Builder, kind: &str, seed: u32, detail: u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_sided_farm_buildings_are_solid_where_they_are_drawn_and_can_be_driven_into() {
+        for kind in ["Machine shed", "Hay barn"] {
+            let solids = open_solids(kind).unwrap();
+            for p in crate::points_between(&build_building(kind, 3, 0).unwrap(), 0.1, 2.9) {
+                assert!(solids.iter().any(|s| s.holds(p, 0.06)), "{kind} is drawn at {p:?} but not solid");
+            }
+            let (l, w) = footprint(kind).unwrap();
+            for z in [w, w / 2.0, 0.5] {
+                assert!(!solids.iter().any(|s| s.holds([l / 4.0, 1.0, z], 0.0)), "the way into the {kind} is blocked at z {z}");
+            }
+        }
+        assert!(open_solids("Barn").is_none());
+    }
 
     fn bounds(m: &Mesh) -> ([f32; 3], [f32; 3]) {
         m.pos.chunks(3).fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| {
