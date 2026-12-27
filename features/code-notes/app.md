@@ -43,6 +43,19 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `attach`: A restart (e.g. after wiping progress) gets a fresh director that knows nothing of the song still playing.
 - `frame`: One frame: music decisions, the engine state and everything queued reach the audio thread.
 
+## `crates/app/src/local_player.rs`
+
+- `car_id`: The car model the physics and the renderer currently have, by catalogue id.
+- `preview_rx`: The car picture being loaded for a menu card, and the ids that failed so they are not asked for again.
+- `ghost_id`: The pace ghost's car: the id shown, and a model still loading.
+- `bound`: The `input_bindings` setting last handed to `controls`, to notice a rebind.
+- `sync_car`: Follows the game's chosen car (`level_car_id`): after a wipe, a first purchase or a cloud save with another car, loads that car's model and geometry and swaps both the drawn and the physics car.
+- `sync_car`: A model key (`fitting::model_key`): the kit can come and go on the same car. If a new look for the same car fails to load, the car keeps its old look and its upgrades until its look next changes. If a different car fails to load, the player goes back to the car they had.
+- `sync_car`: Only another car needs new physics geometry; swapping it would also reset the car on the road.
+- `sync_ghost`: Loads the model of the car the stage's pace ghost shows, when it changes.
+- `sync_previews`: Loads, one at a time, the cars the page on screen shows in 3D on its cards, and hands each to the shell.
+- `sync_bindings`: Picks up a changed `input_bindings` setting, so a rebind applies at once and saved bindings apply at startup.
+
 ## `crates/app/src/main.rs`
 
 - `run`: `--pads` runs until Ctrl+C; `--pads=<seconds>` stops after that long (and prints the ranges seen).
@@ -93,18 +106,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `cam`: `side|front|rear|three_quarter`: a fixed camera on the car instead of the game camera.
 - `windowed`: Open in a window instead of fullscreen (desktop starts fullscreen otherwise, unless `frames` caps the run).
 - `settling`: While the loading page waits on streaming: quiet frames (menu open) and frames waited so far. It lifts after `SETTLED_FRAMES` quiet frames, or after `SETTLE_GIVE_UP_FRAMES` regardless, because a game resumed straight into free roam never opens a menu and the page used to stay up forever (`settle_step`).
-- `car_id`: The car model the physics and the renderer currently have, by catalogue id.
-- `preview_rx`: The car picture being loaded for a menu card, and the ids that failed so they are not asked for again.
-- `ghost_id`: The pace ghost's car: the id shown, and a model still loading.
 - `wheel`: A racing wheel, once `wheel.json` (from `viewer --setup-wheel`) has calibrated one.
-- `bound`: The `input_bindings` setting last handed to `controls`, to notice a rebind.
 - `persist`: Save and cloud session; the account page reaches the cloud through `persist.cloud`.
 - `later`: Runs `f` to the end: blocking natively, in the background on web (where the result lands on a later frame).
-- `sync_car`: Follows the game's chosen car (`level_car_id`): after a wipe, a first purchase or a cloud save with another car, loads that car's model and geometry and swaps both the drawn and the physics car.
-- `sync_car`: A model key (`fitting::model_key`): the kit can come and go on the same car. If a new look for the same car fails to load, the car keeps its old look and its upgrades until its look next changes. If a different car fails to load, the player goes back to the car they had.
-- `sync_car`: Only another car needs new physics geometry; swapping it would also reset the car on the road.
-- `sync_ghost`: Loads the model of the car the stage's pace ghost shows, when it changes.
-- `sync_previews`: Loads, one at a time, the cars the page on screen shows in 3D on its cards, and hands each to the shell.
 - `recreate_surface`: Android takes the window's native surface away while the app is in the background, so a resume needs a fresh wgpu surface on it.
 - `frame`: The driver can't see the road behind the loading page, so input is dropped while `settling`.
 - `play_sound`: Called after `drive_cloud`, so the main screen is already open when the loading page lifts; both count as menus.
@@ -118,7 +122,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `MOUSE_FINGER`: The finger id the forced-mouse stand-in uses; real touch ids are small.
 - `raw_binding`: The binding a raw press stands for, in the saved Godot numbering.
-- `sync_bindings`: Picks up a changed `input_bindings` setting, so a rebind applies at once and saved bindings apply at startup.
 - `shell_event`: What the shell hears of an event, for the first player and every split-screen seat alike: a menu gets it as it is, driving follows the player's bindings.
 - `follow_bindings`: The shell opens pause and the map on Escape / Start and M / Select, and cycles the overlays on H and P; this makes the bound input stand in for them, and drops the default one while it is bound to something else.
 - `touch`: Routes one finger: on a control it drives that control, anywhere else it looks around, and it stays with whichever took it until it lifts.

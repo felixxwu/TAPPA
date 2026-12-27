@@ -7,6 +7,7 @@ pub mod debug_log;
 pub mod game_loop;
 mod graphics_lost;
 pub mod link;
+pub mod local_player;
 pub mod map_input;
 pub mod multiplayer;
 pub mod play;

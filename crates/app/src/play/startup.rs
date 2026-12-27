@@ -128,8 +128,8 @@ impl Player {
 
     fn start_play(&mut self, mut game: Game) -> Result<(), String> {
         let replay = self.opts.inputs.as_deref().map(load_replay).transpose().map_err(|e| format!("inputs: {e}"))?.unwrap_or_default();
-        if self.car_id.is_empty() {
-            self.car_id = game::fitting::car_id(&game);
+        if self.first.car_id.is_empty() {
+            self.first.car_id = game::fitting::car_id(&game);
         }
         game.pose_feed = false;
         game.replay = None;
@@ -148,12 +148,12 @@ impl Player {
         self.persist.start_in(&mut game, &query, self.opts.files.car.as_deref());
         self.persist.cloud.set_suspended(self.opts.inputs.is_some());
         gfx.shell.touch.active = platform::input::touchscreen() || game.config.bool("mobile_controls_force");
-        self.play = Some(Play { game, input: TickInput::default(), log: Vec::new(), replay, alpha: 1.0 });
+        self.first.play = Some(Play { game, input: TickInput::default(), log: Vec::new(), replay, alpha: 1.0 });
         Ok(())
     }
 
     pub(super) fn lift_loading_when_settled(&mut self) {
-        let (Some((quiet, waited)), Some(_), Some(gfx)) = (self.settling, &self.play, &mut self.gfx) else { return };
+        let (Some((quiet, waited)), Some(_), Some(gfx)) = (self.settling, &self.first.play, &mut self.gfx) else { return };
         self.settling = settle_step(quiet, waited, gfx.shell.menu_open());
         if self.settling.is_none() {
             gfx.shell.end_loading();

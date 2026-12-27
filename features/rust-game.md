@@ -103,7 +103,7 @@ car) while `guard_collision` keeps ground under the car; it derives the planner 
 for the app to run on `platform::Workers`, and results come back through
 `Game::stream_done`, finished at the start of the next tick.
 
-The driven car follows `level_car_id`: `Player::sync_car` (`play.rs`, every frame) notices a
+The driven car follows `level_car_id`: `LocalPlayer::sync_car` (`local_player.rs`, every frame) notices a
 different id, loads `viewer::load_car_source` + `game_loop::load_setup` and swaps the drawn
 car (`World::set_car_source`) and the physics car (`Game::swap_car`: spawns the new one where
 the old stood, retargets the chase camera, bumps `Game::car_swaps`, which makes
@@ -378,7 +378,7 @@ through `ui::DrawList`. The whole map shows from the start.
 - Play: `viewer --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive]
   [--assets=] [--levels=] [--car=]` (`play.rs`) opens a vsynced window (borderless fullscreen
   on desktop unless `--windowed` or `--frames`). Controls come from the action table and the
-  saved `input_bindings` (`Player::sync_bindings` re-reads them every frame). Pause and map
+  saved `input_bindings` (`LocalPlayer::sync_bindings` re-reads them every frame). Pause and map
   are opened by `Shell` on Escape/Start and M/Select. Each frame: `Clock` + `run_frame`, then
   `Shell::prepare`, `present::frame`, `Sound::frame`. `--frames` quits after N frames and
   prints ticks, speed and position. It reads and writes the real save, so an unattended run needs its own:
@@ -396,7 +396,7 @@ through `ui::DrawList`. The whole map shows from the start.
 - Loading is parallel: `platform::load_many(&paths)` starts every fetch in list order and
   returns the results in order (on web a dropped download is retried in `platform::load`); `platform::join2` overlaps two futures. `viewer::load_car_as`
   fetches the level and car files in one batch; `play/startup.rs` joins it with `Shell::load`.
-- Streaming in play: `Player::pump_streaming` runs `Game::stream_out` work on `Workers`;
+- Streaming in play: `LocalPlayer::pump_streaming` runs `Game::stream_out` work on `Workers`;
   `World::settle_game` uploads the first chunks. `Renderer::frame` keeps a CPU mirror of the
   instance table and uploads each frame's changes in one staging buffer, copied on the GPU to each
   cluster of nearby slots (`apply_all`, `CLUSTER_GAP`), under a budget, and the viewer builds at most

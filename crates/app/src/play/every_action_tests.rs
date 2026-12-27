@@ -26,7 +26,7 @@ fn presses(device: Device) -> Vec<(DeviceEvent, DeviceEvent)> {
 }
 
 fn is_down(player: &Player, guest: bool, action: usize) -> bool {
-    if guest { &player.seats[0].controls } else { &player.controls }.pressed(action)
+    if guest { &player.seats[0].player.controls } else { &player.first.controls }.pressed(action)
 }
 
 fn read(player: &mut Player, guest: bool) -> TickInput {
@@ -37,14 +37,14 @@ fn session(first: Device, guest: Option<(Device, Seat)>) -> Player {
     let mut player = idle_player();
     let mut game = test_game();
     game.car.drivetrain.engine.config.nitrous_boost_gain = 0.3;
-    player.primary_dev = Some(first);
-    player.play = Some(Play::new(game));
+    player.first.device = Some(first);
+    player.first.play = Some(Play::new(game));
     if let Some((device, mut seat)) = guest {
-        seat.device = device;
-        seat.controls.release_all();
-        seat.play.game.car.drivetrain.engine.config.nitrous_boost_gain = 0.3;
+        seat.player.device = Some(device);
+        seat.player.controls.release_all();
+        seat.player.game_mut().unwrap().car.drivetrain.engine.config.nitrous_boost_gain = 0.3;
         player.seats.push(seat);
-        crate::play::offer_rally(&mut player.play.as_mut().unwrap().game, true);
+        crate::play::offer_rally(&mut player.first.play.as_mut().unwrap().game, true);
         assert!(player.split_changed());
     }
     player

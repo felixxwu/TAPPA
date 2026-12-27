@@ -17,7 +17,7 @@ fn notice(done: &'static str, failed: &'static str, result: Result<String, Strin
 impl Player {
     #[cfg(target_arch = "wasm32")]
     pub(super) fn save_snapshot(&mut self) {
-        let (Some(p), Some(g)) = (&self.play, &self.gfx) else { return };
+        let (Some(p), Some(g)) = (&self.first.play, &self.gfx) else { return };
         let state = g.world.capture(&p.game, ((platform::now_ms() - self.start_ms) / 1000.0) as f32).to_string();
         self.saved_rx = Some(later(async move {
             let sent = platform::post("/state", state).await;
@@ -27,7 +27,7 @@ impl Player {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn save_snapshot(&mut self) {
-        let (Some(p), Some(g)) = (&self.play, &self.gfx) else { return };
+        let (Some(p), Some(g)) = (&self.first.play, &self.gfx) else { return };
         let dir = std::path::PathBuf::from(format!("snapshots/{}", platform::unix_s() as u64));
         let v = &p.game.car.vehicle;
         let mut state = format!("tick {}\ntransform {:?}\nlinear_velocity {:?}\nangular_velocity {:?}\nspin_angle {:?}\n", p.game.tick_no, v.transform, v.linear_velocity, v.angular_velocity, p.game.car.drivetrain.spin_angle);
@@ -86,7 +86,7 @@ impl Player {
                 Err(e) => eprintln!("{path}: {e}"),
             }
         }
-        if let Some(p) = &self.play {
+        if let Some(p) = &self.first.play {
             let v = &p.game.car.vehicle;
             println!("ticks {} speed {:.1} m/s at {:.1} {:.1} {:.1}", p.game.tick_no, v.linear_velocity.length(), v.transform.origin.x, v.transform.origin.y, v.transform.origin.z);
         }

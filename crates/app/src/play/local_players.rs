@@ -51,11 +51,11 @@ impl Player {
     }
 
     pub(super) fn split_active(&self) -> bool {
-        !self.seats.is_empty() && self.play.as_ref().is_some_and(|p| p.game.systems.run().is_some() || p.game.systems.invited())
+        !self.seats.is_empty() && self.first.play.as_ref().is_some_and(|p| p.game.systems.run().is_some() || p.game.systems.invited())
     }
 
     pub(super) fn keyboard_shared(&self) -> bool {
-        self.split_active() && self.seats.iter().any(|s| s.device == seats::Device::KeyboardLeft)
+        self.split_active() && self.seats.iter().any(|s| s.player.device == Some(seats::Device::KeyboardLeft))
     }
 
     pub(super) fn split_changed(&mut self) -> bool {
@@ -63,15 +63,15 @@ impl Player {
         if (split, shared) == (self.was_split, self.was_shared) {
             return false;
         }
-        if shared != self.was_shared && self.primary_dev.is_none_or(seats::Device::is_keyboard) {
-            self.controls.release_all();
+        if shared != self.was_shared && self.first.device.is_none_or(seats::Device::is_keyboard) {
+            self.first.controls.release_all();
             if let Some(g) = &mut self.gfx {
                 g.shell.let_go_of_keys();
             }
         }
         (self.was_split, self.was_shared) = (split, shared);
         for s in &mut self.seats {
-            s.controls.release_all();
+            s.player.controls.release_all();
             s.shell.let_go_of_keys();
         }
         true
@@ -91,18 +91,18 @@ impl Player {
     }
 
     pub(super) fn claim_seat(&mut self, ev: &DeviceEvent) -> bool {
-        let active = self.play.as_ref().is_some_and(|p| p.game.systems.local_join && p.game.systems.lobby().is_some_and(|l| l.is_host()));
-        let lobby_count = self.play.as_ref().and_then(|p| p.game.systems.lobby()).map(|l| l.count());
+        let active = self.first.play.as_ref().is_some_and(|p| p.game.systems.local_join && p.game.systems.lobby().is_some_and(|l| l.is_host()));
+        let lobby_count = self.first.play.as_ref().and_then(|p| p.game.systems.lobby()).map(|l| l.count());
         let can_add = seats::can_add_seat(self.seats.len(), lobby_count) && self.seat_rx.is_none();
         let loading = self.seat_rx.as_ref().map(|(d, _)| *d);
-        let claimed = |d| self.primary_dev == Some(d) || loading == Some(d) || self.seats.iter().any(|s| s.device == d);
+        let claimed = |d| self.first.device == Some(d) || loading == Some(d) || self.seats.iter().any(|s| s.player.device == Some(d));
         let Some((dev, claim)) = seats::join_request(ev, active, claimed, can_add) else { return false };
         if !claim {
             return true;
         }
-        let play = self.play.as_ref().unwrap();
-        if self.primary_dev.is_none() {
-            self.primary_dev = Some(dev);
+        let play = self.first.play.as_ref().unwrap();
+        if self.first.device.is_none() {
+            self.first.device = Some(dev);
             return true;
         }
         self.seat_files.get_or_insert_with(platform::share_loads);
@@ -113,21 +113,21 @@ impl Player {
 
     pub(super) fn manage_seats(&mut self, now_s: f64) {
         let window = self.window_size();
-        let (Some(play), Some(gfx)) = (self.play.as_mut(), self.gfx.as_ref()) else { return };
+        let (Some(play), Some(gfx)) = (self.first.play.as_mut(), self.gfx.as_ref()) else { return };
         play.game.systems.can_split = cfg!(not(any(target_os = "ios", target_os = "android")));
         let host = play.game.systems.lobby().is_some_and(|l| l.is_host());
         let mut changed = false;
         if !host {
             self.seat_rx = None;
             self.seat_files = None;
-            if !self.seats.is_empty() || self.primary_dev.is_some() {
+            if !self.seats.is_empty() || self.first.device.is_some() {
                 self.seats.clear();
-                self.primary_dev = None;
+                self.first.device = None;
                 changed = true;
             }
         }
         if std::mem::take(&mut play.game.systems.local_remove) {
-            changed |= remove_last_player(&mut play.game, &mut self.seat_rx, &mut self.seats, &mut self.primary_dev);
+            changed |= remove_last_player(&mut play.game, &mut self.seat_rx, &mut self.seats, &mut self.first.device);
         }
         let ready = self.seat_rx.as_ref().and_then(|(d, rx)| rx.try_recv().ok().map(|r| (*d, r)));
         if let Some((device, parts)) = ready {
@@ -137,12 +137,12 @@ impl Player {
             let id = format!("local{}", self.seats.len() + 2);
             match parts.and_then(|p| Seat::new(&gfx.gpu, gfx.format, p, id.clone(), device, &car, rects[rects.len() - 1])) {
                 Ok(mut seat) => {
-                    if let Some(l) = play.game.systems.lobby() {
+                    if let (Some(l), Some(guest)) = (play.game.systems.lobby(), seat.player.game_mut()) {
                         let (code, host_id) = (l.code().to_string(), l.me().to_string());
-                        seat.play.game.systems.enter_lobby(game::world_systems::run::lobby::Lobby::guest(&code, &id, &host_id));
-                        seat.play.game.lobby_joined(&host_id);
+                        guest.systems.enter_lobby(game::world_systems::run::lobby::Lobby::guest(&code, &id, &host_id));
+                        guest.lobby_joined(&host_id);
                         if self.sound.is_some() {
-                            attach_seat(&mut seat.play.game);
+                            attach_seat(guest);
                         }
                         self.seats.push(seat);
                         changed = true;
@@ -152,8 +152,8 @@ impl Player {
             }
         }
         let joining = self.seat_rx.as_ref().map(|(d, _)| *d);
-        let slots = slot_labels(self.primary_dev, self.seats.iter().map(|s| s.device), joining);
-        let devices: Vec<_> = self.primary_dev.into_iter().chain(self.seats.iter().map(|s| s.device)).chain(joining).collect();
+        let slots = slot_labels(self.first.device, self.seats.iter().filter_map(|s| s.player.device), joining);
+        let devices: Vec<_> = self.first.device.into_iter().chain(self.seats.iter().filter_map(|s| s.player.device)).chain(joining).collect();
         let can_add = joining.is_none() && seats::can_add_seat(self.seats.len(), play.game.systems.lobby().map(|l| l.count()));
         if update_local_slots(&mut play.game, slots, keyboard_share(&devices, can_add)) {
             changed = true;
@@ -163,7 +163,7 @@ impl Player {
             s.sync(&gfx.gpu, &self.opts.paths, now_s, shared);
         }
         if self.split_changed() || changed {
-            if let Some(p) = self.play.as_mut() {
+            if let Some(p) = self.first.play.as_mut() {
                 p.game.systems.run_rev += 1;
             }
             self.relayout();
@@ -172,7 +172,7 @@ impl Player {
 
     pub(super) fn draw_split_screen(&mut self, period_s: f64, dt: f64, seconds: f32) {
         let rects = seats::pane_rects(1 + self.seats.len(), self.window_size());
-        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.play) else { return };
+        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.first.play) else { return };
         gfx.present.soft = gfx.shell.softens_world();
         for s in &mut self.seats {
             s.shell.feed_period(period_s as f32);
@@ -182,7 +182,9 @@ impl Player {
         let mut enc = gfx.gpu.device.create_command_encoder(&Default::default());
         gfx.world.draw_game(&play.game, seconds, &mut enc);
         for s in &mut self.seats {
-            s.world.draw_game(&s.play.game, seconds, &mut enc);
+            if let Some(game) = s.player.game() {
+                s.world.draw_game(game, seconds, &mut enc);
+            }
         }
         let primary_ui = |p: &mut wgpu::RenderPass<'_>| gfx.shell.draw(p);
         let seat_uis: Vec<_> = self.seats.iter().map(|s| move |p: &mut wgpu::RenderPass<'_>| s.shell.draw(p)).collect();
@@ -244,21 +246,21 @@ mod local_slot_tests {
         use game::input::{ACCELERATE, HANDBRAKE};
         let Some((_gpu, seat)) = seats::test_seat(seats::Device::KeyboardLeft) else { return };
         let mut player = idle_player();
-        player.primary_dev = Some(seats::Device::Keyboard);
+        player.first.device = Some(seats::Device::Keyboard);
         player.seats.push(seat);
-        player.play = Some(Play::new(test_game()));
+        player.first.play = Some(Play::new(test_game()));
         let key = |code: &str, pressed| DeviceEvent::Key { code: code.into(), pressed };
         let offer = |player: &mut Player, on: bool| {
-            crate::play::offer_rally(&mut player.play.as_mut().unwrap().game, on);
+            crate::play::offer_rally(&mut player.first.play.as_mut().unwrap().game, on);
             assert!(player.split_changed());
         };
         player.hear(key("KeyW", true));
-        assert_eq!(player.controls.strength(ACCELERATE), 1.0, "the whole keyboard is the first player's until the split");
+        assert_eq!(player.first.controls.strength(ACCELERATE), 1.0, "the whole keyboard is the first player's until the split");
         offer(&mut player, true);
-        assert_eq!(player.controls.strength(ACCELERATE), 0.0, "a key held across the split does not stick");
+        assert_eq!(player.first.controls.strength(ACCELERATE), 0.0, "a key held across the split does not stick");
         player.hear(key("KeyW", true));
         player.hear(key("Slash", true));
-        let read = |p: &Player| [ACCELERATE, HANDBRAKE].map(|a| (p.controls.strength(a), p.seats[0].controls.strength(a)));
+        let read = |p: &Player| [ACCELERATE, HANDBRAKE].map(|a| (p.first.controls.strength(a), p.seats[0].player.controls.strength(a)));
         assert_eq!(read(&player), [(0.0, 1.0), (1.0, 0.0)]);
         offer(&mut player, false);
         assert_eq!(read(&player), [(0.0, 0.0), (0.0, 0.0)]);
@@ -271,12 +273,12 @@ mod local_slot_tests {
         let mut player = idle_player();
         let mut game = test_game();
         game.systems.local_join = true;
-        player.play = Some(Play::new(game));
+        player.first.play = Some(Play::new(game));
         let press = DeviceEvent::PadButton { pad: 1, button: PadButton::South, pressed: true };
         assert!(!player.claim_seat(&press), "no lobby yet, so the press is an ordinary one");
-        player.play.as_mut().unwrap().game.systems.enter_lobby(game::world_systems::run::lobby::Lobby::host("ABCD", "me"));
+        player.first.play.as_mut().unwrap().game.systems.enter_lobby(game::world_systems::run::lobby::Lobby::host("ABCD", "me"));
         assert!(player.claim_seat(&press));
-        assert_eq!(player.primary_dev, Some(seats::Device::Pad(1)));
+        assert_eq!(player.first.device, Some(seats::Device::Pad(1)));
         assert!(player.claim_seat(&press), "a second press is still not an ordinary one");
         assert!(player.seat_rx.is_none(), "and brings in nobody else");
     }
@@ -286,21 +288,21 @@ mod local_slot_tests {
         use game::input::ACCELERATE;
         let Some((_gpu, seat)) = seats::test_seat(seats::Device::Keyboard) else { return };
         let mut player = idle_player();
-        player.primary_dev = Some(seats::Device::Pad(0));
+        player.first.device = Some(seats::Device::Pad(0));
         player.seats.push(seat);
-        player.play = Some(Play::new(test_game()));
+        player.first.play = Some(Play::new(test_game()));
         let offer = |player: &mut Player, on: bool| {
-            crate::play::offer_rally(&mut player.play.as_mut().unwrap().game, on);
+            crate::play::offer_rally(&mut player.first.play.as_mut().unwrap().game, on);
             assert!(player.split_changed());
         };
         let key = |pressed| DeviceEvent::Key { code: "KeyW".into(), pressed };
         offer(&mut player, true);
         player.hear(key(true));
-        assert_eq!(player.seats[0].controls.strength(ACCELERATE), 1.0);
+        assert_eq!(player.seats[0].player.controls.strength(ACCELERATE), 1.0);
         offer(&mut player, false);
         player.hear(key(false));
         offer(&mut player, true);
-        assert_eq!(player.seats[0].controls.strength(ACCELERATE), 0.0);
+        assert_eq!(player.seats[0].player.controls.strength(ACCELERATE), 0.0);
     }
 
     #[test]

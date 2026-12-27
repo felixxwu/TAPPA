@@ -1,0 +1,264 @@
+//! One player on this machine: their game, controls, connection and the downloads in progress for them.
+
+use crate::game_loop::{self, Clock};
+use crate::multiplayer::Mp;
+use crate::play::{later, Play};
+use crate::seats::Device;
+use crate::shell::Shell;
+use crate::viewer::{self, Paths, World};
+use game::input::actions::Input;
+use game::input::remap::{bindings_from_json, Remap, SETTING_KEY as BINDINGS_KEY};
+use game::Game;
+use platform::{Job, Workers};
+use render::car::CarSource;
+use render::Gpu;
+use std::sync::mpsc::Receiver;
+use terrain::planner::JobId;
+use terrain::Chunk;
+
+type CarLoad = Option<(String, Receiver<Result<(CarSource, Option<config::CarSetup>), String>>)>;
+type SourceLoad = Option<(String, Receiver<Result<CarSource, String>>)>;
+
+pub struct LocalPlayer {
+    pub play: Option<Play>,
+    pub device: Option<Device>,
+    pub controls: Input,
+    pub clock: Clock,
+    pub mp: Mp,
+    pub car_id: String,
+    pub jobs: Vec<Job<(JobId, Chunk)>>,
+    car_rx: CarLoad,
+    ghost_id: String,
+    ghost_rx: SourceLoad,
+    preview_rx: SourceLoad,
+    preview_failed: Vec<String>,
+    bound: Option<serde_json::Value>,
+}
+
+impl Default for LocalPlayer {
+    fn default() -> LocalPlayer {
+        LocalPlayer {
+            play: None,
+            device: None,
+            controls: Input::new(&Remap::default()),
+            clock: Clock::default(),
+            mp: Mp::default(),
+            car_id: String::new(),
+            jobs: Vec::new(),
+            car_rx: None,
+            ghost_id: String::new(),
+            ghost_rx: None,
+            preview_rx: None,
+            preview_failed: Vec::new(),
+            bound: None,
+        }
+    }
+}
+
+impl LocalPlayer {
+    pub fn guest(id: &str, device: Device, game: Game, car_id: &str) -> LocalPlayer {
+        LocalPlayer { play: Some(Play::new(game)), device: Some(device), mp: Mp::local(id), car_id: car_id.to_string(), ..LocalPlayer::default() }
+    }
+
+    pub fn game(&self) -> Option<&Game> {
+        self.play.as_ref().map(|p| &p.game)
+    }
+
+    pub fn game_mut(&mut self) -> Option<&mut Game> {
+        self.play.as_mut().map(|p| &mut p.game)
+    }
+
+    pub fn sync_bindings(&mut self, keyboard_shared: bool) {
+        let Some(play) = &self.play else { return };
+        let half_keyboard = keyboard_shared && self.device.is_some_and(Device::is_keyboard);
+        let saved = play.game.profile.get_setting(BINDINGS_KEY).filter(|_| !half_keyboard);
+        if saved != self.bound.as_ref() {
+            self.bound = saved.cloned();
+            self.controls.set_bindings(&Remap::new(saved.map(bindings_from_json).unwrap_or_default()));
+        }
+    }
+
+    pub fn sync_players(&mut self, world: &mut World, paths: &Paths) {
+        let Some(play) = &self.play else { return };
+        self.mp.sync_players(&play.game, world, paths);
+    }
+
+    pub fn sync_car(&mut self, world: &mut World, paths: &Paths) {
+        let Some(play) = &mut self.play else { return };
+        sync_car(&mut play.game, world, &mut self.car_id, &mut self.car_rx, paths);
+    }
+
+    pub fn sync_ghost(&mut self, world: &mut World, paths: &Paths) {
+        let Some(play) = &self.play else { return };
+        sync_ghost(&play.game, world, &mut self.ghost_id, &mut self.ghost_rx, paths);
+    }
+
+    pub fn sync_previews(&mut self, gpu: &Gpu, shell: &mut Shell, paths: &Paths) {
+        sync_previews(gpu, shell, &mut self.preview_rx, &mut self.preview_failed, paths);
+    }
+
+    pub fn pump_streaming(&mut self) {
+        let Some(play) = &mut self.play else { return };
+        pump_streaming(&mut play.game, &mut self.jobs);
+    }
+}
+
+fn sync_car(game: &mut Game, world: &mut World, car_id: &mut String, car_rx: &mut CarLoad, paths: &Paths) {
+    let want = game::fitting::drawn_car(game);
+    let car_of = |model: &str| game::fitting::car_in_model_key(model).to_string();
+    if let Some((id, rx)) = car_rx.as_ref() {
+        let Ok(done) = rx.try_recv() else { return };
+        let id = id.clone();
+        *car_rx = None;
+        match done {
+            Ok((src, setup)) if id == want => {
+                if let Err(e) = world.set_car_source(src) {
+                    platform::warn(&format!("car {id}: {e}"));
+                }
+                if let Some(setup) = setup {
+                    game.swap_car(&setup);
+                }
+                *car_id = id;
+            }
+            Ok(_) => {}
+            Err(e) => {
+                platform::warn(&format!("car {id}: {e}"));
+                if car_of(&id) == car_of(car_id) {
+                    *car_id = id;
+                } else if id == want {
+                    game::fitting::switch_to(game, &car_of(car_id));
+                }
+            }
+        }
+    } else if !want.is_empty() && want != *car_id {
+        let paths = paths.clone();
+        let model = want.clone();
+        let id = Some(car_of(&want)).filter(|id| *id != car_of(car_id));
+        *car_rx = Some((want, later(async move {
+            let setup = match id {
+                Some(id) => Some(game_loop::load_setup(&id)?),
+                None => None,
+            };
+            Ok((viewer::load_car_source(&paths, &model).await?, setup))
+        })));
+    }
+}
+
+fn sync_ghost(game: &Game, world: &mut World, ghost_id: &mut String, ghost_rx: &mut SourceLoad, paths: &Paths) {
+    let want = game::world_systems::run::game::ghost_car(game).unwrap_or("").to_string();
+    if let Some((id, rx)) = ghost_rx.as_ref() {
+        let Ok(done) = rx.try_recv() else { return };
+        let id = id.clone();
+        *ghost_rx = None;
+        if let Err(e) = done.and_then(|src| world.set_ghost_source(Some(&src))) {
+            platform::warn(&format!("ghost car {id}: {e}"));
+            let _ = world.set_ghost_source(None);
+        }
+        *ghost_id = id;
+    } else if !want.is_empty() && want != *ghost_id {
+        let paths = paths.clone();
+        let id = want.clone();
+        *ghost_rx = Some((want, later(async move { viewer::load_car_source(&paths, &id).await })));
+    }
+}
+
+fn sync_previews(gpu: &Gpu, shell: &mut Shell, preview_rx: &mut SourceLoad, failed: &mut Vec<String>, paths: &Paths) {
+    if let Some((id, rx)) = preview_rx.as_ref() {
+        let Ok(done) = rx.try_recv() else { return };
+        let id = id.clone();
+        *preview_rx = None;
+        if let Err(e) = done.and_then(|src| shell.add_preview(gpu, &id, &src)) {
+            platform::warn(&format!("car preview {id}: {e}"));
+            failed.push(id);
+        }
+    } else if let Some(id) = shell.missing_previews().into_iter().find(|id| !failed.contains(id)) {
+        let paths = paths.clone();
+        let want = id.clone();
+        *preview_rx = Some((id, later(async move { viewer::load_car_source(&paths, &want).await })));
+    }
+}
+
+fn pump_streaming(game: &mut Game, jobs: &mut Vec<Job<(JobId, Chunk)>>) {
+    let terrain = game.streamer.as_ref().map(|s| s.terrain.clone());
+    if let (Some(out), Some(t)) = (game.stream_out.as_mut(), terrain) {
+        for w in out.drain(..) {
+            let t = t.clone();
+            jobs.push(Workers::spawn(move || w.run(&t)));
+        }
+    }
+    let done = &mut game.stream_done;
+    jobs.retain(|j| match j.try_take() {
+        Some(Ok(r)) => {
+            done.push(r);
+            false
+        }
+        Some(Err(e)) => {
+            platform::warn(&format!("terrain chunk: {e}"));
+            false
+        }
+        None => true,
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game_loop::GameFiles;
+
+    #[test]
+    fn an_upgraded_look_that_fails_to_download_costs_no_upgrades() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
+        let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
+        let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+        let Some(mut game) = assets::testing::or_skip(pollster::block_on(game_loop::load_game(&files))) else { return };
+        let car = game::fitting::car_id(&game);
+        let Some(inputs) = assets::testing::or_skip(pollster::block_on(viewer::load_car_as(&paths, Some(&car)))) else { return };
+        let mut world = World::new(&gpu, inputs, 64, 64).unwrap();
+        game::fitting::switch_to(&mut game, &car);
+        game.profile.owned = game::fitting::with_part(&game.profile.owned, "drivetrain:1", 1);
+        game::fitting::apply(&mut game);
+        let owned = game.profile.owned.clone();
+        let offline = Paths { assets: "no/such/folder".into(), ..paths };
+        let (mut car_id, mut car_rx) = (car, None);
+        sync_car(&mut game, &mut world, &mut car_id, &mut car_rx, &offline);
+        assert!(car_rx.is_some(), "the converted car has its own model");
+        while car_rx.is_some() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            sync_car(&mut game, &mut world, &mut car_id, &mut car_rx, &offline);
+        }
+        assert_eq!(game.profile.owned, owned);
+        sync_car(&mut game, &mut world, &mut car_id, &mut car_rx, &offline);
+        assert!(car_rx.is_none(), "a failed download is not asked for again every frame");
+    }
+
+    #[test]
+    fn a_car_and_a_season_changed_after_the_load_are_both_drawn() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
+        let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
+        let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+        let Some(mut game) = assets::testing::or_skip(pollster::block_on(game_loop::load_game(&files))) else { return };
+        let car = game::fitting::car_id(&game);
+        let Some(inputs) = assets::testing::or_skip(pollster::block_on(viewer::load_car_as(&paths, Some(&car)))) else { return };
+        let mut world = World::new(&gpu, inputs, 160, 90).unwrap();
+        world.cam = Some("side".into());
+        let picture = |world: &mut World, game: &Game| {
+            world.settle_game(&gpu, game);
+            pollster::block_on(world.renderer.read_color())
+        };
+        let first = picture(&mut world, &game);
+        let other = game.catalogue.cars.iter().filter_map(|c| c.get("id")?.as_str()).find(|id| *id != car).unwrap().to_string();
+        game::fitting::switch_to(&mut game, &other);
+        let (mut car_id, mut car_rx) = (car, None);
+        while car_id != other {
+            sync_car(&mut game, &mut world, &mut car_id, &mut car_rx, &paths);
+            assert_eq!(game::fitting::drawn_car(&game), other, "the swap was given up");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let swapped = picture(&mut world, &game);
+        assert_ne!(first, swapped, "the other car looks different");
+        game.show_weather("snow");
+        assert_ne!(swapped, picture(&mut world, &game), "snow changes the ground, trees and sky");
+    }
+}

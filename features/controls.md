@@ -54,7 +54,7 @@ keys into the default ones, so the action table and menus need no second layout.
 | Pause | Esc | Backspace |
 
 - It applies only while the screen is split (`Player::keyboard_shared`). Between rallies the first player has the whole keyboard.
-- Both halves use the default bindings; the saved ones come back when sharing ends (`Player::sync_bindings`, `Seat::sync_bindings`).
+- Both halves use the default bindings; the saved ones come back when sharing ends (`LocalPlayer::sync_bindings`).
 - Every other key (M, H, F-keys, typed letters outside the left half) goes to the right half. The left player has no map key, and photo mode's WASD does not reach the right player.
 - Right Shift does nothing, and P resets instead of opening the perf overlay. Backspace still deletes while a text field is open.
 - No key uses Ctrl or Alt, which browsers and the OS claim. Cheap keyboards may drop some three-key combinations; a controller avoids that.
@@ -109,7 +109,7 @@ The model is `Remap` (`remap.rs`):
 
 - Overrides are saved in the profile under `SETTING_KEY` (`"input_bindings"`) as
   `{ action: { keyboard: <event>, controller: <event> } }` (`bindings_to_json` /
-  `bindings_from_json`). `Player::sync_bindings` in `play/controls.rs` reapplies them whenever the
+  `bindings_from_json`). `LocalPlayer::sync_bindings` in `local_player.rs` reapplies them whenever the
   saved setting changes.
 - Each action has two slots, a keyboard key and a controller button/axis. An override
   replaces only its slot's defaults (`Remap::events`), so rebinding the key leaves the

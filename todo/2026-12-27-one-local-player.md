@@ -1,6 +1,6 @@
 # The first player becomes a seat like any other
 
-**Status:** 2026-12-27. Proposed, waiting for review. Nothing is built.
+**Status:** 2026-12-27. Approved: do all five steps. Step 1 is built (`LocalPlayer` in `crates/app/src/local_player.rs`).
 
 **Depends on:** nothing. Touches the same files as any split-screen or controls work, so don't run it beside that.
 
@@ -42,7 +42,7 @@ player's car as extra input (section 4, step 2).
 
 Each step is its own commit, leaves the game working and can be the last one.
 
-1. **Move the shared fields into one struct.** `LocalPlayer { play, controls, clock, mp, device, bound, jobs }`
+1. **(Built) Move the shared fields into one struct.** `LocalPlayer { play, controls, clock, mp, device, bound, jobs }`
    plus the loads in progress. `Player` holds one as `first`; `Seat` holds one too. `sync_bindings` becomes one
    method. No behaviour changes.
 2. **One `drive_input`.** `LocalPlayer::drive_input(extra)` reads the controls and merges `extra`: what the wheel,
@@ -82,10 +82,9 @@ Saving runs only for the first player.
 - Step 5: compare a one-player and a two-player render before and after, and run the web replay benchmark
   (`features/benchmark.md`), because it touches the draw path.
 
-## 8. Questions for review
+## 8. Decided
 
-1. Do all five steps, or stop after step 3? Recommended: do 1 to 3, then decide on 4 and 5.
-2. Should a guest ever get the wheel or the mouse? Recommended: no. If yes, they move into `LocalPlayer` in step 2.
+All five steps. The wheel, mouse and touch stay first-player only.
 
 ## 9. Docs
 

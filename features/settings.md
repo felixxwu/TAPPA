@@ -44,7 +44,7 @@ it, which also owns its default:
 | Racing line | `world_systems::run::game::RACING_LINE_KEY` | `racing_line_on` |
 | Rear-view mirror | `game::hud::live::MIRROR_KEY` | `hud::live::mirror_on` (off unless true) |
 | Steering assist | `game::tick::STEER_ASSIST_KEY` | `steer_assist_on` |
-| Key bindings | `game::input::remap::SETTING_KEY` | `play/controls.rs` `sync_bindings`, `Shell::show_saved_settings` |
+| Key bindings | `game::input::remap::SETTING_KEY` | `local_player.rs` `sync_bindings`, `Shell::show_saved_settings` |
 | Dev mode | `DEV_MODE_KEY` (`crates/app/src/shell.rs`) | `dev_mode` |
 | Camera mode | `game::camera::manager::SETTING_KEY` | saved when C cycles the camera (`play.rs`) |
 

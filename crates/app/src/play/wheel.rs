@@ -62,11 +62,11 @@ fn rumble_in(game: &Game, live: bool, fade: f64) -> game::input::rumble::RumbleI
 
 impl Player {
     pub(super) fn wheel_drives(&self) -> bool {
-        self.wheel.active() && seats::first_player_holds_wheel(self.primary_dev, &self.wheel)
+        self.wheel.active() && seats::first_player_holds_wheel(self.first.device, &self.wheel)
     }
 
     pub(super) fn apply_wheel_settings(&mut self) {
-        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.play) else { return };
+        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.first.play) else { return };
         if std::mem::take(&mut gfx.shell.ffb_retry) {
             self.ffb_next_try_ms = 0.0;
         }
@@ -88,7 +88,7 @@ impl Player {
 
     pub(super) fn open_force_feedback(&mut self) {
         let wheel_drives = self.wheel_drives();
-        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.play) else { return };
+        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.first.play) else { return };
         let now_ms = platform::now_ms();
         if self.ffb.is_none() && wheel_drives && !self.opts.wheel_script && now_ms >= self.ffb_next_try_ms && self.window.as_deref().is_some_and(|w| w.has_focus()) {
             match self.window.as_deref().map_or(Err("no window".to_string()), platform::ffb::Ffb::open) {
@@ -116,7 +116,7 @@ impl Player {
     pub(super) fn send_force_feedback(&mut self, dt: f64) -> SentForce {
         let wheel_drives = self.wheel_drives();
         let mut sent = SentForce { force: f32::NAN, spring: f32::NAN, send_ms: 0.0 };
-        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.play) else { return sent };
+        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.first.play) else { return sent };
         if self.ffb.is_none() && !self.opts.wheel_script {
             return sent;
         }

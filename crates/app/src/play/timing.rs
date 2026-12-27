@@ -46,7 +46,7 @@ fn spike_line(tick: i64, t: &FrameTimes, ffb: &SentForce) -> String {
 
 impl Player {
     pub(super) fn log_frame(&mut self, t: &FrameTimes, ffb: &SentForce) {
-        let Some(play) = &self.play else { return };
+        let Some(play) = &self.first.play else { return };
         let look_yaw = play.game.chase.as_ref().map_or(0.0, |c| c.look_yaw());
         let speed_kmh = play.game.car.vehicle.linear_velocity.length() * 3.6;
         self.log.line(format_args!(
@@ -81,7 +81,7 @@ impl Player {
     }
 
     pub(super) fn print_spike(&self, t: &FrameTimes, ffb: &SentForce) {
-        let Some(play) = &self.play else { return };
+        let Some(play) = &self.first.play else { return };
         eprintln!("{}", spike_line(play.game.tick_no, t, ffb));
     }
 }
