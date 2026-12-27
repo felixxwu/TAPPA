@@ -378,20 +378,20 @@ fn the_brake_bias_never_changes_how_hard_the_pace_model_brakes_but_stronger_brak
 }
 
 #[test]
-fn tuning_mid_stage_neither_mends_the_car_nor_refills_its_nitrous() {
+fn tuning_mid_stage_does_not_mend_the_car() {
     let Some(mut g) = game() else { return };
     drive(&mut g, &["t"]);
     let hurt = g.car.damage.max_hp * 0.4;
     g.car.damage.hp = hurt;
     g.car.damage.engine_temp = 90.0;
     let engine = &mut g.car.drivetrain.engine;
-    (engine.nitrous_charge, engine.boost) = (0.25, 0.5);
+    engine.boost = 0.5;
     let grip = g.car.drivetrain.cfg.wheel_friction_slip_front;
     fitting::set_tuning(&mut g, "grip_balance", 0.2);
     assert!(g.car.drivetrain.cfg.wheel_friction_slip_front > grip, "the slider still reaches the car");
     assert_eq!((g.car.damage.hp, g.car.damage.engine_temp), (hurt, 90.0));
     let engine = &g.car.drivetrain.engine;
-    assert_eq!((engine.nitrous_charge, engine.boost), (0.25, 0.5));
+    assert_eq!(engine.boost, 0.5);
 }
 
 #[test]
@@ -533,52 +533,42 @@ fn the_gearbox_card_promises_a_limited_slip_diff_only_to_a_car_without_one() {
     }
 }
 
+const NITROUS_HEATS: [f64; 3] = [12.0, 8.0, 5.0];
+
+fn with_nitrous_heats(g: &mut game::Game) {
+    g.config.set_num("run_nitrous_gain", 0.5).unwrap();
+    g.config.set("run_nitrous_heat_c_per_s", config::Value::List(NITROUS_HEATS.map(config::Value::Float).to_vec())).unwrap();
+}
+
 #[test]
-fn a_repeat_nitrous_pick_says_how_much_longer_the_tank_lasts() {
+fn each_nitrous_pick_heats_the_engine_less_and_the_card_says_so() {
     let Some(mut g) = game() else { return };
     g.catalogue.parts = config::Value::from_json(&json!({"boosts": [{"id": "nitrous", "label": "Nitrous", "blurb": "B", "system": "nitrous", "max": 4}]}));
-    g.config.set_num("run_nitrous_gain", 0.5).unwrap();
-    g.config.set_num("run_nitrous_level_tank_s", 7.0).unwrap();
+    with_nitrous_heats(&mut g);
     let id = fitting::car_id(&g);
     let at = |level: i64| fitting::record(&id, &[("nitrous".into(), level)]);
+    let heat = |level: i64| fitting::field(&g.catalogue, &g.authored, &g.config, &at(level)).unwrap().cfg.f64("nitrous_heat_c_per_s");
+    assert_eq!([2, 3, 4].map(heat), NITROUS_HEATS);
     let first = g.part_change("nitrous", &at(1), &at(2));
-    assert!(first.ends_with(" hp for 7 s"), "{first}");
-    assert_eq!(g.part_change("nitrous", &at(2), &at(3)), "+7 s tank, no engine heat");
-    assert_eq!(g.part_change("nitrous", &at(3), &at(2)), "-7 s tank");
+    assert!(first.starts_with('+') && first.ends_with(" hp, heats the engine"), "{first}");
+    assert_eq!(g.part_change("nitrous", &at(2), &at(3)), "Less nitrous heat");
+    assert_eq!(g.part_change("nitrous", &at(3), &at(2)), "More nitrous heat");
 }
 
 #[test]
-fn nitrous_turns_heatless_at_the_second_pick_and_unlimited_at_the_max() {
-    let Some(mut g) = game() else { return };
-    g.catalogue.parts = config::Value::from_json(&json!({"boosts": [{"id": "nitrous", "label": "Nitrous", "blurb": "B", "system": "nitrous", "max": 4}]}));
-    g.config.set_num("run_nitrous_gain", 0.5).unwrap();
-    g.config.set_num("run_nitrous_level_tank_s", 7.0).unwrap();
-    let id = fitting::car_id(&g);
-    let at = |level: i64| fitting::record(&id, &[("nitrous".into(), level)]);
-    let cfg = |level: i64| fitting::field(&g.catalogue, &g.authored, &g.config, &at(level)).unwrap().cfg;
-    assert!(!cfg(2).bool("nitrous_heatless") && !cfg(2).bool("nitrous_unlimited"));
-    assert!(cfg(3).bool("nitrous_heatless") && !cfg(3).bool("nitrous_unlimited"));
-    assert!(cfg(4).bool("nitrous_heatless") && cfg(4).bool("nitrous_unlimited"));
-    assert_eq!(g.part_change("nitrous", &at(3), &at(4)), "Unlimited, auto, no heat");
-}
-
-#[test]
-fn an_engine_pick_says_which_of_its_power_figures_is_the_unlimited_nitrous() {
+fn an_engine_pick_says_which_of_its_power_figures_is_the_nitrous() {
     let Some(mut g) = game() else { return };
     g.catalogue.parts = config::Value::from_json(&json!({"boosts": [
         {"id": "nitrous", "label": "Nitrous", "system": "nitrous", "max": 4},
         {"id": "engine", "label": "Engine", "system": "power", "step": "run_engine_level_step"}
     ]}));
-    for (key, v) in [("run_nitrous_gain", 0.5), ("run_nitrous_level_tank_s", 7.0), ("run_engine_level_step", 0.5)] {
-        g.config.set_num(key, v).unwrap();
-    }
+    with_nitrous_heats(&mut g);
+    g.config.set_num("run_engine_level_step", 0.5).unwrap();
     let id = fitting::car_id(&g);
-    let at = |nitrous: i64, engine: i64| fitting::record(&id, &[("nitrous".into(), nitrous), ("engine".into(), engine)]);
-    for (nitrous, ending) in [(2, " hp for 7 s"), (4, " hp on nitrous")] {
-        let line = g.part_change("engine", &at(nitrous, 1), &at(nitrous, 2));
-        let (engine, burst) = line.split_once(", ").unwrap();
-        assert!(engine.ends_with(" hp") && burst.ends_with(ending), "{line}");
-    }
+    let at = |engine: i64| fitting::record(&id, &[("nitrous".into(), 2), ("engine".into(), engine)]);
+    let line = g.part_change("engine", &at(1), &at(2));
+    let (engine, burst) = line.split_once(", ").unwrap();
+    assert!(engine.ends_with(" hp") && burst.ends_with(" hp on nitrous"), "{line}");
 }
 
 fn font() -> Option<ui::FontMetrics> {
@@ -590,12 +580,11 @@ fn font() -> Option<ui::FontMetrics> {
 fn a_nitrous_change_keeps_every_piece_on_the_narrowest_roomy_card() {
     let (Some(font), Some(mut g)) = (font(), game()) else { return };
     g.catalogue.parts = config::Value::from_json(&json!({"boosts": [{"id": "nitrous", "label": "Nitrous", "blurb": "B", "system": "nitrous", "max": 4}]}));
-    g.config.set_num("run_nitrous_gain", 0.5).unwrap();
-    g.config.set_num("run_nitrous_level_tank_s", 7.0).unwrap();
+    with_nitrous_heats(&mut g);
     let id = fitting::car_id(&g);
     let at = |level: i64| fitting::record(&id, &[("nitrous".into(), level)]);
     const ICON_W: f32 = 40.0;
-    for (from, to) in [(2, 3), (3, 4)] {
+    for (from, to) in [(1, 2), (2, 3)] {
         let text = g.part_change("nitrous", &at(from), &at(to));
         for panel in [290.0_f32, 360.0] {
             let width = panel - 2.0 * ui::theme::PANEL_PAD as f32 - ICON_W - ui::theme::GAP as f32;

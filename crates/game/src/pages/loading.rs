@@ -33,7 +33,7 @@ pub const TIPS: [&str; 28] = [
     "All-wheel drive gives the most grip and the least drama.",
     "A turbo hits hard but takes a moment to spool up.",
     "Superchargers deliver full power instantly, with no spool-up lag.",
-    "Nitrous boosts power for as long as its tank lasts.",
+    "Nitrous boosts power for as long as you hold it, but the engine soon overheats.",
     "Damage depends on how hard you decelerate, not how fast you were going.",
     "Heavy damage makes an engine misfire.",
     "Tarmac roads grip harder than the forest gravel. Snow grips least of all.",

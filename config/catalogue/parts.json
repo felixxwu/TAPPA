@@ -131,9 +131,9 @@
    "id": "nitrous",
    "category": "Engine",
    "label": "Nitrous",
-   "blurb": "Hold for a burst of power, one tank a stage.",
+   "blurb": "Hold for a burst of power. It heats the engine.",
    "shop_label": "Nitrous bottle",
-   "shop_blurb": "Hold for a burst of power, one tank a stage.",
+   "shop_blurb": "Hold for a burst of power. It heats the engine.",
    "icon": "nitrous",
    "system": "nitrous",
    "max": 4

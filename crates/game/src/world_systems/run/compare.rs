@@ -1,6 +1,6 @@
 //! A car's full figures, run through the same speed model as the ghost: before and after a part for a confirmation, and side by side on the garage's cards.
 
-use super::game::{nitrous_share, sim_fielded};
+use super::game::{nitrous_hold_s, nitrous_share, sim_fielded};
 use crate::fitting;
 use crate::pages::common::CardStat;
 use crate::Game;
@@ -22,15 +22,8 @@ pub struct Stat {
     pub better: Option<bool>,
 }
 
-fn nitrous_figure(cfg: &config::Config, hp: String) -> String {
-    let mut text = format!("+{hp} hp");
-    if cfg.bool("nitrous_heatless") {
-        text.push_str(", no engine heat");
-    }
-    if cfg.bool("nitrous_unlimited") {
-        text.push_str(", unlimited, auto");
-    }
-    text
+fn nitrous_figure(hp: &str, hold_s: f64) -> String {
+    if hold_s.is_finite() { format!("+{hp} hp for {hold_s:.0} s") } else { format!("+{hp} hp") }
 }
 
 fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
@@ -47,7 +40,7 @@ fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
     let g_at = |name, mph| (name, grip(mph), format!("{:.2} g", grip(mph)), true);
     let pi = super::perf::score(&car, g.perf_benchmark(), super::perf::Scale::from_config(&g.config)) as f64;
     let n = |x: f64| ui::number::grouped(x.round() as i64);
-    let nos = if f.cfg.f64("nitrous_tank_seconds") > 0.0 { hp * f.cfg.f64("nitrous_boost_gain") } else { 0.0 };
+    let nos = hp * f.cfg.f64("nitrous_boost_gain");
     vec![
         (PERFORMANCE, pi, format!("PI {pi:.0}"), true),
         ("Power", hp, format!("{} hp", n(hp)), true),
@@ -60,7 +53,7 @@ fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
         if f.invulnerable { ("Health", f64::INFINITY, "Indestructible".into(), true) } else { ("Health", f.max_hp, n(f.max_hp), true) },
         (CRASH_DAMAGE, crash, format!("{crash:.0}%"), false),
         ("Gear change", shift, format!("{shift:.0} ms"), false),
-        (NITROUS, nos * nitrous_share(&g.config, &f.cfg), if nos > 0.0 { nitrous_figure(&f.cfg, n(nos)) } else { NOT_FITTED.into() }, true),
+        (NITROUS, nos * nitrous_share(&g.config, &f.cfg), if nos > 0.0 { nitrous_figure(&n(nos), nitrous_hold_s(&g.config, &f.cfg)) } else { NOT_FITTED.into() }, true),
     ]
 }
 

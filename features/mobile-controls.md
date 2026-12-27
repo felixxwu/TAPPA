@@ -70,7 +70,7 @@ changing scheme drops every held finger.
   camera's free look instead ([camera.md](camera.md)). In the simple scheme the halves cover
   the lower screen, so there is little room for it.
 - **NOS button.** Only when the driven car has nitrous (`Config::has_nitrous`, the same gate
-  as the HUD gauge and the sim; [nitrous.md](nitrous.md)). It sits just left of the GAS
+  as the sim; [nitrous.md](nitrous.md)). It sits just left of the GAS
   button on its row and at its height (or of BRAKE when there is no GAS), a fraction of a
   pedal wide. Holding it also counts as gas: nitrous does nothing off throttle, and a second
   thumb on the adjacent GAS would make it feel broken. Its width is capped by the gap to the

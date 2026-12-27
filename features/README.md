@@ -53,10 +53,10 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | [sound-lab.md](sound-lab.md) | `tools/sound_lab.html` + `crates/labs/src/sound.rs` — hear and tune every catalogue sound through the game's own mixer |
 | [music.md](music.md) | Interactive looping background music — `crates/game/src/audio/` (song table, timing maths, `MusicDirector`), the Music bus |
 | [forced-induction.md](forced-induction.md) | Turbocharger (inertia-based shaft sim, boost, lag/anti-lag) + supercharger (rpm-linear belt drive, rpm-scaled drag) — stock or fitted as parts |
-| [nitrous.md](nitrous.md) | Held-button torque multiplier with a per-stage tank — engine delivery/drain, the violet HUD gauge, the NOS input on keys, pad and touch, and the hiss synth layer |
+| [nitrous.md](nitrous.md) | Held-button torque multiplier with no tank, limited by the heat it puts into the engine — delivery, the NOS input on keys, pad and touch, and the hiss synth layer |
 | [loot.md](loot.md) | **Parts** — a car's record to its config (`fitting.rs`), fitting rules, and stunt pay |
 | [world-session.md](world-session.md) | `Persist` and `Profile`: the saved world (starter car, rally) and what happens at boot |
-| [hud.md](hud.md) | `crates/game/src/hud/` — speed / gear / rpm, the health / boost / nitrous / temperature gauges, and the debug readouts (H) |
+| [hud.md](hud.md) | `crates/game/src/hud/` — speed / gear / rpm, the health / boost / temperature gauges, and the debug readouts (H) |
 | [loading.md](loading.md) | How the game loads the level behind the loading cover, and what the cover shows |
 | [trees.md](trees.md) | The level's trees and bushes; `tools/tree_lab.html` procedural tree playground; `tools/groundcover_lab.html` opaque grass-tuft playground |
 | [geo-pipeline.md](geo-pipeline.md) | `tools/geo/` scripts: fetch Welsh LiDAR, OSM and satellite for a real square, build a level editor save and a ground-cover mask |

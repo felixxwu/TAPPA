@@ -50,7 +50,7 @@ fn every_number_the_cars_tuning_reads_is_required() {
 #[test]
 fn the_engines_switches_and_gears_are_required() {
     let config = synthetic_setup(&baseline_car(), &template())["config"].clone();
-    for key in ["auto_gearbox", "turbo_enabled", "turbo_antilag", "nitrous_unlimited", "nitrous_heatless", "gear_ratios"] {
+    for key in ["auto_gearbox", "turbo_enabled", "turbo_antilag", "gear_ratios"] {
         let mut without = config.clone();
         assert!(without.as_object_mut().unwrap().remove(key).is_some(), "{key} is in no setup");
         assert_names(key, complaint(|| drop(engine_config_from_json(&without))));

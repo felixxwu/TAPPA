@@ -110,8 +110,8 @@ aim        = car + UP * chase_look_height + facing * half_length * chase_look_ah
   facing, a drift slides the frame sideways with the nose. 0 aims at the body origin.
 - **Speed FOV and dolly zoom.** The target FOV ramps from `chase_fov` to
   `chase_fov + chase_fov_speed_boost` at `chase_fov_speed` m/s, plus a fixed `chase_fov_nitrous_boost`
-  while nitrous is actually delivering (`Engine::nitrous_delivering`, not the button, so a dry tank adds
-  nothing; fixed rather than speed-scaled because nitrous is used near the top of the speed ramp; see
+  while nitrous is actually delivering (`Engine::nitrous_delivering`, not the button, so holding it off the
+  throttle adds nothing; fixed rather than speed-scaled because nitrous is used near the top of the speed ramp; see
   [nitrous.md](nitrous.md)). The FOV eases at `chase_fov_smoothing`. To keep the car about the same
   size on screen, the distance is scaled by `lerp(1, tan(chase_fov/2) / tan(fov/2), chase_dolly_mix)`:
   0 keeps the distance (pure zoom), 1 is a full dolly zoom.

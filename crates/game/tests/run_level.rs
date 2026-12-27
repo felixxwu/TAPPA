@@ -853,7 +853,7 @@ fn a_restarted_stage_drives_exactly_like_its_first_try() {
                 let (body, damage, engine) = (game.world.world.body_state(game.car.id), &game.car.damage, &game.car.drivetrain.engine);
                 let people = game.spectators.as_ref().unwrap();
                 format!(
-                    "phase {:?} pay {:?} message {}\nbody {body:?}\nhp {} heat {} dampers {:?} toe {:?}\nnitrous {} rpm {}\ncamera {:?}\npeople {} down {}\ntrees {} taped {}",
+                    "phase {:?} pay {:?} message {}\nbody {body:?}\nhp {} heat {} dampers {:?} toe {:?}\nrpm {}\ncamera {:?}\npeople {} down {}\ntrees {} taped {}",
                     run.phase,
                     run.pay,
                     game.systems.stunts.message().is_some(),
@@ -861,7 +861,6 @@ fn a_restarted_stage_drives_exactly_like_its_first_try() {
                     damage.engine_temp,
                     damage.damper_wear,
                     damage.wheel_toe,
-                    engine.nitrous_charge,
                     engine.rpm(),
                     game.chase.as_ref().unwrap().transform,
                     people.figures(&|_, _| 0.0).len(),

@@ -239,13 +239,37 @@ pub fn stock_car(cat: &config::Catalogue, authored: &config::Config, c: &config:
     Some(car)
 }
 
+struct NitrousHeat {
+    cooling: f64,
+    engine: f64,
+    limit: f64,
+    nitrous: f64,
+}
+
+fn nitrous_heat(c: &config::Config, cfg: &config::Config) -> NitrousHeat {
+    let cooling = -c.f64("engine_cooling_retain_per_s").ln();
+    NitrousHeat {
+        cooling,
+        engine: c.f64("engine_heat_c_per_s") * c.f64("run_sim_nitrous_rev_share"),
+        limit: c.f64("overheat_temp_threshold_c") * cooling,
+        nitrous: cfg.f64("nitrous_heat_c_per_s"),
+    }
+}
+
 pub(super) fn nitrous_share(c: &config::Config, cfg: &config::Config) -> f64 {
-    if cfg.bool("nitrous_unlimited") { 1.0 } else { (cfg.f64("nitrous_tank_seconds") / c.f64("run_sim_nitrous_full_s")).min(1.0) }
+    let h = nitrous_heat(c, cfg);
+    if h.nitrous > 0.0 { ((h.limit - h.engine) / h.nitrous).clamp(0.0, 1.0) } else { 1.0 }
+}
+
+pub fn nitrous_hold_s(c: &config::Config, cfg: &config::Config) -> f64 {
+    let h = nitrous_heat(c, cfg);
+    let over = h.engine + h.nitrous - h.limit;
+    if over > 0.0 { ((h.nitrous / over).ln() / h.cooling).max(0.0) } else { f64::INFINITY }
 }
 
 pub fn sim_fielded(c: &config::Config, cfg: &config::Config) -> super::target::Car {
     let boosted;
-    let cfg = if cfg.f64("nitrous_tank_seconds") > 0.0 {
+    let cfg = if cfg.f64("nitrous_boost_gain") > 0.0 {
         let mut b = cfg.clone();
         let _ = b.set_num("peak_torque", cfg.f64("peak_torque") * (1.0 + cfg.f64("nitrous_boost_gain") * nitrous_share(c, cfg)));
         boosted = b;
@@ -1280,9 +1304,7 @@ impl Game {
             let (a, b) = (line[i], line[(i + HEADING_LOOKAHEAD).min(line.len() - 1)]);
             (a, [b[0] - a[0], b[1] - a[1]])
         };
-        let charge = self.car.drivetrain.engine.nitrous_charge;
         self.place_car_facing([at[0] as f64, at[1] as f64], dir);
-        self.car.drivetrain.engine.nitrous_charge = charge;
         true
     }
 

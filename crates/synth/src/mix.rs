@@ -22,7 +22,6 @@ pub enum Bus {
 pub enum Cue {
     BlowOff,
     NitrousTrigger,
-    NitrousEmpty,
 }
 
 pub struct Track {
@@ -61,7 +60,6 @@ impl PartialEq for Inputs {
         self.to_words() == o.to_words()
             && self.bov == o.bov
             && self.nitrous_trigger == o.nitrous_trigger
-            && self.nitrous_empty == o.nitrous_empty
     }
 }
 
@@ -471,7 +469,6 @@ impl Mixer {
             let frame = self.frames[v];
             let bov = std::mem::take(&mut self.cues[v][Cue::BlowOff as usize]);
             let nitrous_trigger = std::mem::take(&mut self.cues[v][Cue::NitrousTrigger as usize]);
-            let nitrous_empty = std::mem::take(&mut self.cues[v][Cue::NitrousEmpty as usize]);
             let volume = db_to_linear(frame.volume_db) as f32 * engine;
             let fader = &mut self.engine_faders[v];
             fader.aim(if frame.silent || !volume.is_finite() { 0.0 } else { volume });
@@ -479,7 +476,7 @@ impl Mixer {
             if fader.is_silent() {
                 continue;
             }
-            let inp = if frame.silent { frame.inputs } else { Inputs { bov, nitrous_trigger, nitrous_empty, ..frame.inputs } };
+            let inp = if frame.silent { frame.inputs } else { Inputs { bov, nitrous_trigger, ..frame.inputs } };
             synth.fill(&mut self.scratch, n, &inp);
             for (o, s) in out.iter_mut().zip(&self.scratch) {
                 let g = fader.next();
@@ -558,7 +555,6 @@ mod tests {
         let base = Inputs { rpm: 3000.0, ..Default::default() };
         assert_ne!(base, Inputs { bov: true, ..base });
         assert_ne!(base, Inputs { nitrous_trigger: true, ..base });
-        assert_ne!(base, Inputs { nitrous_empty: true, ..base });
     }
 
     #[test]

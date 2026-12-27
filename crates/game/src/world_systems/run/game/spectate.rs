@@ -17,7 +17,6 @@ pub struct ShownCar {
     pub health: f32,
     pub damage: Option<Damage>,
     pub boost: Option<f32>,
-    pub nitrous: Option<f32>,
     pub abs: Option<bool>,
 }
 
@@ -106,7 +105,6 @@ impl Game {
                 overheating: damage.is_overheating(dcfg),
             }),
             boost: engine.config.has_forced_induction().then(|| engine.boost_reading().clamp(0.0, 1.0) as f32),
-            nitrous: engine.config.has_nitrous().then(|| engine.nitrous_fraction().clamp(0.0, 1.0) as f32),
             abs: drivetrain.abs_light(),
         }
     }
@@ -132,7 +130,6 @@ impl Game {
             health: hp.clamp(0.0, 1.0),
             damage: None,
             boost: None,
-            nitrous: None,
             abs: None,
         })
     }

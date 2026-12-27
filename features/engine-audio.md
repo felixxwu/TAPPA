@@ -46,7 +46,7 @@ fuel-cut duck, blow-off, silent nitrous,
 `attenuation_db`) and `crates/synth/src/mix.rs`
 (`engine_is_silent_until_a_synth_and_a_live_frame_arrive`, `two_voices_render_as_the_sum_of_each_engine`,
 `a_cue_fires_on_only_its_own_voice`, `the_last_voice_slot_renders`, and the seqlock, ring and music cases); `crates/game/tests/audio.rs`
-(`engine_cues_fire_once_and_their_flags_are_consumed`, `nitrous_cues_fire_once_when_several_frames_are_drawn_between_ticks`,
+(`engine_cues_fire_once_and_their_flags_are_consumed`, `a_nitrous_cue_fires_once_when_several_frames_are_drawn_between_ticks`,
 `a_killed_or_distant_engine_is_silent`, `the_synth_config_builds_from_the_game_config`,
 `a_remote_car_is_loud_near_any_screen_camera_and_silent_when_far_or_stopped`,
 `a_car_model_gives_its_catalogue_engine_for_remote_audio`); `crates/app/src/link.rs` tests
@@ -198,14 +198,13 @@ A synthesised layer ([nitrous.md](nitrous.md) has the physics), level
   (`NITROUS_CRACK_DECAY_MS`) with a ramped attack, no flutter.
 - **Hiss** while delivering: low-passed noise (`NITROUS_HISS_LP_HZ`), ramped in. No tone,
   so it stays recognisable next to a whistle or whine.
-- **Tail** on release or on the `nitrous_empty` cue: a decaying hiss whose low-pass darkens
-  as it fades (`NITROUS_TAIL_LP_HZ`, `NITROUS_TAIL_DECAY_MS`); running dry arms it at full
-  strength.
+- **Tail** on release: a decaying hiss whose low-pass darkens
+  as it fades (`NITROUS_TAIL_LP_HZ`, `NITROUS_TAIL_DECAY_MS`).
 - No loudness layer: nitrous already makes the rpm climb faster.
 
 `nitrous_on` is the delivery state, never "nitrous is fitted". The sim latches
-`nitrous_event` and `nitrous_emptied` as it does `bov_event`, and `local_frame` consumes them,
-so each cue fires once however many substeps or drawn frames fall between. A network peer's
+`nitrous_event` as it does `bov_event`, and `local_frame` consumes it,
+so the cue fires once however many substeps or drawn frames fall between. A network peer's
 `Pose.nitrous` gives its voice the hiss and the tail, but no trigger crack: poses carry no cues.
 
 ## Related config

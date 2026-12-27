@@ -57,8 +57,7 @@ direction.
   misfires drive the [engine smoke](engine-smoke.md) instead.
 
 - **Nitrous: lit continuously** while `Engine::nitrous_delivering`, the sim's latched
-  delivery state (held AND charged AND combusting), never "a bottle is fitted", so an
-  empty tank puts the flame out. See [nitrous.md](nitrous.md).
+  delivery state (held AND combusting), never "a bottle is fitted". See [nitrous.md](nitrous.md).
 
 `exhaust_flames_enabled` is the master switch. A limiter count that drops (a new engine or a replay seek back) is read as a restart from zero, so its cut still lights the flame (`cuts_since` in `crates/render/src/emitters.rs`).
 

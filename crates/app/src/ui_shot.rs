@@ -76,9 +76,6 @@ struct HudState {
     #[serde(default)]
     overheating: bool,
     boost: Option<f32>,
-    nitrous: Option<f32>,
-    #[serde(default)]
-    nitrous_on: bool,
     #[serde(default)]
     flash: f32,
     gap: Option<f64>,
@@ -118,8 +115,6 @@ fn paint_hud(frame: [f32; 2], redline: f32, st: &HudState, font: &ui::FontMetric
         redline_rpm: redline,
         gear_text: gear_text(st.gear),
         boost: st.boost.unwrap_or(-1.0),
-        nitrous: st.nitrous.unwrap_or(-1.0),
-        nitrous_on: st.nitrous_on,
         abs: Some(false),
         ..hud.dial
     };
@@ -235,7 +230,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
                 (e.subtitle, e.extra) = (too.into(), if id == "gearbox" { "Level 0 -> Max" } else { "Level 0 -> 1" }.into());
                 e
             };
-            let entries = vec![card("engine", "Engine", "engine_swap", "+34 hp, +21 hp for 60 s", "Turbo, Supercharger, Nitrous too"), card("downforce", "Downforce", "aero", "+157 kg downforce at 100 km/h", "Aero kit too"), card("gearbox", "Gearbox", "gearbox", "Near-instant shifts", "")];
+            let entries = vec![card("engine", "Engine", "engine_swap", "+34 hp, +21 hp on nitrous", "Turbo, Supercharger, Nitrous too"), card("downforce", "Downforce", "aero", "+157 kg downforce at 100 km/h", "Aero kit too"), card("gearbox", "Gearbox", "gearbox", "Near-instant shifts", "")];
             game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick one".into(), strip: Some(game::pages::common::Strip { stages: 6, done: 1, current: None }), header: vec!["Levels last for this run".into(), "Rival PI 412".into()], entries, selected: 1, back_key: Some("back".into()), actions: vec![game::pages::common::Entry::new("save_quit", "Save & quit")], reroll: Some(game::pages::common::Entry::new("run:reroll", "Reroll").icon("dice").value("1 left this rally", ui::theme::Role::Gold)), ..Default::default() })
         }
         "draft_confirm" => {

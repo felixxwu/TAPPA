@@ -97,11 +97,8 @@ impl Catalogue {
         for field in ["turbo_enabled", "turbo_antilag", "supercharger_enabled"] {
             cfg.set(field, Value::Bool(engine.get(field).and_then(Value::as_bool).unwrap_or(false))).unwrap();
         }
-        for field in ["nitrous_boost_gain", "nitrous_tank_seconds", "engine_gear_whine_gain"] {
+        for field in ["nitrous_boost_gain", "nitrous_heat_c_per_s", "engine_gear_whine_gain"] {
             cfg.set_num(field, 0.0).unwrap();
-        }
-        for field in ["nitrous_unlimited", "nitrous_heatless"] {
-            cfg.set(field, Value::Bool(false)).unwrap();
         }
     }
 

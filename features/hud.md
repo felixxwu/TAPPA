@@ -35,19 +35,18 @@ them together with the minimap, as one band, so the two always stay level
 | `hp`, `hp_color` | the segmented **rim**; segments go dark as HP drops | `Hud::update_health` → `Hud::update_damage`: `hp / max_hp`, hue-graded green → red via `gauge_color`, alpha-pulsed below `hud_low_hp_warn_frac`. `-1` when `hud_hp_enabled` is off |
 | `temp`, `overheating` | the **face** glows red from the rim inward above half temperature; "X1000" becomes a blinking **HOT** while overheating | `Hud::update_temp`: `Damage::temp_fraction` / `is_overheating`. `-1` when the damage model has no `thermal` |
 | `boost` | arc in the empty bottom quarter, labelled BOOST | `engine.boost_reading()` (the larger of turbo and supercharger, see [forced-induction.md](forced-induction.md)); `-1` unless `has_forced_induction()` |
-| `nitrous`, `nitrous_on` | ring of 10 violet pips round the gear; lit pips grow while firing | `engine.nitrous_fraction()`, `engine.nitrous_delivering`; `-1` unless `has_nitrous()` |
 | `abs` | small ABS icon (ringed dot between two brackets, the standard dashboard symbol) at the dial's lower right: amber while any wheel's ABS is releasing, dark otherwise; hidden when `abs_enabled` is off | `Drivetrain::abs_light()` (`None` without ABS) |
 
 The HUD reads the car on screen only through `Game::shown_car`, never `game.car`
 (`the_hud_reads_the_shown_car_never_the_players_own` in `crates/game/tests/spectate.rs`).
 While spectating another player, rpm, redline (so the scale and red zone
-too, `Hud::update_gauges`), gear, speed and HP come from that player's pose and boost / nitrous / ABS light are hidden. The rim's colour and low-health pulse
+too, `Hud::update_gauges`), gear, speed and HP come from that player's pose and boost / ABS light are hidden. The rim's colour and low-health pulse
 follow the watched HP, and your own car's heat glow, **HOT** and cooling text are hidden
 (`Hud::update_health`). The pace ghost target and the
 watched player's target delta are drawn on that player's stage clock.
 
-Boost and nitrous colours are fixed hues from the same `gauge_color` family as the health
-grade (`BOOST_HUE`, `NITROUS_HUE`), kept far apart because both can show at once. Text is
+The boost colour is a fixed hue from the same `gauge_color` family as the health
+grade (`BOOST_HUE`). Text is
 Jersey 10 at `FONT_SIZE` (the gear at 3×) on whole pixels.
 
 The text can't shrink with the dial, so on a small one (a 400 wide window, a split-screen pane) `Dial::labels` leaves out what would

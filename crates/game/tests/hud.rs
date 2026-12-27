@@ -70,12 +70,9 @@ fn dial_scale_and_gauges() {
     assert_eq!(dial::angle_at(-1.0), dial::angle_at(0.0));
     assert_eq!(dial::angle_at(2.0), dial::angle_at(1.0));
     assert_eq!(dial::bezel_lit(1.0), dial::BEZEL_SEGMENTS);
-    assert_eq!(dial::pips_lit(0.0), 0);
-    assert_eq!(dial::pips_lit(1.0), dial::NITROUS_PIPS);
-    assert_eq!(dial::pips_lit(0.01), 1);
     let font = ui::text::test_font(8.0);
     let mut out = DrawList::default();
-    dial::Dial { hp: 0.5, boost: 0.5, nitrous: 0.5, ..Default::default() }.paint([0.0, 0.0], dial::SIZE, &font, 0.0, &mut out);
+    dial::Dial { hp: 0.5, boost: 0.5, ..Default::default() }.paint([0.0, 0.0], dial::SIZE, &font, 0.0, &mut out);
     assert!(out.quads.len() > 50);
     let glyphs = |speed_mph: f32| {
         let mut out = DrawList::default();
@@ -112,7 +109,7 @@ fn dial_scales_with_screen_like_the_minimap() {
     let font = ui::text::test_font(8.0);
     let right = |size: f32| {
         let mut out = DrawList::default();
-        dial::Dial { hp: 0.5, boost: 0.5, nitrous: 0.5, ..Default::default() }.paint([0.0, 0.0], size, &font, 0.0, &mut out);
+        dial::Dial { hp: 0.5, boost: 0.5, ..Default::default() }.paint([0.0, 0.0], size, &font, 0.0, &mut out);
         out.quads.iter().map(|q| q.rect[0] + q.rect[2]).fold(0.0f32, f32::max)
     };
     assert!(right(dial::SIZE * 2.0) > right(dial::SIZE) * 1.5, "the dial grows with its size");

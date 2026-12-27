@@ -312,9 +312,9 @@ fn engine_cues_fire_once_and_their_flags_are_consumed() {
 }
 
 #[test]
-fn nitrous_cues_fire_once_when_several_frames_are_drawn_between_ticks() {
+fn a_nitrous_cue_fires_once_when_several_frames_are_drawn_between_ticks() {
     let cfg = Config::defaults();
-    let mut e = Engine::new(EngineConfig { nitrous_boost_gain: 0.3, nitrous_tank_seconds: 0.15, ..EngineConfig::default() });
+    let mut e = Engine::new(EngineConfig { nitrous_boost_gain: 0.3, ..EngineConfig::default() });
     e.nitrous_active = true;
     let mut heard = Vec::new();
     for _ in 0..3 {
@@ -322,7 +322,7 @@ fn nitrous_cues_fire_once_when_several_frames_are_drawn_between_ticks() {
         e.step(0.1, 1.0, 0.0, false);
         heard.push((0..3).flat_map(|_| local_frame(&mut e, &cfg, 0.0, Some(0.0)).1).collect::<Vec<_>>());
     }
-    assert_eq!(heard, [vec![Cue::NitrousTrigger], vec![Cue::NitrousEmpty], vec![]]);
+    assert_eq!(heard, [vec![Cue::NitrousTrigger], vec![], vec![]]);
 }
 
 #[test]
@@ -337,7 +337,7 @@ fn a_killed_or_distant_engine_is_silent() {
 #[test]
 fn a_nitrous_press_made_while_silent_is_not_fired_when_the_engine_is_heard() {
     let cfg = Config::defaults();
-    let mut e = Engine::new(EngineConfig { nitrous_boost_gain: 0.3, nitrous_tank_seconds: 2.0, ..EngineConfig::default() });
+    let mut e = Engine::new(EngineConfig { nitrous_boost_gain: 0.3, ..EngineConfig::default() });
     e.nitrous_delivering = true;
     e.nitrous_event = true;
     assert!(local_frame(&mut e, &cfg, 0.0, Some(1.0e12)).1.is_empty());

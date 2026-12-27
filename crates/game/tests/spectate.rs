@@ -109,7 +109,7 @@ fn a_watched_player_on_nitrous_shows_it_and_what_they_do_not_send_stays_blank() 
         let shown = g.shown_car();
         assert!(shown.watched);
         assert_eq!(shown.body.nitrous_delivering, nitrous);
-        assert_eq!((shown.boost, shown.nitrous, shown.abs), (None, None, None), "turbo gauge, bottle level and ABS light");
+        assert_eq!((shown.boost, shown.abs), (None, None), "turbo gauge and ABS light");
         assert!(shown.damage.is_none(), "only the health is sent");
     }
 }
@@ -178,7 +178,7 @@ fn everything_about_the_shown_car_comes_from_the_watched_player() {
     assert!(car.watched && car.body.transform.origin.x >= 40.0);
     assert!(car.body.velocity.x > 0.0, "it is moving, though the player's own car is parked");
     assert_eq!((car.speed_mps, car.rpm, car.redline_rpm, car.gear, car.health), (20.0, 5000.0, 9000.0, 4, 0.25));
-    assert!(car.damage.is_none() && car.boost.is_none() && car.nitrous.is_none() && car.abs.is_none(), "not sent, so never the parked car's");
+    assert!(car.damage.is_none() && car.boost.is_none() && car.abs.is_none(), "not sent, so never the parked car's");
 }
 
 #[test]

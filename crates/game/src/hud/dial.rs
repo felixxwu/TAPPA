@@ -1,4 +1,4 @@
-//! The rev-counter dial that carries every gauge (rpm, gear, health rim, heat, boost, nitrous), painted as quads.
+//! The rev-counter dial that carries every gauge (rpm, gear, health rim, heat, boost), painted as quads.
 
 use std::f32::consts::{PI, TAU};
 use ui::{theme, DrawList, FontMetrics, Rect};
@@ -8,8 +8,6 @@ pub const BEZEL_W: f32 = 9.0;
 const BEZEL_LIT_W: f32 = 5.0;
 pub const SIZE: f32 = (RADIUS + BEZEL_W + 8.0) * 2.0;
 pub const BEZEL_SEGMENTS: usize = 56;
-pub const NITROUS_PIPS: usize = 10;
-pub const PIP_RING: f32 = 33.0;
 pub const SWEEP_START: f32 = 0.75 * PI;
 pub const SWEEP: f32 = 1.5 * PI;
 pub const BLINK_HZ: f32 = 3.0;
@@ -36,15 +34,12 @@ pub struct Dial {
     pub overheating: bool,
     pub boost: f32,
     pub boost_color: [f32; 4],
-    pub nitrous: f32,
-    pub nitrous_color: [f32; 4],
-    pub nitrous_on: bool,
     pub abs: Option<bool>,
 }
 
 impl Default for Dial {
     fn default() -> Self {
-        Dial { rpm: 0.0, scale_rpm: 8000.0, redline_rpm: 6500.0, gear_text: "N".into(), speed_mph: 0.0, hp: -1.0, hp_color: theme::GREEN, temp: -1.0, overheating: false, boost: -1.0, boost_color: [0.0, 0.0, 1.0, 1.0], nitrous: -1.0, nitrous_color: [0.63, 0.13, 0.94, 1.0], nitrous_on: false, abs: None }
+        Dial { rpm: 0.0, scale_rpm: 8000.0, redline_rpm: 6500.0, gear_text: "N".into(), speed_mph: 0.0, hp: -1.0, hp_color: theme::GREEN, temp: -1.0, overheating: false, boost: -1.0, boost_color: [0.0, 0.0, 1.0, 1.0], abs: None }
     }
 }
 
@@ -63,10 +58,6 @@ pub fn angle_at(frac: f32) -> f32 {
 
 pub fn bezel_lit(hp: f32) -> usize {
     (hp.clamp(0.0, 1.0) * BEZEL_SEGMENTS as f32).round() as usize
-}
-
-pub fn pips_lit(nitrous: f32) -> usize {
-    (nitrous.clamp(0.0, 1.0) * NITROUS_PIPS as f32 - 0.001).ceil() as usize
 }
 
 pub fn rim_color(temp: f32) -> [f32; 4] {
@@ -297,15 +288,6 @@ impl Dial {
         let a = angle_at(self.rpm / self.scale_rpm);
         let d = [a.cos(), a.sin()];
         line(out, [c[0] + d[0] * 44.0 * k, c[1] + d[1] * 44.0 * k], [c[0] + d[0] * (r - 10.0 * k), c[1] + d[1] * (r - 10.0 * k)], 4.0 * k, NEEDLE);
-        if self.nitrous >= 0.0 {
-            let lit = pips_lit(self.nitrous);
-            for i in 0..NITROUS_PIPS {
-                let a = -PI * 0.5 + i as f32 * TAU / NITROUS_PIPS as f32;
-                let on = i < lit;
-                let col = if on { self.nitrous_color } else { [self.nitrous_color[0] * 0.25, self.nitrous_color[1] * 0.25, self.nitrous_color[2] * 0.25, 1.0] };
-                dot(out, [c[0] + a.cos() * PIP_RING * k, c[1] + a.sin() * PIP_RING * k], if on && self.nitrous_on { 5.0 } else { 4.0 } * k, col);
-            }
-        }
         if let Some(active) = self.abs {
             abs_icon(out, [c[0] + ABS_OFFSET[0] * k, c[1] + ABS_OFFSET[1] * k], k, if active { theme::GOLD } else { ABS_IDLE });
         }

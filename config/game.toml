@@ -215,9 +215,7 @@ supercharger_parasitic_coef = 0.0
 
 # Nitrous
 nitrous_boost_gain = 0.0
-nitrous_tank_seconds = 0.0
-nitrous_unlimited = false
-nitrous_heatless = false
+nitrous_heat_c_per_s = 0.0
 
 # Engine audio
 engine_volume_db = -6.0
@@ -311,8 +309,6 @@ max_hp_mult = 1.0
 overheat_temp_threshold_c = 120.0
 engine_temp_max_c = 140.0
 engine_heat_c_per_s = 4
-# Extra heat while nitrous is firing, enough that holding it down overheats a healthy engine.
-engine_heat_nitrous_c_per_s = 8.0
 engine_cooling_retain_per_s = 0.95
 # Cooling grows with airflow: this share of it standing still, all of it at the reference speed (a stage's average), more above.
 engine_cooling_still_share = 0.4
@@ -667,11 +663,12 @@ run_boost_turbo_whistle_gain = 0.015
 run_boost_turbo_bov_gain = 0.015
 run_boost_turbo_antilag_bang_gain = 0.0
 run_boost_supercharger_whine_gain = 0.06
-# Nitrous adds this share of power while it fires; each pick adds this many seconds of tank (refilled every stage).
+# Nitrous adds this share of power for as long as the button is held.
 run_nitrous_gain = 1.0
-run_nitrous_level_tank_s = 40.0
-# The pace model spreads the tank over this many seconds of a stage's full-throttle driving, as extra power throughout.
-run_sim_nitrous_full_s = 90.0
+# Extra engine heat while nitrous fires, at the first, second and third pick: held down from normal driving, the engine overheats after about 5, 8 and 12 seconds.
+run_nitrous_heat_c_per_s = [13.0, 9.0, 6.5]
+# The pace model works out how much of a stage nitrous can fire without overheating, for an engine at this share of its top revs.
+run_sim_nitrous_rev_share = 0.8
 card_carousel_card_width = 220.0
 # A garage card, which lists the car's full figures.
 card_carousel_stats_card_width = 340.0

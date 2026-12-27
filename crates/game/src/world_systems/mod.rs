@@ -551,9 +551,7 @@ impl Game {
         let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return false };
         let (p, f) = (self.car_pos(), self.car_facing());
         let pose = terrain.bake.road_pose([p.x, p.z], [f.x, f.y, f.z], &|x, z| terrain.bake.height(x, z));
-        let charge = self.car.drivetrain.engine.nitrous_charge;
         self.put_car(Transform3D::new(basis_of(pose.basis), v3(pose.origin)));
-        self.car.drivetrain.engine.nitrous_charge = charge;
         self.hear_driving("reset");
         true
     }

@@ -60,11 +60,6 @@ impl Game {
         if d.hp >= d.max_hp {
             d.cooling_broken = false;
         }
-        let e = &mut self.car.drivetrain.engine;
-        if e.config.has_nitrous() {
-            e.nitrous_charge = e.config.nitrous_tank_seconds;
-            e.nitrous_emptied = false;
-        }
     }
 
     fn roam_fresh_car(&mut self) {

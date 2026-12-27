@@ -165,7 +165,6 @@ pub struct Inputs {
     pub antilag: bool,
     pub nitrous_on: bool,
     pub nitrous_trigger: bool,
-    pub nitrous_empty: bool,
     pub wheel_speed: f64,
 }
 
@@ -369,8 +368,8 @@ impl Synth {
             self.n2o_crack = NITROUS_CRACK_LEVEL;
             self.n2o_crack_attack = 0.0;
         }
-        if inp.nitrous_empty || (self.prev_nitrous && !inp.nitrous_on) {
-            self.n2o_tail = maxf(self.n2o_tail, if inp.nitrous_empty { 1.0 } else { self.n2o_hiss });
+        if self.prev_nitrous && !inp.nitrous_on {
+            self.n2o_tail = maxf(self.n2o_tail, self.n2o_hiss);
             self.n2o_hiss = 0.0;
         }
         self.prev_nitrous = inp.nitrous_on;

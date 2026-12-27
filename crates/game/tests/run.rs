@@ -532,7 +532,7 @@ fn a_level_never_makes_the_car_worse() {
     let car = first_car(&g);
     let field = |parts: &[(String, i64)]| game::fitting::field(&g.catalogue, &g.authored, &g.config, &game::fitting::record(&car, parts)).unwrap();
     let max = g.config.f64("run_level_max") as i64;
-    let up = ["wheel_friction_slip_front", "brake_torque", "downforce_rear", "nitrous_tank_seconds", "nitrous_boost_gain"];
+    let up = ["wheel_friction_slip_front", "brake_torque", "downforce_rear", "nitrous_boost_gain"];
     let down = ["mass", "shift_time"];
     let fitted = game::fitting::shop_parts(&g.catalogue, &car).into_iter().filter(|id| game::fitting::kit_mode(id).is_none());
     for part in fitted.map(Some).chain([None]) {
@@ -544,6 +544,7 @@ fn a_level_never_makes_the_car_worse() {
                 assert!(up.iter().all(|f| b.cfg.f64(f) >= a.cfg.f64(f)), "{what}");
                 assert!(down.iter().all(|f| b.cfg.f64(f) <= a.cfg.f64(f)), "{what}");
                 assert!(game::fitting::power_w(&b.cfg) >= game::fitting::power_w(&a.cfg) && b.max_hp >= a.max_hp, "{what}");
+                assert!(a.cfg.f64("nitrous_boost_gain") == 0.0 || b.cfg.f64("nitrous_heat_c_per_s") <= a.cfg.f64("nitrous_heat_c_per_s"), "{what}");
                 assert!(b.cfg.f64("drag_coefficient") <= a.cfg.f64("drag_coefficient"), "{what}");
             }
         }
@@ -1185,7 +1186,7 @@ fn free_roam_teleports_the_car_to_the_picked_spot() {
 }
 
 #[test]
-fn free_roam_mends_the_car_steadily_and_its_nitrous_never_runs_out() {
+fn free_roam_mends_the_car_steadily() {
     let Some(mut g) = game() else { return };
     g.run_menu_boot();
     g.run_key("roam");
@@ -1193,12 +1194,10 @@ fn free_roam_mends_the_car_steadily_and_its_nitrous_never_runs_out() {
     g.run_key(game::world_systems::run::game::roam::UPGRADES);
     g.run_key("part:nitrous:+");
     g.run_key("back");
-    let full = g.car.drivetrain.engine.config.nitrous_tank_seconds;
     assert!(g.car.drivetrain.engine.config.has_nitrous());
     g.car.damage.hp = 1.0;
     g.car.damage.damper_wear = [0.5; 4];
     g.car.damage.cooling_broken = true;
-    g.car.drivetrain.engine.nitrous_charge = 0.0;
     g.tick(&TickInput::default());
     let (hp, max) = (g.car.damage.hp, g.car.damage.max_hp);
     assert!(hp > 1.0 && hp < max, "mending takes time: {hp}");
@@ -1211,7 +1210,6 @@ fn free_roam_mends_the_car_steadily_and_its_nitrous_never_runs_out() {
     (g.car.damage.hp, g.car.damage.engine_temp) = (max - 0.01, g.car.dcfg.engine_temp_max_c);
     g.tick(&TickInput::default());
     assert!(!g.car.damage.cooling_broken, "healed to full, the radiator works again");
-    assert_eq!(g.car.drivetrain.engine.nitrous_charge, full);
     assert!(!g.systems.wrecked());
     g.run_key(game::world_systems::run::game::roam::LEAVE);
     g.car.damage.hp = 1.0;
@@ -1258,13 +1256,12 @@ fn the_comparison_shows_nitrous_when_either_side_has_it_and_only_then() {
     let car = new_player(&mut g);
     g.catalogue.parts = config::Value::from_json(&json!({"boosts": [{"id": "nitrous", "label": "Nitrous", "blurb": "B", "system": "nitrous", "max": 4}]}));
     g.config.set_num("run_nitrous_gain", 0.5).unwrap();
-    g.config.set_num("run_nitrous_level_tank_s", 7.0).unwrap();
-    g.config.set_num("run_sim_nitrous_full_s", 30.0).unwrap();
+    g.config.set("run_nitrous_heat_c_per_s", config::Value::List([12.0, 8.0, 5.0].map(config::Value::Float).to_vec())).unwrap();
     let at = |level: i64| game::fitting::record(&car, &[("nitrous".into(), level)]);
     let row = |before: i64, after: i64| game::world_systems::run::compare::sheet(&g, &at(before), &at(after)).into_iter().find(|s| s.name == "Nitrous");
     let first = row(1, 2).expect("the first pick shows the power it adds");
     assert_eq!((first.before.as_str(), first.better), ("-", Some(true)));
-    assert!(first.after.starts_with('+') && first.after.ends_with(" hp"), "{}", first.after);
+    assert!(first.after.starts_with('+') && first.after.contains(" hp for "), "{}", first.after);
     let removed = row(2, 1).expect("losing it shows too");
     assert_eq!((removed.after.as_str(), removed.better), ("-", Some(false)));
     assert!(row(1, 1).is_none(), "a car with no nitrous before or after has no row for it");
@@ -1593,7 +1590,7 @@ fn a_nitrous_cue_unread_when_a_keyframe_was_recorded_plays_once_a_lap_in_the_rep
     use engine_sim::{config::EngineConfig, engine::Engine};
     use synth::mix::Cue;
     let Some(mut g) = game() else { return };
-    let config = EngineConfig { nitrous_boost_gain: 0.3, nitrous_tank_seconds: 60.0, ..g.car.drivetrain.engine.config.clone() };
+    let config = EngineConfig { nitrous_boost_gain: 0.3, ..g.car.drivetrain.engine.config.clone() };
     g.car.drivetrain.engine = Engine::new(config);
     let pressed_at = game::stage_replay::KEY_EVERY - 1;
     let ticks = 2 * game::stage_replay::KEY_EVERY;
@@ -1874,7 +1871,7 @@ fn a_part_that_leaves_the_gearing_alone_does_not_promise_a_speed_past_the_rev_li
         {"id": "streamline", "label": "S", "system": "drag", "step": "run_drag_level_step"},
         {"id": "nitrous", "label": "N", "system": "nitrous", "max": 4}
     ]}));
-    for (key, v) in [("run_drag_level_step", 0.5), ("run_nitrous_gain", 0.5), ("run_nitrous_level_tank_s", 30.0), ("run_sim_nitrous_full_s", 30.0)] {
+    for (key, v) in [("run_drag_level_step", 0.5), ("run_nitrous_gain", 0.5)] {
         g.config.set_num(key, v).unwrap();
     }
     let stock = game::fitting::record(&car, &[]);
@@ -1913,61 +1910,55 @@ fn the_gearbox_upgrade_brings_whine_and_quicker_shifts() {
 }
 
 #[test]
-fn firing_nitrous_heats_the_engine() {
-    let heat = |nitrous: bool| {
-        let Some(mut g) = game() else { return None };
+fn nitrous_fires_only_while_held_and_a_higher_level_heats_the_engine_less() {
+    let heat = |level: i64, held: bool| {
+        let mut g = game()?;
         let car = first_car(&g);
         game::fitting::switch_to(&mut g, &car);
-        g.profile.owned = game::fitting::with_part(&g.profile.owned, "nitrous", 2);
+        g.profile.owned = game::fitting::with_part(&g.profile.owned, "nitrous", level);
         game::fitting::apply(&mut g);
         g.car.damage.thermal = true;
-        let input = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, if nitrous { 1.0 } else { 0.0 }, 0.0, 0.0], if nitrous { &[7] } else { &[] });
+        let input = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, if held { 1.0 } else { 0.0 }, 0.0, 0.0], if held { &[7] } else { &[] });
+        let mut fired = false;
         for _ in 0..120 {
             g.tick(&input);
+            fired |= g.car.drivetrain.engine.nitrous_delivering;
         }
+        assert_eq!(fired, held && level > 1, "level {level}, held {held}");
         Some(g.car.damage.engine_temp)
     };
-    if let (Some(with), Some(without)) = (heat(true), heat(false)) {
-        assert!(with > without, "{with} vs {without}");
-    }
+    let (Some(none), Some(first), Some(last), Some(up)) = (heat(1, true), heat(2, true), heat(4, true), heat(4, false)) else { return };
+    assert!(first > last && last > none, "{first}, {last}, {none}");
+    assert_eq!(up, heat(4, false).unwrap());
 }
 
 #[test]
-fn unlimited_nitrous_fires_on_its_own_while_the_throttle_is_on() {
-    let fired = |gas: f32| {
-        let Some(mut g) = game() else { return None };
-        let car = first_car(&g);
-        game::fitting::switch_to(&mut g, &car);
-        g.profile.owned = game::fitting::with_part(&g.profile.owned, "nitrous", 4);
-        game::fitting::apply(&mut g);
-        let input = TickInput::pack(&[gas,0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
-        let mut delivered = false;
-        for _ in 0..120 {
-            g.tick(&input);
-            delivered |= g.car.drivetrain.engine.nitrous_delivering;
-        }
-        Some(delivered)
-    };
-    if let (Some(on), Some(off)) = (fired(1.0), fired(0.0)) {
-        assert!(on, "unlimited nitrous fires with the throttle on and the button up");
-        assert!(!off, "no throttle, no nitrous");
-    }
-}
-
-#[test]
-fn unlimited_nitrous_does_not_fire_while_reversing_on_the_brake() {
+fn the_nitrous_time_on_the_card_is_how_long_it_takes_to_overheat_the_engine() {
     let Some(mut g) = game() else { return };
-    let car = first_car(&g);
-    game::fitting::switch_to(&mut g, &car);
-    g.profile.owned = game::fitting::with_part(&g.profile.owned, "nitrous", 4);
-    game::fitting::apply(&mut g);
-    let reverse = TickInput::pack(&[0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
-    let mut delivered = false;
-    for _ in 0..120 {
-        g.tick(&reverse);
-        delivered |= g.car.drivetrain.engine.nitrous_delivering;
+    let c = &mut g.config;
+    for (key, v) in [("engine_cooling_retain_per_s", 0.9), ("engine_heat_c_per_s", 5.0), ("overheat_temp_threshold_c", 100.0), ("run_sim_nitrous_rev_share", 0.5)] {
+        c.set_num(key, v).unwrap();
     }
-    assert!(!delivered, "unlimited nitrous must not fire off the brake/reverse pedal");
+    let d = physics::damage::DamageConfig { engine_cooling_retain_per_s: 0.9, engine_heat_c_per_s: 5.0, overheat_temp_threshold_c: 100.0, ..Default::default() };
+    for heat in [30.0, 15.0] {
+        c.set_num("nitrous_heat_c_per_s", heat).unwrap();
+        let mut car = g.car.damage.clone();
+        (car.thermal, car.cooling_broken, car.engine_temp) = (true, false, 0.0);
+        let dt = 1.0 / 60.0;
+        let mut step = |extra: f64| {
+            car.engine_temp += extra * dt;
+            car.thermal_step(dt, 0.5, d.engine_cooling_ref_mps, 1.0, 1.0, &d);
+            car.is_overheating(&d)
+        };
+        for _ in 0..6000 {
+            assert!(!step(0.0), "ordinary driving never overheats it");
+        }
+        let took = (1..6000).find(|_| step(heat)).unwrap() as f64 * dt;
+        let said = game::world_systems::run::game::nitrous_hold_s(c, c);
+        assert!((took - said).abs() < 0.1, "{heat}: took {took} s, the card says {said} s");
+    }
+    c.set_num("nitrous_heat_c_per_s", 1.0).unwrap();
+    assert!(game::world_systems::run::game::nitrous_hold_s(c, c).is_infinite(), "too little heat to matter");
 }
 
 #[test]

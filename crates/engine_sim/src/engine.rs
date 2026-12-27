@@ -34,11 +34,9 @@ pub struct Engine {
     pub bov_event: bool,
     pub antilag_active: bool,
     pub sc_boost: f64,
-    pub nitrous_charge: f64,
     pub nitrous_active: bool,
     pub nitrous_delivering: bool,
     pub nitrous_event: bool,
-    pub nitrous_emptied: bool,
     pub prev_nitrous: bool,
     has_nitrous: bool,
     bov_armed: bool,
@@ -72,11 +70,9 @@ impl Engine {
             bov_event: false,
             antilag_active: false,
             sc_boost: 0.0,
-            nitrous_charge: if has_nitrous { config.nitrous_tank_seconds } else { 0.0 },
             nitrous_active: false,
             nitrous_delivering: false,
             nitrous_event: false,
-            nitrous_emptied: false,
             prev_nitrous: false,
             has_nitrous,
             bov_armed: false,
@@ -201,27 +197,12 @@ impl Engine {
         self.gear >= 1
     }
 
-    fn step_nitrous(&mut self, h: f64, combusting: bool) -> bool {
-        let unlimited = self.config.nitrous_unlimited;
-        let on = self.nitrous_active && combusting && (unlimited || self.nitrous_charge > 0.0);
-        if on {
-            self.nitrous_event |= !self.prev_nitrous;
-            if !unlimited {
-                self.nitrous_charge = (self.nitrous_charge - h).max(0.0);
-                self.nitrous_emptied |= self.nitrous_charge <= 0.0;
-            }
-        }
+    fn step_nitrous(&mut self, combusting: bool) -> bool {
+        let on = self.nitrous_active && combusting;
+        self.nitrous_event |= on && !self.prev_nitrous;
         self.prev_nitrous = on;
         self.nitrous_delivering = on;
         on
-    }
-
-    pub fn nitrous_fraction(&self) -> f64 {
-        let tank = self.config.nitrous_tank_seconds;
-        if tank <= 0.0 || self.config.nitrous_boost_gain <= 0.0 {
-            return 0.0;
-        }
-        (self.nitrous_charge / tank).clamp(0.0, 1.0)
     }
 
     pub fn reset(&mut self) {
@@ -242,11 +223,9 @@ impl Engine {
             bov_event,
             antilag_active,
             sc_boost,
-            nitrous_charge,
             nitrous_active,
             nitrous_delivering,
             nitrous_event,
-            nitrous_emptied,
             prev_nitrous,
             has_nitrous,
             bov_armed,
@@ -264,11 +243,10 @@ impl Engine {
         *omega = idle;
         *gear = 1;
         *has_nitrous = config.has_nitrous();
-        *nitrous_charge = if *has_nitrous { config.nitrous_tank_seconds } else { 0.0 };
         for level in [clutch_pedal, shift_timer, throttle, torque_ramp, omega_turbo, boost, sc_boost, misfire_timer, limiter_timer] {
             *level = 0.0;
         }
-        for flag in [limiting, fuel_cut, killed, bov_event, antilag_active, nitrous_active, nitrous_delivering, nitrous_event, nitrous_emptied, prev_nitrous, bov_armed, prev_shifting] {
+        for flag in [limiting, fuel_cut, killed, bov_event, antilag_active, nitrous_active, nitrous_delivering, nitrous_event, prev_nitrous, bov_armed, prev_shifting] {
             *flag = false;
         }
     }
@@ -294,7 +272,7 @@ impl Engine {
         self.sc_boost = if blown { supercharger_boost_fraction(r, c.supercharger_rpm_ref) } else { 0.0 };
         let lifting_off = Self::is_lifting_off(self.throttle);
         let combusting = !lifting_off && self.shift_timer <= 0.0 && !self.fuel_cut;
-        let nitrous_on = if self.has_nitrous { self.step_nitrous(h, combusting) } else { false };
+        let nitrous_on = if self.has_nitrous { self.step_nitrous(combusting) } else { false };
         self.torque_ramp = if combusting { 1.0 } else { move_toward(self.torque_ramp, 0.0, h / TORQUE_RAMP_TIME) };
         let c = &self.config;
         if self.torque_ramp > 0.0 {
@@ -343,7 +321,6 @@ impl Engine {
         self.antilag_active = false;
         self.nitrous_delivering = false;
         self.nitrous_event = false;
-        self.nitrous_emptied = false;
         let c = &self.config;
         let friction = c.engine_friction_base + c.engine_friction_slope * self.rpm() / 1000.0;
         self.omega = (self.omega - friction.max(0.0) / c.engine_inertia * h).max(0.0);
@@ -423,9 +400,9 @@ impl Engine {
             "_limiter_timer": self.limiter_timer,
             "fuel_cut": self.fuel_cut, "killed": self.killed, "omega_turbo": self.omega_turbo,
             "boost": self.boost, "bov_event": self.bov_event, "antilag_active": self.antilag_active,
-            "sc_boost": self.sc_boost, "nitrous_charge": self.nitrous_charge,
+            "sc_boost": self.sc_boost,
             "nitrous_active": self.nitrous_active, "nitrous_delivering": self.nitrous_delivering,
-            "nitrous_event": self.nitrous_event, "nitrous_emptied": self.nitrous_emptied,
+            "nitrous_event": self.nitrous_event,
             "_prev_nitrous": self.prev_nitrous, "_bov_armed": self.bov_armed,
             "_prev_shifting": self.prev_shifting, "misfire_level": self.misfire_level,
             "_misfire_timer": self.misfire_timer, "rev_limit_scale": self.rev_limit_scale,
@@ -453,11 +430,9 @@ impl Engine {
         self.bov_event = b("bov_event");
         self.antilag_active = b("antilag_active");
         self.sc_boost = f("sc_boost");
-        self.nitrous_charge = f("nitrous_charge");
         self.nitrous_active = b("nitrous_active");
         self.nitrous_delivering = b("nitrous_delivering");
         self.nitrous_event = b("nitrous_event");
-        self.nitrous_emptied = b("nitrous_emptied");
         self.prev_nitrous = b("_prev_nitrous");
         self.bov_armed = b("_bov_armed");
         self.prev_shifting = b("_prev_shifting");
@@ -964,38 +939,25 @@ mod tests {
     }
 
     #[test]
-    fn nitrous_drains_only_while_combusting_and_refills_on_reset() {
-        let mut e = Engine::new(EngineConfig { nitrous_boost_gain: 0.3, nitrous_tank_seconds: 2.0, ..cfg() });
+    fn nitrous_fires_for_as_long_as_it_is_held_and_the_engine_is_burning() {
+        let mut e = Engine::new(EngineConfig { nitrous_boost_gain: 0.3, ..cfg() });
         e.gear = 0;
         e.nitrous_active = true;
         e.step(0.1, 0.0, 0.0, false);
-        assert_eq!(e.nitrous_charge, 2.0);
-        e.omega = e.idle_omega() + 10.0;
-        e.step(0.1, 1.0, 0.0, false);
-        assert!(e.nitrous_delivering && e.nitrous_event);
-        assert!(e.nitrous_charge < 2.0);
-        e.reset();
-        assert_eq!(e.nitrous_charge, 2.0);
-        assert!(e.nitrous_fraction() > 0.99);
-    }
-
-    #[test]
-    fn unlimited_nitrous_never_drains() {
-        let mut e = Engine::new(EngineConfig { nitrous_boost_gain: 0.3, nitrous_tank_seconds: 2.0, nitrous_unlimited: true, ..cfg() });
-        e.gear = 0;
-        e.nitrous_active = true;
-        for _ in 0..50 {
+        assert!(!e.nitrous_delivering, "no throttle, no nitrous");
+        for _ in 0..1000 {
             e.omega = e.idle_omega() + 10.0;
             e.step(0.1, 1.0, 0.0, false);
+            assert!(e.nitrous_delivering);
         }
-        assert!(e.nitrous_delivering);
-        assert_eq!(e.nitrous_charge, 2.0);
-        assert!(!e.nitrous_emptied);
+        e.nitrous_active = false;
+        e.step(0.1, 1.0, 0.0, false);
+        assert!(!e.nitrous_delivering);
     }
 
     #[test]
-    fn a_killed_engine_reports_no_nitrous_event_or_empty_tank() {
-        let mut e = Engine::new(EngineConfig { nitrous_boost_gain: 0.3, nitrous_tank_seconds: 2.0, ..cfg() });
+    fn a_killed_engine_reports_no_nitrous() {
+        let mut e = Engine::new(EngineConfig { nitrous_boost_gain: 0.3, ..cfg() });
         e.gear = 0;
         e.nitrous_active = true;
         e.omega = e.idle_omega() + 10.0;
@@ -1004,7 +966,6 @@ mod tests {
         e.killed = true;
         e.step(0.1, 1.0, 0.0, false);
         assert!(!e.nitrous_event);
-        assert!(!e.nitrous_emptied);
         assert!(!e.nitrous_delivering);
     }
 

@@ -45,10 +45,10 @@ impl CarState {
         let c = &mut game.car;
         c.vehicle.wheels = self.wheels.clone();
         let live = &c.drivetrain.engine;
-        let unread_cues = (live.bov_event, live.nitrous_event, live.nitrous_emptied);
+        let unread_cues = (live.bov_event, live.nitrous_event);
         c.drivetrain = self.drivetrain.clone();
         let e = &mut c.drivetrain.engine;
-        (e.bov_event, e.nitrous_event, e.nitrous_emptied) = unread_cues;
+        (e.bov_event, e.nitrous_event) = unread_cues;
         c.damage = self.damage.clone();
         c.steering = self.steering;
         c.steer_request = self.steer_request;

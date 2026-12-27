@@ -43,7 +43,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Wind`: A weather condition's crosswind: a steady push plus a seeded gust along a world heading.
 - `wind_magnitude`: Signed force along the wind heading, a pure function of metres driven and the seed.
 - `spin_assist_accel`: A setup without the key leaves it off.
-- `engine_heat_nitrous_c_per_s`: The recorded car setups predate the next keys read this way; fitting a car then supplies them.
 - `peak_grip_angle`: The wheel angle, away from the front axle's own direction of travel, that gives the most cornering grip: where full steering points.
 - `steer_assist`: The player's steering choice: on, the wheels chase the asked-for turn rate and catch slides; off, the input only picks a share of grip.
 - `direct_steering`: A racing wheel is driving: the steering input is the front wheel angle as a share of full lock, with no turn-rate request, counter-steer or assists in between.

@@ -42,7 +42,7 @@ bouncing rev limiter.
 - `select_reverse`: engages R only below 1 m/s at the wheels. `select_forward`: engages 1st unless the wheels
   roll backwards faster than 1 m/s, so a car left in reverse that already rolls forwards (down a hill, or after
   a reverse spin) drives on instead of braking.
-- `reset()`: back to idle and 1st gear, nitrous tank refilled.
+- `reset()`: back to idle and 1st gear.
 - `step(h, throttle, driveline_omega, declutch)`: integrate the flywheel and return the clutch torque
   at the axle. `declutch` (the handbrake) opens the clutch, so the engine revs freely and sends no torque.
 - `update_limiter(h)`: cut fuel at `redline_omega()` for `rev_limiter_cut_time` seconds, and for as long as

@@ -17,7 +17,6 @@ pub fn local_frame(engine: &mut Engine, cfg: &Config, wheel_speed: f64, dist_sq:
     let volume_db = distance_db(dist_sq, cfg);
     let bov = std::mem::take(&mut engine.bov_event);
     let trigger = std::mem::take(&mut engine.nitrous_event);
-    let empty = std::mem::take(&mut engine.nitrous_emptied);
     if engine.killed || volume_db <= floor + 0.001 {
         return (EngineFrame { volume_db, silent: true, ..Default::default() }, Vec::new());
     }
@@ -36,7 +35,7 @@ pub fn local_frame(engine: &mut Engine, cfg: &Config, wheel_speed: f64, dist_sq:
         wheel_speed,
         ..Default::default()
     };
-    let cues = [(bov, Cue::BlowOff), (trigger, Cue::NitrousTrigger), (empty, Cue::NitrousEmpty)].into_iter().filter(|c| c.0).map(|c| c.1).collect();
+    let cues = [(bov, Cue::BlowOff), (trigger, Cue::NitrousTrigger)].into_iter().filter(|c| c.0).map(|c| c.1).collect();
     (EngineFrame { inputs, volume_db, silent: false }, cues)
 }
 

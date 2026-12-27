@@ -14,8 +14,8 @@
 (`a_car_at_zero_hp_wrecks_then_respawns_mended`), `level_scene.rs`
 (`a_loaded_cars_engine_gives_up_at_zero_hp_and_a_swapped_in_car_is_not_wrecked`),
 `run_level.rs` (`behind_a_menu_the_car_stays_braked_and_takes_no_damage`), `run.rs`
-(wrecks and retries, `free_roam_mends_the_car_steadily_and_its_nitrous_never_runs_out`,
-`firing_nitrous_heats_the_engine`), `fitting.rs` (`the_indestructible_upgrade_stops_all_damage`),
+(wrecks and retries, `free_roam_mends_the_car_steadily`,
+`nitrous_fires_only_while_held_and_a_higher_level_heats_the_engine_less`), `fitting.rs` (`the_indestructible_upgrade_stops_all_damage`),
 `hud.rs` (`damage_drives_the_rim_flash_and_cooling_warning`).
 
 Each car has a depleting **HP pool**. Impacts drain it, and the engine and handling degrade
@@ -175,7 +175,7 @@ together, so "the car is hurt" reads as one state. Each tick `Car` feeds:
    Small hits add up as their dents do, and a car with more max HP dents less, so its radiator takes more.
    It is a flag, not read live from the dents, so easing dents don't mend it. It stays broken until `repair()`, or until free roam heals the car to full.
 2. **Temperature** (`thermal_step`, each tick): adds `engine_heat_c_per_s` × rpm/redline
-   (plus `engine_heat_nitrous_c_per_s` while nitrous delivers, in `Car::after_step`, unless `nitrous_heatless`); working
+   (plus the fitted level's `nitrous_heat_c_per_s` while nitrous delivers, in `Car::after_step`, [nitrous.md](nitrous.md)); working
    cooling multiplies it by `engine_cooling_retain_per_s ^ (dt × air)`, where `air` runs from
    `engine_cooling_still_share` standing still to 1 at `engine_cooling_ref_mps` and upwards,
    so it settles where heat in matches heat out. In snow (`car.weather == SNOW_WEATHER`) that
@@ -266,7 +266,7 @@ navigation).
 `damage_misfire_duration_min` / `_max`, `dent_depth_m`, `dent_radius_m`,
 `dent_deepest_m`, `damage_wheel_toe_max`, `damage_wheel_move_max_m`,
 `damage_damper_wear_gain` / `_max`; the thermal chain's `radiator_breaks_at_m`,
-`engine_heat_c_per_s`, `engine_heat_nitrous_c_per_s`, `engine_cooling_retain_per_s`,
+`engine_heat_c_per_s`, `engine_cooling_retain_per_s`,
 `engine_cooling_still_share`, `engine_cooling_ref_mps`, `snow_cooling_mult`,
 `snow_ambient_cooling_retain_per_s`, `storm_ambient_cooling_retain_per_s`, `overheat_temp_threshold_c`,
 `engine_temp_max_c`, `overheat_hp_drain_per_s`; soft contacts `bush_drag_strength`,

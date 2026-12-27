@@ -40,9 +40,7 @@ pub struct EngineConfig {
     pub supercharger_rpm_ref: f64,
     pub supercharger_parasitic_coef: f64,
     pub nitrous_boost_gain: f64,
-    pub nitrous_tank_seconds: f64,
-    pub nitrous_unlimited: bool,
-    pub nitrous_heatless: bool,
+    pub nitrous_heat_c_per_s: f64,
     pub damage_misfire_rate_max: f64,
     pub damage_misfire_load_bias: f64,
     pub damage_misfire_duration_min: f64,
@@ -86,9 +84,7 @@ impl Default for EngineConfig {
             supercharger_rpm_ref: 4000.0,
             supercharger_parasitic_coef: 0.0,
             nitrous_boost_gain: 0.0,
-            nitrous_tank_seconds: 0.0,
-            nitrous_unlimited: false,
-            nitrous_heatless: false,
+            nitrous_heat_c_per_s: 0.0,
             damage_misfire_rate_max: 6.0,
             damage_misfire_load_bias: 0.35,
             damage_misfire_duration_min: 0.04,
@@ -107,6 +103,6 @@ impl EngineConfig {
     }
 
     pub fn has_nitrous(&self) -> bool {
-        self.nitrous_boost_gain > 0.0 && self.nitrous_tank_seconds > 0.0
+        self.nitrous_boost_gain > 0.0
     }
 }

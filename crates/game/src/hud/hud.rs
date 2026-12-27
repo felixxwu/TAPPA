@@ -16,7 +16,6 @@ pub const GAUGE_VAL: f32 = 0.60;
 const MPH_PER_MPS: f32 = 2.236_936;
 pub const HP_HUE_FULL: f32 = 0.33;
 pub const BOOST_HUE: f32 = 0.58;
-pub const NITROUS_HUE: f32 = 0.70;
 
 pub fn gear_text(gear: i32) -> String {
     match gear {
@@ -103,7 +102,7 @@ pub struct Hud {
 
 impl Default for Hud {
     fn default() -> Self {
-        Hud { dial: Dial { boost_color: gauge_color(BOOST_HUE), nitrous_color: gauge_color(NITROUS_HUE), ..Dial::default() }, impact_flash: 0.0, cooling_text: String::new(), last_seen: None, hp_pulse_t: 0.0 }
+        Hud { dial: Dial { boost_color: gauge_color(BOOST_HUE), ..Dial::default() }, impact_flash: 0.0, cooling_text: String::new(), last_seen: None, hp_pulse_t: 0.0 }
     }
 }
 
@@ -142,8 +141,6 @@ impl Hud {
         d.scale_rpm = scale_for(car.redline_rpm);
         d.gear_text = gear_text(car.gear);
         d.boost = car.boost.unwrap_or(-1.0);
-        d.nitrous = car.nitrous.unwrap_or(-1.0);
-        d.nitrous_on = car.body.nitrous_delivering;
         d.abs = car.abs;
     }
 

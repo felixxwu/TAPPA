@@ -6,7 +6,6 @@
 		"hud_reverse": {"rpm": 1800, "gear": -1, "hp": 1.0},
 		"hud_neutral": {"rpm": 900, "gear": 0, "hp": 1.0},
 		"hud_boost": {"rpm": 5200, "gear": 4, "hp": 1.0, "boost": 0.7},
-		"hud_nitrous": {"rpm": 6100, "gear": 4, "hp": 1.0, "boost": 0.3, "nitrous": 0.6, "nitrous_on": true},
 		"hud_warm": {"rpm": 3000, "gear": 3, "hp": 0.9, "temp": 0.7, "cooling_broken": true},
 		"hud_hot": {"rpm": 4000, "gear": 3, "hp": 0.5, "temp": 0.95, "cooling_broken": true, "overheating": true},
 		"hud_ahead": {"rpm": 4200, "gear": 3, "hp": 1.0, "gap": -2.38},

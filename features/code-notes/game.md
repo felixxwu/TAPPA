@@ -357,13 +357,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/hud/dial.rs`
 
-- `Dial`: One frame's readings; a negative `hp`, `temp`, `boost` or `nitrous` means that gauge isn't shown.
+- `Dial`: One frame's readings; a negative `hp`, `temp` or `boost` means that gauge isn't shown.
 - `home_rect`: Bottom-right, the same gap in from the edges as the minimap is at bottom-left.
 - `scale_for`: Top of the scale for an engine with this redline: the next whole thousand at least 1000 rpm past it.
 - `bezel_lit`: Bezel segments lit for a health fraction.
 - `readout_boxes`: Where the speed (three digits wide), gear and ABS light sit, from the dial's centre; no label may cover them.
 - `TOUCH`: Boxes may overlap by this much, in pixels, before a label is dropped.
-- `pips_lit`: Nitrous pips lit for a tank fraction.
 - `rim_color`: The face's rim colour: warming to red as the engine heats past half temperature.
 - `arc`: A flat-ended band of `w` centred on radius `r`, from angle `from` to `to` (either order).
 - `ring_spans`: The stretches of one pixel row a ring can touch, a pixel wider at each end; `arc` tests only these, because the dial is painted every frame and most of a ring's box is its empty middle.
@@ -1082,7 +1081,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `place_car_on`: The ground around `p` is built before the car lands there.
 - `place_car_on_road`: Places the car on the nearest road point to `p`, facing along the road the way nearest its current heading (`level::Bake::road_pose`); falls back to `place_car_on` with no streamer.
 - `respawn`: A wreck goes back to the spawn, mended and cold.
-- `reset_to_road`: Onto the nearest road point, facing along it the way the car pointed; the nitrous charge is kept. The player's own reset costs what was left of the automatic one (`wait_left_s`); the automatic one goes through `put_back_on_road` and is free. Does nothing once the car is done with its stage (`run_finishing`): its player may be watching someone else, and moving the parked car would jerk that camera and rebuild the ground around the wrong car.
+- `reset_to_road`: Onto the nearest road point, facing along it the way the car pointed. The player's own reset costs what was left of the automatic one (`wait_left_s`); the automatic one goes through `put_back_on_road` and is free. Does nothing once the car is done with its stage (`run_finishing`): its player may be watching someone else, and moving the parked car would jerk that camera and rebuild the ground around the wrong car.
 - `off_road_hud`: The off-road countdown for the top of the screen. The clock stops where it was in a wreck, and while spectating it is not about the car on screen, so both hide it.
 - `tick_road_recovery`: A stuck, off-road or fallen car goes back on the road, unless it is done with its stage; `throttling` is the driver's pedal.
 
@@ -1127,7 +1126,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `snowless_road_grip`: The same without ice patches, whatever the weather: the PI benchmark is built once and kept, so it must not depend on the weather it was built in.
 - `run_repace`: Works the ghost's times out again on the stage already built, when a lobby's average PI arrives.
 - `stock_car`: Catalogue car `id`, stock, as the speed profile sees it with `weather`'s grip: what an opponent's ghost drives.
-- `nitrous_share`: How much of a stage the nitrous lasts, 0 to 1; the pace model and the before-and-after table both weigh its power by it.
+- `nitrous_share`: The share of the time nitrous can fire without ever overheating the engine, 0 to 1; the pace model and the before-and-after table both weigh its power by it.
+- `nitrous_hold_s`: Seconds nitrous can be held from normal driving temperature before the engine overheats; infinite when it never does.
 - `sim_fielded`: A fielded car (`fitting::field`'s config) as the speed profile sees it, dry.
 - `sim_fielded`: The pace model has no button to hold, so the tank counts as a little extra torque spread over the whole stage.
 - `sim_fielded`: A lighter car presses each tyre less, which the tyres reward with more grip per newton.
@@ -1201,12 +1201,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/world_systems/run/game/roam.rs`
 
 - `roam_gain`: PI points a free-roam upgrade adds: what its fitted levels add now, or what its first step would add when it is off.
-- `(module)`: Free roam: the main menu's sandbox. The player drives anywhere with no stage, and its pause menu swaps to any catalogue car, sets every system to any level, fits any part, fits any car's engine and teleports to any spot on the map. The car mends itself and never wrecks, and its nitrous (fitted at the start) never runs out. Nothing in it pays money or XP.
+- `(module)`: Free roam: the main menu's sandbox. The player drives anywhere with no stage, and its pause menu swaps to any catalogue car, sets every system to any level, fits any part, fits any car's engine and teleports to any spot on the map. The car mends itself and never wrecks. Nothing in it pays money or XP.
 - `CHANGE_CAR`: The pause menu's free-roam rows; each is also the key its press sends to `Game::run_key`.
 - `CLEAR`: The Upgrades page's row that takes every part off.
 - `ENGINE`: The Upgrades page's engine rows: `engine:<car id>` fits that car's engine.
 - `teleport_to`: Places the car on the road at a world spot picked on the full-screen map (`place_car_on_road`), mending it when in free roam.
-- `roam_tick`: Every tick of free roam: the car mends a little (`free_roam_heal_hp_per_s`, dents and wear with it) and the nitrous tank stays full.
+- `roam_tick`: Every tick of free roam: the car mends a little (`free_roam_heal_hp_per_s`, dents and wear with it).
 - `roam_save` / `roam_restore`: Free roam's car, parts and spot live in the `roam_saved` setting, apart from `level_car`, which is not written while roaming so the menus keep their own car. `active` means the game was closed mid free roam, and `run_menu_boot` goes straight back in. Saved on change of parts, every few seconds, on flush and on leaving.
 - `roam_fresh_car`: The car bare, mended.
 - `roam_start`: From the main menu: the car the player last drove, bare, where the menu had it parked.

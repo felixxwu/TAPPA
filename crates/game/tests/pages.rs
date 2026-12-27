@@ -2435,7 +2435,7 @@ fn the_before_and_after_popup_fits_every_frame_with_its_columns_lined_up() {
     use ui::layout::Kind;
     let Some(font) = font() else { return };
     let stat = |name: &str, before: &str, after: &str| Stat { name: name.into(), before: before.into(), after: after.into(), better: Some(true) };
-    let mut stats = vec![stat("15 mph crash damage", "40%", "35%"), stat("Nitrous", "+20 hp", "+30 hp, no engine heat")];
+    let mut stats = vec![stat("15 mph crash damage", "40%", "35%"), stat("Nitrous", "+20 hp for 5 s", "+30 hp for 12 s")];
     stats.extend((0..8).map(|i| stat(&format!("Grip at {i}0 mph"), "1,000 kg", "1,050 kg")));
     let spec = ConfirmSpec { title: "Wheel force feedback failed".into(), body: "The radiator is damaged: without a repair the engine may overheat.".into(), stats, actions: ["Cancel", "Repair", "Take engine"].map(|a| Action::new(a, a)).to_vec(), default_index: 1, back_index: 0 };
     for (w, h) in FRAMES {
@@ -2445,7 +2445,7 @@ fn the_before_and_after_popup_fits_every_frame_with_its_columns_lined_up() {
             panic!("{w}x{h}: {msg}");
         }
         let lefts = |text: &str| -> Vec<f32> { tree.descendants(root).into_iter().filter(|&i| matches!(&tree.n(i).kind, Kind::Label { text: t, .. } if t.eq_ignore_ascii_case(text))).map(|i| tree.n(i).rect.x).collect() };
-        let afters = [lefts("35%"), lefts("+30 hp, no engine heat"), lefts("1,050 kg")].concat();
+        let afters = [lefts("35%"), lefts("+30 hp for 12 s"), lefts("1,050 kg")].concat();
         assert_eq!(afters.len(), 10);
         assert!(afters.iter().all(|x| *x == afters[0]), "{w}x{h}: the new values start at {afters:?}");
         let outside: Vec<_> = tree.descendants(root).into_iter().filter(|&i| matches!(tree.n(i).kind, Kind::Button { .. })).map(|i| tree.n(i).rect).filter(|r| r.y < 0.0 || r.bottom() > h).collect();

@@ -204,10 +204,6 @@ fn put(cfg: &mut Config, f: &str, x: f64) {
     let _ = cfg.set_num(f, x);
 }
 
-fn flag(cfg: &mut Config, f: &str, on: bool) {
-    let _ = cfg.set(f, C::Bool(on));
-}
-
 fn scale(cfg: &mut Config, f: &str, k: f64) {
     put(cfg, f, cfg.f64(f) * k);
 }
@@ -244,10 +240,9 @@ fn apply_part(cfg: &mut Config, base: &Config, row: &C, level: f64) {
             }
             "nitrous" if steps > 0.0 => {
                 put(cfg, "nitrous_boost_gain", base.f64("run_nitrous_gain"));
-                put(cfg, "nitrous_tank_seconds", steps * base.f64("run_nitrous_level_tank_s"));
-                let max = num(row.get("max"));
-                flag(cfg, "nitrous_unlimited", max > 0.0 && level >= max);
-                flag(cfg, "nitrous_heatless", steps >= 2.0);
+                let heats: Vec<f64> = base.get("run_nitrous_heat_c_per_s").and_then(C::as_list).into_iter().flatten().filter_map(C::as_f64).collect();
+                let heat = heats.get(steps as usize - 1).or(heats.last()).expect("run_nitrous_heat_c_per_s has a number per pick");
+                put(cfg, "nitrous_heat_c_per_s", *heat);
             }
             "brake" if steps > 0.0 => {
                 put(cfg, "brake_grip_mult", 1.0 + steps * base.f64("run_brake_grip_step"));
@@ -663,26 +658,17 @@ pub fn change_line(cat: &Catalogue, authored: &Config, base: &Config, before: &V
     if on(y, "supercharger_enabled") && !on(x, "supercharger_enabled") {
         out.push("no lag".into());
     }
-    let burst = |c: &Config| if c.f64("nitrous_tank_seconds") > 0.0 { power_w(c) * c.f64("nitrous_boost_gain") / W_PER_HP } else { 0.0 };
-    let unlimited = on(y, "nitrous_unlimited");
+    let fitted = |c: &Config| c.f64("nitrous_boost_gain") > 0.0;
+    let burst = |c: &Config| power_w(c) * c.f64("nitrous_boost_gain") / W_PER_HP;
     let nos = (burst(y) - burst(x)).round() as i64;
     if nos != 0 {
-        let when = match (on(x, "nitrous_unlimited"), unlimited) {
-            (true, true) => " on nitrous".to_string(),
-            (false, true) => String::new(),
-            _ => format!(" for {:.0} s", y.f64("nitrous_tank_seconds")),
-        };
-        out.push(format!("{} hp{when}", ui::number::signed(nos)));
+        out.push(format!("{} hp{}", ui::number::signed(nos), if fitted(x) && fitted(y) { " on nitrous" } else { "" }));
     }
-    if unlimited && !on(x, "nitrous_unlimited") {
-        out.push("unlimited, auto".into());
-    }
-    let tank = (y.f64("nitrous_tank_seconds") - x.f64("nitrous_tank_seconds")).round() as i64;
-    if tank != 0 && burst(x) > 0.0 && burst(y) > 0.0 && !unlimited {
-        out.push(format!("{} s tank", ui::number::signed(tank)));
-    }
-    if on(y, "nitrous_heatless") && (!on(x, "nitrous_heatless") || (unlimited && !on(x, "nitrous_unlimited"))) {
-        out.push(if unlimited { "no heat" } else { "no engine heat" }.into());
+    match (fitted(x), fitted(y), y.f64("nitrous_heat_c_per_s") - x.f64("nitrous_heat_c_per_s")) {
+        (false, true, _) => out.push("heats the engine".into()),
+        (true, true, d) if d < 0.0 => out.push("less nitrous heat".into()),
+        (true, true, d) if d > 0.0 => out.push("more nitrous heat".into()),
+        _ => {}
     }
     let df = |c: &Config| (c.f64("downforce_front") + c.f64("downforce_rear")) * AERO_QUOTE_MPS * AERO_QUOTE_MPS / G;
     let aero = (df(y) - df(x)).round() as i64;
