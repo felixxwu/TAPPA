@@ -50,7 +50,7 @@ impl Player {
         let look_yaw = play.game.chase.as_ref().map_or(0.0, |c| c.look_yaw());
         let speed_kmh = play.game.car.vehicle.linear_velocity.length() * 3.6;
         self.log.line(format_args!(
-            "frame tick={} period_ms={:.1} speed_kmh={:.1} menu={} wheel={} steer={:+.3} thr={:.2} brk={:.2} car_steer_deg={:+.1} rack_nm={:+.2} fade={:.2} smoothed={:+.3} ffb={:+.3} spring={:.2} look_yaw={:+.3} look_stick={:+.2} mouse=({:.0},{:.0}) mouse_dx={:+.1} mouse_moves={} slept_ms={:.1} pre_ms={:.1} ffb_ms={:.1} outside_ms={:.1} alpha={:.2}",
+            "frame tick={} period_ms={:.1} speed_kmh={:.1} menu={} wheel={} steer={:+.3} thr={:.2} brk={:.2} car_steer_deg={:+.1} rack_nm={:+.2} fade={:.2} smoothed={:+.3} ffb={:+.3} spring={:.2} look_yaw={:+.3} look_stick={:.2?} mouse=({:.0},{:.0}) mouse_dx={:+.1} mouse_moves={} slept_ms={:.1} pre_ms={:.1} ffb_ms={:.1} outside_ms={:.1} alpha={:.2}",
             play.game.tick_no,
             t.period_ms,
             speed_kmh,

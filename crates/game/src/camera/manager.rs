@@ -1,7 +1,7 @@
 //! Which camera is in use: the cycle order, the saved choice, and the bonnet camera's pose on the car.
 
 use config::Config;
-use gdcompat::{Transform3D, Vec3};
+use gdcompat::{Basis, Transform3D, Vec3};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -31,6 +31,15 @@ pub struct CameraManager {
     bonnet_fov: f32,
     cockpit_offset: Vec3,
     cockpit_fov: f32,
+    look_seat: f32,
+    look_clearance: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Look {
+    pub yaw: f32,
+    pub half_width: f32,
+    pub half_length: f32,
 }
 
 fn vec3(c: &Config, name: &str) -> Vec3 {
@@ -51,7 +60,7 @@ pub fn per_car_offset(row: Option<&config::Value>) -> Vec3 {
 
 impl CameraManager {
     pub fn new(cfg: &Config, saved: Option<i64>) -> CameraManager {
-        let mut m = CameraManager { index: 0, bonnet_offset: Vec3::ZERO, bonnet_fov: 0.0, cockpit_offset: Vec3::ZERO, cockpit_fov: 0.0 };
+        let mut m = CameraManager { index: 0, bonnet_offset: Vec3::ZERO, bonnet_fov: 0.0, cockpit_offset: Vec3::ZERO, cockpit_fov: 0.0, look_seat: 0.0, look_clearance: 0.0 };
         m.refresh_bonnet(cfg);
         m.activate_current(saved);
         m
@@ -89,14 +98,28 @@ impl CameraManager {
         self.bonnet_fov = cfg.f64("bonnet_fov") as f32;
         self.cockpit_offset = vec3(cfg, "cockpit_offset");
         self.cockpit_fov = cfg.f64("cockpit_fov") as f32;
+        self.look_seat = cfg.f64("look_seat_deg").to_radians() as f32;
+        self.look_clearance = cfg.f64("look_clearance_m") as f32;
     }
 
     pub fn cockpit_view(&self, car: &Transform3D) -> View {
-        View { transform: *car * Transform3D::new(gdcompat::Basis::IDENTITY, self.cockpit_offset), fov: self.cockpit_fov }
+        View { transform: *car * Transform3D::new(Basis::IDENTITY, self.cockpit_offset), fov: self.cockpit_fov }
+    }
+
+    pub fn look_round(&self, car: &Transform3D, view: View, look: Look) -> View {
+        let way = Vec3::new(-look.yaw.sin(), 0.0, -look.yaw.cos());
+        let mut local = car.inverse() * view.transform;
+        if look.yaw.abs() > self.look_seat {
+            let to_edge = |from: f32, way: f32, half: f32| if way == 0.0 { f32::INFINITY } else { ((half + self.look_clearance) * way.signum() - from) / way };
+            let out = to_edge(local.origin.x, way.x, look.half_width).min(to_edge(local.origin.z, way.z, look.half_length));
+            local.origin = local.origin + way * out.max(0.0);
+        }
+        local.basis = Basis::axis_angle(Vec3::UP, look.yaw) * local.basis;
+        View { transform: *car * local, fov: view.fov }
     }
 
     pub fn bonnet_view(&self, car: &Transform3D, per_car_offset: Vec3) -> View {
-        let local = Transform3D::new(gdcompat::Basis::IDENTITY, self.bonnet_offset + per_car_offset);
+        let local = Transform3D::new(Basis::IDENTITY, self.bonnet_offset + per_car_offset);
         View { transform: *car * local, fov: self.bonnet_fov }
     }
 }
@@ -113,6 +136,38 @@ mod tests {
         assert_eq!(seen.last(), Some(&MODES[0].0));
         for (mode, ..) in MODES {
             assert!(seen.contains(&mode));
+        }
+    }
+
+    #[test]
+    fn looking_round_from_the_car_leaves_none_of_the_body_in_the_picture() {
+        const WIDE_SCREEN: f32 = 16.0 / 9.0;
+        let mut cfg = Config::defaults();
+        cfg.set_num("look_seat_deg", 15.0).unwrap();
+        cfg.set_num("look_clearance_m", 0.5).unwrap();
+        let m = CameraManager::new(&cfg, None);
+        let car = Transform3D::new(Basis::axis_angle(Vec3::UP, 0.7), Vec3::new(100.0, 5.0, -40.0));
+        for (half_width, half_length) in [(0.75, 1.7), (1.0, 2.6)] {
+            for seat in [m.cockpit_view(&car), m.bonnet_view(&car, Vec3::ZERO)] {
+                let half_picture = ((seat.fov.to_radians() * 0.5).tan() * WIDE_SCREEN).atan().to_degrees();
+                let ahead = m.look_round(&car, seat, Look { yaw: 0.0, half_width, half_length });
+                assert!((ahead.transform.origin - seat.transform.origin).length() < 1e-4);
+                for deg in (-180..=180).step_by(5).filter(|d: &i32| d.abs() > 15) {
+                    let yaw = (deg as f32).to_radians();
+                    let v = m.look_round(&car, seat, Look { yaw, half_width, half_length });
+                    assert_eq!(v.fov, seat.fov);
+                    let want = (-seat.transform.basis.column(2)).rotated(Vec3::UP, yaw);
+                    assert!((want + v.transform.basis.column(2)).length() < 1e-4, "{deg}: looks the wrong way");
+                    for (x, z) in (0..=20).flat_map(|i| {
+                        let t = i as f32 / 10.0 - 1.0;
+                        [(half_width, t * half_length), (-half_width, t * half_length), (t * half_width, half_length), (t * half_width, -half_length)]
+                    }) {
+                        let to = car.xform(Vec3::new(x, v.transform.origin.y - car.origin.y, z)) - v.transform.origin;
+                        let off = want.dot(to.normalized()).clamp(-1.0, 1.0).acos().to_degrees();
+                        assert!(off > half_picture, "{deg}: the body at {x}, {z} is {off} degrees from the middle of the picture");
+                    }
+                }
+            }
         }
     }
 

@@ -9,7 +9,7 @@ use game::tick::TickInput;
 use platform::input::{DeviceEvent, PadAxis, PadButton};
 
 const DRIVING: [usize; 9] = [ACCELERATE, BRAKE_REVERSE, STEER_LEFT, STEER_RIGHT, HANDBRAKE, NITROUS, SHIFT_UP, SHIFT_DOWN, RESET_TO_ROAD];
-const LOOK: [&str; 2] = ["look_left", "look_right"];
+const LOOK: [&str; 4] = ["look_left", "look_right", "look_up", "look_down"];
 const BUTTONS: [PadButton; 15] = [
     PadButton::South, PadButton::East, PadButton::West, PadButton::North, PadButton::LeftShoulder, PadButton::RightShoulder, PadButton::Select, PadButton::Start,
     PadButton::Mode, PadButton::LeftStick, PadButton::RightStick, PadButton::DPadUp, PadButton::DPadDown, PadButton::DPadLeft, PadButton::DPadRight,
@@ -87,8 +87,8 @@ fn players_sharing_a_screen_reach_every_action_and_a_guest_drives_like_the_first
     let (pad, other_pad, right, left) = (Device::Pad(0), Device::Pad(1), Device::Keyboard, Device::KeyboardLeft);
     let Some((_gpu, seat)) = seats::test_seat(left) else { return };
     let no_pad_keys = ["toggle_debug_arrows", "toggle_perf_overlay"];
-    let not_on_the_right = ["toggle_perf_overlay", "look_left", "look_right"];
-    let not_on_the_left = ["toggle_debug_arrows", "toggle_perf_overlay", "toggle_map", "look_left", "look_right", "menu_select"];
+    let not_on_the_right = ["toggle_perf_overlay", "look_left", "look_right", "look_up", "look_down"];
+    let not_on_the_left = ["toggle_debug_arrows", "toggle_perf_overlay", "toggle_map", "look_left", "look_right", "menu_select", "look_up", "look_down"];
 
     let mut player = session(right, Some((left, seat)));
     try_everything(&mut player, right, false, &not_on_the_right);

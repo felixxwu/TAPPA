@@ -26,8 +26,12 @@ pub const MENU_SELECT: usize = 20;
 pub const MENU_BACK: usize = 21;
 pub const MENU_UP: usize = 22;
 pub const MENU_DOWN: usize = 23;
+pub const LOOK_UP: usize = 24;
+pub const LOOK_DOWN: usize = 25;
 
-pub static ACTIONS: [ActionDef; 24] = [
+pub const LOOK_DEADZONE: f32 = 0.35;
+
+pub static ACTIONS: [ActionDef; 26] = [
     ActionDef { name: "ui_accept", deadzone: 0.2, events: &[Ev::Key(4194309), Ev::Key(4194310), Ev::Key(32), Ev::Button(0)] },
     ActionDef { name: "ui_cancel", deadzone: 0.2, events: &[Ev::Key(4194305), Ev::Button(1)] },
     ActionDef { name: "accelerate", deadzone: 0.2, events: &[Ev::Key(87), Ev::Key(4194320), Ev::Motion { axis: 5, value: 1.0 }] },
@@ -44,12 +48,14 @@ pub static ACTIONS: [ActionDef; 24] = [
     ActionDef { name: "nitrous", deadzone: 0.2, events: &[Ev::Key(4194325), Ev::Button(2)] },
     ActionDef { name: "cycle_camera", deadzone: 0.2, events: &[Ev::Key(67), Ev::Button(3)] },
     ActionDef { name: "reset_to_road", deadzone: 0.2, events: &[Ev::Key(82), Ev::Button(8)] },
-    ActionDef { name: "look_left", deadzone: 0.2, events: &[Ev::Motion { axis: 2, value: -1.0 }] },
-    ActionDef { name: "look_right", deadzone: 0.2, events: &[Ev::Motion { axis: 2, value: 1.0 }] },
+    ActionDef { name: "look_left", deadzone: LOOK_DEADZONE, events: &[Ev::Motion { axis: 2, value: -1.0 }] },
+    ActionDef { name: "look_right", deadzone: LOOK_DEADZONE, events: &[Ev::Motion { axis: 2, value: 1.0 }] },
     ActionDef { name: "menu_left", deadzone: 0.2, events: &[Ev::Key(4194319), Ev::Key(65), Ev::Button(13)] },
     ActionDef { name: "menu_right", deadzone: 0.2, events: &[Ev::Key(4194321), Ev::Key(68), Ev::Button(14)] },
     ActionDef { name: "menu_select", deadzone: 0.2, events: &[Ev::Key(4194309), Ev::Button(0)] },
     ActionDef { name: "menu_back", deadzone: 0.2, events: &[Ev::Key(4194305), Ev::Button(1)] },
     ActionDef { name: "menu_up", deadzone: 0.2, events: &[Ev::Key(4194320), Ev::Key(87), Ev::Button(11)] },
     ActionDef { name: "menu_down", deadzone: 0.2, events: &[Ev::Key(4194322), Ev::Key(83), Ev::Button(12)] },
+    ActionDef { name: "look_up", deadzone: LOOK_DEADZONE, events: &[Ev::Motion { axis: 3, value: -1.0 }] },
+    ActionDef { name: "look_down", deadzone: LOOK_DEADZONE, events: &[Ev::Motion { axis: 3, value: 1.0 }] },
 ];

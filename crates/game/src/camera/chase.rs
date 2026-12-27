@@ -15,7 +15,6 @@ pub struct ChaseParams {
     pub height_smoothing: f64,
     pub look_mouse_sens: f64,
     pub look_touch_sens: f64,
-    pub look_stick_speed: f64,
     pub look_hold: f64,
     pub look_return: f64,
     pub base_fov: f64,
@@ -50,7 +49,6 @@ impl ChaseParams {
             height_smoothing: c.f64("chase_height_smoothing"),
             look_mouse_sens: c.f64("chase_look_mouse_sensitivity"),
             look_touch_sens: c.f64("chase_look_touch_sensitivity"),
-            look_stick_speed: c.f64("chase_look_stick_speed").to_radians(),
             look_hold: c.f64("chase_look_hold_s"),
             look_return: c.f64("chase_look_return_rate"),
             base_fov: c.f64("chase_fov"),
@@ -89,7 +87,7 @@ pub struct Target {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LookInput {
-    pub stick: f64,
+    pub stick: Option<f64>,
     pub current: bool,
 }
 
@@ -103,6 +101,7 @@ pub struct ChaseCamera {
     seated_base: f64,
     look_yaw: f64,
     look_idle: f64,
+    look_held: bool,
     look_pointer: Option<i32>,
     roll: f64,
     pitch: f64,
@@ -147,6 +146,7 @@ impl ChaseCamera {
             seated_base: f64::NAN,
             look_yaw: 0.0,
             look_idle: f64::INFINITY,
+            look_held: false,
             look_pointer: None,
             roll: 0.0,
             pitch: 0.0,
@@ -217,6 +217,7 @@ impl ChaseCamera {
             subject: _,
             look_yaw: _,
             look_idle: _,
+            look_held: _,
             look_pointer: _,
         } = self;
         *fov = params.base_fov as f32;
@@ -228,15 +229,21 @@ impl ChaseCamera {
     }
 
     fn update_look(&mut self, look: LookInput, moving: bool, dt: f64) {
-        if !look.current {
-            self.look_yaw = 0.0;
-            self.look_pointer = None;
-            self.look_idle = f64::INFINITY;
+        let stick = look.stick.filter(|_| look.current);
+        let let_go = std::mem::replace(&mut self.look_held, stick.is_some()) && stick.is_none();
+        if let Some(yaw) = stick {
+            self.look_yaw = yaw;
             return;
         }
-        if look.stick != 0.0 {
-            self.look_by(-look.stick * self.params.look_stick_speed * dt);
-        } else if self.look_pointer.is_some() {
+        if let_go || !look.current {
+            self.look_yaw = 0.0;
+            self.look_idle = f64::INFINITY;
+        }
+        if !look.current {
+            self.look_pointer = None;
+            return;
+        }
+        if self.look_pointer.is_some() {
             self.look_idle = 0.0;
         } else {
             self.look_idle += dt;
@@ -394,14 +401,14 @@ mod tests {
     #[test]
     fn a_parked_car_is_followed_from_behind() {
         let mut c = cam();
-        c.tick(&car(Vec3::ZERO), LookInput { stick: 0.0, current: true }, 1.0 / 60.0);
+        c.tick(&car(Vec3::ZERO), LookInput { stick: None, current: true }, 1.0 / 60.0);
         assert!(c.transform.origin.z > 0.0 && c.transform.origin.x.abs() < 1e-4);
     }
 
     #[test]
     fn the_swivel_returns_to_centre_and_is_dropped_off_the_chase_camera() {
         let mut c = cam();
-        let look = LookInput { stick: 0.0, current: true };
+        let look = LookInput { stick: None, current: true };
         c.look_by(1.0);
         for _ in 0..600 {
             c.tick(&car(Vec3::ZERO), look, 1.0 / 60.0);
@@ -412,15 +419,34 @@ mod tests {
         }
         assert!(c.look_yaw().abs() < 1e-3);
         c.look_by(1.0);
-        c.tick(&car(Vec3::ZERO), LookInput { stick: 0.0, current: false }, 1.0 / 60.0);
+        c.tick(&car(Vec3::ZERO), LookInput { stick: None, current: false }, 1.0 / 60.0);
         assert_eq!(c.look_yaw(), 0.0);
     }
 
     #[test]
-    fn the_stick_swivels_and_mouse_only_when_allowed() {
-        let mut c = cam();
-        c.tick(&car(Vec3::ZERO), LookInput { stick: 1.0, current: true }, 0.5);
-        assert!(c.look_yaw() < 0.0);
+    fn the_stick_turns_the_view_at_once_holds_it_and_lets_it_go_straight_back() {
+        for deg in [90.0f64, -90.0, 180.0, 35.0, -140.0] {
+            for velocity in [Vec3::ZERO, Vec3::new(0.0, 0.0, -10.0)] {
+                let mut c = cam();
+                let look = |stick| LookInput { stick, current: true };
+                c.tick(&car(velocity), look(None), 1.0 / 60.0);
+                let ahead = -c.transform.basis.column(2);
+                for _ in 0..300 {
+                    c.tick(&car(velocity), look(Some(deg.to_radians())), 1.0 / 60.0);
+                    assert_eq!(c.look_yaw(), deg.to_radians());
+                }
+                let (want, got) = (ahead.rotated(Vec3::UP, deg.to_radians() as f32), -c.transform.basis.column(2));
+                let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z).normalized();
+                let off = flat(want).dot(flat(got)).clamp(-1.0, 1.0).acos().to_degrees();
+                assert!(off < 20.0, "{deg}: looks {off} degrees away from it, though it only leans towards the nose of the car");
+                c.tick(&car(velocity), look(None), 1.0 / 60.0);
+                assert_eq!(c.look_yaw(), 0.0, "{deg}: the view is forward the moment the stick is let go");
+            }
+        }
+    }
+
+    #[test]
+    fn the_mouse_looks_only_when_allowed() {
         let mut c = cam();
         c.mouse_motion(10.0, false, true);
         c.mouse_motion(10.0, true, false);
@@ -449,7 +475,7 @@ mod tests {
     #[test]
     fn a_view_held_still_by_a_finger_stays_a_moment_after_the_finger_lifts() {
         let mut c = cam();
-        let look = LookInput { stick: 0.0, current: true };
+        let look = LookInput { stick: None, current: true };
         let moving = car(Vec3::new(0.0, 0.0, -10.0));
         let dt = c.params.look_hold / 10.0;
         c.touch_pressed(1, false, true);
@@ -472,7 +498,7 @@ mod tests {
     #[test]
     fn retarget_drops_the_velocity_history() {
         let mut c = cam();
-        let look = LookInput { stick: 0.0, current: true };
+        let look = LookInput { stick: None, current: true };
         c.tick(&car(Vec3::new(40.0, 0.0, 0.0)), look, 1.0 / 60.0);
         c.retarget();
         c.tick(&car(Vec3::ZERO), look, 1.0 / 60.0);

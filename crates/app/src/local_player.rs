@@ -9,7 +9,7 @@ use crate::viewer::{self, Paths, World};
 use game::input::actions::Input;
 use game::input::remap::{bindings_from_json, Remap, SETTING_KEY as BINDINGS_KEY};
 use game::input::wheel::apply_pedal_deadzone;
-use game::input::{ACCELERATE, BRAKE_REVERSE, CYCLE_CAMERA, HANDBRAKE, LOOK_LEFT, LOOK_RIGHT, NITROUS, PAUSE, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
+use game::input::{ACCELERATE, BRAKE_REVERSE, CYCLE_CAMERA, HANDBRAKE, NITROUS, PAUSE, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
 use game::tick::{TickInput, TICK_RESET, TICK_SHIFT_DOWN, TICK_SHIFT_UP};
 use game::Game;
 use platform::input::DeviceEvent;
@@ -175,7 +175,7 @@ impl LocalPlayer {
         let edges = self.controls.take_frame_edges();
         let Some(play) = &mut self.play else { return };
         play.take_input(input);
-        play.game.look_stick = self.controls.strength(LOOK_RIGHT) - self.controls.strength(LOOK_LEFT);
+        play.game.look_stick = self.controls.look();
         if edges.just_pressed(CYCLE_CAMERA) {
             play.game.cycle_camera(platform::now_ms() / 1000.0);
         }
@@ -414,6 +414,9 @@ mod drive_input_tests {
         }
         let game = player.game().unwrap();
         assert_eq!(game.cameras.as_ref().unwrap().mode(), Mode::Bonnet);
-        assert_eq!(game.look_stick, -1.0);
+        assert_eq!(game.look_stick, Some(std::f32::consts::FRAC_PI_2));
+        player.controls.pad_axis("RightX", 0.0);
+        player.take_input(TickInput::default());
+        assert_eq!(player.game().unwrap().look_stick, None);
     }
 }

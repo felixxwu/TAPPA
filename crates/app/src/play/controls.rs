@@ -365,7 +365,7 @@ mod trigger_tests {
     #[test]
     fn a_push_on_a_stick_or_trigger_counts_as_using_the_pad_and_a_drifting_one_does_not() {
         let mut c = Input::new(&Remap::default());
-        for axis in ["LeftX", "RightX", "LeftTrigger", "RightTrigger"] {
+        for axis in ["LeftX", "RightX", "RightY", "LeftTrigger", "RightTrigger"] {
             let used: Vec<bool> = [0.0, 0.05, -0.05, 0.7, 0.8, 0.0].into_iter().map(|v| c.pad_axis(axis, v).any_pressed()).collect();
             assert_eq!(used, [false, false, false, true, false, false], "{axis}");
         }

@@ -10,7 +10,8 @@
 `putting_a_moving_car_somewhere_else_does_not_jolt_the_chase_camera`,
 `the_chase_camera_is_at_its_usual_height_at_once_when_the_car_is_put_lower_down`,
 `the_chase_camera_is_behind_the_car_at_once_after_a_slide_ends_in_a_reset`,
-`the_look_stick_swings_the_chase_camera_only_while_no_menu_is_up`); `crates/game/tests/spectate.rs`
+`the_look_stick_swings_the_chase_camera_only_while_no_menu_is_up`,
+`the_look_stick_turns_the_bonnet_and_cockpit_cameras_at_once_and_only_while_no_menu_is_up`); `crates/game/tests/spectate.rs`
 (`the_camera_is_behind_the_next_watched_car_at_once`,
 `the_camera_keeps_its_distance_from_the_tail_of_a_longer_or_shorter_watched_car`,
 `the_camera_button_leaves_the_saved_camera_alone_while_watching_another_player`); `crates/game/tests/shell.rs` (`photo_*`,
@@ -26,7 +27,8 @@
 (`the_inset_is_centred_at_the_top_and_keeps_its_aspect`) and `crates/render/tests/renderer.rs`
 (`the_rear_mirror_draws_a_second_view_and_insets_it_top_centre`), and `crates/app/tests/mirror_frames.rs`
 (`the_label_box_matches_the_drawn_inset_in_the_window_and_in_screenshots`), `crates/app/tests/cockpit_wheel.rs` (also
-`a_free_camera_leaving_the_drivers_seat_sees_the_interior_stay_put_and_then_the_body`), and `crates/render/src/cockpit.rs`
+`a_free_camera_leaving_the_drivers_seat_sees_the_interior_stay_put_and_then_the_body`,
+`looking_round_from_the_cockpit_swaps_the_interior_for_the_body_until_the_stick_is_let_go`), and `crates/render/src/cockpit.rs`
 (`faces_of_different_colours_never_share_a_plane_where_they_overlap`,
 `the_ground_beside_the_car_is_hidden_below_the_side_windows`), and
 `crates/app/src/shell/photo.rs` (`the_photo_camera_stops_when_the_window_loses_focus_with_keys_and_mouse_held`,
@@ -134,14 +136,24 @@ All the knobs are `config/game.toml` keys read by `ChaseParams::from_config`; se
 
 ### Free look
 
-The player can swivel the chase camera round the car with the mouse (`Game::look_mouse`; on web only
+**Right stick, every driving camera.** The view looks where the stick points at once and stays there while it is held:
+left looks left, down looks back, and every angle between works. Letting go looks forward again at once, moving or
+parked. `Input::look` turns the four `look_*` actions into an angle (`Game::look_stick`, radians to the left, `None`
+when the stick is let go or pushed less than `LOOK_DEADZONE`). In the chase camera the angle is the swivel described
+below. In the bonnet and cockpit cameras `CameraManager::look_round` turns the view about the car's up axis. For a look
+within `look_seat_deg` of straight ahead the eye stays where it is; for any other it moves along the look, at the same
+height, to `look_clearance_m` past the edge of the body box (`Game::half_width`, `Game::half_length`), so it sits beside
+the car for a look to the side and behind it for a look back and none of the body is in the picture. From the cockpit
+the interior is hidden then and the body drawn, as for any eye away from the seat. The picture cuts to the new angle
+instead of sweeping there: `smooth::blend_pose` does not blend a turn of more than `SNAP_TURN_RAD`.
+
+**Mouse and touch, chase camera only.** The player can swivel the chase camera round the car with the mouse (`Game::look_mouse`; on web only
 while the left button is held, because the page never captures the pointer), a touch drag that starts
 off the on-screen controls (`play/controls.rs` `Player::touch` → `Game::look_touch_pressed` / `look_touch_drag`,
-see [mobile-controls.md](mobile-controls.md)), or the right stick (`chase_look_stick_speed`, degrees per
-second). Sensitivities: `chase_look_mouse_sensitivity`, `chase_look_touch_sensitivity`.
+see [mobile-controls.md](mobile-controls.md)). Sensitivities: `chase_look_mouse_sensitivity`, `chase_look_touch_sensitivity`.
 
 The swivel is added to the follow direction (yaw only), so the camera keeps following the car's travel
-from that side. With no look input for `chase_look_hold_s` and the car moving (a finger on a look drag
+from that side. With no mouse or touch input for `chase_look_hold_s` and the car moving (a finger on a look drag
 counts as input even while still, so the wait starts when it lifts), it eases back to 0 at `chase_look_return_rate`. While another mode is active, look input
 is ignored and the swivel is held at 0. While a menu or photo mode is up, mouse, touch and stick
 (`Game::free_look_stick`) are ignored, even in a lobby,

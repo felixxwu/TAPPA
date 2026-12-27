@@ -231,7 +231,7 @@ fn mouse_touch_and_stick_look_round_the_watched_car_whatever_camera_is_saved() {
         g.look_touch_drag(7, 50.0);
         assert_eq!(yaw(&g), dragged, "{mode:?}: a lifted finger no longer looks");
 
-        g.look_stick = 1.0;
+        g.look_stick = Some(1.0);
         g.menu_up = true;
         g.spectate_tick();
         assert_eq!(yaw(&g), dragged, "{mode:?}: the stick is the menu's while one is up");

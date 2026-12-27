@@ -12,7 +12,7 @@ pub fn xf_to_list(t: &Transform3D) -> [f32; 12] {
     [x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, o.x, o.y, o.z]
 }
 
-fn xf_from_list(f: &[f32; 12]) -> Transform3D {
+pub fn xf_from_list(f: &[f32; 12]) -> Transform3D {
     let v = |i: usize| Vec3::new(f[i], f[i + 1], f[i + 2]);
     Transform3D::new(Basis::from_columns(v(0), v(3), v(6)), v(9))
 }

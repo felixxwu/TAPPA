@@ -4,4 +4,4 @@ pub mod chase;
 pub mod manager;
 
 pub use chase::{ChaseCamera, ChaseParams, LookInput, Target};
-pub use manager::{CameraManager, Mode, View};
+pub use manager::{CameraManager, Look, Mode, View};

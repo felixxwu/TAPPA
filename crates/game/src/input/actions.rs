@@ -2,7 +2,7 @@
 
 use super::bindings::{code_to_godot_key, pad_axis_to_godot, pad_button_to_godot};
 use super::remap::Remap;
-use super::table::ACTIONS;
+use super::table::{ACTIONS, LOOK_DEADZONE, LOOK_DOWN, LOOK_LEFT, LOOK_RIGHT, LOOK_UP};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -110,6 +110,15 @@ impl Input {
                 }
             })
             .fold(0.0, f32::max)
+    }
+
+    pub fn look(&self) -> Option<f32> {
+        let push = |action: usize| {
+            let along = |e: &Ev| if let Ev::Motion { axis, value } = *e { self.axis_value(axis) * value } else { 0.0 };
+            self.events[action].iter().map(along).fold(0.0, f32::max)
+        };
+        let (left, up) = (push(LOOK_LEFT) - push(LOOK_RIGHT), push(LOOK_UP) - push(LOOK_DOWN));
+        (left.hypot(up) >= LOOK_DEADZONE).then(|| left.atan2(up))
     }
 
     pub fn binds(&self, action: usize, ev: Ev) -> bool {

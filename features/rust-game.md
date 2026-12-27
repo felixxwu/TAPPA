@@ -103,7 +103,7 @@ car) while `guard_collision` keeps ground under the car; it derives the planner 
 for the app to run on `platform::Workers`, and results come back through
 `Game::stream_done`, finished at the start of the next tick.
 
-The driven car follows `level_car_id`: `sync_car` (called from `LocalPlayer::sync_loads`) (`local_player.rs`, every frame) notices a
+The driven car follows `level_car_id`: `sync_car` (called from `LocalPlayer::sync_loads`, `local_player.rs`, every frame) notices a
 different id, loads `viewer::load_car_source` + `game_loop::load_setup` and swaps the drawn
 car (`World::set_car_source`) and the physics car (`Game::swap_car`: spawns the new one where
 the old stood, retargets the chase camera, bumps `Game::car_swaps`, which makes
@@ -121,7 +121,7 @@ sines (no RNG). `manager.rs`: `MODES`, `cycle`, `set_mode`, `activate_current(sa
 `bonnet_view`; the caller saves `mode() as i64` under `SETTING_KEY`. `Game::view()` is the
 active camera's `View` (replay, spectate or flyover first).
 
-Input: `Game::look_stick` (the `look_left`/`look_right` actions), `Game::look_mouse(dx,
+Input: `Game::look_stick` (the angle the `look_*` actions point at, `Input::look`), `Game::look_mouse(dx,
 may_look)` from `play/controls.rs` (on wasm only while the left button is held, `Player.mouse_down`),
 and touch look through `Game::look_touch_pressed/drag/released`. The shop orbit camera and
 photo mode are in `shell/` (below).

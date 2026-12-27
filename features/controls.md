@@ -25,7 +25,7 @@ menu navigation in `crates/game/tests/pages.rs` and `crates/ui/tests/ui.rs`.
 | `nitrous` | Left Shift | X / Square | Held: full throttle plus nitrous; does nothing when nitrous is not fitted ([nitrous.md](nitrous.md)) |
 | `cycle_camera` | C | Y / Triangle | Cycle cameras; the choice is saved |
 | `reset_to_road` | R | Right stick click | Put the car back on the nearest road |
-| `look_left` / `look_right` | — | Right stick X | Chase cam free look ([camera.md](camera.md)); not rebindable |
+| `look_left` / `look_right` / `look_up` / `look_down` | — | Right stick | Looks where the stick points while it is held, in every driving camera ([camera.md](camera.md)); not rebindable |
 | `pause` | Esc | Start | Open / close the pause menu |
 | `shift_up` / `shift_down` | X / Q | Right / left bumper | Manual shifts; only act when the gearbox is manual (see below) |
 | `toggle_map` | M | Back | Opens and closes the map (`crates/app/src/map_input.rs`) |
