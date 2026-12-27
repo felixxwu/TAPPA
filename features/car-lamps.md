@@ -36,7 +36,8 @@ resumed run or a stage replay doesn't fade old damage again. Tests: `a_crushed_l
 
 - **Headlights** = `headlight_amount`: the current weather row's `headlights` field, which
   names a `config/game.toml` key holding 0..1 (0 when the row has none). The same amount
-  switches on the night headlight cone (`render::Cone`).
+  switches on the night headlight cone (`render::Cone`). `headlight_color` sets how bright that beam is on the
+  ground; it does not change the lamps' own glow or the glare.
 - **Tail lamps** = the larger of `lamp_tail_running` × the headlight amount and the brake
   signal, so they light under the foot brake **day or night**.
 - The brake signal is `physics::car::Car::brake_lamp`, set in the car's input step: the

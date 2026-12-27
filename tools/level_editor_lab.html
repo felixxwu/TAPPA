@@ -1049,7 +1049,7 @@ function tex(name, repeat) {
 const grassTex = served ? tex("grass.jpg", 1) : null;
 // The game's snow weather (Terrain::snow_at, terrain.wgsl): the whole map is snowy or none of it, previewed by the
 // "Snow preview" box; the ground under it is snow-ground.jpg lit by the sun alone.
-const SNOW_ROAD_LIGHTEN = 0.45; // config level_snow_road_lighten
+const SNOW_ROAD_LIGHTEN = 0.65; // config level_snow_road_lighten
 const snowTex = served ? tex("snow-ground.jpg") : new THREE.DataTexture(new Uint8Array([235, 238, 242, 255]), 1, 1, THREE.RGBAFormat);
 const snowUni = { snowOn: { value: 0 }, snow_texture: { value: snowTex } };
 const ICE_FREQ_PER_M = 0.045, ICE_CUTOFF = 0.78, ICE_COLOUR = "ice_colour(vW)"; // config ice_noise_freq_per_m, ice_noise_cutoff; ice_colour as terrain.wgsl
