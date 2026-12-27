@@ -22,8 +22,14 @@ Work out an object's final position, size, foot height and rotation once, in one
 
 Convert an object when a bug or a feature touches it, not all at once. Each needs its own check that the drawn and the hit shape agree.
 
-- **Trees:** the drawn and the solid tree both read the bake's rows (`physics::static_world::Trees`). The trunk's hitbox comes from `TreeParams` instead of the drawn trunk. That may be on purpose, so ask before changing it.
-- **Buildings and shops:** `game::world` passes each footprint and top to `physics::statics::building`, while the drawn mesh comes from the bake.
+Trees and buildings were measured on Hafren Forest on 2026-12-27, drawn shape against solid shape 0.4 to 1.2 m above the ground. Positions, angles and heights agree everywhere. These differ:
+
+- **Tree trunks:** every solid trunk is 0.2 m wide (`tree_collision_radius_m`), whatever the tree. A typical drawn Sitka spruce trunk (half of all solid trees) is about 1 m wide at the base, alder 0.9 m, birch 0.35 m, rowan 0.3 m. A car's nose goes up to 0.4 m into a big trunk before it hits. It may be deliberate forgiveness, so ask before changing it.
+- **Shop yard fences:** drawn by `models::shops::fence`, but the solid is only `bounds`, the shop's body, so cars drive through them. Four shops have one: Gethin Engines, Groes Tyres & Brakes, Severn Drivetrain and Tor Du Car Sales. Field fences are solid.
+- **Open-sided buildings:** one box fills them, so the open side is an invisible wall: 12 Dutch barns, 3 machine sheds, and the 3 m open lean-to at Tor Du Car Sales.
+- **Small farm things:** the box is the whole footprint, so its corners stick out past the silo, haystack, stepped hay bales, tractor and chicken coop, and it fills the pig sty's low-walled yard.
+
+Closed buildings (houses, garages, huts, cowsheds, stables, closed barns) match to within a few centimetres on nearly every wall.
 
 ## 5. Docs
 
