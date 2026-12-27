@@ -110,7 +110,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/audio/sounds.rs`
 
-- `read`: A row with `gain` is a shot and one with `amp` a layer. A row that could never be heard is refused.
+- `read`: A row with `gain` is a shot and one with `amp` a layer. A row that could never be heard is refused, and so is one with a field nothing reads, so a misspelt field can't quietly do nothing.
 - `countdown_sound`: One beep for each second shown, the first included (the clock starts at `full_s`), then `go`.
 
 ## `crates/game/src/audio/music_director.rs`
@@ -1081,7 +1081,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world.rs`
 
-- `building_footprints`: The outline of every baked building, farm part and shop, for the minimap, the ground's ambient occlusion and the crowds' `footprint_points`. A shop with a bad box is left out here; `scenery` refuses to load it.
+- `building_footprints`: The outline of every baked building, farm part and shop, for the minimap, the ground's ambient occlusion and the crowds' `footprint_points`.
 - `scenery`: Everything solid that isn't trees, fences or bushes, in a fixed order (buildings and shops, then piles, then the edge wall). `buildings` is the level's parsed `.buildings.bin`; `SharedLevel::on_bake` parses it once for everything that reads it.
 - `scenery`: crops have no collider
 - `scenery`: an entry or farm part whose header lists `solids` stands as those boxes instead of one over its footprint, and a shop's `fence` is a second body right after the shop

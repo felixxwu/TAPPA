@@ -76,10 +76,14 @@ pub fn decode_cover(d: &Value) -> Result<Vec<u8>, String> {
     Ok(first_channel(px, ch))
 }
 
+pub fn level_size(d: &Value) -> Result<f64, String> {
+    d["size"].as_f64().ok_or_else(|| "level has no number for size".into())
+}
+
 pub fn decode_trees(d: &Value) -> Result<Vec<f64>, String> {
     let Some(s) = d["treesBin"].as_str() else { return Err("save has no treesBin".into()) };
     let raw = base64_to_raw(s)?;
-    let half = d["size"].as_f64().unwrap_or(600.0) / 2.0;
+    let half = level_size(d)? / 2.0;
     let u16_at = |i: usize| (raw[i] as u16 | (raw[i + 1] as u16) << 8) as f64;
     let mut out = Vec::new();
     let mut o = 0;

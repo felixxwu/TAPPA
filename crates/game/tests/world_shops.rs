@@ -34,10 +34,8 @@ fn the_map_and_ground_shade_get_every_building_farm_part_and_shop_where_it_is_so
     let shop = json!({"kind": "shop", "x": 100.0, "z": 50.0, "yaw": 0.7, "box": [-5.0, 9.0, -3.0, 4.0, 4.0]});
     let feet = building_footprints(&[
         baked(json!({"x": 1.0, "z": 2.0, "rot": 0.5, "L": 10.0, "W": 6.0})),
-        baked(json!({"kind": "farm", "parts": [{"x": 20.0, "z": 3.0, "rot": 0.0, "L": 8.0, "W": 4.0}, {"x": 40.0, "z": 5.0, "rot": 1.0, "L": 4.0, "W": 4.0}]})),
+        baked(json!({"kind": "farm", "parts": [{"x": 20.0, "z": 3.0, "rot": 0.0, "L": 8.0, "W": 4.0, "h": 3.0}, {"x": 40.0, "z": 5.0, "rot": 1.0, "L": 4.0, "W": 4.0, "h": 3.0}]})),
         baked(json!({"kind": "spectator", "box": [0.0, 0.0, 0.0, 1.0, 1.0, 1.0]})),
-        baked(json!({"kind": "plot", "x": 7.0, "z": 7.0})),
-        baked(json!({"kind": "shop", "x": 0.0, "z": 0.0, "box": [1.0]})),
         baked(shop.clone()),
     ]);
     let solid = &shop_body(&shop, &flat).unwrap().boxes[0];

@@ -1,6 +1,8 @@
 //! The sounds of `config/catalogue/sounds.json`, one-shots and layers, read once, and which of them the countdown calls for.
 
 use config::{Catalogue, Value};
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::sync::LazyLock;
 use synth::layer::LayerFrame;
 use synth::shot::Shot;
@@ -17,9 +19,16 @@ static SOUNDS: LazyLock<Vec<(String, Sound)>> = LazyLock::new(|| read(&Catalogue
 pub fn read(rows: &[Value]) -> Result<Vec<(String, Sound)>, String> {
     let sound = |row: &Value| {
         let json = row.to_json();
+        let read = RefCell::new(HashSet::from(["id".to_string()]));
         let id = json["id"].as_str().ok_or_else(|| format!("a sound has no id: {json}"))?;
-        let number = |field: &str| json.pointer(&format!("/{field}")).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+        let number = |field: &str| {
+            read.borrow_mut().insert(field.to_string());
+            json.pointer(&format!("/{field}")).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32
+        };
         let (shot, layer) = (Shot::read(number), LayerFrame::read(number));
+        if let Some(field) = number_names(&json).into_iter().find(|f| !read.borrow().contains(f)) {
+            return Err(format!("sound {id} has a field nothing reads: {field}"));
+        }
         match (shot.gain != 0.0, layer.amp != 0.0) {
             (true, false) if shot.gain > 0.0 => Ok((id.to_string(), Sound::Shot(shot))),
             (false, true) if layer.amp > 0.0 && layer.hz > 0.0 && layer.q > 0.0 => Ok((id.to_string(), Sound::Layer(layer))),
@@ -29,6 +38,15 @@ pub fn read(rows: &[Value]) -> Result<Vec<(String, Sound)>, String> {
         }
     };
     rows.iter().map(sound).collect()
+}
+
+fn number_names(json: &serde_json::Value) -> Vec<String> {
+    let parts = json["parts"].as_array().into_iter().flatten().enumerate().flat_map(|(i, part)| names(part, format!("parts/{i}/")));
+    names(json, String::new()).into_iter().filter(|f| f != "parts").chain(parts).collect()
+}
+
+fn names(row: &serde_json::Value, within: String) -> Vec<String> {
+    row.as_object().into_iter().flatten().map(|(k, _)| format!("{within}{k}")).collect()
 }
 
 pub fn shot(id: &str) -> Option<Shot> {

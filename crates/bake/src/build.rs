@@ -148,7 +148,7 @@ fn bake_trees(b: &mut LevelBake, d: &Value, root: &Path) -> Result<(), String> {
 }
 
 pub fn bake(d: &Value, root: &Path, source_key: &str) -> Result<LevelBake, String> {
-    let size = d["size"].as_f64().unwrap_or(600.0);
+    let size = level_json::level_size(d)?;
     let mut b = LevelBake { source_key: source_key.to_string(), size, step: STEP, ..Default::default() };
     b.n = (size / STEP).round() as i64 + 1;
     let hm = level_json::decode_height(d)?;

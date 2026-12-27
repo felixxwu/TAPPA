@@ -145,7 +145,7 @@ pub(super) fn translation(at: [f32; 3]) -> [[f32; 4]; 3] {
 }
 
 fn building_rows(head: &Value, bake: &LevelBake) -> Option<[[f32; 4]; 3]> {
-    let f = |k: &str| head[k].as_f64().unwrap_or(0.0) as f32;
+    let f = |k: &str| assets::buildings::number(head, k) as f32;
     let h = |x: f32, z: f32| ground(bake, x, z);
     match head["kind"].as_str().unwrap_or("") {
         "shop" => Some(yaw_rows(f("yaw"), [f("x"), h(f("x"), f("z")), f("z")])),
@@ -289,6 +289,18 @@ mod tests {
         assert!((rows[1][3] - bottom).abs() < 1e-4, "drawn floor {} against solid floor {bottom}", rows[1][3]);
         let along = glam::Quat::from_array(solid.rot) * Vec3::X;
         assert!((along - Vec3::new(rows[0][0], rows[1][0], rows[2][0])).length() < 1e-5, "the ridge and the box point the same way");
+    }
+
+    #[test]
+    fn a_shop_and_its_yard_fence_on_a_slope_are_solid_at_the_height_they_are_drawn() {
+        let raw = LevelBake { size: 100.0, step: 100.0, n: 2, heights: [0u16, 1000, 400, 2000].iter().flat_map(|h| h.to_le_bytes()).collect(), ..Default::default() };
+        let head = json!({ "kind": "shop", "shop": 0, "x": 10, "z": 20, "yaw": 0.6, "box": [-5, 5, -3, 3, 4], "fence": [[0.0, 9.0, 8.0, 0.1, 0.0, 1.2, 0.0]] });
+        let rows = building_rows(&head, &raw).unwrap();
+        let bodies = game::world::scenery(&level::Bake::new(raw), &json!({}), &[Building { head, p: vec![], n: vec![], uv: vec![], c: vec![] }]).unwrap();
+        let of = |kind| bodies.iter().find(|b| b.kind == kind).unwrap().boxes[0];
+        for part in [of(physics::statics::Kind::Shop), of(physics::statics::Kind::YardFence)] {
+            assert!((part.center[1] - part.half[1] - rows[1][3]).abs() < 1e-3, "solid foot at {}, drawn at {}", part.center[1] - part.half[1], rows[1][3]);
+        }
     }
 
     #[test]

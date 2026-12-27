@@ -46,8 +46,7 @@ impl Models {
         let mut boxes = Vec::new();
         for b in buildings {
             if b.head["kind"] == "spectator" {
-                let v: Vec<f32> = b.head["box"].as_array().ok_or("spectator has no box")?.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect();
-                boxes.push(<[f32; 6]>::try_from(v).map_err(|_| "spectator box isn't six numbers")?);
+                boxes.push(assets::buildings::box_of::<6>(&b.head)?);
             }
         }
         if boxes.is_empty() {
@@ -586,7 +585,7 @@ mod tests {
     #[test]
     fn nobody_is_placed_inside_a_shop() {
         let (yaw, x0, x1, z0, z1) = (0.5f64, -10.0, 16.0, -5.0, 9.0);
-        let walls = footprint_points(&crate::world::building_footprints(&assets::buildings::parse_bin(&bin_of(&[(serde_json::json!({"kind": "shop", "x": 100, "z": -40, "yaw": yaw, "box": [x0, x1, z0, z1, 4]}), 9)])).unwrap()));
+        let walls = footprint_points(&crate::world::building_footprints(&assets::buildings::parse_bin(&bin_of(&[(serde_json::json!({"kind": "shop", "shop": 0, "x": 100, "z": -40, "yaw": yaw, "box": [x0, x1, z0, z1, 4]}), 9)])).unwrap()));
         let inside = |p: &V2| {
             let (dx, dz) = (p.x as f64 - 100.0, p.y as f64 + 40.0);
             let (s, c) = yaw.sin_cos();
@@ -602,11 +601,11 @@ mod tests {
     fn spectator_models_are_the_spectator_boxes_of_the_buildings_bin_in_order() {
         let spectator = |b: [f32; 6]| (serde_json::json!({"kind": "spectator", "box": b}), 9);
         let bytes = bin_of(&[
-            (serde_json::json!({"kind": "shop"}), 9),
+            (serde_json::json!({"kind": "shop", "shop": 0, "x": 0, "z": 0, "yaw": 0, "box": [0, 1, 0, 1, 4]}), 9),
             spectator([-0.25, -0.1, -0.25, 0.5, 1.9, 0.5]),
             spectator([-0.2, -0.2, -0.2, 0.4, 1.5, 0.4]),
         ]);
-        assert!(Models::from_buildings(&assets::buildings::parse_bin(&bin_of(&[(serde_json::json!({"kind": "shop"}), 9)])).unwrap()).is_err());
+        assert!(Models::from_buildings(&assets::buildings::parse_bin(&bin_of(&[(serde_json::json!({"kind": "shop", "shop": 0, "x": 0, "z": 0, "yaw": 0, "box": [0, 1, 0, 1, 4]}), 9)])).unwrap()).is_err());
         let m = Models::from_buildings(&assets::buildings::parse_bin(&bytes).unwrap()).unwrap();
         assert_eq!(m.foot.len(), 2);
         assert!((m.foot[0] - 0.1).abs() < 1e-6 && (m.foot[1] - 0.2).abs() < 1e-6, "{:?}", m.foot);

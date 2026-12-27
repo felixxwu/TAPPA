@@ -13,7 +13,7 @@ pub fn decode_cover(d: &Value) -> Result<Vec<u8>, String> {
         return decode_webp(d);
     }
     if let Some(s) = d["coverRle"].as_str() {
-        let size = d["size"].as_f64().unwrap_or(600.0) as i64;
+        let size = assets::level_json::level_size(d)? as i64;
         return Ok(rle_decode(&base64_to_raw(s)?, (size * size) as usize));
     }
     d["cover"].as_str().map_or(Ok(Vec::new()), base64_to_raw)

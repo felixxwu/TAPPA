@@ -133,7 +133,7 @@ pub async fn load_car_on(paths: &Paths, car: Option<&str>, bake: Option<Arc<leve
         .and_then(|j| serde_json::from_slice(&j).map_err(|e| format!("{LEVEL}.json: {e}")))
         .map_err(|e| platform::warn(&format!("level drawn without its crowd, parked cars and plots: {e}")))
         .ok();
-    let mut props = level_json.as_ref().map(|j| build_props(j, &level)).unwrap_or_default();
+    let mut props = level_json.as_ref().map(|j| build_props(j, &level)).transpose()?.unwrap_or_default();
     props.crowd = spectator_meshes(&buildings);
     props.arrow = arrow_mesh();
     let yard = match &level_json {
@@ -142,7 +142,7 @@ pub async fn load_car_on(paths: &Paths, car: Option<&str>, bake: Option<Arc<leve
     };
     props.stock = yard.1;
     props.atlases = yard.2;
-    let ground_ao = ground_ao(&level, &buildings, level_json.as_ref());
+    let ground_ao = ground_ao(&level, &buildings, level_json.as_ref())?;
     let (cover_kinds, plots) = level_json.map(|mut j| (j["coverKinds"].take(), j["plots"].take())).unwrap_or_default();
     Ok(Inputs {
         kept: Kept { bake: level, path, sheets, tree_layers, tree_layer_of, season_layers, car, yard: yard.0 },
@@ -210,7 +210,7 @@ fn stock_vertices(model: &[props::PropVertex], at: &game::yard::YardCar) -> Vec<
         .collect()
 }
 
-fn ground_ao(level: &level::Bake, buildings: &[Building], save: Option<&Value>) -> Texture {
+fn ground_ao(level: &level::Bake, buildings: &[Building], save: Option<&Value>) -> Result<Texture, String> {
     let bake = &level.raw;
     let mut ao = level::Ao::new(bake.size, bake.frame_n as usize);
     ao.stamp_trees(&bake.tree_xf, TUNED.ao_tree_radius_scale);
@@ -218,13 +218,13 @@ fn ground_ao(level: &level::Bake, buildings: &[Building], save: Option<&Value>) 
         ao.stamp_box(&foot, TUNED.ao_building_reach_m, TUNED.ao_building_ground);
     }
     if let Some(save) = save {
-        for pile in game::log_piles::piles(level, save) {
+        for pile in game::log_piles::piles(level, save)? {
             let ([width, _, length], [across, ..]) = (pile.size(), pile.columns);
             let foot = level::Footprint { centre: [pile.foot[0], pile.foot[2]], length_dir: [across[0], across[2]], half_length_width: [width / 2.0, length / 2.0] };
             ao.stamp_box(&foot, TUNED.ao_log_reach_m, TUNED.ao_log_ground);
         }
     }
-    Texture::rgba8("ground ao", bake.frame_n, bake.frame_n, ao.rgba())
+    Ok(Texture::rgba8("ground ao", bake.frame_n, bake.frame_n, ao.rgba()))
 }
 
 fn spectator_meshes(buildings: &[Building]) -> Vec<Vec<props::PropVertex>> {
@@ -255,18 +255,18 @@ fn points(list: &Value) -> Vec<[f32; 2]> {
     list.as_array().map_or_else(Vec::new, |a| a.iter().map(|p| [p[0].as_f64().unwrap_or(0.0) as f32, p[1].as_f64().unwrap_or(0.0) as f32]).collect())
 }
 
-fn build_props(data: &Value, bake: &level::Bake) -> PropsSource {
+fn build_props(data: &Value, bake: &level::Bake) -> Result<PropsSource, String> {
     let height = |x: f32, z: f32| bake.height(x as f64, z as f64) as f32;
     let clear = |x: f32, z: f32| bake.road_nearest(x as f64, z as f64).is_none_or(|n| props::clear_of_road(n.dist_m, n.half_width_m));
     let lines: Vec<(bool, Vec<[f32; 2]>)> =
         data["fences"].as_array().map_or_else(Vec::new, |a| a.iter().map(|f| (f["kind"] == "hedge", points(&f["pts"]))).collect());
     let mut meshes = props::fences(&lines, &height, &clear, TUNED.tree_draw_m);
-    for pile in game::log_piles::piles(bake, data) {
+    for pile in game::log_piles::piles(bake, data)? {
         let mut mesh = props::PropMesh::new(props::Surface::Bark, pile.mesh(0), TUNED.tree_draw_m);
         mesh.lods = (1..props::LOG_DETAIL.len()).map(|d| (props::LOG_DETAIL[d].error_m, pile.mesh(d))).collect();
         meshes.push(mesh);
     }
-    PropsSource { meshes, ..PropsSource::default() }
+    Ok(PropsSource { meshes, ..PropsSource::default() })
 }
 
 fn body_node<'a>(scene: &'a Scene, id: &str) -> Option<&'a str> {
@@ -278,14 +278,16 @@ fn wheel_spec(id: &str) -> Result<WheelSpec, String> {
     let catalogue = config::Catalogue::authored();
     let cfg = config::Config::defaults();
     let car = catalogue.cars.iter().find(|c| c.get("id").and_then(config::Value::as_str) == Some(id)).ok_or_else(|| format!("no car '{id}' in the catalogue"))?;
-    let num = |k: &str| car.get(k).and_then(config::Value::as_f64).unwrap_or(0.0) as f32;
+    let optional = |k: &str| car.get(k).and_then(config::Value::as_f64).map(|v| v as f32);
+    let num = |k: &str| optional(k).ok_or_else(|| format!("car '{id}' has no number for {k}"));
+    let travel = num("suspension_travel")?;
     let stiffness = car.get("suspension_stiffness").and_then(config::Value::as_f64).unwrap_or_else(|| cfg.f64("suspension_stiffness")) as f32;
     let hidden = cfg.f64("hidden_bump_travel") as f32;
     let drop = |axle: &str| {
-        let travel = Some(num(axle)).filter(|t| *t > 0.0).unwrap_or(num("suspension_travel"));
+        let travel = optional(axle).filter(|t| *t > 0.0).unwrap_or(travel);
         -travel + (9.81 / (4.0 * stiffness)).min(travel + hidden)
     };
-    Ok(WheelSpec { track: num("track"), wheelbase: num("wheelbase"), radius: num("wheel_radius"), width_front: num("wheel_width_front"), width_rear: num("wheel_width_rear"), drop_front: drop("suspension_travel_front"), drop_rear: drop("suspension_travel_rear") })
+    Ok(WheelSpec { track: num("track")?, wheelbase: num("wheelbase")?, radius: num("wheel_radius")?, width_front: num("wheel_width_front")?, width_rear: num("wheel_width_rear")?, drop_front: drop("suspension_travel_front"), drop_rear: drop("suspension_travel_rear") })
 }
 
 fn fit_arches(car: &mut CarSource) {

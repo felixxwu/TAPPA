@@ -12,7 +12,7 @@ in `Mixer::apply` (`crates/synth/src/mix.rs`).
 
 **If you want to play a sound when something happens, this is the whole page you
 need.** A designed sound is a row in `config/catalogue/sounds.json` (an `id` plus the fields of
-`synth::shot::Shot`), played with one line:
+`synth::shot::Shot`; a misspelt field stops the game loading), played with one line:
 
 ```rust
 self.audio.play("menu_move", level_db, pan);  // pan -1 left, 0 centre, 1 right

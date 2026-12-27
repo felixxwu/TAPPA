@@ -53,7 +53,7 @@ pub const GEOMETRY_KEYS: [&str; 12] = [
 ];
 
 pub fn engine_pos(car: &Value) -> f64 {
-    car.get("engine_pos").or_else(|| car.get("weight_front")).and_then(Value::as_f64).unwrap_or(0.5)
+    car.get("engine_pos").and_then(Value::as_f64).unwrap_or_else(|| num(car, "weight_front"))
 }
 
 impl Catalogue {
@@ -147,7 +147,7 @@ impl Catalogue {
         cfg.set_num("suspension_travel_front", or_zero("suspension_travel_front")).unwrap();
         cfg.set_num("suspension_travel_rear", or_zero("suspension_travel_rear")).unwrap();
         cfg.set_num("damping_ratio", or_zero("damping_ratio")).unwrap();
-        cfg.set_num("weight_front", spec.get("weight_front").and_then(Value::as_f64).unwrap_or(0.5)).unwrap();
+        cfg.set_num("weight_front", num(spec, "weight_front")).unwrap();
         let drive_mode = spec.get("drive_mode").and_then(Value::as_i64).expect("car has a drive_mode");
         cfg.set("drive_mode", Value::Int(drive_mode)).unwrap();
 
@@ -161,7 +161,7 @@ impl Catalogue {
             .collect();
         CarSetup {
             id: spec.get("id").and_then(Value::as_str).unwrap_or("").to_string(),
-            wheelbase: spec.get("wheelbase").and_then(Value::as_f64).unwrap_or(2.5),
+            wheelbase: num(spec, "wheelbase"),
             engine_pos: engine_pos(spec),
             name: spec.get("name").and_then(Value::as_str).unwrap().to_string(),
             max_hp: spec.get("max_hp").and_then(Value::as_f64),

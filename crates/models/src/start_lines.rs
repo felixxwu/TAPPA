@@ -462,6 +462,20 @@ mod tests {
     }
 
     #[test]
+    fn everything_that_touches_flat_ground_also_reaches_the_ground_on_a_slope() {
+        let slope = |x: f64, z: f64| x * 0.15 + z * 0.1;
+        for seed in SEEDS {
+            let flat = build(seed, &opts()).mesh.pos;
+            let sloped = build_on(seed, &opts(), &slope).mesh.pos;
+            for foot in flat.chunks(3).filter(|p| p[1] < 0.02) {
+                let near = sloped.chunks(3).filter(|p| (p[0] - foot[0]).hypot(p[2] - foot[2]) < 0.4);
+                let lowest = near.map(|p| p[1] as f64 - slope(p[0] as f64, p[2] as f64)).fold(f64::MAX, f64::min);
+                assert!(lowest < 0.1, "seed {seed}: what stood at {foot:?} hangs {lowest} m up");
+            }
+        }
+    }
+
+    #[test]
     fn every_sponsor_advert_a_baked_line_draws_is_a_picture() {
         for seed in SEEDS {
             let b = build(seed, &opts());

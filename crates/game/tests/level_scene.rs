@@ -46,14 +46,14 @@ fn the_scenery_has_one_solid_per_building_farm_part_and_shop_plus_the_log_piles_
     let level: Value = serde_json::from_slice(&f.level).unwrap();
     let bake = Bake::new(LevelBake::load(&f.bake).unwrap());
     let list = assets::buildings::parse_bin(&f.buildings).unwrap();
-    let piles = game::log_piles::bodies(&bake, &level).len();
+    let piles = game::log_piles::bodies(&bake, &level).unwrap().len();
     let scenery = game::world::scenery(&bake, &level, &list).unwrap();
     let fences = scenery.iter().filter(|b| b.kind == physics::statics::Kind::YardFence).count();
     let fenced = list.iter().filter(|b| b.head["fence"].as_array().is_some_and(|f| !f.is_empty())).count();
     assert_eq!(fences, fenced, "each shop with a yard fence gets one solid fence");
     let rows = |h: &Value| h["solids"].as_array().map_or(1, Vec::len);
     let walls: usize = list.iter().map(|b| b.head["parts"].as_array().map_or(rows(&b.head), |p| p.iter().map(rows).sum())).sum();
-    let flat: usize = list.iter().filter(|b| matches!(b.head["kind"].as_str(), Some("plot" | "spectator"))).count();
+    let flat: usize = list.iter().filter(|b| b.head["kind"] == "spectator").count();
     let boxes: usize = scenery.iter().filter(|b| matches!(b.kind, physics::statics::Kind::Building | physics::statics::Kind::Shop)).map(|b| b.boxes.len()).sum();
     assert_eq!(boxes, walls - flat, "every building stands as the solids its bake lists, or one box when it lists none");
     let solids = scenery.len() - fences;

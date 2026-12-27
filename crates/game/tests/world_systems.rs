@@ -184,12 +184,12 @@ fn rally_names_list_the_level_rallies_in_order() {
 
 #[test]
 fn shop_labels_come_from_shop_entries_only() {
-    let head = |kind: &str| json!({"kind": kind, "np": 0, "x": 4.0, "z": 6.0, "yaw": 0.0, "texts": [{"text": "OPEN", "p": [0.0, 3.0, 0.0], "q": [0.0, 0.0, 0.0, 1.0]}]});
-    let list = serde_json::to_vec(&json!([head("shop"), head("start_line"), head("shop")])).unwrap();
+    let head = |kind: &str| json!({"kind": kind, "np": 0, "shop": 0, "x": 4.0, "z": 6.0, "yaw": 0.0, "parts": [], "box": [0, 1, 0, 1, 4], "texts": [{"text": "OPEN", "p": [0.0, 3.0, 0.0], "q": [0.0, 0.0, 0.0, 1.0]}]});
+    let list = serde_json::to_vec(&json!([head("shop"), head("farm"), head("shop")])).unwrap();
     let mut bin = (list.len() as u32).to_le_bytes().to_vec();
     bin.extend(list);
     let l = game::world::shop_labels(&|_, _| 10.0, &assets::buildings::parse_bin(&bin).unwrap()).unwrap();
-    assert_eq!(l.len(), 2, "start lines are not shops");
+    assert_eq!(l.len(), 2, "farms are not shops");
     assert_eq!(l[0].text, "OPEN");
     assert!((l[0].pos[0] - 4.0).abs() < 1e-5 && (l[0].pos[1] - 13.0).abs() < 1e-5 && (l[0].pos[2] - 6.0).abs() < 1e-5);
 }

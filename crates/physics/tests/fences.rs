@@ -53,6 +53,23 @@ fn a_fence_is_solid_exactly_where_its_netting_is_drawn() {
 }
 
 #[test]
+fn a_fence_on_a_slope_is_solid_at_the_height_its_netting_is_drawn() {
+    let line = json!({"kind": "fence", "pts": [[-20.0, 10.0], [20.0, 14.0]]});
+    let slope = |x: f64, z: f64| x * 0.3 - z * 0.2;
+    let solid = Fences::new(std::slice::from_ref(&line), &slope, &|_, _| (100.0, ROAD_HALF_M));
+    let boxes: Vec<_> = (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))).flat_map(|key| solid.chunk(key).to_vec()).collect();
+    let meshes = props::fences(&[(false, points(&line))], &|x, z| slope(x as f64, z as f64) as f32, &|_, _| true, 500.0);
+    let spans: Vec<_> = meshes.iter().filter(|m| m.surface == Surface::Net).flat_map(|m| m.vertices.chunks(12)).collect();
+    assert_eq!(spans.len(), boxes.len());
+    for span in spans {
+        let mean = |k: usize| span.iter().map(|v| v.pos[k]).sum::<f32>() / span.len() as f32;
+        let b = boxes.iter().min_by(|a, b| (a.center[0] - mean(0)).abs().total_cmp(&(b.center[0] - mean(0)).abs())).unwrap();
+        let (low, high) = span[..6].iter().fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v.pos[1]), h.max(v.pos[1])));
+        assert!((b.center[1] - (low + high) / 2.0).abs() < 0.1, "solid at {} but netting from {low} to {high}", b.center[1]);
+    }
+}
+
+#[test]
 fn a_hedge_is_solid_on_both_sides_of_a_road_and_open_across_it() {
     for line in lines("hedge") {
         let solid = solid(&line);

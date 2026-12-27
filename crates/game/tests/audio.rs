@@ -475,6 +475,19 @@ fn a_sound_row_that_could_never_be_heard_or_found_is_refused() {
 }
 
 #[test]
+fn a_misspelt_field_in_a_sound_row_is_refused_by_name() {
+    for bad in [
+        serde_json::json!({"id": "tap", "gain": 0.5, "varry": 0.1, "parts": [{"tone_hz": 440}]}),
+        serde_json::json!({"id": "tap", "gain": 0.5, "parts": [{"tone_hz": 440, "varry": 1.0}]}),
+        serde_json::json!({"id": "hum", "amp": 0.5, "hz": 300, "q": 0.7, "varry": 15}),
+    ] {
+        assert!(sounds::read(&[row(bad.clone())]).is_err_and(|e| e.contains("varry")), "{bad}");
+    }
+    let text = serde_json::json!({"id": "hum", "amp": 0.5, "hz": 300, "q": "0.7"});
+    assert!(sounds::read(&[row(text)]).is_err(), "text where a number belongs");
+}
+
+#[test]
 fn the_authored_sounds_can_all_be_loaded() {
     sounds::read(&config::Catalogue::authored().sounds).unwrap();
 }

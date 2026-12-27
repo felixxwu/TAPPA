@@ -7,8 +7,7 @@ use serde_json::Value;
 
 pub fn shop_body(h: &Value, height: &dyn Fn(f64, f64) -> f64) -> Result<StaticBody, String> {
     let f = |k: &str| h[k].as_f64().ok_or_else(|| format!("shop has no {k}"));
-    let raw = h["box"].as_array().filter(|a| a.len() == 5).ok_or("shop has no 5-value box")?;
-    let bx: [f32; 5] = std::array::from_fn(|k| raw[k].as_f64().unwrap_or(0.0) as f32);
+    let bx = assets::buildings::box_of::<5>(h)?;
     let (x, z, yaw) = (f("x")?, f("z")?, f("yaw")?);
     let mut body = statics::shop(x, z, yaw, bx, height);
     if let Some(list) = pieces(&h["solids"])? {
@@ -18,7 +17,7 @@ pub fn shop_body(h: &Value, height: &dyn Fn(f64, f64) -> f64) -> Result<StaticBo
 }
 
 fn yard_fence(h: &Value, height: &dyn Fn(f64, f64) -> f64) -> Result<Option<StaticBody>, String> {
-    let f = |k: &str| h[k].as_f64().unwrap_or(0.0);
+    let f = |k: &str| assets::buildings::number(h, k);
     let (x, z) = (f("x"), f("z"));
     let list = pieces(&h["fence"])?.filter(|l| !l.is_empty());
     Ok(list.map(|l| statics::yard_fence(statics::pieces([x as f32, height(x, z) as f32, z as f32], f("yaw") as f32, &l))))
@@ -46,10 +45,9 @@ fn building_body(foot: &assets::buildings::Foot, top: f32, solids: &Value, heigh
 pub fn building_footprints(buildings: &[Building]) -> Vec<level::Footprint> {
     let mut out = Vec::new();
     for Building { head, .. } in buildings {
-        let shop_box = head["box"].as_array().filter(|a| a.len() == 5 && head["kind"] == "shop");
-        if let Some(b) = shop_box {
-            let f = |v: &Value| v.as_f64().unwrap_or(0.0) as f32;
-            out.push(level::Footprint::shop(f(&head["x"]), f(&head["z"]), f(&head["yaw"]), std::array::from_fn(|k| f(&b[k]))));
+        if head["kind"] == "shop" {
+            let f = |k: &str| assets::buildings::number(head, k) as f32;
+            out.push(level::Footprint::shop(f("x"), f("z"), f("yaw"), assets::buildings::box_of::<5>(head).expect("a shop's box is checked when it is loaded")));
         }
         let feet = assets::buildings::footprints(head);
         out.extend(feet.iter().map(|p| level::Footprint::building(p.x as f32, p.z as f32, p.rot as f32, p.l as f32, p.w as f32)));
@@ -68,7 +66,7 @@ pub fn scenery(bake: &Bake, level: &Value, buildings: &[Building]) -> Result<Vec
                 out.push(shop_body(h, &height)?);
                 out.extend(yard_fence(h, &height)?);
             }
-            "plot" | "spectator" => {}
+            "spectator" => {}
             "farm" => {
                 for (k, foot) in assets::buildings::footprints(h).iter().enumerate() {
                     out.push(building_body(foot, foot.h as f32, &h["parts"][k]["solids"], &height)?);
@@ -81,7 +79,7 @@ pub fn scenery(bake: &Bake, level: &Value, buildings: &[Building]) -> Result<Vec
             }
         }
     }
-    out.extend(crate::log_piles::bodies(bake, level));
+    out.extend(crate::log_piles::bodies(bake, level)?);
     out.push(edge_wall(bake));
     Ok(out)
 }

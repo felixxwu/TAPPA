@@ -16,16 +16,15 @@ fn slot(m: &WheelMount) -> (usize, usize) {
 }
 
 fn spec(car: &CarSource, row: &Value, drive_kit: Option<i64>) -> Option<Spec> {
-    let num = |k: &str, or: f64| row.get(k).and_then(Value::as_f64).unwrap_or(or);
-    let drive = drive_kit.or_else(|| row.get("drive_mode").and_then(Value::as_i64)).unwrap_or(REAR_DRIVE);
+    let drive = drive_kit.or_else(|| row.get("drive_mode").and_then(Value::as_i64)).expect("car has a drive_mode");
+    let wheelbase = row.get("wheelbase").and_then(Value::as_f64).expect("car has a wheelbase");
     let axle = |i: usize, key: &str, driven: bool| {
         let kind = Kind::parse(row.get(key)?.as_str()?)?;
         let mount = car.wheels.iter().find(|m| slot(m) == (i, 1))?;
         Some(AxleSpec { kind, hub: mount.hub, wheel_width: mount.width, driven })
     };
     let axles = [axle(0, "suspension_front", drive != REAR_DRIVE)?, axle(1, "suspension_rear", drive != FRONT_DRIVE)?];
-    let engine_pos = num("engine_pos", num("weight_front", 0.5));
-    Some(Spec { axles, wheel_radius: car.wheels.first()?.radius, engine_z: (num("wheelbase", 2.5) * (0.5 - engine_pos)) as f32 })
+    Some(Spec { axles, wheel_radius: car.wheels.first()?.radius, engine_z: (wheelbase * (0.5 - config::engine_pos(row))) as f32 })
 }
 
 fn packed(p: Piece) -> RigPiece {

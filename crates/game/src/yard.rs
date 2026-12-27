@@ -54,9 +54,10 @@ pub fn park_stock(level: &Value, buildings: &[Building], sizes: &BTreeMap<String
     let mut out = Vec::new();
     for b in buildings.iter().filter(|b| b.head["kind"] == "shop") {
         let h = &b.head;
-        let (Some(i), Some(sx), Some(sz)) = (h["shop"].as_u64().map(|i| i as usize), h["x"].as_f64(), h["z"].as_f64()) else { continue };
-        let yaw = h["yaw"].as_f64().unwrap_or(0.0) as f32;
-        let bx = h["box"].as_array().filter(|a| a.len() == 5).map(|a| std::array::from_fn(|k| a[k].as_f64().unwrap_or(0.0) as f32));
+        let n = |k: &str| assets::buildings::number(h, k);
+        let (i, sx, sz) = (n("shop") as usize, n("x"), n("z"));
+        let yaw = assets::buildings::number(h, "yaw") as f32;
+        let bx = assets::buildings::box_of::<5>(h).ok();
         let ids: Vec<&str> = level["shops"][i]["stock"].as_array().into_iter().flatten().filter_map(|s| s["car"].as_str()).filter(|id| sizes.contains_key(*id)).collect();
         let spots = yard_layout(&ids.iter().map(|id| [sizes[*id].width(), sizes[*id].length()]).collect::<Vec<_>>(), bx);
         let (s, c) = yaw.sin_cos();
