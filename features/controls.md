@@ -3,7 +3,7 @@
 Every action, its deadzone and its default keys and pad buttons live in
 `crates/game/src/input/table.rs` (`ACTIONS`). `crates/game/src/input/actions.rs`
 (`Input`) turns raw device events into action strengths and press edges;
-`crates/app/src/play/controls.rs` (`drive_input`) packs the driving actions into the tick's
+`crates/app/src/local_player.rs` (`LocalPlayer::drive_input`, the same for the first player and every split-screen guest) packs the driving actions into the tick's
 `TickInput` for the car (`crates/physics/src/car.rs` `Car::physics_process`).
 
 Keys and pad buttons are stored in Godot's key and button numbering
@@ -25,7 +25,7 @@ menu navigation in `crates/game/tests/pages.rs` and `crates/ui/tests/ui.rs`.
 | `nitrous` | Left Shift | X / Square | Held: full throttle plus nitrous; does nothing when nitrous is not fitted ([nitrous.md](nitrous.md)) |
 | `cycle_camera` | C | Y / Triangle | Cycle cameras; the choice is saved |
 | `reset_to_road` | R | Right stick click | Put the car back on the nearest road |
-| `look_left` / `look_right` | — | Right stick X | Chase cam free look ([camera.md](camera.md)); not rebindable |
+| `look_left` / `look_right` / `look_up` / `look_down` | — | Right stick | Looks where the stick points while it is held, in every driving camera ([camera.md](camera.md)); not rebindable |
 | `pause` | Esc | Start | Open / close the pause menu |
 | `shift_up` / `shift_down` | X / Q | Right / left bumper | Manual shifts; only act when the gearbox is manual (see below) |
 | `toggle_map` | M | Back | Opens and closes the map (`crates/app/src/map_input.rs`) |
@@ -54,7 +54,7 @@ keys into the default ones, so the action table and menus need no second layout.
 | Pause | Esc | Backspace |
 
 - It applies only while the screen is split (`Player::keyboard_shared`). Between rallies the first player has the whole keyboard.
-- Both halves use the default bindings; the saved ones come back when sharing ends (`Player::sync_bindings`, `Seat::sync_bindings`).
+- Both halves use the default bindings; the saved ones come back when sharing ends (`LocalPlayer::sync_bindings`).
 - Every other key (M, H, F-keys, typed letters outside the left half) goes to the right half. The left player has no map key, and photo mode's WASD does not reach the right player.
 - Right Shift does nothing, and P resets instead of opening the perf overlay. Backspace still deletes while a text field is open.
 - No key uses Ctrl or Alt, which browsers and the OS claim. Cheap keyboards may drop some three-key combinations; a controller avoids that.
@@ -109,7 +109,7 @@ The model is `Remap` (`remap.rs`):
 
 - Overrides are saved in the profile under `SETTING_KEY` (`"input_bindings"`) as
   `{ action: { keyboard: <event>, controller: <event> } }` (`bindings_to_json` /
-  `bindings_from_json`). `Player::sync_bindings` in `play/controls.rs` reapplies them whenever the
+  `bindings_from_json`). `LocalPlayer::sync_bindings` in `local_player.rs` reapplies them whenever the
   saved setting changes.
 - Each action has two slots, a keyboard key and a controller button/axis. An override
   replaces only its slot's defaults (`Remap::events`), so rebinding the key leaves the
@@ -133,7 +133,7 @@ The camera can also be **picked directly** on the Settings → Display → Camer
 ## Touch / mobile
 
 On touch devices the same driving inputs come from on-screen controls
-(`crates/game/src/touch.rs`, merged into the actions in `drive_input`), see
+(`crates/game/src/touch.rs`, merged into the actions in `LocalPlayer::drive_input`), see
 [mobile-controls.md](mobile-controls.md). A steering wheel is read by
 `crates/game/src/input/wheel.rs` ([wheel-input.md](wheel-input.md)).
 

@@ -1,24 +1,16 @@
 //! Split screen: every extra local player is a full game of their own (world, HUD, menus) joined to the host's lobby in-process, and the window shows them side by side.
 
-use crate::game_loop::{self, Clock, GameFiles, Level};
-use crate::multiplayer::Mp;
-use crate::play::{later, shell_event, Play};
+use crate::game_loop::{self, GameFiles, Level};
+use crate::local_player::{ExtraInput, LocalPlayer, View};
+use crate::play::later;
 use crate::shell::Shell;
 use crate::viewer::{self, Inputs, Paths, World};
-use game::input::actions::Input;
-use game::input::remap::{bindings_from_json, Remap, SETTING_KEY as BINDINGS_KEY};
 use game::input::wheel::Wheel;
-use game::input::{ACCELERATE, BRAKE_REVERSE, CYCLE_CAMERA, HANDBRAKE, LOOK_LEFT, LOOK_RIGHT, NITROUS, PAUSE, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
-use game::tick::TickInput;
 use game::Game;
 use platform::input::{DeviceEvent, PadButton};
-use platform::{Job, Workers};
-use render::car::CarSource;
 use render::present::Present;
 use render::Gpu;
 use std::sync::mpsc::Receiver;
-use terrain::planner::JobId;
-use terrain::Chunk;
 
 pub const MAX_SEATS: usize = game::world_systems::run::lobby::MAX_LOCAL_PLAYERS - 1;
 
@@ -104,9 +96,7 @@ pub fn first_player_holds_wheel(first: Option<Device>, wheel: &Wheel) -> bool {
     }
 }
 
-pub type CarLoad = Option<(String, Receiver<Result<(CarSource, Option<config::CarSetup>), String>>)>;
 pub type SeatLoad = Option<(Device, Receiver<Result<SeatParts, String>>)>;
-pub type SourceLoad = Option<(String, Receiver<Result<CarSource, String>>)>;
 
 pub fn pane_rects(count: usize, window: (u32, u32)) -> Vec<[u32; 4]> {
     let (w, h) = window;
@@ -131,7 +121,7 @@ pub fn pane_rects(count: usize, window: (u32, u32)) -> Vec<[u32; 4]> {
         .collect()
 }
 
-fn pane_window(rect: [u32; 4]) -> (u32, u32) {
+pub fn pane_window(rect: [u32; 4]) -> (u32, u32) {
     (rect[2].max(1), rect[3].max(1))
 }
 
@@ -154,35 +144,7 @@ pub fn load_parts(paths: Paths, files: GameFiles, car: String, shared: Option<st
 
 pub struct Seat {
     pub id: String,
-    pub device: Device,
-    pub play: Play,
-    pub world: World,
-    pub shell: Shell,
-    pub present: Present,
-    pub controls: Input,
-    pub clock: Clock,
-    pub mp: Mp,
-    car_id: String,
-    car_rx: CarLoad,
-    ghost_id: String,
-    ghost_rx: SourceLoad,
-    preview_rx: SourceLoad,
-    preview_failed: Vec<String>,
-    jobs: Vec<Job<(JobId, Chunk)>>,
-    bound: Option<serde_json::Value>,
-}
-
-pub(crate) fn prepare_scene(gpu: &Gpu, shell: &mut Shell, world: &mut World, play: &Play, dt_s: f32, seconds: f32) {
-    let game = &play.game;
-    shell.prepare(gpu, Some(game), world.size, dt_s, seconds);
-    world.alpha = play.alpha as f32;
-    world.mirror_away = shell.mirror_away();
-    world.set_beam(shell.beam());
-    world.set_arrow(shell.arrow_rows(game));
-    shell.sync_signs(game, world);
-    world.set_tape(&game::world_systems::run::game::tape_points(game), &game::world_systems::run::game::coin_points(game), seconds);
-    let chevrons: Vec<_> = game::world_systems::run::game::racing_line_chevrons(game).into_iter().map(|c| render::props::Chevron { at: c.at, dir: c.dir, brake: c.brake }).collect();
-    world.set_racing_line(&chevrons);
+    pub player: LocalPlayer,
 }
 
 impl Seat {
@@ -207,183 +169,35 @@ impl Seat {
         game.run_menu_boot();
         game.set_yard(world.yard().to_vec());
         world.settle_game(gpu, &game);
-        let mp = Mp::local(&id);
-        Ok(Seat {
-            id,
-            device,
-            play: Play::new(game),
-            world,
-            shell,
-            present,
-            controls: Input::new(&Remap::default()),
-            clock: Clock::default(),
-            mp,
-            car_id: car.to_string(),
-            car_rx: None,
-            ghost_id: String::new(),
-            ghost_rx: None,
-            preview_rx: None,
-            preview_failed: Vec::new(),
-            jobs: Vec::new(),
-            bound: None,
-        })
-    }
-
-    pub fn resize(&mut self, gpu: &Gpu, rect: [u32; 4]) {
-        let window = pane_window(rect);
-        self.world.fit_window(window);
-        self.present.set_source(&gpu.device, self.world.renderer.color_view(), self.world.size);
-        self.shell.set_window(window);
+        let player = LocalPlayer::guest(&id, device, game, Some(View { world, shell, present }), &car);
+        Ok(Seat { id, player })
     }
 
     pub fn input(&mut self, ev: &DeviceEvent) {
-        let mut pause_pulled = false;
-        match ev {
-            DeviceEvent::PadButton { button, pressed, .. } => self.controls.pad_button(&format!("{button:?}"), *pressed),
-            DeviceEvent::PadAxis { axis, value, .. } => pause_pulled = self.controls.pad_axis(&format!("{axis:?}"), *value).just_pressed(PAUSE),
-            DeviceEvent::Key { code, pressed } => self.controls.key(code, *pressed),
-            _ => {}
+        let heard = self.player.hear(ev);
+        let LocalPlayer { play: Some(play), view: Some(view), .. } = &mut self.player else { return };
+        if let Some(ev) = heard.for_menus {
+            view.shell.input(&ev, &mut play.game);
         }
-        if let Some(ev) = shell_event(&self.controls, self.play.game.menu_up, pause_pulled, ev) {
-            self.shell.input(&ev, &mut self.play.game);
-        }
-    }
-
-    pub fn drive_input(&mut self) -> TickInput {
-        let c = &self.controls;
-        let s = [c.strength(ACCELERATE), c.strength(BRAKE_REVERSE), c.strength(STEER_LEFT), c.strength(STEER_RIGHT), c.strength(HANDBRAKE), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS), 0.0, 0.0];
-        let edges = self.controls.take_tick_edges();
-        let pressed: Vec<usize> = [(RESET_TO_ROAD, game::tick::TICK_RESET), (SHIFT_UP, game::tick::TICK_SHIFT_UP), (SHIFT_DOWN, game::tick::TICK_SHIFT_DOWN)].into_iter().filter(|(a, _)| edges.just_pressed(*a)).map(|(_, bit)| bit).collect();
-        TickInput::pack(&s, &pressed).with_nitrous_throttle(self.play.game.car.drivetrain.engine.config.has_nitrous())
     }
 
     pub fn frame(&mut self, gpu: &Gpu, dt_s: f64, seconds: f32) {
-        let input = self.drive_input();
-        let play = &mut self.play;
-        play.take_input(input);
-        play.game.look_stick = self.controls.strength(LOOK_RIGHT) - self.controls.strength(LOOK_LEFT);
-        if self.controls.take_frame_edges().just_pressed(CYCLE_CAMERA) {
-            play.game.cycle_camera(platform::now_ms() / 1000.0);
-        }
-        let (world, shell) = (&mut self.world, &mut self.shell);
-        game_loop::run_frame(&mut self.clock, dt_s, play, &mut |s| prepare_scene(gpu, shell, world, s, dt_s as f32, seconds));
-        self.shell.run_step(&mut self.play.game);
+        let input = self.player.drive_input(ExtraInput::default());
+        self.player.take_input(input);
+        self.player.step(gpu, dt_s, seconds, &mut |_, _| ());
+        let LocalPlayer { play: Some(play), view: Some(view), .. } = &mut self.player else { return };
+        view.shell.run_step(&mut play.game);
     }
 
     pub fn sync(&mut self, gpu: &Gpu, paths: &Paths, now_s: f64, shared: bool) {
-        self.play.game.systems.net_now = now_s;
-        self.sync_bindings(shared);
-        self.mp.sync_players(&self.play.game, &mut self.world, paths);
-        sync_car(&mut self.play.game, &mut self.world, &mut self.car_id, &mut self.car_rx, paths);
-        sync_ghost(&self.play.game, &mut self.world, &mut self.ghost_id, &mut self.ghost_rx, paths);
-        sync_previews(gpu, &mut self.shell, &mut self.preview_rx, &mut self.preview_failed, paths);
-        pump_streaming(&mut self.play.game, &mut self.jobs);
+        if let Some(game) = self.player.game_mut() {
+            game.systems.net_now = now_s;
+        }
+        self.player.sync_bindings(shared);
+        self.player.sync_players(paths);
+        self.player.sync_loads(gpu, paths);
+        self.player.pump_streaming();
     }
-
-    fn sync_bindings(&mut self, shared: bool) {
-        let saved = self.play.game.profile.get_setting(BINDINGS_KEY).filter(|_| !(shared && self.device.is_keyboard()));
-        if saved != self.bound.as_ref() {
-            self.bound = saved.cloned();
-            self.controls.set_bindings(&Remap::new(saved.map(bindings_from_json).unwrap_or_default()));
-        }
-    }
-}
-
-pub fn sync_car(game: &mut Game, world: &mut World, car_id: &mut String, car_rx: &mut CarLoad, paths: &Paths) {
-    let want = game::fitting::drawn_car(game);
-    let car_of = |model: &str| game::fitting::car_in_model_key(model).to_string();
-    if let Some((id, rx)) = car_rx.as_ref() {
-        let Ok(done) = rx.try_recv() else { return };
-        let id = id.clone();
-        *car_rx = None;
-        match done {
-            Ok((src, setup)) if id == want => {
-                if let Err(e) = world.set_car_source(src) {
-                    platform::warn(&format!("car {id}: {e}"));
-                }
-                if let Some(setup) = setup {
-                    game.swap_car(&setup);
-                }
-                *car_id = id;
-            }
-            Ok(_) => {}
-            Err(e) => {
-                platform::warn(&format!("car {id}: {e}"));
-                if car_of(&id) == car_of(car_id) {
-                    *car_id = id;
-                } else if id == want {
-                    game::fitting::switch_to(game, &car_of(car_id));
-                }
-            }
-        }
-    } else if !want.is_empty() && want != *car_id {
-        let paths = paths.clone();
-        let model = want.clone();
-        let id = Some(car_of(&want)).filter(|id| *id != car_of(car_id));
-        *car_rx = Some((want, later(async move {
-            let setup = match id {
-                Some(id) => Some(game_loop::load_setup(&id)?),
-                None => None,
-            };
-            Ok((viewer::load_car_source(&paths, &model).await?, setup))
-        })));
-    }
-}
-
-pub fn sync_ghost(game: &Game, world: &mut World, ghost_id: &mut String, ghost_rx: &mut SourceLoad, paths: &Paths) {
-    let want = game::world_systems::run::game::ghost_car(game).unwrap_or("").to_string();
-    if let Some((id, rx)) = ghost_rx.as_ref() {
-        let Ok(done) = rx.try_recv() else { return };
-        let id = id.clone();
-        *ghost_rx = None;
-        if let Err(e) = done.and_then(|src| world.set_ghost_source(Some(&src))) {
-            platform::warn(&format!("ghost car {id}: {e}"));
-            let _ = world.set_ghost_source(None);
-        }
-        *ghost_id = id;
-    } else if !want.is_empty() && want != *ghost_id {
-        let paths = paths.clone();
-        let id = want.clone();
-        *ghost_rx = Some((want, later(async move { viewer::load_car_source(&paths, &id).await })));
-    }
-}
-
-pub fn sync_previews(gpu: &Gpu, shell: &mut Shell, preview_rx: &mut SourceLoad, failed: &mut Vec<String>, paths: &Paths) {
-    if let Some((id, rx)) = preview_rx.as_ref() {
-        let Ok(done) = rx.try_recv() else { return };
-        let id = id.clone();
-        *preview_rx = None;
-        if let Err(e) = done.and_then(|src| shell.add_preview(gpu, &id, &src)) {
-            platform::warn(&format!("car preview {id}: {e}"));
-            failed.push(id);
-        }
-    } else if let Some(id) = shell.missing_previews().into_iter().find(|id| !failed.contains(id)) {
-        let paths = paths.clone();
-        let want = id.clone();
-        *preview_rx = Some((id, later(async move { viewer::load_car_source(&paths, &want).await })));
-    }
-}
-
-pub fn pump_streaming(game: &mut Game, jobs: &mut Vec<Job<(JobId, Chunk)>>) {
-    let terrain = game.streamer.as_ref().map(|s| s.terrain.clone());
-    if let (Some(out), Some(t)) = (game.stream_out.as_mut(), terrain) {
-        for w in out.drain(..) {
-            let t = t.clone();
-            jobs.push(Workers::spawn(move || w.run(&t)));
-        }
-    }
-    let done = &mut game.stream_done;
-    jobs.retain(|j| match j.try_take() {
-        Some(Ok(r)) => {
-            done.push(r);
-            false
-        }
-        Some(Err(e)) => {
-            platform::warn(&format!("terrain chunk: {e}"));
-            false
-        }
-        None => true,
-    });
 }
 
 #[cfg(test)]
@@ -403,6 +217,9 @@ pub(crate) fn test_seat(device: Device) -> Option<(Gpu, Seat)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use game::input::actions::Input;
+    use game::input::{ACCELERATE, BRAKE_REVERSE, HANDBRAKE, NITROUS, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, CYCLE_CAMERA, STEER_LEFT, STEER_RIGHT, PAUSE};
+    use game::input::remap::Remap;
 
     #[test]
     fn one_player_fills_the_window() {
@@ -528,11 +345,11 @@ mod tests {
         let Some(parts) = assets::testing::or_skip(parts) else { return };
         let mut seat = Seat::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, parts, "local2".into(), Device::Pad(0), &car, [640, 0, 640, 720]).unwrap();
         let shared = &host.shared.as_ref().unwrap().bake;
-        assert!(std::sync::Arc::ptr_eq(shared, &seat.world.bake()), "the seat draws the host's level bake, not a copy");
+        assert!(std::sync::Arc::ptr_eq(shared, &seat.player.view.as_ref().unwrap().world.bake()), "the seat draws the host's level bake, not a copy");
         host.systems.enter_lobby(Lobby::host("K7Q2", "host"));
-        seat.play.game.systems.enter_lobby(Lobby::guest("K7Q2", "local2", "host"));
-        seat.play.game.lobby_joined("host");
-        pump(&mut host, &mut seat.play.game);
+        seat.player.game_mut().unwrap().systems.enter_lobby(Lobby::guest("K7Q2", "local2", "host"));
+        seat.player.game_mut().unwrap().lobby_joined("host");
+        pump(&mut host, &mut seat.player.game_mut().unwrap());
         let mut host_shell = Shell::with_font(&gpu, font);
         host_shell.prepare(&gpu, Some(&host), (1280, 720), 1.0 / 60.0, 1.0);
         host_shell.run_step(&mut host);
@@ -540,96 +357,39 @@ mod tests {
         host.run_key("start");
         let opponent = host.opponents().into_iter().find(|o| host.opponent_open(o)).expect("a rally open");
         host.run_key(&format!("opp:{opponent}"));
-        pump(&mut host, &mut seat.play.game);
-        assert_eq!(seat.play.game.systems.run_screen, Screen::Cars);
+        pump(&mut host, &mut seat.player.game_mut().unwrap());
+        assert_eq!(seat.player.game_mut().unwrap().systems.run_screen, Screen::Cars);
         for _ in 0..3 {
             seat.frame(&gpu, 1.0 / 60.0, 1.0);
         }
-        let picked = seat.play.game.systems.parts_car.clone();
+        let picked = seat.player.game_mut().unwrap().systems.parts_car.clone();
         assert_eq!(picked, car);
         seat.input(&DeviceEvent::PadButton { pad: 0, button: PadButton::South, pressed: true });
         for _ in 0..3 {
             seat.frame(&gpu, 1.0 / 60.0, 1.0);
         }
-        assert_eq!(seat.play.game.systems.run_screen, Screen::WaitStart);
-        pump(&mut host, &mut seat.play.game);
+        assert_eq!(seat.player.game_mut().unwrap().systems.run_screen, Screen::WaitStart);
+        pump(&mut host, &mut seat.player.game_mut().unwrap());
         host_shell.prepare(&gpu, Some(&host), (1280, 720), 1.0 / 60.0, 1.0);
         host_shell.run_step(&mut host);
         host_shell.prepare(&gpu, Some(&host), (1280, 720), 1.0 / 60.0, 1.0);
         host_shell.input(&DeviceEvent::Key { code: "Enter".into(), pressed: true }, &mut host);
-        pump(&mut host, &mut seat.play.game);
-        assert!(!host.systems.invited() && !seat.play.game.systems.invited(), "picking both cars starts the rally");
+        pump(&mut host, &mut seat.player.game_mut().unwrap());
+        assert!(!host.systems.invited() && !seat.player.game_mut().unwrap().systems.invited(), "picking both cars starts the rally");
     }
 
     #[test]
     fn a_split_screen_guests_own_bindings_reach_the_pause_menu() {
         let Some((_gpu, mut seat)) = test_seat(Device::Pad(0)) else { return };
-        seat.play.game.menu_up = false;
+        seat.player.game_mut().unwrap().menu_up = false;
         let mut remap = Remap::default();
         let trigger = game::input::actions::Ev::Motion { axis: 5, value: 1.0 };
         assert!(remap.rebind(PAUSE, "controller", trigger));
-        seat.controls.set_bindings(&remap);
+        seat.player.controls.set_bindings(&remap);
         seat.input(&DeviceEvent::PadButton { pad: 0, button: PadButton::Start, pressed: true });
-        assert!(!seat.shell.menu_open(), "Start no longer pauses");
+        assert!(!seat.player.view.as_ref().unwrap().shell.menu_open(), "Start no longer pauses");
         seat.input(&DeviceEvent::PadAxis { pad: 0, axis: platform::input::PadAxis::RightTrigger, value: 1.0 });
-        assert!(seat.shell.menu_open(), "the trigger the guest chose pauses");
-    }
-
-    #[test]
-    fn an_upgraded_look_that_fails_to_download_costs_no_upgrades() {
-        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-        let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
-        let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
-        let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
-        let Some(mut game) = assets::testing::or_skip(pollster::block_on(game_loop::load_game(&files))) else { return };
-        let car = game::fitting::car_id(&game);
-        let Some(inputs) = assets::testing::or_skip(pollster::block_on(viewer::load_car_as(&paths, Some(&car)))) else { return };
-        let mut world = World::new(&gpu, inputs, 64, 64).unwrap();
-        game::fitting::switch_to(&mut game, &car);
-        game.profile.owned = game::fitting::with_part(&game.profile.owned, "drivetrain:1", 1);
-        game::fitting::apply(&mut game);
-        let owned = game.profile.owned.clone();
-        let offline = Paths { assets: "no/such/folder".into(), ..paths };
-        let (mut car_id, mut car_rx) = (car, None);
-        sync_car(&mut game, &mut world, &mut car_id, &mut car_rx, &offline);
-        assert!(car_rx.is_some(), "the converted car has its own model");
-        while car_rx.is_some() {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-            sync_car(&mut game, &mut world, &mut car_id, &mut car_rx, &offline);
-        }
-        assert_eq!(game.profile.owned, owned);
-        sync_car(&mut game, &mut world, &mut car_id, &mut car_rx, &offline);
-        assert!(car_rx.is_none(), "a failed download is not asked for again every frame");
-    }
-
-    #[test]
-    fn a_car_and_a_season_changed_after_the_load_are_both_drawn() {
-        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-        let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
-        let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
-        let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
-        let Some(mut game) = assets::testing::or_skip(pollster::block_on(game_loop::load_game(&files))) else { return };
-        let car = game::fitting::car_id(&game);
-        let Some(inputs) = assets::testing::or_skip(pollster::block_on(viewer::load_car_as(&paths, Some(&car)))) else { return };
-        let mut world = World::new(&gpu, inputs, 160, 90).unwrap();
-        world.cam = Some("side".into());
-        let picture = |world: &mut World, game: &Game| {
-            world.settle_game(&gpu, game);
-            pollster::block_on(world.renderer.read_color())
-        };
-        let first = picture(&mut world, &game);
-        let other = game.catalogue.cars.iter().filter_map(|c| c.get("id")?.as_str()).find(|id| *id != car).unwrap().to_string();
-        game::fitting::switch_to(&mut game, &other);
-        let (mut car_id, mut car_rx) = (car, None);
-        while car_id != other {
-            sync_car(&mut game, &mut world, &mut car_id, &mut car_rx, &paths);
-            assert_eq!(game::fitting::drawn_car(&game), other, "the swap was given up");
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        let swapped = picture(&mut world, &game);
-        assert_ne!(first, swapped, "the other car looks different");
-        game.show_weather("snow");
-        assert_ne!(swapped, picture(&mut world, &game), "snow changes the ground, trees and sky");
+        assert!(seat.player.view.as_ref().unwrap().shell.menu_open(), "the trigger the guest chose pauses");
     }
 
     #[test]

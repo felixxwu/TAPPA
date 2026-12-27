@@ -5,6 +5,7 @@ use glam::{Mat3, Mat4, Quat, Vec3};
 use std::f32::consts::{PI, TAU};
 
 pub const SNAP_JUMP_M: f32 = 4.0;
+pub const SNAP_TURN_RAD: f32 = 0.5;
 
 #[derive(Default)]
 pub struct Smooth {
@@ -28,7 +29,11 @@ pub fn blend_pose(a: &[f32; 12], b: &[f32; 12], t: f32) -> [f32; 12] {
         return *b;
     }
     let basis = |p: &[f32; 12]| Quat::from_mat3(&Mat3::from_cols_slice(&p[..9])).normalize();
-    let rot = Mat3::from_quat(basis(a).slerp(basis(b), t));
+    let (from, to) = (basis(a), basis(b));
+    if from.angle_between(to) > SNAP_TURN_RAD {
+        return *b;
+    }
+    let rot = Mat3::from_quat(from.slerp(to, t));
     let at = pa.lerp(pb, t);
     let mut out = [0.0; 12];
     out[..9].copy_from_slice(&rot.to_cols_array());
@@ -143,6 +148,13 @@ mod tests {
         let m = blend_pose(&turned(0.0), &turned(0.4), 0.5);
         let want = turned(0.2);
         assert!(m.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-5));
+    }
+
+    #[test]
+    fn a_view_snapped_to_the_side_or_back_is_not_swept_through_the_angles_between() {
+        for rad in [1.0, -1.5, PI] {
+            assert_eq!(blend_pose(&turned(0.0), &turned(rad), 0.5), turned(rad));
+        }
     }
 
     #[test]

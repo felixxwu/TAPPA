@@ -1,6 +1,7 @@
 //! Every action in the input table, tried on every device a local player can hold.
 
 use super::{idle_player, test_game, Play, Player};
+use crate::local_player::ExtraInput;
 use crate::seats::{self, Device, Seat};
 use game::input::bindings::godot_key_to_code;
 use game::input::{ACTIONS, HANDBRAKE, ACCELERATE, BRAKE_REVERSE, NITROUS, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
@@ -8,7 +9,7 @@ use game::tick::TickInput;
 use platform::input::{DeviceEvent, PadAxis, PadButton};
 
 const DRIVING: [usize; 9] = [ACCELERATE, BRAKE_REVERSE, STEER_LEFT, STEER_RIGHT, HANDBRAKE, NITROUS, SHIFT_UP, SHIFT_DOWN, RESET_TO_ROAD];
-const LOOK: [&str; 2] = ["look_left", "look_right"];
+const LOOK: [&str; 4] = ["look_left", "look_right", "look_up", "look_down"];
 const BUTTONS: [PadButton; 15] = [
     PadButton::South, PadButton::East, PadButton::West, PadButton::North, PadButton::LeftShoulder, PadButton::RightShoulder, PadButton::Select, PadButton::Start,
     PadButton::Mode, PadButton::LeftStick, PadButton::RightStick, PadButton::DPadUp, PadButton::DPadDown, PadButton::DPadLeft, PadButton::DPadRight,
@@ -26,25 +27,25 @@ fn presses(device: Device) -> Vec<(DeviceEvent, DeviceEvent)> {
 }
 
 fn is_down(player: &Player, guest: bool, action: usize) -> bool {
-    if guest { &player.seats[0].controls } else { &player.controls }.pressed(action)
+    if guest { &player.seats[0].player.controls } else { &player.first.controls }.pressed(action)
 }
 
 fn read(player: &mut Player, guest: bool) -> TickInput {
-    if guest { player.seats[0].drive_input() } else { player.drive_input() }
+    if guest { player.seats[0].player.drive_input(ExtraInput::default()) } else { player.drive_input() }
 }
 
 fn session(first: Device, guest: Option<(Device, Seat)>) -> Player {
     let mut player = idle_player();
     let mut game = test_game();
     game.car.drivetrain.engine.config.nitrous_boost_gain = 0.3;
-    player.primary_dev = Some(first);
-    player.play = Some(Play::new(game));
+    player.first.device = Some(first);
+    player.first.play = Some(Play::new(game));
     if let Some((device, mut seat)) = guest {
-        seat.device = device;
-        seat.controls.release_all();
-        seat.play.game.car.drivetrain.engine.config.nitrous_boost_gain = 0.3;
+        seat.player.device = Some(device);
+        seat.player.controls.release_all();
+        seat.player.game_mut().unwrap().car.drivetrain.engine.config.nitrous_boost_gain = 0.3;
         player.seats.push(seat);
-        crate::play::offer_rally(&mut player.play.as_mut().unwrap().game, true);
+        crate::play::offer_rally(&mut player.first.play.as_mut().unwrap().game, true);
         assert!(player.split_changed());
     }
     player
@@ -86,8 +87,8 @@ fn players_sharing_a_screen_reach_every_action_and_a_guest_drives_like_the_first
     let (pad, other_pad, right, left) = (Device::Pad(0), Device::Pad(1), Device::Keyboard, Device::KeyboardLeft);
     let Some((_gpu, seat)) = seats::test_seat(left) else { return };
     let no_pad_keys = ["toggle_debug_arrows", "toggle_perf_overlay"];
-    let not_on_the_right = ["toggle_perf_overlay", "look_left", "look_right"];
-    let not_on_the_left = ["toggle_debug_arrows", "toggle_perf_overlay", "toggle_map", "look_left", "look_right", "menu_select"];
+    let not_on_the_right = ["toggle_perf_overlay", "look_left", "look_right", "look_up", "look_down"];
+    let not_on_the_left = ["toggle_debug_arrows", "toggle_perf_overlay", "toggle_map", "look_left", "look_right", "menu_select", "look_up", "look_down"];
 
     let mut player = session(right, Some((left, seat)));
     try_everything(&mut player, right, false, &not_on_the_right);

@@ -393,7 +393,8 @@ impl World {
             self.renderer.set_crowd(&frozen.crowd);
             self.renderer.set_stock_hidden(&frozen.yard_hidden);
         }
-        let seat = if self.eye.is_some() { game_pose(&view.transform) } else { view12 };
+        let moved = self.eye.is_some() || game.look_stick.is_some();
+        let seat = game.cameras.as_ref().filter(|_| moved).map_or(view12, |c| game_pose(&c.cockpit_view(&crate::state::xf_from_list(&pose)).transform));
         let in_seat = Vec3::from_slice(&view12[9..]).distance(Vec3::from_slice(&seat[9..])) < SEAT_REACH_M;
         let cockpit = game.in_cockpit() && in_seat && self.cam.is_none();
         if let Some(car) = self.renderer.car_mut() {

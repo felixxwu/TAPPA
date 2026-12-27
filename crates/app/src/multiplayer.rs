@@ -130,8 +130,10 @@ impl Mp {
 
     fn pump(&mut self, game: &mut Game, seats: &mut [Seat], now_s: f64) {
         for seat in seats.iter_mut() {
-            seat.mp.now_s = now_s;
-            seat.mp.emit_pose(&mut seat.play.game, now_s);
+            seat.player.mp.now_s = now_s;
+            if let Some(play) = &mut seat.player.play {
+                seat.player.mp.emit_pose(&mut play.game, now_s);
+            }
         }
         for _ in 0..4 {
             let mut moved = false;
@@ -141,14 +143,17 @@ impl Mp {
                 let mut local = false;
                 for seat in seats.iter_mut().filter(|s| to.as_ref().is_none_or(|t| *t == s.id)) {
                     local = true;
-                    deliver(&mut seat.play.game, &self.me, msg.clone(), now_s);
+                    if let Some(game) = seat.player.game_mut() {
+                        deliver(game, &self.me, msg.clone(), now_s);
+                    }
                 }
                 if to.is_none() || !local {
                     self.send(to, &msg);
                 }
             }
             for seat in seats.iter_mut() {
-                for o in std::mem::take(&mut seat.play.game.systems.net_out) {
+                let sent = seat.player.game_mut().map(|g| std::mem::take(&mut g.systems.net_out)).unwrap_or_default();
+                for o in sent {
                     if let Out::Send { msg, .. } = o {
                         moved = true;
                         deliver(game, &seat.id, msg, now_s);

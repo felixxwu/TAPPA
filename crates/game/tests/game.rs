@@ -387,14 +387,39 @@ fn the_look_stick_swings_the_chase_camera_only_while_no_menu_is_up() {
     game.chase = Some(game::camera::ChaseCamera::new(game::camera::ChaseParams::from_config(&cfg, 9.8)));
     game.cameras = Some(game::camera::CameraManager::new(&cfg, None));
     let yaw = |g: &game::Game| g.chase.as_ref().unwrap().look_yaw();
-    game.look_stick = 1.0;
+    game.look_stick = Some(1.0);
     game.hold_for_menu(true);
     assert!(!game.paused, "the world moves behind this menu, as it does in a lobby");
     game.tick(&TickInput::default());
     assert_eq!(yaw(&game), 0.0);
     game.hold_for_menu(false);
     game.tick(&TickInput::default());
-    assert!(yaw(&game) != 0.0);
+    assert_eq!(yaw(&game), 1.0);
+}
+
+#[test]
+fn the_look_stick_turns_the_bonnet_and_cockpit_cameras_at_once_and_only_while_no_menu_is_up() {
+    use game::camera::manager::Mode;
+    let Some(mut game) = quiet_game() else { return };
+    let cfg = config::Config::defaults();
+    game.chase = Some(game::camera::ChaseCamera::new(game::camera::ChaseParams::from_config(&cfg, 9.8)));
+    game.cameras = Some(game::camera::CameraManager::new(&cfg, None));
+    (game.half_width, game.half_length) = (0.8, 2.0);
+    for mode in [Mode::Bonnet, Mode::Cockpit] {
+        game.cameras.as_mut().unwrap().set_mode(mode as i64);
+        let view = |g: &game::Game| g.view().unwrap().transform;
+        let ahead = view(&game);
+        game.look_stick = Some(std::f32::consts::PI);
+        let back = view(&game);
+        assert!((back.basis.column(2) + ahead.basis.column(2)).length() < 1e-4, "{mode:?}: looks back");
+        let behind = (back.origin - game.car.vehicle.transform.origin).dot(ahead.basis.column(2));
+        assert!(behind > 2.0, "{mode:?}: the eye is {behind} m behind the middle of the car");
+        game.hold_for_menu(true);
+        assert_eq!(view(&game).origin, ahead.origin, "{mode:?}: the stick is the menu's while one is up");
+        game.hold_for_menu(false);
+        game.look_stick = None;
+        assert_eq!(view(&game).basis.column(2), ahead.basis.column(2), "{mode:?}: let go");
+    }
 }
 
 fn parked(car: &str, x: f32) -> game::yard::YardCar {

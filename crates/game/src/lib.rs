@@ -80,7 +80,7 @@ pub struct Game {
     pub cameras: Option<CameraManager>,
     pub half_length: f32,
     pub half_width: f32,
-    pub look_stick: f32,
+    pub look_stick: Option<f32>,
     pub exhaust: Vec<[f32; 4]>,
     pub smoke_local: [f32; 3],
     pub car_swaps: u32,
@@ -109,6 +109,6 @@ pub struct Game {
 
 impl Game {
     pub fn new(world: GameWorld, car: Car) -> Game {
-        Game { world, car, wheel_driving: false, touch_driving: false, surface: None, trees: None, bushes: None, cover: Default::default(), fences: None, streamer: None, level: None, felled: Default::default(), spectators: None, chase: None, cameras: None, half_length: 0.0, half_width: 0.0, look_stick: 0.0, exhaust: Vec::new(), smoke_local: [0.0; 3], car_swaps: 0, lamps: Default::default(), config: Config::defaults(), fitted: Config::defaults(), body_layout: None, authored: Config::defaults(), catalogue: config::Catalogue::authored(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, menu_up: false, debug_overlay: DebugOverlay::Off, replay: None, pose_feed: false, rally: String::new(), systems: Default::default(), stream_out: None, stream_done: Vec::new(), shared: None }
+        Game { world, car, wheel_driving: false, touch_driving: false, surface: None, trees: None, bushes: None, cover: Default::default(), fences: None, streamer: None, level: None, felled: Default::default(), spectators: None, chase: None, cameras: None, half_length: 0.0, half_width: 0.0, look_stick: None, exhaust: Vec::new(), smoke_local: [0.0; 3], car_swaps: 0, lamps: Default::default(), config: Config::defaults(), fitted: Config::defaults(), body_layout: None, authored: Config::defaults(), catalogue: config::Catalogue::authored(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, menu_up: false, debug_overlay: DebugOverlay::Off, replay: None, pose_feed: false, rally: String::new(), systems: Default::default(), stream_out: None, stream_done: Vec::new(), shared: None }
     }
 }

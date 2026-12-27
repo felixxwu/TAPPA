@@ -1,7 +1,7 @@
 //! `Game::tick`: the call list of one physics tick, in the fixed order replays depend on.
 
 use crate::audio::noise::Noise;
-use crate::camera::{LookInput, Mode, View};
+use crate::camera::{Look, LookInput, Mode, View};
 use crate::trace::{self, ActHost};
 use crate::world_systems::run::game::roam::ROAM_MIN_HP;
 use crate::Game;
@@ -180,12 +180,8 @@ impl Game {
         chase.tick(&target, LookInput { stick, current: cameras.mode() == Mode::Chase }, TICK_DT);
     }
 
-    pub(crate) fn free_look_stick(&self) -> f64 {
-        if self.menu_up {
-            0.0
-        } else {
-            self.look_stick as f64
-        }
+    pub(crate) fn free_look_stick(&self) -> Option<f64> {
+        self.look_stick.filter(|_| !self.menu_up).map(f64::from)
     }
 
     pub fn look_mouse(&mut self, dx: f64, may_look: bool) {
@@ -254,10 +250,15 @@ impl Game {
             Mode::Chase => View { transform: chase.transform, fov: chase.fov },
             Mode::Bonnet => {
                 let row = config::Catalogue::by_id(&self.catalogue.cars, &crate::fitting::car_id(self));
-                cameras.bonnet_view(&self.car.vehicle.transform, crate::camera::manager::per_car_offset(row))
+                self.look_round(cameras.bonnet_view(&self.car.vehicle.transform, crate::camera::manager::per_car_offset(row)))
             }
-            Mode::Cockpit => cameras.cockpit_view(&self.car.vehicle.transform),
+            Mode::Cockpit => self.look_round(cameras.cockpit_view(&self.car.vehicle.transform)),
         })
+    }
+
+    fn look_round(&self, view: View) -> View {
+        let (Some(yaw), Some(cameras)) = (self.free_look_stick(), self.cameras.as_ref()) else { return view };
+        cameras.look_round(&self.car.vehicle.transform, view, Look { yaw: yaw as f32, half_width: self.half_width, half_length: self.half_length })
     }
 
     pub fn in_cockpit(&self) -> bool {

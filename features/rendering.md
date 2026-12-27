@@ -218,7 +218,7 @@ Physics steps at a fixed 60 Hz (`game_loop::Clock`, `TICK_S`) but frames come at
 `Clock::alpha` is the leftover fraction of a tick; `run_frame` hands it to `Sim::set_alpha` and `play/driven_game.rs` copies it to
 `World::alpha`. `World::draw_game` keeps the last two drawn steps' car pose, camera view, steering angle and wheel poses in `app/src/smooth.rs`
 (`Smooth`) and draws the car (its headlight beam included), camera and wheels at `alpha` between them (`blend_pose`: slerp for rotation,
-lerp for position; a jump over `SNAP_JUMP_M`, a gap of more than `MAX_TICKS_PER_FRAME` steps or a free camera / `--eye`
+lerp for position; a jump over `SNAP_JUMP_M`, a turn over `SNAP_TURN_RAD`, a gap of more than `MAX_TICKS_PER_FRAME` steps or a free camera / `--eye`
 draws the new state with no blend). A frame that ran several steps, as every other one does at 40 fps, blends at the same
 moment inside its last step (`Smooth::share`), so the car stays one step behind at any frame rate. The cockpit moves with the blended camera and its steering wheel turns with the blended steering angle (`crates/app/tests/cockpit_wheel.rs`). The H view's hull and force arrows are built at the last step's pose, then `smooth::carry` moves them to the drawn one (`crates/app/tests/debug_shapes.rs`). Cost: the picture is one step (16.7 ms) behind the physics. Ghosts, other players, felled trees, particles and
 the crowd are not blended. The replay benchmark and screenshots leave `alpha` at 1.0, so they draw exactly as before.

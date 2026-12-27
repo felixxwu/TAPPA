@@ -131,7 +131,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `ChaseParams`: The `config::Config` fields the chase camera reads, plus the world's gravity.
 - `Target`: What the camera reads off the car each tick. `wheelspin_excess` is `None` for targets with no drivetrain (replay and ghost bodies).
-- `LookInput`: Look input for one tick: the right stick axis (-1..1) and whether this is the camera in use (the bonnet camera has no swivel).
+- `LookInput`: Look input for one tick: the angle the right stick points at (radians to the left, `None` when let go) and whether this is the camera in use (the mouse and touch swivel is the chase camera's only).
 - `follow`: Whose car the camera is on: a watched player's id with its `Track::times_moved`, or `None` for the player's own. A change of car, or the watched car being put somewhere else, calls `retarget`.
 - `look_by`: Swivel the view by `yaw` radians and count it as look input.
 - `mouse_motion`: Mouse motion; the caller decides `may_look` (always on desktop, a drag or captured pointer on web).
@@ -151,6 +151,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_mode`: Jump to `mode` (the settings page). An integer that is not a mode changes nothing and returns `false`.
 - `activate_current`: Hand control back to the player's chosen mode after another system borrowed the view; re-reads the saved choice.
 - `refresh_bonnet`: Re-read the bonnet offset and fov from the config.
+- `look_round`: Turn a camera seated on the car by a right-stick look, moving the eye out of the body when the look would show it.
 - `cockpit_view`: The cockpit camera: the driver's eye at the same place in every car (`cockpit_offset`, car-local).
 - `bonnet_view`: The bonnet camera: the car's transform times the shared offset plus the car's own `bonnet_cam_offset` (car-local).
 
@@ -312,7 +313,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `TUNING_KEY`: Profile setting: `{car id: tuning}`, every car's sliders. Written by `keep_tuning` on each slider move.
 - `keep_tuning_of_old_records`: Saves from before `TUNING_KEY` hold tuning only in car records, which getting into a car replaces. Copied without asking for a cloud push: reading an old save is not progress and must not raise a conflict.
 - `drive`: Makes `owned` the driven car's record and applies it, with the car's kept tuning in place of the record's (a saved run or free roam may hold an older one). A new way of getting into a car goes through this.
-- `switch_to`: Makes `id` the driven car, with no parts, its kept tuning and no damage. Mending here matters because the new model loads later and `swap_car` keeps the damage; a model that fails to download also comes back through here (`sync_car` in `crates/app/src/seats.rs`).
+- `switch_to`: Makes `id` the driven car, with no parts, its kept tuning and no damage. Mending here matters because the new model loads later and `swap_car` keeps the damage; a model that fails to download also comes back through here (`sync_car` in `crates/app/src/local_player.rs`).
 - `with_part`: `owned` with part `id` at `level`, in place of any of its type it had.
 - `with_part_from`: `owned` with part `id` put back as `start` had it (its level, another part of its type, or none), to measure what a run added.
 - `without_part`: `owned` without part `id`.
@@ -541,7 +542,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Game`: Everything one run of the game holds. A system a game was made without is absent (`None`), not stubbed with fake state.
 - `wheel_driving`: A calibrated racing wheel is driving: the car steers directly from the wheel angle.
 - `touch_driving`: The on-screen controls are driving. They have no shift buttons, so the gearbox shifts itself even when set to manual.
-- `look_stick`: Right-stick look this tick, -1..1 (positive swings the chase camera to the right); the app sets it before `tick`.
+- `look_stick`: The angle the right stick points at (radians to the left of straight ahead), `None` when let go; the app sets it before `tick`.
 - `car_swaps`: Counts `swap_car` calls and stage-replay jumps (`stage_replay`), so the renderer can drop the old tyre marks and particles.
 - `fitted`: `config` with the driven car, its engine and its fitted parts applied.
 - `paused`: The world stands still: only the in-stage (or free roam) pause menu and photo mode freeze it. Set through `hold_for_menu`.

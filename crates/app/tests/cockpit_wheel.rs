@@ -64,3 +64,23 @@ fn a_free_camera_leaving_the_drivers_seat_sees_the_interior_stay_put_and_then_th
         assert_eq!(world.renderer.car().expect("a car").body_hidden, inside, "the body from {moved} m behind the seat");
     }
 }
+
+#[test]
+fn looking_round_from_the_cockpit_swaps_the_interior_for_the_body_until_the_stick_is_let_go() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
+    let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(render::Gpu::new(false))) else { return };
+    let Some(mut game) = assets::testing::or_skip(pollster::block_on(game_loop::load_game(&files))) else { return };
+    let car = game::fitting::car_id(&game);
+    let Some(inputs) = assets::testing::or_skip(pollster::block_on(viewer::load_car_as(&paths, Some(&car)))) else { return };
+    let mut world = World::new(&gpu, inputs, 640, 360).expect("a world");
+    game.tick(&Default::default());
+    game.cameras.as_mut().expect("cameras").set_mode(game::camera::manager::Mode::Cockpit as i64);
+    for (look, inside) in [(None, true), (Some(0.0), true), (Some(90.0f32), false), (Some(180.0), false), (Some(-135.0), false), (None, true)] {
+        game.look_stick = look.map(f32::to_radians);
+        world.settle_game(&gpu, &game);
+        assert_eq!(world.renderer.cockpit_mut().expect("a cockpit").visible, inside, "the interior looking {look:?}");
+        assert_eq!(world.renderer.car().expect("a car").body_hidden, inside, "the body looking {look:?}");
+    }
+}

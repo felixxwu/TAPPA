@@ -20,7 +20,7 @@ pub const REBINDABLE: [(usize, &str); 9] = [
     (PAUSE, "Pause"),
 ];
 
-const YIELD_TO_REBINDS: [usize; 7] = [TOGGLE_DEBUG_ARROWS, TOGGLE_PERF_OVERLAY, TOGGLE_MAP, SHIFT_UP, SHIFT_DOWN, LOOK_LEFT, LOOK_RIGHT];
+const YIELD_TO_REBINDS: [usize; 9] = [TOGGLE_DEBUG_ARROWS, TOGGLE_PERF_OVERLAY, TOGGLE_MAP, SHIFT_UP, SHIFT_DOWN, LOOK_LEFT, LOOK_RIGHT, LOOK_UP, LOOK_DOWN];
 
 fn same_input(a: Ev, b: Ev) -> bool {
     match (a, b) {
@@ -225,6 +225,48 @@ mod tests {
         r.reset_defaults();
         i.set_bindings(&r);
         assert!(i.pressed(TOGGLE_MAP));
+    }
+
+    #[test]
+    fn the_right_stick_looks_exactly_where_it_points() {
+        let mut i = Input::new(&Remap::default());
+        assert_eq!(i.look(), None);
+        for deg in (-175..=175).step_by(5) {
+            let (left, up) = (deg as f32).to_radians().sin_cos();
+            for push in [0.5, 1.0] {
+                i.pad_axis("RightX", -left * push);
+                i.pad_axis("RightY", up * push);
+                let yaw = i.look().expect("the stick is held").to_degrees();
+                assert!((yaw - deg as f32).abs() < 0.01, "{push} of the way to {deg} looks {yaw}");
+            }
+        }
+        i.pad_axis("RightX", 0.0);
+        i.pad_axis("RightY", -1.0);
+        assert_eq!(i.look().map(|yaw| yaw.abs().to_degrees()), Some(180.0), "down looks back");
+        i.pad_axis("RightY", 0.0);
+        assert_eq!(i.look(), None);
+    }
+
+    #[test]
+    fn a_stick_that_does_not_rest_quite_in_the_middle_looks_nowhere() {
+        let mut i = Input::new(&Remap::default());
+        i.pad_axis("RightX", LOOK_DEADZONE * 0.6);
+        i.pad_axis("RightY", LOOK_DEADZONE * 0.6);
+        assert_eq!(i.look(), None);
+        i.pad_axis("RightX", LOOK_DEADZONE * 0.9);
+        i.pad_axis("RightY", LOOK_DEADZONE * 0.9);
+        assert!(i.look().is_some(), "both axes together are past the deadzone");
+    }
+
+    #[test]
+    fn a_look_direction_the_player_drives_with_no_longer_looks() {
+        let mut r = Remap::default();
+        r.rebind(ACCELERATE, SLOT_CONTROLLER, Ev::Motion { axis: 3, value: -1.0 });
+        let mut i = Input::new(&r);
+        i.pad_axis("RightY", 1.0);
+        assert_eq!(i.look(), None);
+        i.pad_axis("RightY", -1.0);
+        assert!(i.look().is_some());
     }
 
     #[test]

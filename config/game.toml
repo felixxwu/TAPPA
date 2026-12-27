@@ -397,6 +397,10 @@ chase_look_mouse_sensitivity = 0.006
 chase_look_touch_sensitivity = 0.008
 chase_look_stick_speed = 180.0
 chase_look_hold_s = 0.6
+# The right stick in the bonnet and cockpit cameras: how far to the side it looks from the seat, and how far clear of the
+# body the eye moves for any look past that.
+look_seat_deg = 15.0
+look_clearance_m = 0.5
 chase_look_return_rate = 4.0
 # Rear-view mirror: a rear-facing second camera drawn into a top-centre inset. Width is a share of the pane width, aspect is width / height, top offset is a share of the pane height; eye height/back are car-local metres behind the tail, pitch looks down.
 mirror_width_frac = 0.36
