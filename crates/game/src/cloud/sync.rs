@@ -43,6 +43,13 @@ pub struct ConflictSummary {
     pub cloud_updated_utc: String,
 }
 
+const WAITING: &str = "A newer save loads in the main menu.";
+
+struct Held {
+    remote: Remote,
+    chosen: bool,
+}
+
 pub struct State {
     pub status: Status,
     pub status_message: String,
@@ -58,6 +65,8 @@ pub struct State {
     busy: bool,
     pulling: bool,
     pub conflict: Option<Remote>,
+    pub may_land: bool,
+    held: Option<Held>,
     rng: Rng,
 }
 
@@ -105,7 +114,7 @@ fn parse_profile(blob: &str) -> Option<Doc> {
 
 impl Sync {
     pub fn new(profile: Rc<RefCell<Profile>>, auth: Rc<Auth>, rest: Rc<Rest>, store: Rc<dyn Store>, cfg: Rc<Config>, clock: Clock, events: Events) -> Sync {
-        let st = State { status: Status::Idle, status_message: String::new(), last_sync_utc: String::new(), pending: false, blocked_by_conflict: false, enabled: true, suspended: false, debounce_due: None, retry_due: None, backoff: BACKOFF_START_SEC, remote_refused: false, busy: false, pulling: false, conflict: None, rng: gdcompat::streams::make_stream(0, "cloud_sync", 0) };
+        let st = State { status: Status::Idle, status_message: String::new(), last_sync_utc: String::new(), pending: false, blocked_by_conflict: false, enabled: true, suspended: false, debounce_due: None, retry_due: None, backoff: BACKOFF_START_SEC, remote_refused: false, busy: false, pulling: false, conflict: None, may_land: true, held: None, rng: gdcompat::streams::make_stream(0, "cloud_sync", 0) };
         Sync { st: RefCell::new(st), profile, auth, rest, store, cfg, clock, events }
     }
 
@@ -154,7 +163,7 @@ impl Sync {
         let now = self.clock.get();
         let (blocked, refused, busy) = {
             let st = self.st.borrow();
-            (st.blocked_by_conflict, st.remote_refused, st.busy || st.pulling)
+            (st.blocked_by_conflict || st.held.is_some(), st.remote_refused, st.busy || st.pulling)
         };
         if blocked || refused || !self.can_sync() {
             return false;
@@ -172,6 +181,7 @@ impl Sync {
             st.debounce_due = None;
             st.retry_due = None;
             st.conflict = None;
+            st.held = None;
             st.blocked_by_conflict = false;
             st.remote_refused = false;
             st.pending = false;
@@ -252,11 +262,12 @@ impl Sync {
         if !r.ok && r.status != 404 {
             return self.fail_from_response(r.status, r.network, &r.error);
         }
-        {
+        let held = {
             let mut st = self.st.borrow_mut();
             st.conflict = None;
             st.blocked_by_conflict = false;
-        }
+            st.held.take()
+        };
         if r.status == 404 {
             self.st.borrow_mut().remote_refused = false;
             let pushed = self.push(true).await;
@@ -281,10 +292,9 @@ impl Sync {
         let agreed = self.agreed_revision();
         let local_moved = self.profile.borrow().has_unsynced();
         let pending = self.st.borrow().pending;
-        if remote.revision <= agreed {
-            if (local_moved || pending) && self.local_is_wiped() && remote_has_progress(&remote) {
-                return self.raise_conflict(remote);
-            }
+        let chosen = held.is_some_and(|h| h.chosen && h.remote.revision == remote.revision);
+        let would_blank_the_cloud = (local_moved || pending) && self.local_is_wiped() && remote_has_progress(&remote);
+        if remote.revision <= agreed && !chosen && !would_blank_the_cloud {
             if local_moved || pending {
                 let pushed = self.push(true).await;
                 return Out { state: "pushed".into(), ..pushed };
@@ -292,10 +302,39 @@ impl Sync {
             self.set_status(Status::Synced, "Up to date");
             return Out::state(true, "up_to_date", "");
         }
-        if !local_moved {
-            return self.applied_or_refused(&remote, false);
+        let wipe = !local_moved && !self.local_is_wiped() && parse_profile(&remote.profile).is_some_and(|p| !has_progress(&p));
+        if wipe || self.st.borrow().may_land {
+            return self.land(remote, chosen);
         }
-        if self.local_is_wiped() && remote_has_progress(&remote) {
+        self.hold(remote, chosen)
+    }
+
+    fn hold(&self, remote: Remote, chosen: bool) -> Out {
+        self.st.borrow_mut().held = Some(Held { remote, chosen });
+        self.set_status(Status::Synced, WAITING);
+        Out::state(true, "held", "")
+    }
+
+    pub fn land_held(&self) {
+        let ready = {
+            let st = self.st.borrow();
+            st.may_land && !st.busy && !st.pulling
+        };
+        if !ready || !self.can_sync() {
+            return;
+        }
+        let held = self.st.borrow_mut().held.take();
+        if let Some(Held { remote, chosen }) = held {
+            self.land(remote, chosen);
+        }
+    }
+
+    fn land(&self, remote: Remote, chosen: bool) -> Out {
+        let newer = remote.revision > self.agreed_revision();
+        if chosen || (newer && !self.profile.borrow().has_unsynced()) {
+            return self.applied_or_refused(&remote, chosen);
+        }
+        if newer && self.local_is_wiped() && remote_has_progress(&remote) {
             let recovered = self.apply_remote(&remote, true);
             if recovered.ok {
                 self.set_status(Status::Synced, "Up to date");
@@ -357,6 +396,9 @@ impl Sync {
             let st = self.st.borrow();
             if st.blocked_by_conflict && !force {
                 return Out::fail("Resolve the sync conflict first.");
+            }
+            if st.held.is_some() && !force {
+                return Out::fail(WAITING);
             }
             if st.remote_refused && !force {
                 return Out::fail("The cloud save can't be replaced by this version.");
@@ -425,6 +467,7 @@ impl Sync {
         {
             let mut st = self.st.borrow_mut();
             st.conflict = None;
+            st.held = None;
             st.blocked_by_conflict = false;
             st.pending = true;
         }
@@ -508,6 +551,9 @@ impl Sync {
     pub fn resolve_use_cloud(&self) -> Out {
         let Some(remote) = self.st.borrow_mut().conflict.take() else { return Out::fail("No conflict to resolve.") };
         self.st.borrow_mut().blocked_by_conflict = false;
+        if !self.st.borrow().may_land {
+            return self.hold(remote, true);
+        }
         let applied = self.apply_remote(&remote, true);
         if !applied.ok {
             self.set_status(Status::Error, &applied.error);

@@ -174,6 +174,7 @@ impl Cloud {
             self.seen_changes = changes;
             self.core.sync.request_push();
         }
+        self.core.sync.land_held();
         let flush = flushes != self.seen_flushes;
         self.seen_flushes = flushes;
         if (flush && self.core.sync.flush()) || self.core.sync.due() {
@@ -231,6 +232,10 @@ impl Cloud {
 
     pub fn set_suspended(&self, suspended: bool) {
         self.core.sync.st.borrow_mut().suspended = suspended;
+    }
+
+    pub fn set_may_land(&self, may_land: bool) {
+        self.core.sync.st.borrow_mut().may_land = may_land;
     }
 
     pub fn sign_out(&mut self) {

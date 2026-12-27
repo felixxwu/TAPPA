@@ -377,15 +377,6 @@ pub fn set_tuning(game: &mut Game, key: &str, v: f64) {
     refit_while_driving(game);
 }
 
-pub fn take_kept_tuning(game: &mut Game) {
-    let owned = &game.profile.owned;
-    let kept = owned["model_id"].as_str().and_then(|id| all_kept_tuning(&game.profile).get(id).cloned());
-    if let Some(tuning) = kept.filter(|t| t.is_object() && *t != owned["tuning"]) {
-        game.profile.owned["tuning"] = tuning;
-        refit_while_driving(game);
-    }
-}
-
 fn refit_while_driving(game: &mut Game) {
     let (damage, engine) = (game.car.damage.clone(), game.car.drivetrain.engine.clone());
     apply(game);

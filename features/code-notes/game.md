@@ -211,6 +211,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `resume`: The app came back to the foreground.
 - `tick`: Advances every cloud call. The profile is lent to the async logic for the duration, so it always sees the live one.
 - `set_suspended`: Holds sync off while something else (a benchmark) owns the profile.
+- `set_may_land`: Whether the player is in the menus, the only place a newer cloud save may replace the one being played.
 - `publish_local_wipe`: Uploads the blank profile after "New game", above the old cloud copy.
 - `start_account_deletion`: Order matters: sync stops first so it cannot re-create the document mid-delete, and a stale sign-in is renewed by a fresh link before anything is deleted.
 
@@ -237,6 +238,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `stop`: Turns sync off and waits out any round trip already under way.
 - `restart`: Undoes `stop` and checks the cloud on the next tick, because changes made while sync was off asked for no upload. A retry already waiting keeps its later time.
 - `push_wipe`: Uploads a freshly wiped profile above whatever revision the cloud holds now, discarding any waiting conflict. A lower revision would be ignored by devices further ahead, which would later upload the old progress again.
+- `held`: A newer cloud copy (or a conflict) found while `may_land` was false. No upload starts while it is there. `chosen`: the player already picked "Use cloud" for it, so it lands without asking again.
+- `land_held`: Called every tick. It skips while a check is under way, because that check lands or holds the copy itself.
+- `land`: Decides between taking the copy and asking, at the moment it lands, because progress may have been made while it waited.
 - `apply_remote`: Replaces the local profile with the cloud's copy, optionally backing the old one up first.
 
 ## `crates/game/src/cover.rs`
@@ -836,7 +840,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `start`: Call once the level is loaded: reads the save, applies the stored progress, restores the cloud session and finishes a sign-in whose code came in on the page URL.
 - `saved_car`: The model id of the car saved last time, for choosing which car to build before the game exists.
 - `starting_car`: The car a play session starts in: the saved one if the catalogue still has it, else the new-player default (`level_car_id`), never the replay's.
-- `frame`: Call every frame with the wall clock in seconds.
+- `frame`: Call every frame with the wall clock in seconds. A profile replaced outside the menus can only be a wipe, so what is going on is ended before the new profile is applied.
+- `record`: Leaves equal values alone, because setting a progress key marks the save as unsynced and a waiting cloud save would then ask the player to choose for nothing.
+- `drive_saved`: Takes the car's sliders from `car_tuning`, which is newer than the `level_car` record when a slider was moved in free roam.
 - `flush`: The window is closing, hidden or paused: write everything now and let the cloud try a last upload.
 - `new_game`: Starts a new game: forgets the progress kept in the device settings, wipes the career, puts the game back to a first-time player's (the default car at the spawn), then uploads the starting money and car over the cloud copy. They are written out because `apply` keeps the running game's money and cars when a save lacks them, so an empty save would not reach a device that is playing. Free roam ends first, as its car is never saved as the driven one.
 - `open_link`: An emailed sign-in link opened the app.

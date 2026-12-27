@@ -867,6 +867,19 @@ impl Game {
         self.run_go_main();
     }
 
+    pub(crate) fn abandon_to_menu(&mut self) {
+        if let Some(mut lobby) = self.systems.leave_lobby() {
+            let out = lobby.leave();
+            self.systems.net_out.extend(out);
+            self.systems.net_cmd = Some(crate::world_systems::NetCmd::Leave);
+        }
+        self.roam_leave();
+        if self.systems.run().is_some() {
+            self.run_restore_car();
+            self.run_go_main();
+        }
+    }
+
     fn open_parts(&mut self, car: &str, from: Screen) {
         if !self.owns(car) {
             return;

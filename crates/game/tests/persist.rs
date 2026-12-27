@@ -371,11 +371,14 @@ impl Transport for SharedCloud {
 }
 
 fn signed_in_device(cloud: &SharedCloud) -> (Game, Persist) {
+    signed_in_on(cloud, &Rc::new(MemStore::default()))
+}
+
+fn signed_in_on(cloud: &SharedCloud, store: &Rc<MemStore>) -> (Game, Persist) {
     let mut g = game().unwrap();
     let _ = g.config.set("level_start_money", config::Value::Int(1234));
-    let store = Rc::new(MemStore::default());
     store.set("auth.json", &json!({"uid": "u", "refresh_token": "r", "email": "a@b.co"}).to_string()).unwrap();
-    let mut p = Persist::new(store, Rc::new(cloud.clone()), Config::new(false, "linux", false));
+    let mut p = Persist::new(store.clone(), Rc::new(cloud.clone()), Config::new(false, "linux", false));
     p.start(&mut g, "");
     (g, p)
 }
@@ -403,11 +406,13 @@ fn two_devices_with_progress(cloud: &SharedCloud) -> [(Game, Persist); 2] {
 
 #[test]
 fn a_wipe_takes_the_money_and_cars_of_a_running_game_on_another_device() {
-    for roaming in [false, true] {
+    for doing in [None, Some(Doing::Run), Some(Doing::Replay), Some(Doing::Spectating), Some(Doing::Roam)] {
         let cloud = SharedCloud::default();
         let [(mut a, mut pa), (mut b, mut pb)] = two_devices_with_progress(&cloud);
-        if roaming {
-            a.systems.start_roam(game::fitting::car_id(&a));
+        a.systems.start_roam(game::fitting::car_id(&a));
+        if let Some(doing) = doing {
+            begin(&mut b, doing);
+            b.systems.enter_lobby(game::world_systems::run::lobby::Lobby::guest("K7Q2", "me", "h"));
         }
         let wiped = pa.new_game(&mut a);
         for i in 0..50 {
@@ -415,13 +420,227 @@ fn a_wipe_takes_the_money_and_cars_of_a_running_game_on_another_device() {
         }
         assert!(wiped.take().unwrap().ok);
         sync(&mut b, &mut pb, 400.0);
-        assert_eq!((b.profile.money, &b.profile.cars, game::fitting::car_id(&b)), (1234, &a.profile.cars, game::fitting::car_id(&a)), "roaming: {roaming}");
+        assert_eq!((b.profile.money, &b.profile.cars, game::fitting::car_id(&b)), (1234, &a.profile.cars, game::fitting::car_id(&a)), "{doing:?}");
+        assert!(b.systems.in_menu(), "{doing:?}");
+        assert!(!b.profile.has_unsynced(), "ending it earned nothing, {doing:?}");
+        if doing.is_some() {
+            assert_eq!(b.systems.run_screen, game::world_systems::run::game::Screen::Main, "{doing:?}");
+            assert!(b.systems.lobby().is_none() && !b.systems.net_out.is_empty(), "the others are told, {doing:?}");
+            assert!(b.systems.net_cmd == Some(game::world_systems::NetCmd::Leave), "{doing:?}");
+        }
 
         pb.flush(&mut b, 500.0);
         sync(&mut b, &mut pb, 500.0);
         sync(&mut a, &mut pa, 600.0);
-        assert_eq!((a.profile.money, a.profile.cars.len()), (1234, 1), "the old progress does not come back, roaming: {roaming}");
+        assert_eq!((a.profile.money, a.profile.cars.len()), (1234, 1), "the old progress does not come back, {doing:?}");
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Doing {
+    Run,
+    Replay,
+    Spectating,
+    Roam,
+}
+
+const EVERY_DOING: [Doing; 4] = [Doing::Run, Doing::Replay, Doing::Spectating, Doing::Roam];
+
+fn begin(g: &mut Game, doing: Doing) {
+    use game::world_systems::run::{game::Screen, stage::Stage, Params, Phase, Run};
+    let car = game::fitting::car_id(g);
+    if let Doing::Roam = doing {
+        g.systems.start_roam(car);
+        return;
+    }
+    let mut run = Run::new(&car, &car, 1.0, 3, Params::from_config(&g.config));
+    let line: Vec<[f32; 2]> = (0..11).map(|i| [i as f32 * 10.0, 0.0]).collect();
+    run.begin_stage(Stage { ids: (0..11).collect(), length_m: 100.0, line, exits: vec![] }, (0..12).map(f64::from).collect());
+    run.phase = Phase::Driving;
+    g.systems.start_run(run);
+    g.systems.run_screen = Screen::Stage;
+    match doing {
+        Doing::Replay => {
+            for _ in 0..5 {
+                g.tick(&Default::default());
+            }
+            assert!(g.start_stage_replay());
+        }
+        Doing::Spectating => g.systems.watch("someone"),
+        _ => {}
+    }
+}
+
+fn end(g: &mut Game) {
+    g.stop_stage_replay();
+    g.systems.end_run();
+    g.systems.end_roam();
+    assert!(g.systems.in_menu());
+}
+
+fn another_device_saves(cloud: &SharedCloud, settings: &[(&str, Value)]) {
+    let old = game::cloud::sync::from_document(cloud.0.borrow().as_ref().unwrap()).unwrap();
+    let mut profile: Value = serde_json::from_str(&old.profile).unwrap();
+    for (key, value) in settings {
+        profile["settings"][key] = value.clone();
+    }
+    *cloud.0.borrow_mut() = Some(game::cloud::sync::to_document(&profile.to_string(), old.schema_version, old.revision + 1, "", "web"));
+}
+
+fn saved_on(car: &str, money: i64) -> [(&'static str, Value); 4] {
+    [("level_money", json!(money)), ("level_car", json!({"model_id": car, "tuning": {}, "parts": []})), ("level_cars", json!([car, "someone_elses"])), ("car_tuning", json!({car: {"brake_bias": -0.5}}))]
+}
+
+fn another_car(g: &Game) -> String {
+    let driven = game::fitting::car_id(g);
+    g.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str)).find(|id| *id != driven).unwrap().to_string()
+}
+
+fn standing(g: &Game) -> (i64, Vec<Value>, String, Value, Value) {
+    (g.profile.money, g.profile.cars.clone(), game::fitting::car_id(g), g.profile.owned.clone(), Value::Object(g.profile.progress_settings()))
+}
+
+fn asked(p: &mut Persist) -> bool {
+    std::mem::take(&mut p.events).iter().any(|e| matches!(e, game::cloud::Event::ConflictDetected(_)))
+}
+
+#[test]
+fn a_newer_save_waits_for_the_menus_and_then_matches_a_game_started_from_it() {
+    for doing in EVERY_DOING {
+        let cloud = SharedCloud::default();
+        let [_, (mut b, mut pb)] = two_devices_with_progress(&cloud);
+        begin(&mut b, doing);
+        let before = standing(&b);
+        let newer = another_car(&b);
+        for money in [7000, 7100] {
+            another_device_saves(&cloud, &saved_on(&newer, money));
+            sync(&mut b, &mut pb, 400.0);
+            pb.flush(&mut b, 430.0);
+            pb.frame(&mut b, 430.0);
+            assert_eq!(standing(&b), before, "{doing:?}");
+            assert!(!b.systems.in_menu(), "{doing:?}");
+        }
+        let in_cloud = cloud.0.borrow().clone();
+
+        end(&mut b);
+        pb.frame(&mut b, 440.0);
+        let (mut fresh, mut pf) = signed_in_device(&cloud);
+        sync(&mut fresh, &mut pf, 500.0);
+        assert_eq!(standing(&b), standing(&fresh), "{doing:?}");
+        assert_eq!(b.profile.owned["tuning"]["brake_bias"], -0.5, "{doing:?}");
+        pb.flush(&mut b, 441.0);
+        assert!(!b.profile.has_unsynced(), "taking a save in is no progress, {doing:?}");
+        assert_eq!((b.profile.money, game::fitting::car_id(&b)), (7100, newer), "the last one counts, {doing:?}");
+        assert!(!asked(&mut pb), "{doing:?}");
+        assert_eq!(*cloud.0.borrow(), in_cloud, "nothing was uploaded over it, {doing:?}");
+    }
+}
+
+#[test]
+fn progress_made_while_a_newer_save_waits_asks_which_to_keep_at_the_main_menu() {
+    for (doing, use_cloud) in EVERY_DOING.into_iter().flat_map(|d| [(d, true), (d, false)]) {
+        let cloud = SharedCloud::default();
+        let [_, (mut b, mut pb)] = two_devices_with_progress(&cloud);
+        begin(&mut b, doing);
+        let newer = another_car(&b);
+        another_device_saves(&cloud, &saved_on(&newer, 7000));
+        let in_cloud = cloud.0.borrow().clone();
+        sync(&mut b, &mut pb, 400.0);
+        b.profile.money = 9500;
+        sync(&mut b, &mut pb, 430.0);
+        assert!(!asked(&mut pb) && pb.cloud.conflict().is_none(), "not while driving, {doing:?}");
+        assert_eq!(*cloud.0.borrow(), in_cloud, "{doing:?}");
+
+        end(&mut b);
+        pb.frame(&mut b, 460.0);
+        assert!(asked(&mut pb), "{doing:?}");
+        assert_eq!(b.profile.money, 9500, "{doing:?}");
+        let _ = if use_cloud { pb.cloud.resolve_use_cloud() } else { pb.cloud.resolve_keep_local() };
+        for i in 0..50 {
+            pb.frame(&mut b, 461.0 + i as f64 * 0.1);
+        }
+        assert_eq!(b.profile.money, if use_cloud { 7000 } else { 9500 }, "{doing:?}");
+        let (mut fresh, mut pf) = signed_in_device(&cloud);
+        sync(&mut fresh, &mut pf, 500.0);
+        assert_eq!(standing(&b), standing(&fresh), "{doing:?} {use_cloud}");
+    }
+}
+
+#[test]
+fn quitting_while_a_newer_save_waits_loses_neither_side() {
+    for earned in [false, true] {
+        let cloud = SharedCloud::default();
+        let store = Rc::new(MemStore::default());
+        let _ = two_devices_with_progress(&cloud);
+        let (mut b, mut pb) = signed_in_on(&cloud, &store);
+        sync(&mut b, &mut pb, 300.0);
+        begin(&mut b, Doing::Run);
+        another_device_saves(&cloud, &saved_on(&another_car(&b), 7000));
+        let in_cloud = cloud.0.borrow().clone();
+        sync(&mut b, &mut pb, 400.0);
+        if earned {
+            b.profile.money = 9500;
+        }
+        pb.flush(&mut b, 430.0);
+        pb.frame(&mut b, 430.0);
+        assert_eq!(*cloud.0.borrow(), in_cloud);
+
+        let (mut again, mut p) = signed_in_on(&cloud, &store);
+        assert_eq!(again.profile.money, if earned { 9500 } else { 9000 });
+        sync(&mut again, &mut p, 500.0);
+        assert_eq!(asked(&mut p), earned);
+        assert_eq!(again.profile.money, if earned { 9500 } else { 7000 });
+    }
+}
+
+#[test]
+fn free_roam_earns_nothing_so_a_newer_save_needs_no_choice_after_it() {
+    use game::world_systems::run::game::roam::LEAVE;
+    let cloud = SharedCloud::default();
+    let [_, (mut b, mut pb)] = two_devices_with_progress(&cloud);
+    b.run_menu_boot();
+    b.run_key("roam");
+    sync(&mut b, &mut pb, 400.0);
+    another_device_saves(&cloud, &saved_on(&another_car(&b), 7000));
+    b.run_key(LEAVE);
+    sync(&mut b, &mut pb, 430.0);
+    assert!(!asked(&mut pb));
+    assert_eq!(b.profile.money, 7000);
+}
+
+#[test]
+fn the_cloud_save_chosen_in_the_pause_menu_arrives_once_the_run_is_over() {
+    let cloud = SharedCloud::default();
+    let [_, (mut b, mut pb)] = two_devices_with_progress(&cloud);
+    another_device_saves(&cloud, &saved_on(&another_car(&b), 7000));
+    b.profile.money = 9500;
+    sync(&mut b, &mut pb, 400.0);
+    assert!(asked(&mut pb));
+    begin(&mut b, Doing::Run);
+    let before = standing(&b);
+    let _ = pb.cloud.resolve_use_cloud();
+    sync(&mut b, &mut pb, 430.0);
+    assert_eq!(standing(&b), before);
+    assert!(b.systems.run().is_some());
+
+    end(&mut b);
+    pb.frame(&mut b, 460.0);
+    assert_eq!(b.profile.money, 7000);
+    assert!(!asked(&mut pb), "the choice was made already");
+}
+
+#[test]
+fn signing_out_drops_a_save_that_is_waiting() {
+    let cloud = SharedCloud::default();
+    let [_, (mut b, mut pb)] = two_devices_with_progress(&cloud);
+    begin(&mut b, Doing::Run);
+    another_device_saves(&cloud, &saved_on(&another_car(&b), 7000));
+    sync(&mut b, &mut pb, 400.0);
+    pb.cloud.sign_out();
+    pb.frame(&mut b, 430.0);
+    end(&mut b);
+    pb.frame(&mut b, 440.0);
+    assert_eq!(b.profile.money, 9000);
 }
 
 #[test]
@@ -550,15 +769,10 @@ fn a_centre_deadzone_saved_while_it_had_a_slider_no_longer_numbs_the_wheel() {
 }
 
 fn cloud_save_arrives(p: &mut Persist, g: &mut Game, car: &str, now: f64) {
-    cloud_settings_arrive(p, g, &[("level_car", json!({"model_id": car, "tuning": {}, "parts": []})), ("level_cars", json!([car]))], now);
-}
-
-fn cloud_settings_arrive(p: &mut Persist, g: &mut Game, settings: &[(&str, Value)], now: f64) {
     p.frame(g, now);
     let mut incoming = g.profile.doc.clone();
-    for (key, value) in settings {
-        incoming["settings"][key] = value.clone();
-    }
+    incoming["settings"]["level_car"] = json!({"model_id": car, "tuning": {}, "parts": []});
+    incoming["settings"]["level_cars"] = json!([car]);
     assert!(g.profile.adopt_profile(&incoming));
     p.frame(g, now + 1.0);
 }
@@ -591,45 +805,44 @@ fn a_cloud_save_keeps_the_damage_of_the_car_being_driven_and_gives_none_to_anoth
 }
 
 #[test]
-fn a_cloud_save_in_free_roam_changes_the_car_to_go_back_to_and_not_the_one_being_driven() {
+fn a_cloud_save_in_free_roam_leaves_its_car_and_parts_and_gives_the_car_to_go_back_to() {
     use game::world_systems::run::game::roam::{LEAVE, UPGRADES};
-    let mut g = game().unwrap();
-    let mut p = persist(&Rc::new(MemStore::default()));
-    p.start(&mut g, "");
+    let cloud = SharedCloud::default();
+    let [_, (mut g, mut p)] = two_devices_with_progress(&cloud);
     g.run_menu_boot();
     let roamed = game::fitting::car_id(&g);
-    let chosen = g.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str)).find(|id| *id != roamed).unwrap().to_string();
+    let chosen = another_car(&g);
     for k in ["roam", UPGRADES, "part:turbo:+", "back"] {
         g.run_key(k);
     }
     let fitted = g.profile.owned.clone();
     assert_eq!(game::fitting::level_on(&fitted, "turbo"), Some(1));
 
-    cloud_save_arrives(&mut p, &mut g, &chosen, 10.0);
+    another_device_saves(&cloud, &saved_on(&chosen, 7000));
+    sync(&mut g, &mut p, 400.0);
     assert_eq!((game::fitting::car_id(&g), &g.profile.owned), (roamed, &fitted));
 
     g.run_key(LEAVE);
+    p.frame(&mut g, 430.0);
     assert_eq!(game::fitting::car_id(&g), chosen);
 }
 
 #[test]
 fn a_cloud_save_during_a_run_leaves_the_runs_car_and_its_parts_alone() {
-    use game::world_systems::run::{Params, Run};
-    let mut g = game().unwrap();
-    let mut p = persist(&Rc::new(MemStore::default()));
-    p.start(&mut g, "");
-    let ids: Vec<String> = g.catalogue.cars.iter().take(2).filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).collect();
-    game::fitting::switch_to(&mut g, &ids[0]);
+    let cloud = SharedCloud::default();
+    let [_, (mut g, mut p)] = two_devices_with_progress(&cloud);
+    let car = game::fitting::car_id(&g);
     let fitted = game::fitting::with_part(&g.profile.owned, "turbo", 1);
     game::fitting::drive(&mut g, fitted.clone());
-    g.systems.start_run(Run::new(&ids[0], &ids[1], 1.0, 1, Params::from_config(&g.config)));
+    begin(&mut g, Doing::Run);
 
-    cloud_save_arrives(&mut p, &mut g, &ids[1], 10.0);
-    assert_eq!((game::fitting::car_id(&g), &g.profile.owned), (ids[0].clone(), &fitted));
+    another_device_saves(&cloud, &saved_on(&another_car(&g), 7000));
+    sync(&mut g, &mut p, 400.0);
+    assert_eq!((game::fitting::car_id(&g), &g.profile.owned), (car, &fitted));
 }
 
 #[test]
-fn a_run_can_be_saved_and_continued_after_a_cloud_save_without_its_car_arrives() {
+fn a_saved_run_can_be_continued_after_a_cloud_save_without_its_car_arrives() {
     use game::world_systems::run::game::Screen;
     use game::world_systems::run::{Params, Phase, Run};
     let mut g = game().unwrap();
@@ -645,9 +858,10 @@ fn a_run_can_be_saved_and_continued_after_a_cloud_save_without_its_car_arrives()
     g.systems.start_run(run);
     g.systems.run_screen = Screen::Draft;
 
+    g.run_key("save_quit");
     cloud_save_arrives(&mut p, &mut g, &ids[1], 10.0);
     assert!(!g.owns(&ids[0]));
-    for key in ["save_quit", "start", "continue"] {
+    for key in ["start", "continue"] {
         g.run_key(key);
     }
     assert_eq!(g.systems.run().map(|r| r.car.clone()), Some(ids[0].clone()));
@@ -655,56 +869,53 @@ fn a_run_can_be_saved_and_continued_after_a_cloud_save_without_its_car_arrives()
 }
 
 #[test]
-fn saving_a_run_counts_the_other_run_a_cloud_save_brought_but_not_an_older_copy_of_itself() {
+fn a_run_saved_on_two_devices_is_the_one_from_the_side_the_player_keeps() {
     use game::world_systems::run::game::{saved::SavedRun, Screen};
     use game::world_systems::run::{Params, Phase, Run};
-    for (seed, counted) in [(2, (3, 700)), (1, (0, 0))] {
-        let mut g = game().unwrap();
-        let mut p = persist(&Rc::new(MemStore::default()));
-        p.start(&mut g, "");
-        let ids: Vec<String> = g.catalogue.cars.iter().take(2).filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).collect();
+    for use_cloud in [true, false] {
+        let cloud = SharedCloud::default();
+        let [_, (mut g, mut p)] = two_devices_with_progress(&cloud);
+        let (car, rival) = (game::fitting::car_id(&g), another_car(&g));
         let drafting = |seed: u64| {
-            let mut run = Run::new(&ids[0], &ids[1], 1.0, seed, Params::from_config(&g.config));
+            let mut run = Run::new(&car, &rival, 1.0, seed, Params::from_config(&g.config));
             run.phase = Phase::Draft;
             run.offer = vec!["turbo".into()];
             run
         };
-        let mut other = drafting(seed);
-        (other.k, other.earned) = (2, 700);
-        let other = serde_json::to_value(SavedRun::of(&other, &g.profile.owned, &g.car.damage)).unwrap();
+        let other = serde_json::to_value(SavedRun::of(&drafting(2), &g.profile.owned, &g.car.damage)).unwrap();
         g.systems.start_run(drafting(1));
         g.systems.run_screen = Screen::Draft;
-
-        cloud_settings_arrive(&mut p, &mut g, &[("run_saved", other)], 10.0);
+        another_device_saves(&cloud, &[("run_saved", other)]);
+        sync(&mut g, &mut p, 400.0);
         let before = g.run_stats();
         g.run_key("save_quit");
-        let after = g.run_stats();
-        assert_eq!((after.stages - before.stages, after.earned - before.earned), counted, "seed {seed}");
-        assert_eq!(g.saved_run().map(|s| (s.seed, s.k)), Some((1, 0)));
+        assert_eq!(g.run_stats(), before, "saving ends no run");
+        p.frame(&mut g, 430.0);
+        assert!(asked(&mut p));
+        let _ = if use_cloud { p.cloud.resolve_use_cloud() } else { p.cloud.resolve_keep_local() };
+        sync(&mut g, &mut p, 431.0);
+        assert_eq!(g.saved_run().map(|s| s.seed), Some(if use_cloud { 2 } else { 1 }));
     }
 }
 
 #[test]
-fn sliders_set_on_another_device_survive_moving_one_here_in_free_roam_or_a_run() {
-    use game::world_systems::run::{Params, Run};
-    for roaming in [true, false] {
-        let mut g = game().unwrap();
-        let mut p = persist(&Rc::new(MemStore::default()));
-        p.start(&mut g, "");
+fn sliders_set_on_another_device_survive_moving_one_here_after_free_roam_or_a_run() {
+    for doing in [Doing::Roam, Doing::Run] {
+        let cloud = SharedCloud::default();
+        let [_, (mut g, mut p)] = two_devices_with_progress(&cloud);
         let car = game::fitting::car_id(&g);
-        game::fitting::switch_to(&mut g, &car);
         game::fitting::set_tuning(&mut g, "brake_bias", 0.25);
-        if roaming {
-            g.systems.start_roam(car.clone());
-        } else {
-            g.systems.start_run(Run::new(&car, &car, 1.0, 1, Params::from_config(&g.config)));
-        }
-        cloud_settings_arrive(&mut p, &mut g, &[("car_tuning", json!({&car: {"brake_bias": -0.5}}))], 10.0);
-        assert_eq!(g.profile.owned["tuning"]["brake_bias"], -0.5);
+        sync(&mut g, &mut p, 300.0);
+        begin(&mut g, doing);
+        another_device_saves(&cloud, &[("car_tuning", json!({&car: {"brake_bias": -0.5}}))]);
+        sync(&mut g, &mut p, 400.0);
+        assert_eq!(g.profile.owned["tuning"]["brake_bias"], 0.25);
 
+        end(&mut g);
+        p.frame(&mut g, 430.0);
         game::fitting::set_tuning(&mut g, "aero_balance", 0.5);
         let kept = &g.profile.get_setting("car_tuning").unwrap()[&car];
-        assert_eq!((&kept["brake_bias"], &kept["aero_balance"]), (&json!(-0.5), &json!(0.5)), "roaming: {roaming}");
+        assert_eq!((&kept["brake_bias"], &kept["aero_balance"]), (&json!(-0.5), &json!(0.5)), "{doing:?}");
     }
 }
 

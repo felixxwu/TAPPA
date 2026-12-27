@@ -1,6 +1,6 @@
 # A newer cloud save waits until the player is in the menus
 
-**Status:** 2026-12-26. Not started. One decision is open (section 3).
+**Status:** 2026-12-26. Done 2026-12-27.
 
 **Depends on:** nothing. `Activity` (`crates/game/src/world_systems/activity.rs`) says whether the player is in the menus.
 
@@ -17,9 +17,9 @@ A newer save from another device can arrive at any moment. `Sync::apply_remote` 
 5. A progress wipe doesn't wait: it ends the run or free roam and applies at once. Otherwise a wiped account keeps playing with old money.
 6. Signing out, switching account (`reset_for_account`) and closing the game drop the held save. Nothing is lost, since the cloud still has it and the next start pulls it.
 
-## 3. Open: progress made while a save is held
+## 3. Progress made while a save is held
 
-If the player earns money during the run, both sides have moved by the time the held save lands. Proposed: treat it as the conflict it is and show the existing conflict choice (`raise_conflict`, `crates/game/src/pages/conflict.rs`) at the main menu. The other choice is to take one side silently, which loses progress. **Ask the user before building this part.**
+If the player earns money during the run, both sides have moved by the time the held save lands. Decided: treat it as the conflict it is and show the existing conflict choice (`raise_conflict`, `crates/game/src/pages/conflict.rs`) at the main menu. Taking one side silently would lose progress.
 
 ## 4. Tests
 

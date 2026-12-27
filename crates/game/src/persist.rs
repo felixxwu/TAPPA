@@ -58,8 +58,7 @@ fn drive_saved(game: &mut Game, id: String, car: Value) {
     }
     let health = game.car.damage.health_fraction();
     let _ = game.config.set("level_car_id", config::Value::Str(id));
-    game.profile.owned = car;
-    crate::fitting::start(game);
+    crate::fitting::drive(game, car);
     let d = &mut game.car.damage;
     d.carry_hp(d.max_hp * health);
 }
@@ -173,9 +172,7 @@ impl Persist {
     }
 
     pub fn frame(&mut self, game: &mut Game, now: f64) {
-        if progress(game) != self.written {
-            self.record(game, now);
-        }
+        self.record_changes(game, now);
         if game.profile.get_setting(RALLY).and_then(Value::as_str).unwrap_or("") != game.rally {
             game.profile.set_setting(RALLY, json!(game.rally), now);
         }
@@ -185,9 +182,13 @@ impl Persist {
             game.roam_save();
         }
         game.profile.tick_save(&*self.store, now);
+        self.cloud.set_may_land(game.systems.in_menu());
         self.cloud.tick(&mut game.profile, now);
         if game.profile.replacements != self.seen_replacements {
             self.seen_replacements = game.profile.replacements;
+            if !game.systems.in_menu() {
+                game.abandon_to_menu();
+            }
             self.apply(game);
         }
         for e in self.cloud.take_events() {
@@ -200,7 +201,7 @@ impl Persist {
 
     pub fn flush(&mut self, game: &mut Game, now: f64) {
         game.flush_driving();
-        self.record(game, now);
+        self.record_changes(game, now);
         game.roam_save();
         game.profile.flush_and_sync(&*self.store);
     }
@@ -232,13 +233,18 @@ impl Persist {
         self.cloud.open_link(url);
     }
 
+    fn record_changes(&mut self, game: &mut Game, now: f64) {
+        if progress(game) != self.written {
+            self.record(game, now);
+        }
+    }
+
     fn record(&mut self, game: &mut Game, now: f64) {
         let (money, cars, car) = progress(game);
-        let p = &mut game.profile;
-        p.set_setting(MONEY, json!(money), now);
-        p.set_setting(CARS, Value::Array(cars.clone()), now);
-        if !car.is_null() {
-            p.set_setting(CAR, car.clone(), now);
+        for (key, value) in [(MONEY, json!(money)), (CARS, Value::Array(cars.clone())), (CAR, car.clone())] {
+            if !value.is_null() && game.profile.get_setting(key) != Some(&value) {
+                game.profile.set_setting(key, value, now);
+            }
         }
         self.written = (money, cars, car);
     }
@@ -254,17 +260,10 @@ impl Persist {
         if let Some(c) = p.get_setting(CARS).and_then(Value::as_array) {
             p.cars = c.clone();
         }
-        if game.roaming() || game.systems.run().is_some() {
-            crate::fitting::take_kept_tuning(game);
-        }
         let saved = game.profile.get_setting(CAR).filter(|c| c["model_id"].as_str().is_some_and(|m| game.catalogue.cars.iter().any(|s| s.get("id").and_then(config::Value::as_str) == Some(m)))).cloned();
         if let Some(car) = saved {
             let id = car["model_id"].as_str().unwrap_or("").to_string();
-            if game.roaming() {
-                game.systems.start_roam(id);
-            } else if game.systems.run().is_none() {
-                drive_saved(game, id, car);
-            }
+            drive_saved(game, id, car);
         }
         let known = game.level.as_ref().map(|l| crate::world::rally_names(&l.json)).unwrap_or_default();
         if let Some(r) = game.profile.get_setting(RALLY).and_then(Value::as_str).map(String::from).filter(|r| *r != game.rally && known.contains(r)) {

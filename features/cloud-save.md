@@ -142,7 +142,7 @@ progress. A blank profile is never offered as an equal choice against a real one
 covers a wipe made while signed out, which keeps the old `cloud_revision`.
 
 The conflict popup (`pages/conflict.rs`, opened by `Menus::show_conflict` as soon as
-`Event::ConflictDetected` arrives) shows `describe_profile` summaries ("2 cars") and offers:
+`Event::ConflictDetected` arrives, never mid-run) shows `describe_profile` summaries ("2 cars") and offers:
 
 - **Decide later** (default and Back): `Sync::resolve_later`; sync stays paused and the Account page
   shows "Resolve sync conflict", which opens the popup again, for as long as `Cloud::has_conflict`.
@@ -156,15 +156,32 @@ The conflict popup (`pages/conflict.rs`, opened by `Menus::show_conflict` as soo
 
 `.conflict.bak` is separate from the rolling `.bak`, which the next ordinary write consumes.
 A replaced profile raises `Event::ProfileReplaced` and bumps `Profile::replacements`, which
-`Persist::frame` sees and re-applies to the running game. The car on screen changes only in the menus: in
-free roam the cloud's car becomes the one to go back to on leaving, and a run keeps its own car and parts. In both the car takes over the tuning sliders the cloud has
-for it (`fitting::take_kept_tuning`), so moving one slider doesn't put the others back to their old values.
+`Persist::frame` sees and re-applies to the running game with the same steps as at startup (`Persist::apply`).
+
+## A newer save waits for the menus
+
+The two `revision > cloud_revision` rows that apply the cloud copy, and every conflict, happen only while the player is in the
+menus. `Persist::frame` tells the sync so each frame (`Cloud::set_may_land` from `WorldSystems::in_menu`). In a run (driving,
+replay, spectating, between stages) or free roam, `Sync::pull` puts the copy aside in `State::held` instead:
+
+- The profile, the car and the run stay as they are, and nothing is uploaded over the waiting copy. The local file is still written.
+  The Account page says "A newer save loads in the main menu."
+- A still newer copy found by a later check replaces it. A failed check leaves it.
+- Back in the menus `Sync::land_held` applies it. If the player made progress meanwhile, both sides have
+  moved, so the conflict popup asks which to keep. A run always counts as progress (`run_stats`); free roam alone doesn't.
+- **Use cloud** pressed mid-run (the popup opened from the pause menu's Account page) waits the same way and isn't asked again.
+- Signing out, or a wipe on this device, drops it. Quitting loses nothing: the next launch finds the copy in the cloud again.
+- **A wipe from another device doesn't wait.** A blank cloud copy over a clean local save with progress applies at once, and
+  `Game::abandon_to_menu` first ends the run or free roam and leaves the lobby.
+
+`Persist::record` writes only values that differ from the stored ones, and a save that was just taken in isn't recorded again,
+so doing nothing never counts as progress and never causes a prompt.
 
 ## Sync triggers
 
 - **Push** is debounced `PUSH_DEBOUNCE_SEC` (8 s), a max-wait: more changes don't restart it. A flush
   (`Profile::flush_and_sync`, on every platform's going-away event; see save-persistence.md) pushes at
-  once. Every upload goes through `pull`, so a newer cloud copy raises the prompt instead of being
+  once. Neither happens while a newer copy waits for the menus. Every upload goes through `pull`, so a newer cloud copy raises the prompt instead of being
   overwritten.
 - A change made while an upload is in flight keeps `pending` and re-arms the debounce rather than
   being marked synced.
