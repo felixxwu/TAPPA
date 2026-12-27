@@ -107,6 +107,7 @@ pub struct Menus {
     pub tune: [f32; 4],
     pub tune_default: [f32; 4],
     pub tune_split: tune::Split,
+    pub tune_aero: bool,
     pub glide: Option<Glide>,
     pub account: Driver,
     text_before: String,
@@ -138,7 +139,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, from_run: false, left_scroll: None, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), text_before: String::new(), popup: None, under_popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0, spin: None, spun: 0, sounds: vec![] };
+        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, from_run: false, left_scroll: None, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, tune_aero: true, glide: None, account: Driver::default(), text_before: String::new(), popup: None, under_popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0, spin: None, spun: 0, sounds: vec![] };
         m.refresh_binds();
         m
     }
@@ -213,7 +214,7 @@ impl Menus {
             View::Pause => pause::build(&mut self.tree, &self.pause_model, &self.pause.return_card),
             View::PauseCar => pause::build_car(&mut self.tree, &self.pause_model, &self.pause.return_card),
             View::Settings => settings::build(&mut self.tree, self.settings.page, &self.model),
-            View::Tune => tune::build(&mut self.tree, self.tune, self.tune_split),
+            View::Tune => tune::build(&mut self.tree, self.tune, self.tune_split, self.tune_aero),
             View::Wreck => wreck::build(&mut self.tree),
             View::Run => match &self.run_page {
                 Some(p) => super::run::build_reels(&mut self.tree, p, self.spin.as_ref().map_or_else(Vec::new, |s| s.reels.clone())),

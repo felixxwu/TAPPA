@@ -157,7 +157,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "restart_confirm" => game::pages::confirm::build(tree, &game::pages::confirm::restart_stage(3)),
         "pause_roam" => pause::build(tree, &PauseModel { extras: ["Change car", "Upgrades", "Leave free roam"].map(String::from).to_vec(), ..Default::default() }, "Resume"),
         "pause_car" => pause::build_car(tree, &PauseModel { extras: vec!["Change car".into(), "Upgrades".into()], ..Default::default() }, "Tune car"),
-        "tune" => game::pages::tune::build(tree, [0.2, -0.3, 0.0, 0.0], game::pages::tune::Split::Locked),
+        "tune" => game::pages::tune::build(tree, [0.2, -0.3, 0.0, 0.0], game::pages::tune::Split::Locked, false),
         "loading" => {
             let mut l = game::pages::loading::Loading::new(&mut |_| 9);
             l.dots = 1;

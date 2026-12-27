@@ -263,6 +263,7 @@ impl Shell {
     fn load_tuning(&mut self, game: &Game) {
         self.menus.tune = game::fitting::tuning_of(&game.catalogue, &game.profile.owned);
         self.menus.tune_default = game::fitting::tuning_default_of(&game.catalogue, &game.profile.owned);
+        self.menus.tune_aero = game::fitting::makes_downforce(&game.fitted);
         self.menus.tune_split = if game.car.drivetrain.drive_mode != engine_sim::drivetrain::DriveMode::Awd {
             game::pages::tune::Split::Hidden
         } else if game::fitting::gearbox_upgraded(&game.profile.owned) {

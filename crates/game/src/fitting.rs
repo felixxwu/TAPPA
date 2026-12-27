@@ -219,6 +219,10 @@ fn pairs<'a>(row: &'a C, table: &str) -> Vec<(&'a str, &'a str)> {
     }
 }
 
+pub fn makes_downforce(cfg: &Config) -> bool {
+    cfg.f64("downforce_front") + cfg.f64("downforce_rear") > 0.0
+}
+
 fn add_downforce(cfg: &mut Config, v: f64) {
     put(cfg, "downforce_front", cfg.f64("downforce_front") + v);
     put(cfg, "downforce_rear", cfg.f64("downforce_rear") + v);

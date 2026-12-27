@@ -490,6 +490,22 @@ mod menus {
     }
 
     #[test]
+    fn a_car_without_downforce_gets_a_hint_instead_of_the_aero_slider_and_the_focus_skips_it() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.tune = [0.0, 0.0, 0.4, 0.0];
+        m.tune_aero = false;
+        m.open();
+        laid_out(&mut m, &font);
+        open_tune(&mut m, &font);
+        assert!(m.page.as_ref().unwrap().node("aero_balance").is_none());
+        focus(&mut m, "brake_bias");
+        m.press(Nav::Down);
+        assert_eq!(m.tree.focus, m.page.as_ref().unwrap().node("reset"));
+        assert_eq!(m.tune[2], 0.4, "the saved value waits for downforce");
+    }
+
+    #[test]
     fn the_pause_menu_opens_the_tune_page_whose_sliders_step_by_keyboard_and_back_returns_to_it() {
         use game::pages::menus::Effect;
         let Some(font) = font() else { return };
@@ -3449,7 +3465,7 @@ fn every_slider_on_a_page_starts_and_ends_at_the_same_place() {
     let Some(font) = font() else { return };
     for w in [400.0, 960.0, 1280.0] {
         let mut tree = Tree::new();
-        let page = game::pages::tune::build(&mut tree, [0.2, -0.3, 0.0, 0.1], Split::Open(0.4));
+        let page = game::pages::tune::build(&mut tree, [0.2, -0.3, 0.0, 0.1], Split::Open(0.4), true);
         for _ in 0..4 {
             tree.layout(page.root, Rect::new(0.0, 0.0, w, 720.0), &font);
         }

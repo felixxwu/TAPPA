@@ -1016,3 +1016,14 @@ fn a_plain_part_can_be_off_sale_too() {
         assert!(!list.contains(&"gone".to_string()) && list.contains(&"kept".to_string()), "{list:?}");
     }
 }
+
+#[test]
+fn downforce_on_either_axle_is_enough_to_have_some_to_balance() {
+    let mut bare = config::Config::defaults();
+    for k in ["downforce_front", "downforce_rear"] {
+        bare.set_num(k, 0.0).unwrap();
+    }
+    assert!(!fitting::makes_downforce(&bare));
+    bare.set_num("downforce_rear", 0.5).unwrap();
+    assert!(fitting::makes_downforce(&bare));
+}

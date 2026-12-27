@@ -43,6 +43,10 @@ sliders, default `0` = neutral. `fitting::TUNE_AXES` says how far each one reach
 | `torque_split` | −0.3 rear ↔ +0.3 front (all-wheel drive only) | `diff_center_split_front + t` (clamped 0..1; the base 0.4 = 60% rear, for stock and upgraded AWD alike), only with the Gearbox upgrade (`fitting::gearbox_upgraded`); `tune::Split` decides the row: hidden on non-AWD cars, a "unlock it with the Gearbox upgrade" hint on AWD cars without it, otherwise the slider reading "n% front" |
 | `engine_detune` | 0–1 | `peak_torque × detune` |
 
+On a car that makes no downforce (`fitting::makes_downforce`: no aero kit, no Downforce upgrade) the aero slider
+is replaced by a greyed hint saying what it needs (`tune::AERO_LOCKED_HINT`), and the saved value is kept. Test:
+`a_car_without_downforce_gets_a_hint_instead_of_the_aero_slider_and_the_focus_skips_it`.
+
 Grip and aero are symmetric scalings, so a slider can never zero or invert a value at
 authorities below 1. `grip_balance` trims each axle's μ (the force a tyre makes), not
 where its slip peak sits, so with grip-servo steering ([car-physics.md](car-physics.md),
