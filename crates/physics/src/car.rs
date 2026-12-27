@@ -9,6 +9,7 @@ use crate::tree_fall::{plough_keep, plough_restore_velocity, should_fell_sized, 
 use crate::vehicle::{arr, quat_from_basis, Vehicle, WheelParams, STEP};
 use crate::world::{DynamicRules, GameWorld};
 use crate::{BodySpec, Shape};
+use engine_sim::config::num;
 use engine_sim::geometry::{ground_camber, wheel_frame, AxleGeometry};
 use engine_sim::linkage::Mounts;
 use engine_sim::drivetrain::{
@@ -152,10 +153,6 @@ fn wind_phase(seed: i64, k: i64) -> f64 {
     h as f64 / 2147483648.0 * std::f64::consts::TAU
 }
 
-fn num(c: &Value, k: &str) -> f64 {
-    c[k].as_f64().unwrap_or_else(|| panic!("config key {k} missing"))
-}
-
 impl Tuning {
     pub fn from_json(c: &Value) -> Tuning {
         Tuning {
@@ -170,19 +167,19 @@ impl Tuning {
             counter_steer_fwd: num(c, "counter_steer_speed_fwd"),
             counter_steer_rwd: num(c, "counter_steer_speed_rwd"),
             counter_steer_awd: num(c, "counter_steer_speed_awd"),
-            yaw_hold_gain: c["yaw_hold_gain"].as_f64().unwrap_or(0.0),
-            yaw_straighten_until: c["yaw_straighten_until"].as_f64().unwrap_or(0.0),
-            yaw_rate_scale: c["yaw_rate_scale"].as_f64().unwrap_or(1.0),
-            steer_request_rate: c["steer_request_rate"].as_f64().unwrap_or(0.0),
-            drift_pull_awd: c["drift_pull_awd"].as_f64().unwrap_or(0.0),
-            drift_pull_angle: c["drift_pull_angle"].as_f64().unwrap_or(0.0),
+            yaw_hold_gain: num(c, "yaw_hold_gain"),
+            yaw_straighten_until: num(c, "yaw_straighten_until"),
+            yaw_rate_scale: num(c, "yaw_rate_scale"),
+            steer_request_rate: num(c, "steer_request_rate"),
+            drift_pull_awd: num(c, "drift_pull_awd"),
+            drift_pull_angle: num(c, "drift_pull_angle"),
             handbrake_lock_speed: num(c, "handbrake_lock_speed"),
             parking_hold_stiffness: num(c, "parking_hold_stiffness"),
             parking_hold_damping: num(c, "parking_hold_damping"),
             parking_hold_grip: num(c, "parking_hold_grip"),
             parking_hold_slack: num(c, "parking_hold_slack"),
-            spin_assist_accel: c["spin_assist_accel"].as_f64().unwrap_or(0.0),
-            spin_assist_accel_wheel: c["spin_assist_accel_wheel"].as_f64().unwrap_or(0.0),
+            spin_assist_accel: num(c, "spin_assist_accel"),
+            spin_assist_accel_wheel: num(c, "spin_assist_accel_wheel"),
             spin_assist_angle: num(c, "spin_assist_angle"),
             level_assist_torque: num(c, "level_assist_torque"),
             level_assist_grounded: num(c, "level_assist_grounded"),
@@ -205,10 +202,10 @@ pub fn damage_config_from_json(c: &Value) -> DamageConfig {
         overheat_temp_threshold_c: num(c, "overheat_temp_threshold_c"),
         engine_temp_max_c: num(c, "engine_temp_max_c"),
         engine_heat_c_per_s: num(c, "engine_heat_c_per_s"),
-        engine_heat_nitrous_c_per_s: c["engine_heat_nitrous_c_per_s"].as_f64().unwrap_or(0.0),
+        engine_heat_nitrous_c_per_s: num(c, "engine_heat_nitrous_c_per_s"),
         engine_cooling_retain_per_s: num(c, "engine_cooling_retain_per_s"),
-        engine_cooling_still_share: c["engine_cooling_still_share"].as_f64().unwrap_or(1.0),
-        engine_cooling_ref_mps: c["engine_cooling_ref_mps"].as_f64().unwrap_or(1.0),
+        engine_cooling_still_share: num(c, "engine_cooling_still_share"),
+        engine_cooling_ref_mps: num(c, "engine_cooling_ref_mps"),
         snow_cooling_mult: num(c, "snow_cooling_mult"),
         snow_ambient_cooling_retain_per_s: num(c, "snow_ambient_cooling_retain_per_s"),
         storm_ambient_cooling_retain_per_s: num(c, "storm_ambient_cooling_retain_per_s"),
@@ -222,8 +219,8 @@ pub fn damage_config_from_json(c: &Value) -> DamageConfig {
         dent_deepest_m: num(c, "dent_deepest_m"),
         damage_wheel_toe_max: num(c, "damage_wheel_toe_max"),
         damage_wheel_move_max_m: num(c, "damage_wheel_move_max_m"),
-        damage_damper_wear_gain: c["damage_damper_wear_gain"].as_f64().unwrap_or(0.0),
-        damage_damper_wear_max: c["damage_damper_wear_max"].as_f64().unwrap_or(0.0),
+        damage_damper_wear_gain: num(c, "damage_damper_wear_gain"),
+        damage_damper_wear_max: num(c, "damage_damper_wear_max"),
     }
 }
 
@@ -348,13 +345,13 @@ impl Car {
         let authored = Shape::convex_hull(&hull, crate::static_world::margin(extent(&hull))).with_center_of_mass(arr(com));
         let corner = |pick: fn(f32, f32) -> f32| vec3_from(hull.iter().copied().reduce(|a, b| [0, 1, 2].map(|k| pick(a[k], b[k]))).unwrap_or_default());
         let (body_lo, body_hi) = (corner(f32::min), corner(f32::max));
-        let hull = raised_floor(&hull, setup["wheels"].as_array().map_or(&[][..], Vec::as_slice), config["hull_floor_clearance_m"].as_f64().unwrap_or(0.0) as f32);
+        let hull = raised_floor(&hull, setup["wheels"].as_array().map_or(&[][..], Vec::as_slice), num(config, "hull_floor_clearance_m") as f32);
         let hull = stretched_up(&hull, HULL_LANDING_HEIGHT_M);
         let shape = Shape::convex_hull(&hull, crate::static_world::margin(extent(&hull))).with_center_of_mass(arr(com));
         let id = gw.add_dynamic(&shape, pos, rot, BodySpec { mass, reports_contacts: true, ..BodySpec::default() }, DynamicRules { angular_damp: ANGULAR_DAMP, ..DynamicRules::default() });
 
         let wheels = setup["wheels"].as_array().unwrap();
-        let ratio = config["damping_ratio"].as_f64().unwrap_or(0.0);
+        let ratio = num(config, "damping_ratio");
         let damping = |p: &Value, k: &str, share: f64| match p["suspension_stiffness"].as_f64() {
             Some(rate) if ratio > 0.0 => (ratio * share * rate.sqrt()) as f32,
             _ => p[k].as_f64().unwrap() as f32,
@@ -374,8 +371,8 @@ impl Car {
                     damping_compression: damping(&w["props"], "damping_compression", 0.8),
                     damping_relaxation: damping(&w["props"], "damping_relaxation", 1.2),
                     max_force: f("suspension_max_force"),
-                    bump_start: config["bump_stop_start"].as_f64().unwrap_or(0.0) as f32,
-                    bump_rate: config["bump_stop_rate"].as_f64().unwrap_or(0.0) as f32,
+                    bump_start: num(config, "bump_stop_start") as f32,
+                    bump_rate: num(config, "bump_stop_rate") as f32,
                     roll_influence: f("wheel_roll_influence"),
                     steers: p["use_as_steering"].as_bool().unwrap(),
                     traction: p["use_as_traction"].as_bool().unwrap(),
@@ -410,7 +407,7 @@ impl Car {
                 }
             }
         }
-        let hidden_travel = config["hidden_bump_travel"].as_f64().unwrap_or(0.0);
+        let hidden_travel = num(config, "hidden_bump_travel");
         for (p, w) in params.iter_mut().zip(wheels) {
             let bump_stop = (p.rest_length - p.ride_compression) as f64 - hidden_travel;
             p.geometry = p.geometry.mounted(Mounts::from_json(&w["props"]["mounts"]), p.hardpoint.x.abs() as f64, p.radius as f64, bump_stop, p.steers);

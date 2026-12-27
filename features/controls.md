@@ -10,7 +10,9 @@ Keys and pad buttons are stored in Godot's key and button numbering
 (`crates/game/src/input/bindings.rs`), so binding overrides saved by the Godot version
 still load.
 
-**Tests:** `#[cfg(test)]` in `crates/game/src/input/remap.rs` and
+**Tests:** `crates/app/src/play/every_action_tests.rs` tries every action on every device, for the first
+player and for a guest, and lists the ones a device is meant to lack; a new action fails it until every
+device reaches it or is listed. Also `#[cfg(test)]` in `crates/game/src/input/remap.rs` and
 `crates/game/src/input/bindings.rs`; touch controls in `crates/game/tests/touch.rs`;
 menu navigation in `crates/game/tests/pages.rs` and `crates/ui/tests/ui.rs`.
 

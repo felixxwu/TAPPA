@@ -43,7 +43,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Tuning`: The `config::Config` fields the car reads each tick.
 - `Wind`: A weather condition's crosswind: a steady push plus a seeded gust along a world heading.
 - `wind_magnitude`: Signed force along the wind heading, a pure function of metres driven and the seed.
-- `yaw_hold_gain`: A setup without the key leaves it off.
 - `spin_assist_accel`: A setup without the key leaves it off.
 - `engine_heat_nitrous_c_per_s`: The recorded car setups predate the next keys read this way; fitting a car then supplies them.
 - `peak_grip_angle`: The wheel angle, away from the front axle's own direction of travel, that gives the most cornering grip: where full steering points.

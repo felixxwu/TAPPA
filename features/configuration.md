@@ -22,7 +22,8 @@ editing the file and rebuilding.
   debug assertion: every tunable must exist in `game.toml`.
 - `c.to_json()` hands the whole config to the crates that take JSON:
   `engine_sim::drivetrain::DrivetrainConfig::from_json`, `engine_config_from_json`,
-  `physics::car::Tuning::from_json`.
+  `physics::car::Tuning::from_json`. They read with `engine_sim::config::num`, which panics naming a
+  missing key; never fall back to a default there (`crates/physics/tests/required_settings.rs`).
 - `#[derive(Tunables)]` (`crates/config_derive`) gives a struct `get`/`set` of its fields
   by name through `Value`.
 

@@ -1,5 +1,6 @@
 //! Suspension geometry: where a wheel points and sits for a given suspension travel and rack angle.
 
+use crate::config::num;
 use crate::linkage::{Mounts, TravelTable, Turn, Upright};
 use gdcompat::Vec3;
 use serde_json::Value;
@@ -28,7 +29,7 @@ pub struct CamberTyre {
 
 impl CamberTyre {
     pub fn from_json(config: &Value) -> Self {
-        let f = |k: &str| config[k].as_f64().unwrap_or(0.0);
+        let f = |k: &str| num(config, k);
         CamberTyre { grip_loss: f("tire_camber_grip_loss"), thrust: f("tire_camber_thrust"), pneumatic_trail_m: f("tire_pneumatic_trail_m") }
     }
 
@@ -50,7 +51,7 @@ pub struct WheelFrame {
 impl AxleGeometry {
     pub fn from_json(config: &Value, front: bool) -> Self {
         let suffix = if front { "front" } else { "rear" };
-        let f = |k: &str| config[format!("{k}_{suffix}").as_str()].as_f64().unwrap_or(0.0);
+        let f = |k: &str| num(config, &format!("{k}_{suffix}"));
         AxleGeometry {
             caster_deg: f("caster_deg"),
             kingpin_deg: f("kingpin_deg"),
@@ -332,7 +333,7 @@ mod tests {
         for key in keys {
             let mut set = AxleGeometry::default();
             assert!(set.set(key, 1.5), "{key}");
-            let mut config = serde_json::json!({});
+            let mut config: Value = keys.iter().flat_map(|k| [format!("{k}_front"), format!("{k}_rear")]).map(|k| (k, 0.0.into())).collect::<serde_json::Map<_, _>>().into();
             config[format!("{key}_front")] = 1.5.into();
             assert_eq!(AxleGeometry::from_json(&config, true), set, "{key}");
             assert!(AxleGeometry::from_json(&config, false).is_neutral(), "{key} leaked to the rear axle");
@@ -365,10 +366,15 @@ mod tests {
 
     #[test]
     fn either_camber_effect_turns_camber_on_in_the_tyre() {
+        let with = |key: &str, value: f64| {
+            let mut config = serde_json::json!({ "tire_camber_grip_loss": 0.0, "tire_camber_thrust": 0.0, "tire_pneumatic_trail_m": 0.0 });
+            config[key] = value.into();
+            CamberTyre::from_json(&config)
+        };
         for key in ["tire_camber_grip_loss", "tire_camber_thrust"] {
-            assert!(CamberTyre::from_json(&serde_json::json!({ key: 0.2 })).uses_camber(), "{key}");
+            assert!(with(key, 0.2).uses_camber(), "{key}");
         }
-        let trail_only = CamberTyre::from_json(&serde_json::json!({ "tire_pneumatic_trail_m": 0.03 }));
+        let trail_only = with("tire_pneumatic_trail_m", 0.03);
         assert_eq!((trail_only.pneumatic_trail_m, trail_only.uses_camber()), (0.03, false));
     }
 

@@ -1,5 +1,9 @@
 //! The slice of `config::Config` the engine reads, as a plain struct the engine owns a copy of.
 
+pub fn num(config: &serde_json::Value, key: &str) -> f64 {
+    config[key].as_f64().unwrap_or_else(|| panic!("config key {key} missing"))
+}
+
 #[derive(Clone, Debug)]
 pub struct EngineConfig {
     pub idle_rpm: f64,

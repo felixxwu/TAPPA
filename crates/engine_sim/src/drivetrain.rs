@@ -96,7 +96,7 @@ pub struct DrivetrainConfig {
 
 impl DrivetrainConfig {
     pub fn from_json(config: &Value, weather_grip: &Value) -> Self {
-        let f = |k: &str| config[k].as_f64().unwrap_or_else(|| panic!("config.{k} is not a number"));
+        let f = |k: &str| crate::config::num(config, k);
         Self {
             wheel_radius: f("wheel_radius"),
             wheel_friction_slip_front: f("wheel_friction_slip_front"),
@@ -108,13 +108,13 @@ impl DrivetrainConfig {
             tire_stiffness_load_exponent: f("tire_stiffness_load_exponent"),
             brake_torque: f("brake_torque"),
             brake_bias_front: f("brake_bias_front"),
-            brake_grip_mult: config["brake_grip_mult"].as_f64().unwrap_or(1.0),
+            brake_grip_mult: f("brake_grip_mult"),
             handbrake_torque: f("handbrake_torque"),
             axle_inertia: f("axle_inertia"),
-            diff_lock_axle: config["diff_lock_axle"].as_f64().unwrap_or(1.0),
-            diff_lock_center: config["diff_lock_center"].as_f64().unwrap_or(1.0),
-            diff_preload_nm: config["diff_preload_nm"].as_f64().unwrap_or(0.0),
-            diff_center_split_front: config["diff_center_split_front"].as_f64().unwrap_or(0.5),
+            diff_lock_axle: f("diff_lock_axle"),
+            diff_lock_center: f("diff_lock_center"),
+            diff_preload_nm: f("diff_preload_nm"),
+            diff_center_split_front: f("diff_center_split_front"),
             abs_enabled: config["abs_enabled"].as_bool().expect("config.abs_enabled is not a bool"),
             abs_min_speed: f("abs_min_speed"),
             abs_slip_margin: f("abs_slip_margin"),
@@ -124,7 +124,7 @@ impl DrivetrainConfig {
             camber: crate::geometry::CamberTyre::from_json(config),
             low_speed_grip_boost_kmh: f("low_speed_grip_boost_kmh"),
             low_speed_grip_boost_max: f("low_speed_grip_boost_max"),
-            low_speed_grip_boost_rev_start: config["low_speed_grip_boost_rev_start"].as_f64().unwrap_or(0.0),
+            low_speed_grip_boost_rev_start: f("low_speed_grip_boost_rev_start"),
             wheel_roll_influence: f("wheel_roll_influence"),
             tire_slip_peak: f("tire_slip_peak"),
             sliding_grip_ratio: f("sliding_grip_ratio"),
@@ -726,64 +726,52 @@ pub fn deep_snow_force(vel: Vec3, ang_vel: Vec3, offset: Vec3, road_weight: f64,
 }
 
 pub fn engine_config_from_json(config: &Value) -> EngineConfig {
-    let mut e = EngineConfig::default();
-    let num = |k: &str, slot: &mut f64| {
-        if let Some(v) = config[k].as_f64() {
-            *slot = v;
-        }
-    };
-    let flag = |k: &str, slot: &mut bool| {
-        if let Some(v) = config[k].as_bool() {
-            *slot = v;
-        }
-    };
-    num("idle_rpm", &mut e.idle_rpm);
-    num("redline_rpm", &mut e.redline_rpm);
-    num("peak_torque", &mut e.peak_torque);
-    num("peak_torque_rpm", &mut e.peak_torque_rpm);
-    num("reverse_ratio", &mut e.reverse_ratio);
-    num("final_drive", &mut e.final_drive);
-    num("wheel_radius", &mut e.wheel_radius);
-    flag("auto_gearbox", &mut e.auto_gearbox);
-    num("shift_time", &mut e.shift_time);
-    num("shift_hysteresis", &mut e.shift_hysteresis);
-    num("upshift_redline_fraction", &mut e.upshift_redline_fraction);
-    num("engine_inertia", &mut e.engine_inertia);
-    num("axle_inertia", &mut e.axle_inertia);
-    num("clutch_max_torque", &mut e.clutch_max_torque);
-    num("clutch_engage_speed", &mut e.clutch_engage_speed);
-    num("engine_friction_base", &mut e.engine_friction_base);
-    num("engine_friction_slope", &mut e.engine_friction_slope);
-    num("rev_limiter_cut_time", &mut e.rev_limiter_cut_time);
-    num("global_torque_scale", &mut e.global_torque_scale);
-    flag("turbo_enabled", &mut e.turbo_enabled);
-    num("turbo_inertia", &mut e.turbo_inertia);
-    num("turbo_omega_ref", &mut e.turbo_omega_ref);
-    num("turbo_boost_gain", &mut e.turbo_boost_gain);
-    num("turbo_boost_response", &mut e.turbo_boost_response);
-    num("turbo_parasitic_friction", &mut e.turbo_parasitic_friction);
-    num("turbo_drive_gain", &mut e.turbo_drive_gain);
-    num("turbo_drag_coef", &mut e.turbo_drag_coef);
-    flag("turbo_antilag", &mut e.turbo_antilag);
-    num("turbo_antilag_drive", &mut e.turbo_antilag_drive);
-    num("supercharger_boost_gain", &mut e.supercharger_boost_gain);
-    num("supercharger_rpm_ref", &mut e.supercharger_rpm_ref);
-    num("supercharger_parasitic_coef", &mut e.supercharger_parasitic_coef);
-    num("nitrous_boost_gain", &mut e.nitrous_boost_gain);
-    num("nitrous_tank_seconds", &mut e.nitrous_tank_seconds);
-    flag("nitrous_unlimited", &mut e.nitrous_unlimited);
-    flag("nitrous_heatless", &mut e.nitrous_heatless);
-    num("damage_misfire_rate_max", &mut e.damage_misfire_rate_max);
-    num("damage_misfire_load_bias", &mut e.damage_misfire_load_bias);
-    num("damage_misfire_duration_min", &mut e.damage_misfire_duration_min);
-    num("damage_misfire_duration_max", &mut e.damage_misfire_duration_max);
-    if let Some(a) = config["gear_ratios"].as_array() {
-        let gears: Vec<f64> = a.iter().filter_map(Value::as_f64).collect();
-        if !gears.is_empty() {
-            e.gear_ratios = gears;
-        }
+    let num = |k: &str| crate::config::num(config, k);
+    let flag = |k: &str| config[k].as_bool().unwrap_or_else(|| panic!("config key {k} missing"));
+    let gears = || config["gear_ratios"].as_array().filter(|a| !a.is_empty())?.iter().map(Value::as_f64).collect::<Option<Vec<_>>>();
+    EngineConfig {
+        idle_rpm: num("idle_rpm"),
+        redline_rpm: num("redline_rpm"),
+        peak_torque: num("peak_torque"),
+        peak_torque_rpm: num("peak_torque_rpm"),
+        gear_ratios: gears().expect("config key gear_ratios missing"),
+        reverse_ratio: num("reverse_ratio"),
+        final_drive: num("final_drive"),
+        wheel_radius: num("wheel_radius"),
+        auto_gearbox: flag("auto_gearbox"),
+        shift_time: num("shift_time"),
+        shift_hysteresis: num("shift_hysteresis"),
+        upshift_redline_fraction: num("upshift_redline_fraction"),
+        engine_inertia: num("engine_inertia"),
+        axle_inertia: num("axle_inertia"),
+        clutch_max_torque: num("clutch_max_torque"),
+        clutch_engage_speed: num("clutch_engage_speed"),
+        engine_friction_base: num("engine_friction_base"),
+        engine_friction_slope: num("engine_friction_slope"),
+        rev_limiter_cut_time: num("rev_limiter_cut_time"),
+        global_torque_scale: num("global_torque_scale"),
+        turbo_enabled: flag("turbo_enabled"),
+        turbo_inertia: num("turbo_inertia"),
+        turbo_omega_ref: num("turbo_omega_ref"),
+        turbo_boost_gain: num("turbo_boost_gain"),
+        turbo_boost_response: num("turbo_boost_response"),
+        turbo_parasitic_friction: num("turbo_parasitic_friction"),
+        turbo_drive_gain: num("turbo_drive_gain"),
+        turbo_drag_coef: num("turbo_drag_coef"),
+        turbo_antilag: flag("turbo_antilag"),
+        turbo_antilag_drive: num("turbo_antilag_drive"),
+        supercharger_boost_gain: num("supercharger_boost_gain"),
+        supercharger_rpm_ref: num("supercharger_rpm_ref"),
+        supercharger_parasitic_coef: num("supercharger_parasitic_coef"),
+        nitrous_boost_gain: num("nitrous_boost_gain"),
+        nitrous_tank_seconds: num("nitrous_tank_seconds"),
+        nitrous_unlimited: flag("nitrous_unlimited"),
+        nitrous_heatless: flag("nitrous_heatless"),
+        damage_misfire_rate_max: num("damage_misfire_rate_max"),
+        damage_misfire_load_bias: num("damage_misfire_load_bias"),
+        damage_misfire_duration_min: num("damage_misfire_duration_min"),
+        damage_misfire_duration_max: num("damage_misfire_duration_max"),
     }
-    e
 }
 
 fn avg_of(w: &[f64], idx: &[usize]) -> f64 {

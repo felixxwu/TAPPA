@@ -2,6 +2,8 @@
 
 mod controls;
 mod driven_game;
+#[cfg(test)]
+mod every_action_tests;
 mod local_players;
 mod saving;
 mod startup;

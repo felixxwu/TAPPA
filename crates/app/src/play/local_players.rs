@@ -58,7 +58,7 @@ impl Player {
         self.split_active() && self.seats.iter().any(|s| s.device == seats::Device::KeyboardLeft)
     }
 
-    fn split_changed(&mut self) -> bool {
+    pub(super) fn split_changed(&mut self) -> bool {
         let (split, shared) = (self.split_active(), self.keyboard_shared());
         if (split, shared) == (self.was_split, self.was_shared) {
             return false;

@@ -24,7 +24,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `rotated`: Uses the `libm` crate's `sinf`/`cosf`, not the platform's, which differ by an ulp on some angles, so every platform computes the same forces.
 - `prime_contact_slip`: The chassis-derived half of a contact's slip state, resolved once per tick; `tire_force` needs it filled first.
 - `deep_snow_force`: The ploughing force one buried wheel adds to the chassis, from its contact's velocity and how much road is under it.
-- `engine_config_from_json`: An `EngineConfig` from a `config::Config` dump; fields the dump lacks keep their defaults.
+- `engine_config_from_json`: An `EngineConfig` from a `config::Config` dump; a field the dump lacks panics by name.
 
 ## `crates/engine_sim/src/engine.rs`
 

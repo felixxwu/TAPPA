@@ -582,15 +582,6 @@ fn a_drive_mode_setting_picks_its_layout_and_an_unknown_one_drives_the_rear() {
 }
 
 #[test]
-fn an_engine_reads_the_settings_given_and_keeps_its_defaults_for_the_rest() {
-    let e = engine_config_from_json(&json!({ "idle_rpm": 1234.0, "auto_gearbox": false, "gear_ratios": [3.0, 2.0] }));
-    assert_eq!((e.idle_rpm, e.auto_gearbox, e.gear_ratios), (1234.0, false, vec![3.0, 2.0]));
-    let kept = engine_config_from_json(&json!({ "gear_ratios": [] }));
-    let default = EngineConfig::default();
-    assert_eq!((kept.gear_ratios, kept.redline_rpm), (default.gear_ratios, default.redline_rpm));
-}
-
-#[test]
 fn a_turned_car_is_pushed_in_the_worlds_directions() {
     let mut rig = Rig::new(held(), DriveMode::Rwd);
     let turned = Transform3D::new(Basis::axis_angle(Vec3::new(0.0, 1.0, 0.0), FRAC_PI_2), Vec3::ZERO);
