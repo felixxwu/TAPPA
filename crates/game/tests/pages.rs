@@ -2093,6 +2093,79 @@ mod menus {
         assert!(m.painted().is_some());
     }
 
+    fn geared() -> Vec<(String, game::pages::run::RunPage)> {
+        use game::pages::common::{Entry, Row};
+        use game::pages::run::RunPage;
+        let mut out: Vec<_> = super::painted_pages();
+        out.push(("replay".into(), RunPage { replay: true, entries: vec![Entry::new("continue", "Continue")], ..Default::default() }));
+        out.push(("draft".into(), RunPage { title: "Pick one".into(), entries: rows(3), selected: 1, reroll: Some(Entry::new("run:reroll", "Reroll").icon("dice")), ..Default::default() }));
+        out.push(("failed".into(), RunPage { title: "Stage 2 failed".into(), list: true, entries: rows(2), ..Default::default() }));
+        out.push(("over".into(), RunPage { title: "Run over".into(), list: true, entries: vec![Entry::new("", "Money").kind(Row::Info)], footer: vec![Entry::new("menu", "Main menu")], ..Default::default() }));
+        for (name, p) in &mut out {
+            (p.id, p.gear) = (name.clone(), true);
+        }
+        out
+    }
+
+    #[test]
+    fn every_run_page_reaches_settings_with_up_and_back_lands_where_it_left() {
+        let Some(font) = font() else { return };
+        for (name, run) in geared() {
+            let mut m = Menus::default();
+            m.open_run(run);
+            laid_out(&mut m, &font);
+            let start = at(&m);
+            assert_ne!(start.as_deref(), Some("settings"), "{name}: the gear is not where a page opens");
+            for _ in 0..4 {
+                m.press(Nav::Up);
+                laid_out(&mut m, &font);
+            }
+            assert_eq!(at(&m).as_deref(), Some("settings"), "{name}");
+            m.press(Nav::Accept);
+            laid_out(&mut m, &font);
+            assert!(!m.run_up() && m.page.as_ref().unwrap().node("audio").is_some(), "{name}: settings are up");
+            m.press(Nav::Back);
+            laid_out(&mut m, &font);
+            assert!(m.run_up(), "{name}");
+            assert_eq!(at(&m).as_deref(), Some("settings"), "{name}");
+            m.press(Nav::Down);
+            assert_eq!(at(&m), start, "{name}: down goes back to where the page opened");
+        }
+    }
+
+    #[test]
+    fn settings_from_the_draft_come_back_to_the_card_it_left() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open_run(geared().into_iter().find(|(n, _)| n == "draft").unwrap().1);
+        laid_out(&mut m, &font);
+        for a in [Nav::Right, Nav::Up, Nav::Accept, Nav::Back, Nav::Down] {
+            m.press(a);
+            laid_out(&mut m, &font);
+        }
+        assert_eq!(at(&m).as_deref(), Some("r2"));
+    }
+
+    #[test]
+    fn a_run_that_moves_on_behind_settings_shows_its_new_page_on_back_but_a_started_stage_closes_them() {
+        let Some(font) = font() else { return };
+        let page = |name: &str| geared().into_iter().find(|(n, _)| n == name).unwrap().1;
+        let mut m = Menus::default();
+        m.open_run(page("damage"));
+        laid_out(&mut m, &font);
+        focus(&mut m, "settings");
+        m.press(Nav::Accept);
+        m.open_run(page("draft"));
+        assert!(!m.run_up() && m.page.as_ref().unwrap().node("audio").is_some(), "settings stay up");
+        m.press(Nav::Back);
+        assert!(m.run_up() && m.page.as_ref().unwrap().node("r1").is_some());
+        laid_out(&mut m, &font);
+        focus(&mut m, "settings");
+        m.press(Nav::Accept);
+        m.close_run();
+        assert!(!m.is_open());
+    }
+
     #[test]
     fn a_refreshed_run_screen_keeps_the_cloud_prompt_over_it() {
         let mut m = Menus::default();
@@ -3118,6 +3191,9 @@ fn painted_pages() -> Vec<(String, game::pages::run::RunPage)> {
     let lines = ["Stages cleared", "Earned", "Money"].map(|l| (l.to_string(), "£8.88M".to_string(), ui::theme::INK)).to_vec();
     let gift = Gift { car: "rival".into(), name: "A Rival With A Long Name".into(), beat: "You beat the rival".into(), lines };
     out.push(("victory".into(), RunPage { gift: Some(gift), entries: vec![Entry::new("garage", "Garage"), Entry::new("menu", "Main menu")], ..Default::default() }));
+    for (_, p) in &mut out {
+        p.gear = true;
+    }
     out
 }
 

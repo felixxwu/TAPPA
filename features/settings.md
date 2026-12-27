@@ -13,7 +13,7 @@
 `the_display_toggles_are_reachable_by_nav`, `the_camera_settings_offer_every_camera_mode`),
 `crates/ui/tests/ui.rs` → `every_registered_page_is_navigable`.
 
-The settings page opens from the pause menu and the main screen ([menus.md](menus.md)). The top list is
+The settings page opens from the pause menu, the main screen and the gear on every run page ([menus.md](menus.md)). The top list is
 kept short enough not to scroll: Audio, Display (Camera and Frame rate are inside it), Controls (Mobile
 controls is inside it; on touch the Mobile controls row takes its place), Account and progress (Reset
 progress is inside it), plus Dev. Back steps up one level and lands on the row that was opened

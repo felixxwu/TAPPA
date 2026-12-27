@@ -134,6 +134,7 @@ impl Nav {
         match action {
             Action::Accept => accept(tree, f),
             Action::Left | Action::Right if matches!(tree.n(f).kind, Kind::Slider { .. }) => adjust(tree, f, action == Action::Right),
+            Action::Up if scroll_unselectable(tree, root, action) => Outcome::Moved(f),
             _ => {
                 let rows = Nav::rows(tree, nav);
                 let down = tree.navs[nav].landing.filter(|_| action == Action::Down);

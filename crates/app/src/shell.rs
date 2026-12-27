@@ -850,7 +850,7 @@ impl Shell {
                 self.painted.clone_from(&page.id);
                 page.paint(self.painted_t, field, &self.font, &mut self.list);
                 self.ready_quads = page.ready.is_some().then(|| menu_from..self.list.quads.len());
-            } else {
+            } else if !self.menus.over_run_page() {
                 self.painted.clear();
             }
         }

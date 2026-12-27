@@ -42,6 +42,7 @@ impl Game {
             Screen::Failed => self.failed_page(self.systems.run()?, &mut page),
             Screen::Over | Screen::Victory => self.over_page(self.systems.run()?, &mut page),
         }
+        page.gear = self.systems.run_screen.has_gear();
         self.lobby_dress(&mut page);
         Some(page)
     }

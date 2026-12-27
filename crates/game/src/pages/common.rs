@@ -189,6 +189,8 @@ fn carousel_x(tree: &Tree, row: NodeId, i: usize) -> f32 {
 pub const TOP_BAR_H: f32 = 80.0;
 pub const BOTTOM_BAR_H: f32 = 86.0;
 pub const STRIP_H: f32 = 36.0;
+const GEAR_W: f32 = 56.0;
+const BAR_ICON: f32 = 40.0;
 const BAR_BUTTON_MIN_W: f32 = 150.0;
 const BAR_BUTTON_H: f32 = 48.0;
 const BAR_BUTTON_SIDE_PAD: f32 = 28.0;
@@ -205,6 +207,22 @@ pub struct Strip {
 pub struct Frame {
     pub root: NodeId,
     col: NodeId,
+    top: Option<TopBar>,
+}
+
+#[derive(Clone, Copy)]
+struct TopBar {
+    row: NodeId,
+    line: NodeId,
+}
+
+fn top_bar(tree: &mut Tree, bar: NodeId) -> TopBar {
+    let sides = tree.add(Some(bar), Kind::Sides { top: 8.0, bottom: 8.0 });
+    tree.full_rect(sides);
+    let row = tree.add(Some(sides), Kind::HBox { sep: PANEL_GAP });
+    let line = tree.add(Some(row), Kind::Flow { sep: 28.0, dots: false, clear_corner: true });
+    tree.m(line).h_expand = true;
+    TopBar { row, line }
 }
 
 pub fn wrapped(tree: &mut Tree, label: NodeId) {
@@ -242,10 +260,12 @@ pub fn frame(tree: &mut Tree, title: &str, notes: &[(String, Role)], strip: Opti
     }
     let col = tree.add(Some(root), Kind::VBox { sep: 0.0 });
     tree.full_rect(col);
+    let mut top = None;
     if !title.is_empty() {
-        let top = bar(tree, col, TOP_BAR_H);
-        let sides = tree.add(Some(top), Kind::Sides { top: 8.0, bottom: 8.0 });
-        let line = tree.add(Some(sides), Kind::Flow { sep: 28.0, dots: false, clear_corner: true });
+        let holder = bar(tree, col, TOP_BAR_H);
+        let made = top_bar(tree, holder);
+        let line = made.line;
+        top = Some(made);
         let t = tree.title(line, title);
         if let Kind::Label { center, wrap, .. } = &mut tree.m(t).kind {
             (*center, *wrap) = (false, true);
@@ -261,10 +281,33 @@ pub fn frame(tree: &mut Tree, title: &str, notes: &[(String, Role)], strip: Opti
         let n = tree.add(Some(sides), Kind::Strip { stages: s.stages, done: s.done, current: s.current });
         tree.m(n).min[1] = STRIP_H;
     }
-    Frame { root, col }
+    Frame { root, col, top }
 }
 
 impl Frame {
+    pub fn gear(&self, tree: &mut Tree, page: &mut Page) -> NodeId {
+        let top = self.top.unwrap_or_else(|| {
+            let open = tree.add(Some(self.col), Kind::Control);
+            tree.m(open).min[1] = TOP_BAR_H;
+            top_bar(tree, open)
+        });
+        let drop = (TOP_BAR_H - BAR_BUTTON_H) * 0.5 - 8.0;
+        let held = tree.add(Some(top.row), Kind::Margin([0.0, drop, 0.0, 0.0]));
+        tree.m(held).v_align = Align::Begin;
+        tree.m(top.row).children.rotate_right(1);
+        let b = bar_button(tree, page, held, &Entry::new("settings", ""));
+        tree.m(b).min[0] = GEAR_W;
+        for style in [true, false] {
+            let n = tree.m(b);
+            let face = if style { &mut n.style } else { &mut n.focus_style };
+            if let Some(s) = face {
+                s.margin = [(GEAR_W - BAR_ICON) * 0.5, (BAR_BUTTON_H - BAR_ICON) * 0.5, (GEAR_W - BAR_ICON) * 0.5, (BAR_BUTTON_H - BAR_ICON) * 0.5];
+            }
+        }
+        bar_icon(tree, b, "settings");
+        b
+    }
+
     pub fn content(&self, tree: &mut Tree) -> NodeId {
         let sides = tree.add(Some(self.col), Kind::Sides { top: CONTENT_GAP, bottom: CONTENT_GAP });
         tree.m(sides).v_expand = true;
@@ -300,6 +343,12 @@ impl Frame {
         out.extend(right.iter().map(|e| bar_button(tree, page, row, e)));
         out
     }
+}
+
+fn bar_icon(tree: &mut Tree, parent: NodeId, name: &str) {
+    let icon = tree.add(Some(parent), Kind::Icon { name: name.into() });
+    tree.m(icon).min = [BAR_ICON; 2];
+    tree.m(icon).v_align = Align::Center;
 }
 
 pub(super) fn bar_button(tree: &mut Tree, page: &mut Page, row: NodeId, e: &Entry) -> NodeId {
@@ -480,6 +529,7 @@ pub struct CardSpec {
     pub strip: Option<Strip>,
     pub cards_centred: bool,
     pub reels: Vec<Vec<Entry>>,
+    pub gear: bool,
 }
 
 fn card_face(tree: &mut Tree, parent: NodeId, e: &Entry, art_h: f32, centred: bool) -> (NodeId, NodeId) {
@@ -568,6 +618,7 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     let notes: Vec<(String, Role)> = spec.header.iter().enumerate().map(|(i, h)| (h.clone(), spec.header_roles.get(i).copied().unwrap_or(Role::Ink))).collect();
     let f = frame(tree, &spec.title, &notes, spec.strip, true);
     let mut page = Page::new(f.root);
+    let gear = spec.gear.then(|| f.gear(tree, &mut page));
     let body = f.wide_content(tree);
     let art_h = if spec.entries.iter().any(|e| !e.car.is_empty()) { CAR_ART_H } else { ART_H };
     let card_h = CARD_H + art_h - ART_H;
@@ -621,6 +672,7 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     if !bottom.is_empty() {
         order.push(bottom);
     }
+    order.splice(0..0, gear.map(|g| vec![g]));
     page.back_key = spec.back_key.clone();
     let has_back = spec.back.is_some() || spec.back_key.is_some();
     Nav::attach(tree, f.root, Opts { first, has_back, order, ..Default::default() });
@@ -734,6 +786,7 @@ pub struct ListSpec {
     pub focus: Option<String>,
     pub back_key: Option<String>,
     pub strip: Option<Strip>,
+    pub gear: bool,
 }
 
 const KEYPAD_KEY_PAD: f32 = 6.0;
@@ -793,6 +846,7 @@ fn points_label(tree: &mut Tree, parent: NodeId, text: &str) {
 pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
     let f = frame(tree, &spec.title, spec.header.get(..1).unwrap_or(&[]), spec.strip, true);
     let mut page = Page::new(f.root);
+    let gear = spec.gear.then(|| f.gear(tree, &mut page));
     let content = f.content(tree);
     for (text, role) in spec.header.iter().skip(1) {
         let l = tree.label(content, text, *role);
@@ -873,6 +927,7 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
     }
     let landing = right.iter().find(|e| e.main).and_then(|e| page.node(&e.key));
     let first = spec.focus.as_deref().and_then(|k| page.node(k)).or(buttons.iter().find(|b| b.0 >= spec.selected).map(|b| b.1)).or(buttons.last().map(|b| b.1)).or(live.last().copied().filter(|_| spec.keypad.is_empty())).or(order.iter().flatten().copied().next());
+    order.splice(0..0, gear.map(|g| vec![g]));
     page.back_key = spec.back_key.clone();
     Nav::attach(tree, f.root, Opts { first, has_back: spec.back_key.is_some(), order, landing, ..Default::default() });
     page

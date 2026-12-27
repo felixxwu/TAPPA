@@ -231,7 +231,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
                 e
             };
             let entries = vec![card("engine", "Engine", "engine_swap", "+34 hp, +21 hp on nitrous", "Turbo, Supercharger, Nitrous too"), card("downforce", "Downforce", "aero", "+157 kg downforce at 100 km/h", "Aero kit too"), card("gearbox", "Gearbox", "gearbox", "Near-instant shifts", "")];
-            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick one".into(), strip: Some(game::pages::common::Strip { stages: 6, done: 1, current: None }), header: vec!["Levels last for this run".into(), "Rival PI 412".into()], entries, selected: 1, back_key: Some("back".into()), actions: vec![game::pages::common::Entry::new("save_quit", "Save & quit")], reroll: Some(game::pages::common::Entry::new("run:reroll", "Reroll").icon("dice").value("1 left this rally", ui::theme::Role::Gold)), ..Default::default() })
+            game::pages::run::build(tree, &game::pages::run::RunPage { gear: true, title: "Pick one".into(), strip: Some(game::pages::common::Strip { stages: 6, done: 1, current: None }), header: vec!["Levels last for this run".into(), "Rival PI 412".into()], entries, selected: 1, back_key: Some("back".into()), actions: vec![game::pages::common::Entry::new("save_quit", "Save & quit")], reroll: Some(game::pages::common::Entry::new("run:reroll", "Reroll").icon("dice").value("1 left this rally", ui::theme::Role::Gold)), ..Default::default() })
         }
         "draft_confirm" => {
             let stat = |name: &str, before: &str, after: &str, better: Option<bool>| game::world_systems::run::compare::Stat { name: name.into(), before: before.into(), after: after.into(), better };
@@ -239,7 +239,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
             let actions = ["Cancel", "Repair", "Take engine"].map(|a| game::pages::confirm::Action::new(a, a)).to_vec();
             game::pages::confirm::build(tree, &game::pages::confirm::ConfirmSpec { title: "Take engine?".into(), body: "Radiator damaged: without a repair the engine may overheat before the end of the next stage.".into(), stats, actions, default_index: 1, back_index: 0 })
         }
-        "leaderboard" => game::pages::run::build(tree, &game::pages::run::RunPage { id: "Leaderboard".into(), title: "Stage 3 results".into(), header: vec!["Target 1:58.0".into()], list: true, entries: sample_standings(), footer: vec![game::pages::common::Entry::new("continue", "Continue")], ..Default::default() }),
+        "leaderboard" => game::pages::run::build(tree, &game::pages::run::RunPage { gear: true, id: "Leaderboard".into(), title: "Stage 3 results".into(), header: vec!["Target 1:58.0".into()], list: true, entries: sample_standings(), footer: vec![game::pages::common::Entry::new("continue", "Continue")], ..Default::default() }),
         "settings_audio" => settings::build(tree, SettingsPage::Audio, &SettingsModel { master: 0.5, music: 0.4, ..SettingsModel::default() }),
         "settings_account" => settings::build(tree, SettingsPage::Account, &SettingsModel::default()),
         "settings_text" => {
@@ -522,7 +522,7 @@ fn painted_sample(name: &str) -> Option<(game::pages::run::RunPage, f32)> {
     let results = |time_s| game::pages::results::Results { time_s, ..sample_results() };
     let done = |r| RunPage { results: Some(r), entries: one("continue", "Continue"), ..Default::default() };
     let board = |f| RunPage { finish: Some(f), replay: true, entries: one("continue", "Continue"), ..Default::default() };
-    Some(match name {
+    let (page, t) = match name {
         "damage" => (damage_page(), 3.0),
         "results" => (done(sample_results()), 2.95),
         "results_settled" => (done(sample_results()), 5.2),
@@ -537,7 +537,8 @@ fn painted_sample(name: &str) -> Option<(game::pages::run::RunPage, f32)> {
         "replay" => (RunPage { replay: true, entries: one("continue", "Continue"), ..Default::default() }, 0.0),
         "lobby_ready" => (game_page(name)?, 2.0),
         _ => return None,
-    })
+    };
+    Some((RunPage { gear: true, ..page }, t))
 }
 
 fn sample_damage() -> game::pages::damage::DamageReport {

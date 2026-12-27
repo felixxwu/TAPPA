@@ -77,6 +77,8 @@ in free roam; Back returns to the pause list. During a run only Tune car would b
 - **Photo Mode** closes the menu and enters the free-fly camera ([camera.md](camera.md)).
 - **Settings** shows the settings page ([settings.md](settings.md)); Back steps out of a
   sub-page first, then back to the pause list. A camera or touch-scheme pick applies at once.
+- Run pages have their own way in: a gear in the top bar (`Frame::gear` in `common.rs`, on the pages `Screen::has_gear`
+  lists), reached with up. Back returns to the same page, card and scroll.
 - Esc / Start toggles the menu; B on the list resumes. The menu does nothing until it is
   armed (`Pause::set_armed`) and while a popup is up. It won't open over a wrecked car (the
   wrecked page, `pages/wreck.rs`, has one Respawn card instead).

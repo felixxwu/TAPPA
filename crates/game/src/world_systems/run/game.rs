@@ -75,6 +75,12 @@ pub enum Screen {
     Waiting,
 }
 
+impl Screen {
+    pub(crate) fn has_gear(self) -> bool {
+        matches!(self, Screen::Roadmap | Screen::Ready | Screen::Finish | Screen::Replay | Screen::Cleared | Screen::Leaderboard | Screen::Damage | Screen::Draft | Screen::Failed | Screen::Over | Screen::Victory)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Popup {
     Repair,

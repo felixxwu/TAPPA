@@ -113,6 +113,7 @@ pub struct Menus {
     pub remap: Remap,
     run_page: Option<super::run::RunPage>,
     from_run: bool,
+    left_scroll: Option<f32>,
     pub probe: Option<fn() -> Vec<DeviceReport>>,
     weathers: Vec<String>,
     capture: Option<(usize, usize)>,
@@ -137,7 +138,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), text_before: String::new(), popup: None, under_popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0, spin: None, spun: 0, sounds: vec![] };
+        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, from_run: false, left_scroll: None, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), text_before: String::new(), popup: None, under_popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0, spin: None, spun: 0, sounds: vec![] };
         m.refresh_binds();
         m
     }
@@ -466,7 +467,11 @@ impl Menus {
                         self.pause.in_settings = false;
                     }
                 }
-                self.show(Some(&left));
+                self.show(Some(if self.view == View::Run { "settings" } else { &left }));
+                if self.view == View::Run {
+                    let scroll = self.left_scroll.take();
+                    self.restore_scroll(scroll);
+                }
                 vec![]
             }
             View::Tune if self.from_run => {
@@ -731,6 +736,10 @@ impl Menus {
     fn run_key(&mut self, key: &str) -> Vec<Effect> {
         if key == "settings" {
             self.from_run = true;
+            self.left_scroll = self.scroll_y();
+            if let Some(p) = &mut self.run_page {
+                p.selected = self.last_card;
+            }
             self.settings.page = SettingsPage::List;
             self.view = View::Settings;
             self.show(None);
@@ -757,6 +766,12 @@ impl Menus {
 
     pub fn open_run(&mut self, page: super::run::RunPage) {
         if page.confirm.is_none() && self.covers_run_screen(&page.id) {
+            self.run_page = Some(page);
+            return;
+        }
+        if self.is_open() && self.from_run && self.view == View::Settings && page.gear && page.confirm.is_none() {
+            self.last_card = page.selected;
+            self.left_scroll = None;
             self.run_page = Some(page);
             return;
         }
@@ -827,6 +842,10 @@ impl Menus {
         if self.is_open() && (self.view == View::Run || self.from_run) {
             self.close();
         }
+    }
+
+    pub fn over_run_page(&self) -> bool {
+        self.is_open() && self.from_run
     }
 
     pub fn run_up(&self) -> bool {

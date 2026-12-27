@@ -35,6 +35,7 @@ pub struct RunPage {
     pub reroll: Option<Entry>,
     pub deal: u64,
     pub reel: Vec<Entry>,
+    pub gear: bool,
 }
 
 impl RunPage {
@@ -92,9 +93,9 @@ pub fn build_reels(tree: &mut Tree, p: &RunPage, reels: Vec<Vec<Entry>>) -> Page
     let selected = p.selected.min(p.entries.len().saturating_sub(1));
     if p.list {
         let header = p.header.iter().enumerate().map(|(i, h)| (h.clone(), p.header_roles.get(i).copied().unwrap_or(Role::Ink))).collect();
-        return list_page(tree, &ListSpec { title: p.title.clone(), header, rows: p.entries.clone(), cells: p.cells.clone(), keypad: p.keypad.clone(), slots: p.slots.clone(), slots_total: p.slots_total.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), strip: p.strip, ..Default::default() });
+        return list_page(tree, &ListSpec { title: p.title.clone(), header, rows: p.entries.clone(), cells: p.cells.clone(), keypad: p.keypad.clone(), slots: p.slots.clone(), slots_total: p.slots_total.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), strip: p.strip, gear: p.gear, ..Default::default() });
     }
-    card_page(tree, &CardSpec { title: p.title.clone(), header: p.header.clone(), header_roles: p.header_roles.clone(), entries: p.entries.clone(), selected, back: p.back_key.as_ref().map(|_| "< Back".into()), back_key: p.back_key.clone(), actions: p.actions.clone(), under_cards: p.reroll.clone(), strip: p.strip, cards_centred: p.cards_centred, reels })
+    card_page(tree, &CardSpec { title: p.title.clone(), header: p.header.clone(), header_roles: p.header_roles.clone(), entries: p.entries.clone(), selected, back: p.back_key.as_ref().map(|_| "< Back".into()), back_key: p.back_key.clone(), actions: p.actions.clone(), under_cards: p.reroll.clone(), strip: p.strip, cards_centred: p.cards_centred, reels, gear: p.gear })
 }
 
 const CHOICES_STACK_BELOW: f32 = 640.0;
@@ -103,6 +104,7 @@ fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
     let (title, notes) = p.heading();
     let f = frame(tree, &title, &notes, None, !p.replay && p.ready.is_none());
     let mut page = Page::new(f.root);
+    let gear = p.gear.then(|| f.gear(tree, &mut page));
     let content = f.content(tree);
     let field = tree.add(Some(content), Kind::Control);
     tree.m(field).v_expand = true;
@@ -124,7 +126,7 @@ fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
         let first = order.iter().rev().copied().find(|&b| !tree.n(b).disabled());
         (order, first)
     };
-    Nav::attach(tree, f.root, Opts { first, has_back: false, no_grab: false, order: vec![order], ..Default::default() });
+    Nav::attach(tree, f.root, Opts { first, has_back: false, no_grab: false, order: gear.map(|g| vec![g]).into_iter().chain([order]).collect(), landing: first });
     page
 }
 

@@ -23,7 +23,7 @@ fn dnf_text(why: Reason) -> &'static str {
 
 impl Game {
     pub(crate) fn lobby_page(&self, screen: Screen) -> Option<RunPage> {
-        let mut page = RunPage { id: format!("{screen:?}"), list: true, ..Default::default() };
+        let mut page = RunPage { id: format!("{screen:?}"), list: true, gear: screen.has_gear(), ..Default::default() };
         match screen {
             Screen::Invite => match self.systems.lobby().and_then(|l| l.invite()) {
                 Some(opponent) => {

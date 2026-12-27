@@ -124,8 +124,10 @@ without any code; see [sfx.md](sfx.md).
 
 `Menus` holds which view is up (`View::Pause`, `Settings`, `Wreck`, `Run`) plus one popup
 over it. Every rally-run screen is a `pages::run::RunPage` shown by `Menus::open_run`; a
-press comes back as `Effect::RunKey(key)`, and the run screen's "settings" key opens the
-settings pages, whose Back returns to the run screen (`Menus::from_run`). While
+press comes back as `Effect::RunKey(key)`, and the run screen's "settings" key (the main
+screen's card, or the gear in the top bar where `RunPage::gear` is set, one step up from the page) opens the
+settings pages, whose Back returns to the run screen (`Menus::from_run`) with its card and scroll as they were
+(`every_run_page_reaches_settings_with_up_and_back_lands_where_it_left`). While
 settings, the tune page or a prompt (a cloud conflict) is up over a run screen, a refresh of that same
 screen (`RunPage::id`; any lobby message causes one) only swaps the page underneath; a different run
 screen replaces them. That, closing the menu and a raised prompt also end a key rebind or wheel set-up
