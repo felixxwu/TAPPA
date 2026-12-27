@@ -2933,8 +2933,8 @@ fn restarting_a_stage_shows_the_retries_left_and_asks_before_spending_one() {
     m.press(Nav::Right);
     assert_eq!(m.press(Nav::Accept), vec![Effect::RunKey("Restart stage".into())]);
     assert!(!m.is_open());
-    assert!(confirm::restart_stage(3).body.contains("one of your 3 free retries"));
-    assert!(confirm::restart_stage(1).body.contains("your last free retry"));
+    assert!(confirm::restart_stage(3).body.contains("one of this stage's 3 free retries"));
+    assert!(confirm::restart_stage(1).body.contains("this stage's last free retry"));
 }
 
 #[test]

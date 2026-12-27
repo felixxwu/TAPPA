@@ -75,7 +75,7 @@ impl SavedRun {
         run.rng = Rng::from_state(self.rng_state);
         run.k = self.k;
         run.earned = self.earned;
-        run.retries_left = self.retries_left;
+        run.retries_left = self.retries_left.min(run.params.retries);
         run.rerolls_left = self.rerolls_left.unwrap_or(run.rerolls_left);
         run.offer = self.offer;
         run.taken = self.taken;

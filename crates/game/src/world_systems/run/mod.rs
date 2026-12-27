@@ -643,7 +643,7 @@ impl Run {
             return false;
         }
         self.offer.clear();
-        self.k += 1;
+        self.move_on();
         true
     }
 
@@ -685,8 +685,13 @@ impl Run {
             1
         };
         self.offer.clear();
-        self.k += 1;
+        self.move_on();
         Some(held)
+    }
+
+    fn move_on(&mut self) {
+        self.k += 1;
+        self.retries_left = self.params.retries;
     }
 
     pub fn quit(&mut self, stunts: i64) {
@@ -1145,6 +1150,24 @@ mod tests {
         assert_eq!(r.phase, Phase::Over(Reason::Wrecked));
         assert!(!r.can_retry() && !r.retry(), "no retries left");
         assert_eq!(r.phase, Phase::Over(Reason::Wrecked));
+    }
+
+    #[test]
+    fn every_new_stage_starts_with_its_own_retry_and_an_unused_one_is_lost() {
+        for spent in [0, 1] {
+            for repaired in [false, true] {
+                let mut r = Run::new("x", "o", 1.0, 1, Params { retries: 1, ..params() });
+                r.retries_left -= spent;
+                r.phase = Phase::Cleared;
+                if repaired {
+                    assert!(r.repair_advance());
+                } else {
+                    r.advance_with(&["a".to_string()]);
+                    assert!(r.pick("a").is_some());
+                }
+                assert_eq!((r.k, r.retries_left), (1, 1), "{spent} spent, repaired: {repaired}");
+            }
+        }
     }
 
     #[test]

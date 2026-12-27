@@ -82,7 +82,7 @@ fn facts(m: &Roadmap, length: bool) -> Vec<(&'static str, String, Color)> {
         out.push(("Condition", m.weather.clone(), theme::INK));
     }
     out.push(("Pays", ui::number::money(m.pay), theme::MONEY));
-    out.push(("Retries left", m.retries.to_string(), if m.retries > 0 { theme::GREEN } else { theme::RED }));
+    out.push(("Stage retries", m.retries.to_string(), if m.retries > 0 { theme::GREEN } else { theme::RED }));
     out
 }
 

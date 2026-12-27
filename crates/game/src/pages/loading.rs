@@ -16,7 +16,7 @@ pub const TIPS: [&str; 28] = [
     "In free roam, press M or the pad's Select button for the map and pick a road to teleport to.",
     "A rally run is a chain of timed stages: beat the target time on each to go on.",
     "Runs start with your garage parts on. Upgrades picked between stages last for that run.",
-    "Miss the target time and it costs a free retry. With none left, the run is over.",
+    "Every stage has one free retry. Miss the target time with it used and the run is over.",
     "A free retry after a wreck mends the car. When a run ends, the money you earned stays.",
     "The see-through ghost drives the target pace. Stay ahead of it.",
     "The bar at the top of the screen grows green to the right when you're ahead of the ghost.",

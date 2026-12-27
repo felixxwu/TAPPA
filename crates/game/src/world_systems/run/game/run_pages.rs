@@ -315,7 +315,7 @@ impl Game {
         } else if run.phase == Phase::Over(Reason::TooSlow) && run.penalty_s > 0.0 {
             header.push(format!("Includes a {:.2} s cut penalty", run.penalty_s));
         }
-        header.push(format!("Free retries left {} of {}", run.retries_left, run.params.retries));
+        header.push(format!("Free retries left for this stage {} of {}", run.retries_left, run.params.retries));
         page.header = header;
         page.header_roles = vec![Role::Red];
         let retry = Entry::new("retry", "Retry stage").desc("Drive this stage again, the car fully repaired").value(&format!("{} left", run.retries_left), Role::Gold);

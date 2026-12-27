@@ -148,7 +148,7 @@ pub fn wipe_progress(body: &str) -> ConfirmSpec {
 }
 
 pub fn restart_stage(retries: i64) -> ConfirmSpec {
-    let body = if retries > 1 { format!("This uses up one of your {retries} free retries.") } else { "This uses up your last free retry.".into() };
+    let body = if retries > 1 { format!("This uses up one of this stage's {retries} free retries.") } else { "This uses up this stage's last free retry.".into() };
     ConfirmSpec {
         title: "Restart stage?".into(),
         body,

@@ -1321,7 +1321,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `coin_gap_m`: The least route metres between coins, what each pays (before the opponent's multiplier) and how near the car must pass to take one.
 - `weather`: A weather id per stage; the last one holds for any later stage. From config it is the pool, easiest first, that `Run::new` draws from.
 - `weather_hard_last`: How many of a run's last stages are never the easiest weather.
-- `retries`: Free retries of a failed stage (wrecked or too slow) per run.
+- `retries`: Free retries of each stage, for a wreck, a slow time or a restart.
 - `cut_mult`: A cut off the road costs this many times the ghost's time for the road skipped, less the time spent off it.
 - `cut_grace_s`: Cut penalties up to this many seconds are let off.
 - `stage_m`: Route length the stage `k` (from 0) asks for.
@@ -1353,7 +1353,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `taken`: The upgrades taken this run and how many times each.
 - `coins`: The stage's coins still standing, and how many were taken.
 - `start_coins`: The stage's coins as it began, put back for a retry.
-- `retries_left`: Retries of a failed stage still to use this run.
+- `retries_left`: Retries still to use on this stage; the next stage starts with its own, and an unused one is lost.
 - `spent`: Road samples earlier stages drove: no later stage of the run uses them again.
 - `rng`: The generator the card draw uses, so a seed replays the same run.
 - `stage_rng`: The generator stage `k` is built from: the same for every player sharing the seed, whatever cards each drew.

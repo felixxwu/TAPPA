@@ -829,8 +829,8 @@ run_fast_bonus_per_s = 50.0
 run_victory_bonus = 5000.0
 run_progress_window = 60
 run_cards = 3
-# Free retries of a stage lost by a wreck or a slow time, per run of run_stages.
-run_retries = 3
+# Free retries of each stage, for a wreck, a slow time or a restart; an unused one is lost.
+run_retries = 1
 # How many times per run a player can swap their own upgrade cards for new ones.
 run_rerolls = 1
 # The stage replay before the results (features/stage-replay.md): the lens of the tracking shots, and the roadside and
