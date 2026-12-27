@@ -261,9 +261,12 @@ impl DrawList {
         }
     }
 
-    fn car_preview(&mut self, font: &FontMetrics, id: &str, r: Rect, color: Color) {
+    fn car_preview(&mut self, font: &FontMetrics, id: &str, px: f32, r: Rect, color: Color) {
         let before = self.quads.len();
-        self.car_preview_big(id, [r.x + r.w / 2.0, r.y + r.h / 2.0], 1.0, [1.0; 4]);
+        if self.preview_cells.is_empty() {
+            self.preview_px = px;
+        }
+        self.car_preview_big(id, [r.x + r.w / 2.0, r.y + r.h / 2.0], px / PREVIEW_PX, [1.0; 4]);
         if self.quads.len() == before {
             self.icon(font, "car", r, color);
         }
@@ -461,7 +464,7 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
             out.clipped(field_inside(r), |d| d.shadowed_text(font, &shown, x, font.centred_y(r, 1), 1, color));
         }
         Kind::Icon { name } => out.icon(font, name, r, n.color),
-        Kind::CarPreview { id } => out.car_preview(font, id, r, n.color),
+        Kind::CarPreview { id, px } => out.car_preview(font, id, *px, r, n.color),
         Kind::Tag { text } => {
             out.tag(font, text, r.x, r.y, n.color);
         }

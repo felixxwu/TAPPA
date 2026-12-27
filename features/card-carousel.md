@@ -9,6 +9,7 @@ methods, `Glide`, `carousel_x`), `crates/game/src/pages/menus.rs` (pointer and d
 **Tests:** `crates/game/tests/pages.rs` (`the_selected_card_sits_in_the_middle_after_a_wider_card`,
 `a_card_dragged_just_past_the_middle_is_the_one_selected`,
 `the_selected_card_sits_mid_screen_in_any_window_width`,
+`garage_cards_with_figures_fit_every_window_and_the_selected_one_sits_mid_screen`, `garage_cards_with_figures_are_stepped_opened_and_left_with_the_keys`,
 `a_card_with_a_car_shows_a_preview_of_it_and_the_others_keep_their_icon`,
 `the_button_under_the_cards_acts_on_the_card_last_looked_at`, `accept_on_the_first_card_resumes_and_closes`,
 `run_screens_send_their_cards_to_the_host_and_only_subscreens_have_a_back`, `the_packed_icons_are_the_ones_the_importer_ships`, `every_icon_a_page_names_is_packed`, `every_part_icon_is_packed`).
@@ -41,6 +42,10 @@ more room; the row's anchored height feeds the page column through `Kind::Contro
 - With `CardSpec::cards_centred` (the main menu, whose cards have no lines) the icon and title sit in
   the middle of the card as a group; other card pages start at the top.
 - `greyed` mutes the title.
+- **Full figures:** an entry with `Entry::stats` (the garage's cars) is laid out by `stats_face` instead: a wider card
+  (`card_carousel_stats_card_width`, narrow enough for a 500 px frame) with a smaller car preview (`STATS_CAR_PX`, sized so the longest car stays clear of the text as it turns) beside its name, PI, fitted parts and
+  engine, and under them one dotted row per figure. The best of the garage in each figure is green (`CardStat::best`).
+  Look check: `viewer --ui-shot=garage` (its PI figures are off, as it loads no level).
 
 A card's width is only a minimum: a long unwrapped word makes it wider, so `carousel_x` reads each
 card's centre from where layout put it rather than assuming `index × CAROUSEL.step` (that formula is only

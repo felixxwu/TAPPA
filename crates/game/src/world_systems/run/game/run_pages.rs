@@ -128,7 +128,12 @@ impl Game {
         page.title = "Garage".into();
         page.header = vec![money(self.profile.money)];
         page.header_roles = vec![Role::Money];
-        page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.slots_text(id)).perf(&self.perf_text(id))).collect();
+        let records: Vec<_> = owned.iter().map(|id| self.run_record(id)).collect();
+        let card = |((id, record), stats): ((&String, &serde_json::Value), _)| {
+            let e = Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id));
+            Entry { stats, ..e.desc(&self.slots_text(id)).sub(&fitting::engine_text(&self.catalogue, fitting::swap_donor(record).unwrap_or(id))).perf(&self.perf_text(id)) }
+        };
+        page.entries = owned.iter().zip(&records).zip(compare::garage_stats(self, &records)).map(card).collect();
         let left = self.catalogue.cars.len().saturating_sub(owned.len());
         if left > 0 {
             page.entries.push(Entry::new("", &format!("{left} to win")).icon("trophy").greyed());

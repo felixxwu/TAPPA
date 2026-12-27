@@ -76,7 +76,7 @@ pub enum Kind {
     TextField { text: String, hint: &'static str },
     Layer,
     Icon { name: String },
-    CarPreview { id: String },
+    CarPreview { id: String, px: f32 },
     Sides { top: f32, bottom: f32 },
     Flow { sep: f32, dots: bool, clear_corner: bool },
     Split { sep: f32, stack_below: f32 },

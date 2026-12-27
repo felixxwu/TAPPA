@@ -1385,6 +1385,25 @@ mod menus {
     }
 
     #[test]
+    fn garage_cards_with_figures_are_stepped_opened_and_left_with_the_keys() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        let spec = super::garage_cards(0);
+        m.open_run(game::pages::run::RunPage { title: spec.title, entries: spec.entries, back_key: spec.back_key, ..Default::default() });
+        laid_out(&mut m, &font);
+        m.press(Nav::Right);
+        laid_out(&mut m, &font);
+        assert_eq!(m.press(Nav::Accept), vec![Effect::RunKey("car:1".into())]);
+        m.press(Nav::Down);
+        laid_out(&mut m, &font);
+        assert_eq!(m.tree.focus, m.page.as_ref().unwrap().node("back"));
+        m.press(Nav::Up);
+        laid_out(&mut m, &font);
+        assert_eq!(m.tree.focus, m.page.as_ref().unwrap().node("car:1"), "up returns to the same car");
+        assert_eq!(m.press(Nav::Back), vec![Effect::RunKey("back".into())]);
+    }
+
+    #[test]
     fn a_bottom_bar_button_is_touched_over_a_whole_row_height() {
         use game::pages::{common::Entry, run::RunPage};
         let Some(font) = font() else { return };
@@ -2161,7 +2180,7 @@ mod car_cards {
         let spec = CardSpec { title: "T".into(), entries: vec![Entry::new("a", "A").car("x1"), Entry::new("b", "B").icon("generic")], ..Default::default() };
         let page = card_page(&mut tree, &spec);
         let kinds: Vec<_> = tree.descendants(page.root).into_iter().map(|i| tree.n(i).kind.clone()).collect();
-        let previews: Vec<_> = kinds.iter().filter_map(|k| if let Kind::CarPreview { id } = k { Some(id.as_str()) } else { None }).collect();
+        let previews: Vec<_> = kinds.iter().filter_map(|k| if let Kind::CarPreview { id, .. } = k { Some(id.as_str()) } else { None }).collect();
         assert_eq!(previews, vec!["x1"]);
         assert_eq!(page.keys.len(), 2);
     }
@@ -2718,6 +2737,48 @@ fn the_car_picker_fits_a_short_window_below_the_hud_corner() {
             let r = tree.n(i).rect;
             if r.w > 0.0 && r.h > 0.0 && matches!(tree.n(i).kind, ui::layout::Kind::Label { .. } | ui::layout::Kind::Button { .. }) {
                 assert!(r.y >= 8.0 && r.bottom() <= h - 8.0, "{} {r:?} fits at {w}x{h}", tree.n(i).box_name());
+            }
+        }
+    }
+}
+
+fn garage_cards(selected: usize) -> game::pages::common::CardSpec {
+    use game::pages::common::{CardSpec, CardStat, Entry};
+    let stats: Vec<CardStat> = (0..10).map(|i| CardStat { name: if i == 0 { "Grip at 90 mph".into() } else { format!("Figure {i}") }, value: "1,234 kg".into(), best: i == 2 }).collect();
+    let car = |n: usize| Entry { stats: stats.clone(), ..Entry::new(&format!("car:{n}"), "Serpent RT/10").car("x1").perf("PI 463").desc("3 parts fitted").sub("440 Magnum V8, 600 Nm") };
+    let mut entries: Vec<Entry> = (0..3).map(car).collect();
+    entries.push(Entry::new("", "4 to win").icon("trophy").greyed());
+    CardSpec { title: "Garage".into(), header: vec!["£1.23K".into()], entries, selected, back: Some("< Back".into()), back_key: Some("back".into()), ..Default::default() }
+}
+
+#[test]
+fn garage_cards_with_figures_fit_every_window_and_the_selected_one_sits_mid_screen() {
+    use ui::layout::Kind;
+    let Some(font) = font() else { return };
+    for (w, h) in [(1280.0, 720.0), (500.0, 625.0), (960.0, 540.0)] {
+        for selected in [0, 2, 3] {
+            let mut tree = Tree::new();
+            tree.corner = [150.0, game::hud::chrome::menu_corner([w, h]).bottom()];
+            let page = game::pages::common::card_page(&mut tree, &garage_cards(selected));
+            let nav = ui::nav::Nav::of(&tree, page.root).unwrap();
+            ui::nav::Nav::update(&mut tree, nav);
+            if let Some(msg) = overlap_in(&mut tree, page.root, &font, w, h) {
+                panic!("{msg} at {w}x{h}");
+            }
+            page.sync_carousel(&mut tree);
+            tree.layout(page.root, Rect::new(0.0, 0.0, w, h), &font);
+            let card = tree.n(page.carousel.unwrap()).children[selected];
+            let c = tree.n(card).rect;
+            assert!((c.center()[0] - w / 2.0).abs() <= 1.0 && c.x >= 0.0 && c.right() <= w, "card {selected} {c:?} at {w}x{h}");
+            for i in tree.descendants(page.root) {
+                let r = tree.n(i).rect;
+                if matches!(tree.n(i).kind, Kind::Label { .. } | Kind::Button { .. }) {
+                    assert!(r.y >= 8.0 && r.bottom() <= h - 8.0, "{} {r:?} fits at {w}x{h}", tree.n(i).box_name());
+                }
+            }
+            for i in tree.descendants(card) {
+                let r = tree.n(i).rect;
+                assert!(r.x >= c.x && r.right() <= c.right() && r.bottom() <= c.bottom(), "{} {r:?} stays in its card {c:?}", tree.n(i).box_name());
             }
         }
     }

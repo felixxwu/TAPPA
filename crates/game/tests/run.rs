@@ -276,6 +276,28 @@ fn the_garage_shows_the_owned_cars_the_money_and_how_many_are_left_to_win() {
     assert_eq!(page.back_key.as_deref(), Some("back"));
 }
 
+#[test]
+fn each_garage_card_carries_its_cars_full_figures_with_the_best_of_the_garage_marked() {
+    let Some(mut g) = game() else { return };
+    let (template, mass) = fastest_car(&g);
+    g.catalogue.cars = vec![car_like(&template, "light", mass), car_like(&template, "heavy", mass * 2.0)];
+    g.profile.cars = vec![json!("light"), json!("heavy")];
+    g.run_menu_boot();
+    g.run_key("garage");
+    let page = g.run_page().unwrap();
+    let card = |g: &game::pages::run::RunPage, id: &str| g.entries.iter().find(|e| e.key == format!("car:{id}")).unwrap().stats.clone();
+    let owned = game::fitting::record("light", &[]);
+    let sheet = game::world_systems::run::compare::sheet(&g, &owned, &owned);
+    let shown: Vec<(String, String)> = card(&page, "light").into_iter().map(|s| (s.name, s.value)).collect();
+    let expected: Vec<(String, String)> = sheet.into_iter().filter(|s| !["Performance", "15 mph crash damage"].contains(&s.name.as_str())).map(|s| (s.name, s.before)).collect();
+    assert_eq!(shown, expected, "the whole sheet but the PI, which the card shows on its own, and the crash damage, which the health covers");
+    let best = |id: &str, name: &str| card(&page, id).into_iter().find(|s| s.name == name).unwrap().best;
+    assert_eq!((best("light", "Weight"), best("heavy", "Weight")), (true, false), "less weight is better");
+    assert_eq!((best("light", "Power"), best("heavy", "Power")), (false, false), "nothing stands out when every car is the same");
+    g.profile.cars = vec![json!("light")];
+    assert!(card(&g.run_page().unwrap(), "light").iter().all(|s| !s.best), "a lone car has nothing to beat");
+}
+
 fn car_like(template: &config::Value, id: &str, mass: f64) -> config::Value {
     let config::Value::Map(mut car) = template.clone() else { panic!("a car is a map") };
     car.retain(|(k, _)| k != "id" && k != "mass");

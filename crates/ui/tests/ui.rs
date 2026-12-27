@@ -899,12 +899,16 @@ mod car_preview {
     use ui::{PREVIEW_CELLS, PREVIEW_PX};
 
     fn painted(ids: &[String], ready: &[&str]) -> DrawList {
+        painted_at(PREVIEW_PX, ids, ready)
+    }
+
+    fn painted_at(px: f32, ids: &[String], ready: &[&str]) -> DrawList {
         let mut t = Tree::default();
         let root = page(&mut t);
         let v = t.add(Some(root), Kind::VBox { sep: 0.0 });
         t.full_rect(v);
         for id in ids {
-            let n = t.add(Some(v), Kind::CarPreview { id: id.clone() });
+            let n = t.add(Some(v), Kind::CarPreview { id: id.clone(), px });
             t.m(n).min = [200.0, 150.0];
         }
         t.layout(root, Rect::new(0.0, 0.0, 400.0, 2000.0), &font());
@@ -925,6 +929,14 @@ mod car_preview {
         assert_eq!(previews.len(), 1);
         assert_eq!(previews[0].uv[1], PREVIEW_PX);
         assert_eq!(previews[0].rect[2], PREVIEW_PX);
+    }
+
+    #[test]
+    fn a_smaller_preview_is_drawn_from_cells_of_its_own_size() {
+        let out = painted_at(100.0, &strs(&["a", "b"]), &["a", "b"]);
+        assert_eq!(out.preview_px, 100.0);
+        let cells: Vec<_> = out.quads.iter().filter(|q| q.uv[0] == -4.0).map(|q| (q.uv[1], q.rect[2], q.uv[2])).collect();
+        assert_eq!(cells, vec![(0.0, 100.0, 1.0), (100.0, 100.0, 1.0)]);
     }
 
     #[test]
