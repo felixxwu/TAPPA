@@ -6,7 +6,6 @@ use crate::play::{later, Play};
 use crate::shell::Shell;
 use crate::viewer::{self, Inputs, Paths, World};
 use game::input::wheel::Wheel;
-use game::input::{CYCLE_CAMERA, LOOK_LEFT, LOOK_RIGHT};
 use game::Game;
 use platform::input::{DeviceEvent, PadButton};
 use render::present::Present;
@@ -206,12 +205,8 @@ impl Seat {
 
     pub fn frame(&mut self, gpu: &Gpu, dt_s: f64, seconds: f32) {
         let input = self.player.drive_input(ExtraInput::default());
-        let LocalPlayer { play: Some(play), controls, clock, .. } = &mut self.player else { return };
-        play.take_input(input);
-        play.game.look_stick = controls.strength(LOOK_RIGHT) - controls.strength(LOOK_LEFT);
-        if controls.take_frame_edges().just_pressed(CYCLE_CAMERA) {
-            play.game.cycle_camera(platform::now_ms() / 1000.0);
-        }
+        self.player.take_input(input);
+        let LocalPlayer { play: Some(play), clock, .. } = &mut self.player else { return };
         let (world, shell) = (&mut self.world, &mut self.shell);
         game_loop::run_frame(clock, dt_s, play, &mut |s| prepare_scene(gpu, shell, world, s, dt_s as f32, seconds));
         shell.run_step(&mut play.game);
@@ -248,7 +243,7 @@ pub(crate) fn test_seat(device: Device) -> Option<(Gpu, Seat)> {
 mod tests {
     use super::*;
     use game::input::actions::Input;
-    use game::input::{ACCELERATE, BRAKE_REVERSE, HANDBRAKE, NITROUS, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT, PAUSE};
+    use game::input::{ACCELERATE, BRAKE_REVERSE, HANDBRAKE, NITROUS, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, CYCLE_CAMERA, STEER_LEFT, STEER_RIGHT, PAUSE};
     use game::input::remap::Remap;
 
     #[test]

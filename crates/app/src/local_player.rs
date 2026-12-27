@@ -9,7 +9,7 @@ use crate::viewer::{self, Paths, World};
 use game::input::actions::Input;
 use game::input::remap::{bindings_from_json, Remap, SETTING_KEY as BINDINGS_KEY};
 use game::input::wheel::apply_pedal_deadzone;
-use game::input::{ACCELERATE, BRAKE_REVERSE, HANDBRAKE, NITROUS, PAUSE, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
+use game::input::{ACCELERATE, BRAKE_REVERSE, CYCLE_CAMERA, HANDBRAKE, LOOK_LEFT, LOOK_RIGHT, NITROUS, PAUSE, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
 use game::tick::{TickInput, TICK_RESET, TICK_SHIFT_DOWN, TICK_SHIFT_UP};
 use game::Game;
 use platform::input::DeviceEvent;
@@ -137,6 +137,16 @@ impl LocalPlayer {
         let pressed: Vec<usize> = taps.into_iter().filter(|(action, _)| edges.just_pressed(*action)).map(|(_, bit)| bit).collect();
         let fitted = self.game().is_some_and(|g| g.car.drivetrain.engine.config.has_nitrous());
         TickInput::pack(&strengths, &pressed).with_nitrous_throttle(fitted)
+    }
+
+    pub fn take_input(&mut self, input: TickInput) {
+        let edges = self.controls.take_frame_edges();
+        let Some(play) = &mut self.play else { return };
+        play.take_input(input);
+        play.game.look_stick = self.controls.strength(LOOK_RIGHT) - self.controls.strength(LOOK_LEFT);
+        if edges.just_pressed(CYCLE_CAMERA) {
+            play.game.cycle_camera(platform::now_ms() / 1000.0);
+        }
     }
 
     pub fn sync_players(&mut self, world: &mut World, paths: &Paths) {
@@ -351,5 +361,21 @@ mod drive_input_tests {
         assert!((drive(&mut player, 0.55) - 0.5).abs() < 1e-6);
         player.controls.key("KeyW", true);
         assert_eq!(drive(&mut player, 0.55), 1.0);
+    }
+
+    #[test]
+    fn the_camera_button_moves_on_one_camera_a_press_and_the_look_stick_reaches_the_game() {
+        use game::camera::manager::{CameraManager, Mode};
+        let mut game = crate::play::test_game();
+        game.cameras = Some(CameraManager::new(&config::Config::defaults(), None));
+        let mut player = LocalPlayer::guest("local2", Device::Keyboard, game, "");
+        player.controls.key("KeyC", true);
+        player.controls.pad_axis("RightX", -1.0);
+        for _ in 0..3 {
+            player.take_input(TickInput::default());
+        }
+        let game = player.game().unwrap();
+        assert_eq!(game.cameras.as_ref().unwrap().mode(), Mode::Bonnet);
+        assert_eq!(game.look_stick, -1.0);
     }
 }

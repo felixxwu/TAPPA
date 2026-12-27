@@ -14,7 +14,6 @@ pub(crate) use controls::shell_event;
 pub(crate) use driven_game::Play;
 #[cfg(target_os = "android")]
 pub use startup::STARTUP_JOB;
-
 use crate::game_loop::{self, GameFiles};
 use crate::link::{HttpTransport, PlatformStore, Sound};
 use crate::local_player::LocalPlayer;
@@ -23,7 +22,6 @@ use crate::seats::{self, Seat};
 use crate::shell::Shell;
 use crate::viewer::{Paths, World};
 use game::audio::Context;
-use game::input::{CYCLE_CAMERA, LOOK_LEFT, LOOK_RIGHT};
 use game::persist::Persist;
 use game::Game;
 use platform::input::{DeviceEvent, TouchKind};
@@ -363,10 +361,7 @@ impl App for Player {
         self.sync_window();
         self.follow_wheel_script();
         let input = Some(self.drive_input()).filter(|_| self.settling.is_none()).unwrap_or_default();
-        if let Some(p) = &mut self.first.play {
-            p.game.look_stick = self.first.controls.strength(LOOK_RIGHT) - self.first.controls.strength(LOOK_LEFT);
-        }
-        let edges = self.first.controls.take_frame_edges();
+        self.first.take_input(input);
         let split = self.split_active();
         let Some(gfx) = self.gfx.as_mut() else { return true };
         let now = platform::now_ms();
@@ -383,10 +378,6 @@ impl App for Player {
                 Err(e) => fail(&e),
             };
         };
-        play.take_input(input);
-        if edges.just_pressed(CYCLE_CAMERA) {
-            play.game.cycle_camera(now / 1000.0);
-        }
         if let Some(eye) = gfx.shell.photo_eye(&play.game, gfx.world.clip) {
             gfx.world.eye = eye;
         }
