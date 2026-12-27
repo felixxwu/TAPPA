@@ -101,6 +101,9 @@ controls are hidden while it is up.
 
 Both maps are painted by `hud/minimap_paint.rs` in the menus' look: near-black ground, trees as green dots
 (`Picture::dotted_disc`, big enough (`DOT`) and far enough apart (`DOT_PITCH`) that turning and tilting the picture draws no bands and hides none; `pixel_centre` keeps them on the same ground at every redraw), pale dirt roads, grey tarmac and gold building outlines. The minimap has a thin light ring.
+During a stage every road that is not part of it is a faint dark grey (`CLOSED_ROAD`), so only the stage's own road
+keeps its colour (`during_a_stage_only_the_stages_own_road_keeps_its_colour`); free roam and the full-screen map show
+every road.
 
 ## Money (menus only)
 

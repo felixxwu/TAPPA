@@ -439,7 +439,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `snow`: The snow weather is on: the whole map is drawn snowy.
 - `new`: `cover` is `terrain::cover::decode_cover(json)`, `buildings` is `world::building_footprints`.
 - `Picture`: The north-up picture, `px` square, centred on world `at` and `pic_m` metres across.
-- `paint_picture`: Paints the picture for the frame (`frame.xf` = scale, origin) and returns it as `px` x `px` RGB floats; `route` is the sat-nav line (empty for none).
+- `paint_picture`: Paints the picture for the frame (`frame.xf` = scale, origin) and returns it as `px` x `px` RGB floats; `route` is the sat-nav line (empty for none); with one, every road that is not part of it is drawn faint.
 - `snap_road`: The nearest road sample to a world spot, or the spot itself with no roads.
 - `ARROW_RIM`: How far from the middle, in image widths, an off-map opponent is held.
 - `Lens`: What of the round image depends only on its size: each pixel's place on the ground from the car, its rim shade and its alpha. `LiveHud` keeps one until the minimap changes size, because working it out every frame cost more than the rest of the HUD.

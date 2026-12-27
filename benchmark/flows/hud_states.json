@@ -16,6 +16,7 @@
 		"hud_flash": {"rpm": 3500, "gear": 3, "hp": 0.6, "flash": 0.5},
 		"hud_banner": {"rpm": 3000, "gear": 3, "hp": 1.0, "banner": ["Wrong way", "This road is closed"]},
 		"hud_route": {"rpm": 3000, "gear": 3, "hp": 1.0, "route": true},
+		"hud_route_snow": {"rpm": 3000, "gear": 3, "hp": 1.0, "route": true, "snow": true},
 		"hud_wrecked": {"rpm": 0, "gear": 1, "hp": 0.0}
 	}
 }

@@ -15,6 +15,7 @@ const BUILDING: [f32; 3] = [0.1, 0.08, 0.02];
 const BUILDING_EDGE: [f32; 3] = [1.0, 0.82, 0.16];
 const ROAD: [f32; 3] = [0.84, 0.86, 0.75];
 const TARMAC: [f32; 3] = [0.5, 0.52, 0.47];
+const CLOSED_ROAD: [f32; 3] = [0.24, 0.25, 0.24];
 const PATCH: [f32; 3] = [0.09, 0.1, 0.075];
 const HEDGE: [f32; 3] = [0.1, 0.24, 0.1];
 const FENCE: [f32; 3] = [0.2, 0.21, 0.17];
@@ -260,6 +261,15 @@ pub fn pixel_centre(pos: V, zm: f32) -> V {
     pos.map(|m| (m / step).round() * step)
 }
 
+fn off_line_m(line: &[V], p: V) -> f32 {
+    let off = |a: V, b: V| {
+        let (d, q) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+        let t = ((q[0] * d[0] + q[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-6)).clamp(0.0, 1.0);
+        (q[0] - d[0] * t).hypot(q[1] - d[1] * t)
+    };
+    line.windows(2).map(|s| off(s[0], s[1])).fold(f32::MAX, f32::min)
+}
+
 pub fn paint_picture(data: &MapData, cfg: &MinimapCfg, frame: &Frame, at: V, size_px: f32, route: &[V]) -> Vec<[f32; 3]> {
     let px = cfg.texture_px as usize;
     let zm = frame.xf[0];
@@ -294,8 +304,22 @@ pub fn paint_picture(data: &MapData, cfg: &MinimapCfg, frame: &Frame, at: V, siz
     for (line, _, w) in &data.chains {
         p.polyline(line, w * zm + 2.0 * ui, ROAD_EDGE);
     }
+    if route.len() > 1 {
+        for (line, _, w) in &data.chains {
+            p.polyline(line, w * zm, CLOSED_ROAD);
+        }
+    }
+    let reach = px as f32 / zm;
+    let near = |q: V| (q[0] - at[0]).abs().max((q[1] - at[1]).abs()) < reach;
     for (line, paved, w) in &data.chains {
-        p.polyline(line, w * zm, if *paved { TARMAC } else { ROAD });
+        let col = if *paved { TARMAC } else { ROAD };
+        if route.len() < 2 {
+            p.polyline(line, w * zm, col);
+            continue;
+        }
+        for s in line.windows(2).filter(|s| near(s[0]) && s.iter().all(|&q| off_line_m(route, q) < w / 2.0)) {
+            p.polyline(s, w * zm, col);
+        }
     }
     for b in &data.buildings {
         let pts: Vec<V> = b.iter().map(|&q| p.to_px(q)).collect();
@@ -513,6 +537,25 @@ pub(super) mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn during_a_stage_only_the_stages_own_road_keeps_its_colour() {
+        let cfg = MinimapCfg::default();
+        let stage = vec![[0.0, 60.0], [0.0, 0.0], [0.0, -60.0]];
+        let chains = vec![(stage.clone(), false, 8.0), (vec![[0.0, 0.0], [60.0, 0.0]], false, 8.0), (vec![[-60.0, 60.0], [-60.0, -60.0]], true, 8.0), (vec![[0.0, -60.0], [0.0, -120.0]], true, 8.0)];
+        let data = MapData { chains, ..blank() };
+        let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
+        let half = cfg.texture_px as f32 / 2.0;
+        let seen = |route: &[V], p: V| {
+            let pic = paint_picture(&data, &cfg, &frame, [0.0, 0.0], 216.0, route);
+            let [x, y] = p.map(|m| (half + m * frame.xf[0]) as usize);
+            pic[y * cfg.texture_px as usize + x]
+        };
+        let (own, side, other, beyond) = ([3.0, -30.0], [30.0, 0.0], [-60.0, 0.0], [3.0, -90.0]);
+        assert_eq!([own, side, other, beyond].map(|p| seen(&[], p)), [ROAD, ROAD, TARMAC, TARMAC], "free roam shows every road");
+        let cleaned = [stage[0], stage[2]];
+        assert_eq!([own, side, other, beyond].map(|p| seen(&cleaned, p)), [ROAD, CLOSED_ROAD, CLOSED_ROAD, CLOSED_ROAD]);
     }
 
     #[test]
