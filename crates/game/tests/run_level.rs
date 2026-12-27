@@ -998,8 +998,28 @@ fn the_rival_closes_on_the_player_after_an_upgrade_or_a_repair() {
         let weather = run.params.weather_for(run.k);
         let mut slower = game::world_systems::run::game::stock_car(&game.catalogue, &game.authored, &game.config, &run.opponent, weather).unwrap();
         slower.ease(run.params.effort_start);
+        slower.grip *= game.config.f64("run_ghost_grip");
         assert!(run.ghost_grip > slower.grip, "the ghost that is driven against got faster too");
     }
+}
+
+#[test]
+fn a_ghost_leaving_grip_unused_drives_with_less_of_it_but_keeps_its_pi() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue_ids()[0].clone();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    let mut started_with = |share: f64| {
+        game.config.set_num("run_ghost_grip", share).unwrap();
+        assert!(game.run_start(&car, &opponent));
+        let run = game.systems.run().unwrap();
+        (run.ghost_grip, game.rival_pi(run).unwrap())
+    };
+    let (full, full_pi) = started_with(1.0);
+    let (part, part_pi) = started_with(0.8);
+    assert!((part / full - 0.8).abs() < 1e-9);
+    assert_eq!(part_pi, full_pi);
 }
 
 #[test]

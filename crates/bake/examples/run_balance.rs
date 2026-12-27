@@ -102,10 +102,11 @@ fn main() {
         }
         drafts
     };
+    let ghost_grip = cfg.f64("run_ghost_grip");
     let ghosts_of = |id: &str| -> Vec<Vec<Drive>> {
         let stock = stock_car(&cat, &cfg, &cfg, id, "").unwrap();
         let cars: Vec<target::Car> = (1..=EFFORTS).map(|i| perf::eased(&stock, i as f64 * EFFORT_STEP)).collect();
-        (0..p.stages).map(|k| cars.iter().map(|c| Drive { pi: perf::raw_for_time(bench_s(c), scale), stage_s: time(k, c) }).collect()).collect()
+        (0..p.stages).map(|k| cars.iter().map(|c| Drive { pi: perf::raw_for_time(bench_s(c), scale), stage_s: time(k, &target::Car { grip: c.grip * ghost_grip, ..c.clone() }) }).collect()).collect()
     };
     let (drafts, ghosts): (HashMap<&str, Vec<Vec<Drive>>>, HashMap<&str, Vec<Vec<Drive>>>) = std::thread::scope(|s| {
         let jobs: Vec<_> = ids.iter().map(|id| s.spawn(|| ((id.as_str(), drafts_of(id)), (id.as_str(), ghosts_of(id))))).collect();
@@ -163,7 +164,7 @@ fn main() {
         }
         ghost_s.iter().enumerate().map(|(k, s)| (s / typical(car, k) - 1.0) * 100.0).collect()
     };
-    println!("\nlead per stage over the ghost in % (+ ahead), best picks, no bought parts, start {} catch-up {}", p.effort_start, p.catch_up);
+    println!("\nlead per stage over the ghost in % (+ ahead), best picks, no bought parts, start {} catch-up {} ghost grip {ghost_grip}", p.effort_start, p.catch_up);
     let run_s = |id: &str| (0..p.stages).map(|k| typical(id, k)).sum::<f64>();
     for (i, (_, id, level)) in opponents.iter().enumerate() {
         let car = std::iter::once(&starter).chain(opponents[..i].iter().map(|c| &c.1)).min_by(|a, b| run_s(a).total_cmp(&run_s(b))).unwrap();
