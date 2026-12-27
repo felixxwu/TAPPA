@@ -1,6 +1,6 @@
 # The first player becomes a seat like any other
 
-**Status:** 2026-12-27. Approved: do all five steps. Steps 1 and 2 are built (`crates/app/src/local_player.rs`).
+**Status:** 2026-12-27. Approved: do all five steps. Steps 1 to 3 are built (`crates/app/src/local_player.rs`).
 
 **Depends on:** nothing. Touches the same files as any split-screen or controls work, so don't run it beside that.
 
@@ -47,7 +47,7 @@ Each step is its own commit, leaves the game working and can be the last one.
    method. No behaviour changes.
 2. **(Built) One `drive_input`.** `LocalPlayer::drive_input(extra)` reads the controls and merges `extra`: what the wheel,
    touch and autodrive ask for. A guest passes nothing. The scripted wheel's set-up leaves this function.
-3. **One way to hear an event.** `LocalPlayer::hear(ev)` updates the controls and says what the menus should get.
+3. **(Built) One way to hear an event.** `LocalPlayer::hear(ev)` updates the controls and says what the menus should get.
    `Player::hear` keeps the routing (whose device is it?) and the mouse, touch and wheel cases.
 4. **One frame step.** `LocalPlayer::step` does look, camera button, `take_input` and `run_frame`. The first
    player's extras (photo mode, `FrameTimes`, drawing inside the step when not split) stay in `Player::frame`.

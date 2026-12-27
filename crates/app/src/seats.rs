@@ -2,11 +2,11 @@
 
 use crate::game_loop::{self, GameFiles, Level};
 use crate::local_player::{ExtraInput, LocalPlayer};
-use crate::play::{later, shell_event, Play};
+use crate::play::{later, Play};
 use crate::shell::Shell;
 use crate::viewer::{self, Inputs, Paths, World};
 use game::input::wheel::Wheel;
-use game::input::{CYCLE_CAMERA, LOOK_LEFT, LOOK_RIGHT, PAUSE};
+use game::input::{CYCLE_CAMERA, LOOK_LEFT, LOOK_RIGHT};
 use game::Game;
 use platform::input::{DeviceEvent, PadButton};
 use render::present::Present;
@@ -198,17 +198,9 @@ impl Seat {
     }
 
     pub fn input(&mut self, ev: &DeviceEvent) {
-        let controls = &mut self.player.controls;
-        let mut pause_pulled = false;
-        match ev {
-            DeviceEvent::PadButton { button, pressed, .. } => controls.pad_button(&format!("{button:?}"), *pressed),
-            DeviceEvent::PadAxis { axis, value, .. } => pause_pulled = controls.pad_axis(&format!("{axis:?}"), *value).just_pressed(PAUSE),
-            DeviceEvent::Key { code, pressed } => controls.key(code, *pressed),
-            _ => {}
-        }
-        let Some(play) = &mut self.player.play else { return };
-        if let Some(ev) = shell_event(&self.player.controls, play.game.menu_up, pause_pulled, ev) {
-            self.shell.input(&ev, &mut play.game);
+        let heard = self.player.hear(ev);
+        if let (Some(ev), Some(game)) = (heard.for_menus, self.player.game_mut()) {
+            self.shell.input(&ev, game);
         }
     }
 
@@ -256,7 +248,7 @@ pub(crate) fn test_seat(device: Device) -> Option<(Gpu, Seat)> {
 mod tests {
     use super::*;
     use game::input::actions::Input;
-    use game::input::{ACCELERATE, BRAKE_REVERSE, HANDBRAKE, NITROUS, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
+    use game::input::{ACCELERATE, BRAKE_REVERSE, HANDBRAKE, NITROUS, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT, PAUSE};
     use game::input::remap::Remap;
 
     #[test]

@@ -87,7 +87,7 @@ car sets `nitrous_active` whenever the accelerator (`CarInput::ACCELERATE`) is o
   use; both Shift keys map to the same code (`crates/game/src/input/bindings.rs`). The action is
   `nitrous`; gear changes are `shift_up` / `shift_down`. See [controls.md](controls.md).
 - **The button is also the throttle.** With nitrous fitted, holding it on keys, pad or wheel gives full
-  throttle, as on touch (`TickInput::with_nitrous_throttle` in `crates/game/src/tick.rs`, applied by both
+  throttle, as on touch (`TickInput::with_nitrous_throttle` in `crates/game/src/tick.rs`, applied by
   `LocalPlayer::drive_input`). It is applied before the input is recorded, so old replays are unchanged.
 - **Touch: a "NOS" button** (`crates/game/src/touch.rs`, `Region::Nitrous`), only while nitrous is
   fitted and not unlimited (`crates/app/src/shell/hud_paint.rs`). `compute_layout` puts it left of the gas pedal (or the brake in auto-gas schemes), drops it

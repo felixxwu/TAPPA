@@ -98,11 +98,10 @@ impl Player {
             }
             return;
         }
-        let mut pause_pulled = false;
+        let heard = self.first.hear(&ev);
         match &ev {
             DeviceEvent::Key { code, pressed } => {
                 self.touch_mode(false);
-                self.first.controls.key(code, *pressed);
                 if *pressed && code == "F9" {
                     self.snapshot = true;
                 }
@@ -132,15 +131,10 @@ impl Player {
                     p.game.look_mouse(dx, !cfg!(target_arch = "wasm32") || self.mouse_down);
                 }
             }
-            DeviceEvent::PadButton { button, pressed, .. } => {
-                self.touch_mode(false);
-                self.first.controls.pad_button(&format!("{button:?}"), *pressed);
-            }
+            DeviceEvent::PadButton { .. } => self.touch_mode(false),
             DeviceEvent::PadAxis { axis, value, .. } => {
                 self.log.line(format_args!("pad_axis {axis:?} {value:+.3}"));
-                let moved = self.first.controls.pad_axis(&format!("{axis:?}"), *value);
-                pause_pulled = moved.just_pressed(PAUSE);
-                if moved.any_pressed() {
+                if heard.axis_pushed {
                     self.touch_mode(false);
                 }
             }
@@ -157,8 +151,7 @@ impl Player {
             }
             _ => {}
         }
-        let menu_up = self.first.play.as_ref().is_none_or(|p| p.game.menu_up);
-        let Some(ev) = shell_event(&self.first.controls, menu_up, pause_pulled, &ev) else { return };
+        let Some(ev) = heard.for_menus else { return };
         if let (Some(g), Some(p)) = (&mut self.gfx, &mut self.first.play) {
             g.shell.input(&ev, &mut p.game);
         }

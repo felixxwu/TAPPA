@@ -54,6 +54,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `sync_car`: Only another car needs new physics geometry; swapping it would also reset the car on the road.
 - `sync_ghost`: Loads the model of the car the stage's pace ghost shows, when it changes.
 - `sync_previews`: Loads, one at a time, the cars the page on screen shows in 3D on its cards, and hands each to the shell.
+- `hear`: Updates the controls from a key or pad event and says what the menus should hear. Whose event it is, and the mouse, touch and wheel, are `Player::hear`'s job.
 - `steers_alone`: A wheel steers on its own: the keys and sticks would add to its angle.
 - `sync_bindings`: Picks up a changed `input_bindings` setting, so a rebind applies at once and saved bindings apply at startup.
 

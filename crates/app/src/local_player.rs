@@ -2,16 +2,17 @@
 
 use crate::game_loop::{self, Clock};
 use crate::multiplayer::Mp;
-use crate::play::{later, Play};
+use crate::play::{later, shell_event, Play};
 use crate::seats::Device;
 use crate::shell::Shell;
 use crate::viewer::{self, Paths, World};
 use game::input::actions::Input;
 use game::input::remap::{bindings_from_json, Remap, SETTING_KEY as BINDINGS_KEY};
 use game::input::wheel::apply_pedal_deadzone;
-use game::input::{ACCELERATE, BRAKE_REVERSE, HANDBRAKE, NITROUS, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
+use game::input::{ACCELERATE, BRAKE_REVERSE, HANDBRAKE, NITROUS, PAUSE, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
 use game::tick::{TickInput, TICK_RESET, TICK_SHIFT_DOWN, TICK_SHIFT_UP};
 use game::Game;
+use platform::input::DeviceEvent;
 use platform::{Job, Workers};
 use render::car::CarSource;
 use render::Gpu;
@@ -36,6 +37,11 @@ pub struct LocalPlayer {
     preview_rx: SourceLoad,
     preview_failed: Vec<String>,
     bound: Option<serde_json::Value>,
+}
+
+pub struct Heard {
+    pub for_menus: Option<DeviceEvent>,
+    pub axis_pushed: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -91,6 +97,24 @@ impl LocalPlayer {
             self.bound = saved.cloned();
             self.controls.set_bindings(&Remap::new(saved.map(bindings_from_json).unwrap_or_default()));
         }
+    }
+
+    pub fn hear(&mut self, ev: &DeviceEvent) -> Heard {
+        let edges = match ev {
+            DeviceEvent::Key { code, pressed } => {
+                self.controls.key(code, *pressed);
+                None
+            }
+            DeviceEvent::PadButton { button, pressed, .. } => {
+                self.controls.pad_button(&format!("{button:?}"), *pressed);
+                None
+            }
+            DeviceEvent::PadAxis { axis, value, .. } => Some(self.controls.pad_axis(&format!("{axis:?}"), *value)),
+            _ => None,
+        };
+        let menu_up = self.game().is_none_or(|g| g.menu_up);
+        let pause_pulled = edges.as_ref().is_some_and(|e| e.just_pressed(PAUSE));
+        Heard { for_menus: shell_event(&self.controls, menu_up, pause_pulled, ev), axis_pushed: edges.is_some_and(|e| e.any_pressed()) }
     }
 
     pub fn drive_input(&mut self, extra: ExtraInput) -> TickInput {
