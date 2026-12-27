@@ -23,6 +23,60 @@ pub struct Mesh {
 
 const SUN: [f64; 3] = [0.4, 0.8, 0.45];
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Solid {
+    pub x: f64,
+    pub z: f64,
+    pub l: f64,
+    pub w: f64,
+    pub bottom: f64,
+    pub top: f64,
+    pub yaw: f64,
+}
+
+impl Solid {
+    pub fn standing(x: f64, z: f64, l: f64, w: f64, top: f64) -> Solid {
+        Solid { x, z, l, w, bottom: 0.0, top, yaw: 0.0 }
+    }
+
+    pub fn row(&self) -> [f64; 7] {
+        [self.x, self.z, self.l, self.w, self.bottom, self.top, self.yaw].map(prims::r3)
+    }
+
+    pub fn holds(&self, p: [f64; 3], slack: f64) -> bool {
+        let (s, c) = self.yaw.sin_cos();
+        let (dx, dz) = (p[0] - self.x, p[2] - self.z);
+        (c * dx - s * dz).abs() <= self.l / 2.0 + slack && (s * dx + c * dz).abs() <= self.w / 2.0 + slack && p[1] >= self.bottom - slack && p[1] <= self.top + slack
+    }
+}
+
+pub(crate) const WALL_M: f64 = 0.1;
+
+pub(crate) fn open_front(l: f64, w: f64, wall_h: f64, posts: impl Iterator<Item = f64>, post_z: f64, post_m: f64, roof: [f64; 2]) -> Vec<Solid> {
+    let mut out = vec![Solid::standing(0.0, (WALL_M - w) / 2.0, l, WALL_M, wall_h)];
+    out.extend([-1.0, 1.0].map(|side| Solid::standing(side * (l - WALL_M) / 2.0, 0.0, WALL_M, w, wall_h)));
+    out.extend(posts.map(|x| Solid::standing(x, post_z, post_m, post_m, wall_h)));
+    out.push(Solid { bottom: roof[0], ..Solid::standing(0.0, 0.0, l, w, roof[1]) });
+    out
+}
+
+#[cfg(test)]
+pub(crate) fn points_between(mesh: &Mesh, low: f32, high: f32) -> Vec<[f64; 3]> {
+    let mut out = Vec::new();
+    for t in mesh.pos.chunks(9) {
+        let at = |a: f32, b: f32| -> [f32; 3] { std::array::from_fn(|k| t[k] + (t[3 + k] - t[k]) * a + (t[6 + k] - t[k]) * b) };
+        for i in 0..=24 {
+            for j in 0..=24 - i {
+                let p = at(i as f32 / 24.0, j as f32 / 24.0);
+                if (low..=high).contains(&p[1]) {
+                    out.push(p.map(f64::from));
+                }
+            }
+        }
+    }
+    out
+}
+
 pub fn sunlight(normal: [f64; 3]) -> f64 {
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     0.65 + 0.35 * (dot(normal, SUN) / dot(SUN, SUN).sqrt()).max(0.0)

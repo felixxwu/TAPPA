@@ -1,9 +1,9 @@
 //! Bakes a level's `buildings`, `farms`, `shops` and the spectator figures into <level>.buildings.bin (one triangle mesh each) and tools/levels/buildings_atlas.png.
 
-use models::buildings::{build, paint_atlas, Size};
+use models::buildings::{build, open_solids, paint_atlas, Size};
 use models::prims::Text;
 use models::{farms, shops};
-use models::Mesh;
+use models::{Mesh, Solid};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
@@ -15,6 +15,10 @@ fn r3(v: f32) -> f32 {
 
 fn texts(t: &[Text]) -> Value {
     json!(t.iter().map(|t| json!({ "text": t.text, "color": t.color, "w": t.w, "h": t.h, "p": t.p, "q": t.q })).collect::<Vec<_>>())
+}
+
+fn solids(list: &[Solid]) -> Value {
+    json!(list.iter().map(Solid::row).collect::<Vec<_>>())
 }
 
 fn check_placed(entry: &Value, keys: &[&str], what: &str) -> Result<(), String> {
@@ -52,6 +56,9 @@ fn main() {
         let mesh = build(b["type"].as_str().unwrap(), b["seed"].as_u64().unwrap() as u32, size).unwrap_or_else(|| panic!("unknown building type {}", b["type"])).lit_at_yaw(-num("rot").unwrap_or(0.0));
         let mut head: Vec<String> = META.iter().map(|k| format!("\"{k}\":{}", b[*k])).collect();
         head.push(format!("\"h\":{}", if b["h"].is_null() { "0".to_string() } else { b["h"].to_string() }));
+        if let Some(open) = open_solids(b["type"].as_str().unwrap(), num("L").unwrap(), num("W").unwrap()) {
+            head.push(format!("\"solids\":{}", solids(&open)));
+        }
         head.push(format!("\"np\":{}", mesh.pos.len()));
         entries.push((format!("{{{}}}", head.join(",")), mesh));
     }
@@ -71,7 +78,15 @@ fn main() {
             })
             .collect();
         let (mesh, tops) = farms::build_farmstead(&parts);
-        let feet: Vec<Value> = list.iter().zip(&tops).map(|(p, h)| json!({ "x": p["x"], "z": p["z"], "rot": p["rot"], "L": p["L"], "W": p["W"], "h": h })).collect();
+        let feet: Vec<Value> = list.iter().zip(&tops)
+            .map(|(p, h)| {
+                let mut foot = json!({ "x": p["x"], "z": p["z"], "rot": p["rot"], "L": p["L"], "W": p["W"], "h": h });
+                if let Some(open) = farms::open_solids(p["type"].as_str().unwrap()) {
+                    foot["solids"] = solids(&open);
+                }
+                foot
+            })
+            .collect();
         let head = json!({ "kind": "farm", "x": fx, "z": fz, "parts": feet, "np": mesh.pos.len() });
         entries.push((head.to_string(), mesh));
     }
@@ -90,7 +105,7 @@ fn main() {
             no_pad: true,
         };
         let s = shops::build(seed as u32, &o);
-        let head = json!({ "kind": "shop", "shop": i, "x": m["x"], "z": m["z"], "yaw": if m["yaw"].is_null() { json!(0) } else { m["yaw"].clone() }, "box": s.bounds, "texts": texts(&s.texts), "np": s.mesh.pos.len() });
+        let head = json!({ "kind": "shop", "shop": i, "x": m["x"], "z": m["z"], "yaw": if m["yaw"].is_null() { json!(0) } else { m["yaw"].clone() }, "box": s.bounds, "solids": solids(&s.solids), "fence": solids(&s.fence), "texts": texts(&s.texts), "np": s.mesh.pos.len() });
         entries.push((head.to_string(), s.mesh.lit_at_yaw(m["yaw"].as_f64().unwrap_or(0.0))));
     }
 

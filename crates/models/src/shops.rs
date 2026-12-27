@@ -1,7 +1,7 @@
 //! Seeded roadside car shops and tuning garages, flattened into the one mesh the game draws.
 
 use crate::prims::*;
-use crate::{Mesh, Rng};
+use crate::{Mesh, Rng, Solid, WALL_M};
 use std::f64::consts::PI;
 
 pub struct Palette {
@@ -67,6 +67,8 @@ pub struct Shop {
     pub mesh: Mesh,
     pub texts: Vec<Text>,
     pub bounds: [f64; 5],
+    pub solids: Vec<Solid>,
+    pub fence: Vec<Solid>,
     pub sign: String,
     pub info: Info,
 }
@@ -233,14 +235,18 @@ fn stack(s: &mut Scene, g: &M4, x: f64, y: f64, z: f64, c: &str) {
     }
 }
 
-fn lean_to(s: &mut Scene, g: &M4, side: f64, half: f64, bd: f64, lw: f64, low_y: f64, high_y: f64, c: &str, wall_c: &str, walls: bool) {
+fn lean_to(s: &mut Scene, g: &M4, side: f64, half: f64, bd: f64, lw: f64, low_y: f64, high_y: f64, c: &str, wall_c: &str, walls: bool) -> Vec<Solid> {
+    let mut solids = vec![Solid { bottom: low_y, ..Solid::standing(side * (half + lw / 2.0), 0.0, lw, bd, high_y) }];
     bxr(s, g, lw.hypot(high_y - low_y) + 0.4, 0.1, bd + 0.4, side * (half + lw / 2.0), (low_y + high_y) / 2.0, 0.0, c, [0.0, 0.0, -side * (high_y - low_y).atan2(lw)]);
     for sz in [-1.0, 1.0] {
         cy(s, g, 0.06, low_y, side * (half + lw - 0.1), low_y / 2.0, sz * (bd / 2.0 - 0.1), "#555", 6);
+        solids.push(Solid::standing(side * (half + lw - 0.1), sz * (bd / 2.0 - 0.1), 0.12, 0.12, low_y));
     }
     if walls {
+        solids.push(Solid::standing(side * (half + lw), 0.0, WALL_M, bd, low_y));
         bx(s, g, 0.1, low_y, bd, side * (half + lw), low_y / 2.0, 0.0, wall_c);
     }
+    solids
 }
 
 struct A {
@@ -259,6 +265,7 @@ struct A {
     desc: String,
     no_posts: bool,
     body_x: Option<[f64; 2]>,
+    lean: Vec<Solid>,
     bunting_at: Option<[f64; 2]>,
 }
 
@@ -300,16 +307,16 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             front(s, g, pal, bw, &slots, bd / 2.0, 0.0);
             let fx = sign_of(r) * (bw / 2.0 - 1.2);
             flue(s, g, fx, wh + roof_h(kind, bw, rh, fx, dir), -bd / 4.0, "#555");
-            let (mut ext_l, mut ext_r, mut lean) = (bw / 2.0, bw / 2.0, "");
+            let (mut ext_l, mut ext_r, mut lean, mut open) = (bw / 2.0, bw / 2.0, "", Vec::new());
             if r.next() < 0.5 {
                 let sd = sign_of(r);
                 let lw = 2.6 * sz;
                 let walls = r.next() < 0.5;
-                lean_to(s, g, sd, bw / 2.0, bd, lw, 2.3 * sz, wh - 0.3, pal.roof, pal.wall, walls);
+                open = lean_to(s, g, sd, bw / 2.0, bd, lw, 2.3 * sz, wh - 0.3, pal.roof, pal.wall, walls);
                 if sd < 0.0 { ext_l += lw } else { ext_r += lw }
                 lean = " + lean-to";
             }
-            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.25 * sz } else { wh - 0.5 }, pz: None, sw: (bw * 0.55).min(5.6), wall_c: pal.wall.into(), signs: &["fascia", "fascia", "pole", "painted"], desc: format!("{kind} roof, {}m roller doors{lean}", fixed1(rh2)), no_posts: false, body_x: None, bunting_at: None }
+            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.25 * sz } else { wh - 0.5 }, pz: None, sw: (bw * 0.55).min(5.6), wall_c: pal.wall.into(), signs: &["fascia", "fascia", "pole", "painted"], desc: format!("{kind} roof, {}m roller doors{lean}", fixed1(rh2)), no_posts: false, body_x: None, lean: open, bunting_at: None }
         }
         "barn" => {
             let bw = (9.5 + r.next() * 3.0) * sz;
@@ -339,15 +346,15 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             front(s, g, pal, bw, &slots, bd / 2.0, 0.0);
             let sx = sign_of(r) * (bw / 2.0 - 1.0);
             stack(s, g, sx, wh + roof_h(kind, bw, rh, sx, dir) - 0.2, -bd / 4.0, stone);
-            let (mut ext_l, mut ext_r, mut lean) = (bw / 2.0, bw / 2.0, "");
+            let (mut ext_l, mut ext_r, mut lean, mut open) = (bw / 2.0, bw / 2.0, "", Vec::new());
             if r.next() < 0.55 {
                 let sd = sign_of(r);
                 let lw = 3.0 * sz;
-                lean_to(s, g, sd, bw / 2.0, bd, lw, 2.3 * sz, wh - 0.4, slate, stone, true);
+                open = lean_to(s, g, sd, bw / 2.0, bd, lw, 2.3 * sz, wh - 0.4, slate, stone, true);
                 if sd < 0.0 { ext_l += lw } else { ext_r += lw }
                 lean = " + stone lean-to";
             }
-            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.55 } else { wh - 0.4 }, pz: None, sw: (bw * 0.5).min(5.0), wall_c: stone.into(), signs: &["painted", "painted", "fascia", "pole"], desc: format!("{kind} slate roof, stone chimney{lean}"), no_posts: false, body_x: None, bunting_at: None }
+            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.55 } else { wh - 0.4 }, pz: None, sw: (bw * 0.5).min(5.0), wall_c: stone.into(), signs: &["painted", "painted", "fascia", "pole"], desc: format!("{kind} slate roof, stone chimney{lean}"), no_posts: false, body_x: None, lean: open, bunting_at: None }
         }
         "nissen" => {
             let bw = (8.0 + r.next() * 2.0) * sz;
@@ -371,7 +378,7 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             front(s, g, pal, bw * 0.75, &slots, bd / 2.0 + 0.06, 0.0);
             let fx = sign_of(r) * 1.5;
             flue(s, g, fx, h * 0.9, -bd / 4.0, "#444");
-            A { bw, bd, wh: h, ext_l: bw / 2.0, ext_r: bw / 2.0, fz: bd / 2.0, fy: h, py: (h - 0.7 * sz).min(2.4 * sz + 0.6), pz: Some(bd / 2.0 + 0.12), sw: 3.6 * sz, wall_c: end_c.into(), signs: &["painted", "painted", "pole"], desc: format!("curved corrugated vault, {} end wall", if end_c == "#8a4a3a" { "brick" } else { "plain" }), no_posts: false, body_x: None, bunting_at: Some([0.7 * bw / 2.0, 0.7 * h]) }
+            A { bw, bd, wh: h, ext_l: bw / 2.0, ext_r: bw / 2.0, fz: bd / 2.0, fy: h, py: (h - 0.7 * sz).min(2.4 * sz + 0.6), pz: Some(bd / 2.0 + 0.12), sw: 3.6 * sz, wall_c: end_c.into(), signs: &["painted", "painted", "pole"], desc: format!("curved corrugated vault, {} end wall", if end_c == "#8a4a3a" { "brick" } else { "plain" }), no_posts: false, body_x: None, lean: Vec::new(), bunting_at: Some([0.7 * bw / 2.0, 0.7 * h]) }
         }
         "showroom" => {
             let bw = (14.0f64).min(9.0 + n * 0.8 + r.next() * 2.0) * sz;
@@ -405,7 +412,7 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             front(s, g, pal, aw, &[Slot::Roller(aw - 1.2, 2.4 * sz)], az, sd * (bw / 2.0 + aw / 2.0));
             if sd < 0.0 { ext_l += aw } else { ext_r += aw }
             let sw = (bw * 0.5).min(5.5);
-            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0 - 0.1, fy: wh + 0.44 + sw / 8.0, py: 0.0, pz: None, sw, wall_c: wall_c.into(), signs: &["fascia", "fascia", "pole"], desc: "flat roof with parapet, glass front, side service bay".into(), no_posts: true, body_x: None, bunting_at: None }
+            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0 - 0.1, fy: wh + 0.44 + sw / 8.0, py: 0.0, pz: None, sw, wall_c: wall_c.into(), signs: &["fascia", "fascia", "pole"], desc: "flat roof with parapet, glass front, side service bay".into(), no_posts: true, body_x: None, lean: Vec::new(), bunting_at: None }
         }
         "cabin" => {
             let cw = (5.4 + r.next() * 1.6) * sz;
@@ -440,7 +447,7 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             }
             bx(s, g, w + 0.6, 0.4, 0.15, 0.0, top - 0.1, bd / 2.0 + cd + 0.1, pal.accent);
             let sw = (w * 0.6).min(5.2);
-            A { bw: w, bd, wh: ch, ext_l: w / 2.0, ext_r: w / 2.0, fz: bd / 2.0 + cd, fy: top + 0.1 + sw / 8.0, py: 0.0, pz: None, sw, wall_c: String::new(), signs: &["fascia", "fascia", "pole"], desc: "cabin office, open steel canopy over the bays".into(), no_posts: true, body_x: Some([cx - cw / 2.0, cx + cw / 2.0]), bunting_at: None }
+            A { bw: w, bd, wh: ch, ext_l: w / 2.0, ext_r: w / 2.0, fz: bd / 2.0 + cd, fy: top + 0.1 + sw / 8.0, py: 0.0, pz: None, sw, wall_c: String::new(), signs: &["fascia", "fascia", "pole"], desc: "cabin office, open steel canopy over the bays".into(), no_posts: true, body_x: Some([cx - cw / 2.0, cx + cw / 2.0]), lean: Vec::new(), bunting_at: None }
         }
         _ => {
             let bw = (8.5 + r.next() * 3.0) * sz;
@@ -465,13 +472,14 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             front(s, g, pal, bw, &slots, bd / 2.0, 0.0);
             let sd = sign_of(r);
             let lw = 3.0 * sz;
-            lean_to(s, g, sd, bw / 2.0, bd, lw, 2.2 * sz, wh - 0.3, rc, tc, false);
+            let mut open = lean_to(s, g, sd, bw / 2.0, bd, lw, 2.2 * sz, wh - 0.3, rc, tc, false);
             for i in 0..3 {
                 bx(s, g, 0.9, 0.5, 0.5, sd * (bw / 2.0 + lw / 2.0 + (i as f64 - 1.0) * 0.9), 0.25 + if i == 1 { 0.5 } else { 0.0 }, -bd / 2.0 + 0.5, "#8a6a3a");
             }
+            open.push(Solid::standing(sd * (bw / 2.0 + lw / 2.0), 0.5 - bd / 2.0, 2.7, 0.5, 0.5));
             cy(s, g, 0.1, wh + 0.8, -sd * (bw / 2.0 + 0.1), (wh + 0.8) / 2.0, -bd / 4.0, "#444", 6);
             cy(s, g, 0.16, 0.1, -sd * (bw / 2.0 + 0.1), wh + 0.85, -bd / 4.0, "#333", 8);
-            A { bw, bd, wh, ext_l: bw / 2.0 + if sd < 0.0 { lw } else { 0.0 }, ext_r: bw / 2.0 + if sd > 0.0 { lw } else { 0.0 }, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.45 * sz } else { wh - 0.4 }, pz: None, sw: (bw * 0.5).min(5.0), wall_c: tc.into(), signs: &["fascia", "painted", "painted", "pole"], desc: format!("{kind} roof, battened timber, open lean-to"), no_posts: false, body_x: None, bunting_at: None }
+            A { bw, bd, wh, ext_l: bw / 2.0 + if sd < 0.0 { lw } else { 0.0 }, ext_r: bw / 2.0 + if sd > 0.0 { lw } else { 0.0 }, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.45 * sz } else { wh - 0.4 }, pz: None, sw: (bw * 0.5).min(5.0), wall_c: tc.into(), signs: &["fascia", "painted", "painted", "pole"], desc: format!("{kind} roof, battened timber, open lean-to"), no_posts: false, body_x: None, lean: open, bunting_at: None }
         }
     }
 }
@@ -535,7 +543,7 @@ fn display(s: &mut Scene, g: &M4, id: &str, x: f64, z: f64, ry: f64) {
     part(s, &p, id);
 }
 
-fn farm_gate(s: &mut Scene, g: &M4, x: f64, z: f64, len: f64, dir: f64, open: f64) {
+fn farm_gate(s: &mut Scene, g: &M4, x: f64, z: f64, len: f64, dir: f64, open: f64) -> Solid {
     let h = group(g, x, 0.0, z, -dir * open);
     let c = "#b4b8bc";
     for i in 0..5 {
@@ -546,6 +554,9 @@ fn farm_gate(s: &mut Scene, g: &M4, x: f64, z: f64, len: f64, dir: f64, open: f6
     }
     let dl = len.hypot(1.0);
     bxr(s, &h, dl, 0.05, 0.05, dir * len / 2.0, 0.75, 0.0, c, [0.0, 0.0, dir * (1.0f64).atan2(len)]);
+    let yaw = -dir * open;
+    let half = dir * len / 2.0;
+    Solid { yaw, ..Solid::standing(x + yaw.cos() * half, z - yaw.sin() * half, len, WALL_M, 1.3) }
 }
 
 fn bunting(s: &mut Scene, g: &M4, a: [f64; 3], b: [f64; 3], cols: &[&str], sag: f64) {
@@ -611,9 +622,11 @@ fn board(s: &mut Scene, g: &M4, w: f64, x: f64, y: f64, z: f64, pal: Pal, text: 
     s.mark(&tm, text, ink_on(pal.accent), w * 0.9, w / 4.0 * 0.55);
 }
 
-fn fence(s: &mut Scene, g: &M4, kind: &str, pal: Pal, x0: f64, z0: f64, x1: f64, z1: f64) {
+const STONE_FENCE_M: [f64; 2] = [0.45, 0.9];
+
+fn fence(s: &mut Scene, g: &M4, kind: &str, pal: Pal, x0: f64, z0: f64, x1: f64, z1: f64) -> Option<Solid> {
     if kind == "none" {
-        return;
+        return None;
     }
     let l = (x1 - x0).hypot(z1 - z0);
     let n = (1.0f64).max(js_round(l / 2.2)) as usize;
@@ -649,7 +662,7 @@ fn fence(s: &mut Scene, g: &M4, kind: &str, pal: Pal, x0: f64, z0: f64, x1: f64,
             }
             bxr(s, g, 0.05, 0.05, l, mx, 1.95, mz, "#777", ry);
         }
-        "stone" => bxr(s, g, 0.45, 0.9, l, mx, 0.45, mz, "#8a8478", ry),
+        "stone" => bxr(s, g, STONE_FENCE_M[0], STONE_FENCE_M[1], l, mx, STONE_FENCE_M[1] / 2.0, mz, "#8a8478", ry),
         "tin" => bxr(s, g, 0.05, 1.8, l, mx, 0.9, mz, &shade(pal.wall, 0.9), ry),
         _ => {
             for y in [0.45, 0.85] {
@@ -657,6 +670,8 @@ fn fence(s: &mut Scene, g: &M4, kind: &str, pal: Pal, x0: f64, z0: f64, x1: f64,
             }
         }
     }
+    let (thick, top) = post.map_or((STONE_FENCE_M[0], STONE_FENCE_M[1]), |(ph, _)| (WALL_M, ph));
+    Some(Solid { yaw: th, ..Solid::standing(mx, mz, thick, l, top) })
 }
 
 fn r2(v: f64) -> f64 {
@@ -712,15 +727,14 @@ pub fn build(seed: u32, o: &Options) -> Shop {
 
     let fk = *pick(&mut r, &["none", "wire", "chain", "stone", "tin", "rail"]);
     let (fx, fz, gap) = (pad_w / 2.0 - 0.3, z_front - 0.3, 5.5);
-    fence(&mut s, &g, fk, pal, -fx, fz, -gap / 2.0, fz);
-    fence(&mut s, &g, fk, pal, gap / 2.0, fz, fx, fz);
-    fence(&mut s, &g, fk, pal, -fx, z_back + 0.3, -fx, fz);
-    fence(&mut s, &g, fk, pal, fx, z_back + 0.3, fx, fz);
+    let runs = [[-fx, fz, -gap / 2.0, fz], [gap / 2.0, fz, fx, fz], [-fx, z_back + 0.3, -fx, fz], [fx, z_back + 0.3, fx, fz]];
+    let mut yard: Vec<Solid> = runs.iter().filter_map(|&[x0, z0, x1, z1]| fence(&mut s, &g, fk, pal, x0, z0, x1, z1)).collect();
     if fk != "none" {
         for sd in [-1.0, 1.0] {
             bx(&mut s, &g, 0.2, 1.6, 0.2, sd * gap / 2.0, 0.8, fz, if fk == "stone" { "#8a8478" } else { "#666" });
             let open = 1.75 + r.next() * 0.4;
-            farm_gate(&mut s, &g, sd * gap / 2.0, fz, gap / 2.0 - 0.15, -sd, open);
+            yard.push(Solid::standing(sd * gap / 2.0, fz, 0.2, 0.2, 1.6));
+            yard.push(farm_gate(&mut s, &g, sd * gap / 2.0, fz, gap / 2.0 - 0.15, -sd, open));
         }
     }
 
@@ -766,7 +780,15 @@ pub fn build(seed: u32, o: &Options) -> Shop {
     }
     s.finish_texts();
     let body = a.body_x.unwrap_or([-a.ext_l, a.ext_r]);
+    let walls = if a.lean.is_empty() { body } else { [-a.bw / 2.0, a.bw / 2.0] };
+    let mut solids = vec![Solid::standing((walls[0] + walls[1]) / 2.0, 0.0, walls[1] - walls[0], a.bd, a.wh)];
+    solids.extend(a.lean);
+    if fk == "stone" {
+        solids.append(&mut yard);
+    }
     Shop {
+        solids,
+        fence: yard,
         mesh: s.mesh,
         texts: s.texts,
         bounds: [body[0], body[1], -a.bd / 2.0, a.bd / 2.0, a.wh].map(r2),
@@ -778,6 +800,71 @@ pub fn build(seed: u32, o: &Options) -> Shop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn shops() -> impl Iterator<Item = Shop> {
+        STYLES.iter().flat_map(|(style, _)| (0..12).map(move |seed| build(seed, &Options { style: (*style).into(), no_pad: true, ..Options::default() })))
+    }
+
+    fn solid_at(shop: &Shop, p: [f64; 3], slack: f64) -> bool {
+        shop.solids.iter().chain(&shop.fence).any(|b| b.holds(p, slack))
+    }
+
+    #[test]
+    fn a_yard_fence_is_solid_all_along_and_leaves_the_gateway_open() {
+        let mut seen = std::collections::BTreeSet::new();
+        for shop in shops() {
+            let i = &shop.info;
+            let (fx, fz) = (i.pad_w / 2.0 - 0.3, i.z_front - 0.3);
+            let fenced = i.fence != "none";
+            for k in 0..=40 {
+                let t = k as f64 / 40.0;
+                let along_front = 2.75 + (fx - 2.75) * t;
+                let along_side = i.z_back + 0.3 + (fz - i.z_back - 0.3) * t;
+                for p in [[-along_front, 0.5, fz], [along_front, 0.5, fz], [-fx, 0.5, along_side], [fx, 0.5, along_side]] {
+                    assert_eq!(solid_at(&shop, p, 0.001), fenced, "{} fence at {p:?}", i.fence);
+                }
+            }
+            for x in [-1.2, 0.0, 1.2] {
+                for z in [fz - 2.0, fz, fz + 2.0] {
+                    assert!(!solid_at(&shop, [x, 0.5, z], 0.0), "the gateway is blocked at {x}, {z}");
+                }
+            }
+            assert_eq!(shop.fence.is_empty(), !fenced || i.fence == "stone", "a stone wall sounds like the building");
+            seen.insert(i.fence.clone());
+        }
+        assert_eq!(seen.len(), 6, "{seen:?}");
+    }
+
+    #[test]
+    fn an_open_gate_is_solid_where_it_is_drawn() {
+        let mut s = Scene::default();
+        for (x, dir, open) in [(-3.0, 1.0, 1.9), (3.0, -1.0, 2.1)] {
+            let gate = farm_gate(&mut s, &IDENTITY, x, 5.0, 2.6, dir, open);
+            let drawn = crate::points_between(&s.mesh, 0.0, 2.0);
+            assert!(!drawn.is_empty() && drawn.iter().all(|&p| gate.holds(p, 0.05)));
+            s = Scene::default();
+        }
+    }
+
+    #[test]
+    fn a_lean_to_can_be_driven_under_between_its_posts() {
+        let mut open = 0;
+        for shop in shops() {
+            let i = &shop.info;
+            for (side, ext) in [(-1.0, i.ext_l), (1.0, i.ext_r)] {
+                if i.style != "timber" || ext < i.ext_l.max(i.ext_r) {
+                    continue;
+                }
+                open += 1;
+                for z in [i.bd / 2.0 + 0.5, i.bd / 2.0, 0.0] {
+                    assert!(!solid_at(&shop, [side * (ext - 1.5), 1.0, z], 0.0), "under the roof at z {z}");
+                }
+                assert!(solid_at(&shop, [side * (ext - 0.1), 1.0, i.bd / 2.0 - 0.1], 0.0), "its corner post");
+                assert!(solid_at(&shop, [side * (ext - 3.5), 1.0, 0.0], 0.0), "the shed beside it");
+            }
+        }
+        assert!(open > 0);
+    }
     use crate::prims::testing::contrast;
 
     #[test]

@@ -133,7 +133,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `Impact`: `at` is in the car's own space, above 0 in x is right; `dv_ms` is the speed lost in that tick. For sounds only: nothing in the physics reads it, and it isn't in snapshots.
 - `Scrape`: `speed_ms` is the car's speed along the surface at the contact.
-- `Struck::from_body_name`: Trees and fences share the name `Collision`, so a tree has to be recognised through `Trees` first. Ground has no name. People can't touch the car (`ragdolls_ignore`), so they never show up here.
+- `Struck::from_body_name`: Trees, field fences and shop yard fences share the name `Collision`, so a tree has to be recognised through `Trees` first. Ground has no name. People can't touch the car (`ragdolls_ignore`), so they never show up here.
 
 ## `crates/physics/src/lib.rs`
 
@@ -188,6 +188,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `margin`: The convex radius for a shape, as Godot's Jolt build picks it: the default margin, shrunk for thin shapes.
 - `ids`: Tree index of each box currently in the compound, in compound order.
+- `trunk_widths`, `Trees::with_trunks`: A tree's solid trunk is a share (`tree_trunk_solid_share`) of its drawn width, which is its picture's width times the species' `tree_trunk_width_fracs`. `tree_collision_radius_m` is the least half width, and what a kind not listed gets.
 - `Trees`: Tree hitboxes near the car, one static compound body per 100 m tile, built near the car and the camera's focus and dropped far from both (`update`).
 - `saplings`: The trees too short for a hitbox inside the square at `min`, as `props::Bush` records `radius` wide: the car drags through them like bushes. They are drawn as trees, so their `yaw` and `scale` mean nothing.
 - `update`: Builds the tiles within `collision_m` of any of `spots` and drops those past twice that from all of them. The game passes the camera's focus and the car, which are far apart while spectating or in the menu flyover.

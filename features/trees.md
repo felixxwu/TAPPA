@@ -32,6 +32,8 @@ of the same tree mesh, not more draw calls. A hidden tree further off still appe
 
 ## Felling: crash a tree over at speed
 
+A tree's solid trunk is half as wide as its drawn one, so a near miss stays a miss (`trunk_widths`; `tree_trunk_solid_share` and the per-species `tree_trunk_width_fracs` in `config/game.toml`, measured on the pictures in `tools/levels/trees/`). No trunk is thinner than 0.2 m. A new species needs its own fraction, or it gets that least width.
+
 Crash into a tree carrying real speed and it topples over and loses its hitbox, so you can drive
 on through where it stood. Hit one slowly and it stays a solid obstacle.
 

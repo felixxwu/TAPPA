@@ -1075,6 +1075,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `building_footprints`: The outline of every baked building, farm part and shop, for the minimap, the ground's ambient occlusion and the crowds' `footprint_points`. A shop with a bad box is left out here; `scenery` refuses to load it.
 - `scenery`: Everything solid that isn't trees, fences or bushes, in a fixed order (buildings and shops, then piles, then the edge wall). `buildings` is the level's parsed `.buildings.bin`; `SharedLevel::on_bake` parses it once for everything that reads it.
 - `scenery`: crops have no collider
+- `scenery`: an entry or farm part whose header lists `solids` stands as those boxes instead of one over its footprint, and a shop's `fence` is a second body right after the shop
 - `rally_lines`: Where each end of rally `name` (the level JSON's `rallies`) stands and which baked variant it draws: `(seed, x, z, yaw)`, start then finish. Empty for an unknown name or no variants.
 - `rally_names`: The names of the level JSON's `rallies`, in order.
 - `LinePose`: One end of the shown rally: which baked variant stands at `(x, y, z)` (y is the ground) with its -z turned to `yaw`.
