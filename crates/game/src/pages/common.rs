@@ -163,9 +163,13 @@ fn card_alpha(selected: bool) -> f32 {
     }
 }
 
-pub const CARD_ICONS: [&str; 29] = [
-    "aero", "brakes", "car", "dice", "drive_awd", "drive_fwd", "drive_rwd", "engine_swap", "garage", "gearbox", "generic", "lightweight", "lock", "multiplayer", "nitrous", "quit", "race", "repair", "reset_road", "resume_run", "roam", "settings", "shield", "stats", "streamline", "supercharger", "tire", "trophy", "turbo",
+pub const CARD_ICONS: [&str; 34] = [
+    "aero", "brakes", "car", "dice", "drive_awd", "drive_fwd", "drive_rwd", "engine_swap", "garage", "gearbox", "generic", "lightweight", "lock", "multiplayer", "nitrous", "quit", "race", "repair", "reset_road", "resume_run", "roam", "settings", "shield", "stats", "streamline", "supercharger", "tire", "trophy", "turbo", "weather_dry", "weather_fog", "weather_night", "weather_snow", "weather_storm",
 ];
+
+pub fn weather_icon(id: &str) -> String {
+    format!("weather_{id}")
+}
 
 const CARD_VIEW_PAD: f32 = 4.0;
 const UNDER_CARDS_W: f32 = 360.0;
@@ -306,6 +310,14 @@ impl Frame {
         }
         bar_icon(tree, b, "settings");
         b
+    }
+
+    pub fn next_weather(&self, tree: &mut Tree, id: &str) {
+        let Some(top) = self.top.filter(|_| !id.is_empty()) else { return };
+        let pair = tree.add(Some(top.line), Kind::HBox { sep: 10.0 });
+        bar_icon(tree, pair, &weather_icon(id));
+        let l = tree.label(pair, &format!("Next stage: {id}"), Role::Ink);
+        tree.m(l).v_align = Align::Center;
     }
 
     pub fn content(&self, tree: &mut Tree) -> NodeId {
@@ -530,6 +542,7 @@ pub struct CardSpec {
     pub cards_centred: bool,
     pub reels: Vec<Vec<Entry>>,
     pub gear: bool,
+    pub next_weather: String,
 }
 
 fn card_face(tree: &mut Tree, parent: NodeId, e: &Entry, art_h: f32, centred: bool) -> (NodeId, NodeId) {
@@ -619,6 +632,7 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     let f = frame(tree, &spec.title, &notes, spec.strip, true);
     let mut page = Page::new(f.root);
     let gear = spec.gear.then(|| f.gear(tree, &mut page));
+    f.next_weather(tree, &spec.next_weather);
     let body = f.wide_content(tree);
     let art_h = if spec.entries.iter().any(|e| !e.car.is_empty()) { CAR_ART_H } else { ART_H };
     let card_h = CARD_H + art_h - ART_H;

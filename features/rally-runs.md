@@ -65,6 +65,8 @@ The stage-cleared screen (`pages/results.rs`) is painted in the shared frame: th
 **The reveal.** A newly rolled offer spins into place on the cards; see
 [card-carousel.md](card-carousel.md), "Upgrade draft spin".
 
+**Next stage's weather.** The damage report and the draft both show the next stage's weather in the top bar, icon and name (`RunPage::next_weather`, `Frame::next_weather`, icons `icons/cards/weather_<id>.png`), so it can be weighed before choosing. Tests: `the_damage_and_draft_pages_name_the_next_stages_weather_and_every_run_page_has_the_settings_gear`, `every_weather_a_stage_can_have_has_an_icon`.
+
 **Draft confirmation.** Picking a card doesn't take it at once: `run_key` opens `Popup::TakeCard` in `systems.popup` (one popup at a time, closed by `WorldSystems::show` whenever the page changes) and the Draft page carries a `confirm` popup with a before-and-after table (`run/compare.rs`: power, weight, top speed, 0-60, braking, grip at two speeds, health, crash damage, gear change, and nitrous when either side has it, `-` on the side without), worked out with the same speed model as the ghost; changed figures are green or red. Take / Cancel, and with `damage.cooling_broken` a warning and Repair as the default. The keys come back as `run:take`, `run:cancel`, `run:repair`.
 
 **Coin pickups show their value** in the stunt message spot ("Coin +£n", or "Coins xN +£n" for several in one tick): `tick_run` calls `stunts.say` with `Run::coin_value` (`run_coin_pay` × the pay multiplier). The money itself is still paid with the stage at the finish. Test: `a_coin_picked_up_shows_what_it_pays`.

@@ -960,6 +960,30 @@ fn an_automatic_reset_is_free() {
 }
 
 #[test]
+fn the_damage_and_draft_pages_name_the_next_stages_weather_and_every_run_page_has_the_settings_gear() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    let mut run = Run::new(&car, &car, 1.0, 3, Params::from_config(&g.config));
+    run.params.weather = ["dry", "fog", "snow"].map(String::from).to_vec();
+    run.k = 1;
+    g.systems.start_run(run);
+    let mut page = |screen| {
+        g.systems.run_screen = screen;
+        g.run_page().unwrap()
+    };
+    for screen in [Screen::Damage, Screen::Draft] {
+        assert_eq!(page(screen).next_weather, "snow", "{screen:?}");
+    }
+    assert_eq!(page(Screen::Ready).next_weather, "");
+    for screen in [Screen::Roadmap, Screen::Ready, Screen::Finish, Screen::Replay, Screen::Cleared, Screen::Damage, Screen::Draft, Screen::Failed, Screen::Over, Screen::Victory] {
+        assert!(page(screen).gear, "{screen:?}");
+    }
+    for screen in [Screen::Main, Screen::Garage, Screen::Cars, Screen::Opponents] {
+        assert!(!page(screen).gear, "{screen:?}");
+    }
+}
+
+#[test]
 fn a_reset_before_the_first_checkpoint_goes_back_behind_the_ghosts_start_not_ahead_to_the_line() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();

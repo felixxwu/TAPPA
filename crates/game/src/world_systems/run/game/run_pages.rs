@@ -235,6 +235,7 @@ impl Game {
         let engine_pos = config::Catalogue::by_id(&self.catalogue.cars, &run.car).map_or(0.5, config::engine_pos);
         page.damage = Some(crate::pages::damage::DamageReport::new(run.k + 1, run.hp_history.clone(), &self.car.damage, engine_pos, &grading));
         page.strip = Some(strip(run, run.k + 1, None));
+        page.next_weather = run.params.weather_for(run.k + 1).into();
         page.entries = damage_choices(run, &self.car.damage);
         page.selected = 1;
         if self.systems.popup == Some(Popup::Repair) {
@@ -277,6 +278,7 @@ impl Game {
 
     fn draft_page(&self, run: &Run, page: &mut RunPage) {
         page.title = "Pick one".into();
+        page.next_weather = run.params.weather_for(run.k + 1).into();
         page.strip = Some(strip(run, run.k + 1, None));
         page.header = std::iter::once("Levels last for this run".to_string()).chain(self.rival_now(run)).collect();
         page.back_key = Some("back".into());

@@ -2098,7 +2098,7 @@ mod menus {
         use game::pages::run::RunPage;
         let mut out: Vec<_> = super::painted_pages();
         out.push(("replay".into(), RunPage { replay: true, entries: vec![Entry::new("continue", "Continue")], ..Default::default() }));
-        out.push(("draft".into(), RunPage { title: "Pick one".into(), entries: rows(3), selected: 1, reroll: Some(Entry::new("run:reroll", "Reroll").icon("dice")), ..Default::default() }));
+        out.push(("draft".into(), RunPage { title: "Pick one".into(), entries: rows(3), selected: 1, reroll: Some(Entry::new("run:reroll", "Reroll").icon("dice")), next_weather: "fog".into(), ..Default::default() }));
         out.push(("failed".into(), RunPage { title: "Stage 2 failed".into(), list: true, entries: rows(2), ..Default::default() }));
         out.push(("over".into(), RunPage { title: "Run over".into(), list: true, entries: vec![Entry::new("", "Money").kind(Row::Info)], footer: vec![Entry::new("menu", "Main menu")], ..Default::default() }));
         for (name, p) in &mut out {
@@ -2360,6 +2360,14 @@ fn the_packed_icons_are_the_ones_the_importer_ships() {
 fn rust_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     let entries = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path());
     entries.flat_map(|p| if p.is_dir() { rust_files(&p) } else { vec![p] }).filter(|p| p.extension().is_some_and(|e| e == "rs")).collect()
+}
+
+#[test]
+fn every_weather_a_stage_can_have_has_an_icon() {
+    let params = game::world_systems::run::Params::from_config(&config::Config::defaults());
+    for id in &params.weather {
+        assert!(game::pages::common::CARD_ICONS.contains(&game::pages::common::weather_icon(id).as_str()), "{id}");
+    }
 }
 
 #[test]
