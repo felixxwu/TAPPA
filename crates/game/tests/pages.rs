@@ -3466,6 +3466,75 @@ mod upgrade_spin {
         assert_eq!(m.spin_landed(), Some(0), "a new offer spins");
     }
 
+    fn with_reroll(deal: u64) -> RunPage {
+        RunPage { reroll: Some(Entry::new("run:reroll", "Reroll").icon("dice").value("1 left this rally", ui::theme::Role::Gold)), ..draft(deal) }
+    }
+
+    #[test]
+    fn down_from_any_card_reaches_the_reroll_then_the_bottom_bar_and_up_returns_to_that_card() {
+        for (i, card) in ["a", "b", "c"].into_iter().enumerate() {
+            let (mut m, font) = open(with_reroll(0));
+            for _ in 0..i {
+                m.press(Action::Right);
+                layout(&mut m, &font);
+            }
+            m.press(Action::Down);
+            assert_eq!(presses(&m.press(Action::Accept)), ["run:reroll"], "down from {card}");
+            m.press(Action::Down);
+            assert!(["back", "save_quit"].contains(&presses(&m.press(Action::Accept))[0].as_str()));
+            m.press(Action::Up);
+            assert_eq!(presses(&m.press(Action::Accept)), ["run:reroll"]);
+            m.press(Action::Up);
+            assert_eq!(presses(&m.press(Action::Accept)), [card]);
+        }
+    }
+
+    #[test]
+    fn a_reroll_spins_the_new_cards_with_a_card_selected_and_a_spent_one_is_skipped() {
+        let (mut m, font) = open(with_reroll(0));
+        m.press(Action::Down);
+        let mut spent = with_reroll(2);
+        spent.reroll = Some(Entry::new("run:reroll", "Reroll used").icon("dice").greyed());
+        m.open_run(spent);
+        layout(&mut m, &font);
+        assert_eq!(m.spin_landed(), Some(0));
+        m.press(Action::Accept);
+        layout(&mut m, &font);
+        assert_eq!(presses(&m.press(Action::Accept)), ["a"]);
+        m.press(Action::Down);
+        assert!(["back", "save_quit"].contains(&presses(&m.press(Action::Accept))[0].as_str()));
+    }
+
+    #[test]
+    fn a_tap_on_the_reroll_presses_it() {
+        let (mut m, font) = open(with_reroll(0));
+        let at = m.tree.n(m.page.as_ref().unwrap().node("run:reroll").unwrap()).rect.center();
+        m.pointer_down(at);
+        layout(&mut m, &font);
+        assert_eq!(presses(&m.pointer_up(at)), ["run:reroll"]);
+    }
+
+    #[test]
+    fn the_reroll_sits_centred_between_the_cards_and_the_bottom_bar_at_every_size() {
+        let Some(font) = super::font() else { return };
+        for (w, h) in [(1280.0, 720.0), (1560.0, 600.0), (500.0, 625.0), (400.0, 640.0)] {
+            let mut tree = ui::Tree::new();
+            tree.corner = [150.0, game::hud::chrome::menu_corner([w, h]).bottom()];
+            let strip = Some(game::pages::common::Strip { stages: 6, done: 1, current: None });
+            let page = game::pages::run::build(&mut tree, &RunPage { strip, header: vec!["Levels last for this run".into(), "Rival PI 412".into()], ..with_reroll(0) });
+            for _ in 0..4 {
+                tree.layout(page.root, Rect::new(0.0, 0.0, w, h), &font);
+            }
+            let b = tree.n(page.node("run:reroll").unwrap()).rect;
+            let card = tree.n(tree.n(page.carousel.unwrap()).children[0]).rect;
+            let bar = tree.n(page.node("save_quit").unwrap()).rect;
+            let stages = tree.descendants(page.root).into_iter().find(|&i| matches!(&tree.n(i).kind, ui::layout::Kind::Strip { .. })).map(|i| tree.n(i).rect).unwrap();
+            assert!((b.center()[0] - w / 2.0).abs() <= 1.0 && b.x >= 8.0, "{b:?} at {w}x{h}");
+            assert!(card.y >= stages.bottom() && b.y >= card.bottom() && b.bottom() <= bar.y && bar.bottom() <= h - 8.0, "strip {stages:?} card {card:?} reroll {b:?} bar {bar:?} at {w}x{h}");
+            assert!(tree.descendants(page.root).into_iter().all(|i| tree.n(i).rect.x.fract() == 0.0 || !matches!(tree.n(i).kind, ui::layout::Kind::Label { .. })), "text off whole pixels at {w}x{h}");
+        }
+    }
+
     #[test]
     fn an_offer_no_one_rolled_this_session_shows_landed() {
         assert_eq!(open(draft(0)).0.spin_landed(), None);

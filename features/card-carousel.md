@@ -67,6 +67,9 @@ A tap without a drag selects the tapped card, or presses it if it was already se
 `last_card` up to date before focus moves off the row, so the run's "Fit parts" button knows which
 car was highlighted.
 
+`CardSpec::under_cards` is one more button, centred right under the row (`under_cards_button`): the
+draft's **Reroll** (`RunPage::reroll`), with an icon, a name and a note.
+
 ## Upgrade draft spin
 
 A newly rolled draft is revealed like a slot machine (`pages/spin.rs`, `Menus::offer_spin`): each
@@ -80,7 +83,7 @@ selected until all have landed, and the landed page is an ordinary card page.
   and nothing about the spin is saved or sent to a lobby.
 - Once per offer: `RunPage::deal` counts the offers rolled this session and `Menus` remembers the
   last one it spun, so going back, cancelling the confirm, a rebuild or a resumed run show the cards
-  landed. A lobby guest spins when the host's cards arrive.
+  landed. A lobby guest spins when the host's cards arrive. A reroll is a new deal, so it spins too, with the first card selected.
 - A confirm, back, direction press, click, tap or wheel scroll during the spin lands every card and does nothing else.
 - Ticks while it turns and a clunk per landing are `Cue`s the shell plays through `Audio::play_beep`
   (`upgrade_spin_tick_*`, `upgrade_spin_clunk_*`), so the sound effect and master settings apply.

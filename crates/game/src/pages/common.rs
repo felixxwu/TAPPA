@@ -162,11 +162,14 @@ fn card_alpha(selected: bool) -> f32 {
     }
 }
 
-pub const CARD_ICONS: [&str; 28] = [
-    "aero", "brakes", "car", "drive_awd", "drive_fwd", "drive_rwd", "engine_swap", "garage", "gearbox", "generic", "lightweight", "lock", "multiplayer", "nitrous", "quit", "race", "repair", "reset_road", "resume_run", "roam", "settings", "shield", "stats", "streamline", "supercharger", "tire", "trophy", "turbo",
+pub const CARD_ICONS: [&str; 29] = [
+    "aero", "brakes", "car", "dice", "drive_awd", "drive_fwd", "drive_rwd", "engine_swap", "garage", "gearbox", "generic", "lightweight", "lock", "multiplayer", "nitrous", "quit", "race", "repair", "reset_road", "resume_run", "roam", "settings", "shield", "stats", "streamline", "supercharger", "tire", "trophy", "turbo",
 ];
 
 const CARD_VIEW_PAD: f32 = 4.0;
+const UNDER_CARDS_W: f32 = 360.0;
+const UNDER_CARDS_GAP: f32 = 12.0;
+const UNDER_CARDS_ICON: f32 = 40.0;
 const ART_H: f32 = 124.0;
 const CAR_ART_H: f32 = 130.0;
 const CARD_ICON_INSET: f32 = 0.22;
@@ -462,6 +465,7 @@ pub struct CardSpec {
     pub back: Option<String>,
     pub back_key: Option<String>,
     pub actions: Vec<Entry>,
+    pub under_cards: Option<Entry>,
     pub strip: Option<Strip>,
     pub cards_centred: bool,
     pub reels: Vec<Vec<Entry>>,
@@ -501,6 +505,24 @@ fn card_face(tree: &mut Tree, parent: NodeId, e: &Entry, art_h: f32, centred: bo
     (col, b)
 }
 
+fn under_cards_button(tree: &mut Tree, page: &mut Page, parent: NodeId, e: &Entry) -> NodeId {
+    let b = bar_button(tree, page, parent, &Entry { title: String::new(), ..e.clone() });
+    let line = tree.add(Some(b), Kind::HBox { sep: PANEL_GAP });
+    let role = |r| if e.greyed { Role::Muted } else { r };
+    let icon = tree.add(Some(line), Kind::Icon { name: e.icon.clone() });
+    tree.m(icon).min = [UNDER_CARDS_ICON; 2];
+    tree.m(icon).v_align = Align::Center;
+    tree.m(icon).color = theme::role_color(role(Role::Ink));
+    for (text, r) in [(&e.title, Role::Ink), (&e.extra, e.role.unwrap_or(Role::Gold))] {
+        if !text.is_empty() {
+            let l = tree.label(line, text, role(r));
+            tree.m(l).v_align = Align::Center;
+            tree.m(l).h_expand = text == &e.title;
+        }
+    }
+    b
+}
+
 pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     let notes: Vec<(String, Role)> = spec.header.iter().enumerate().map(|(i, h)| (h.clone(), spec.header_roles.get(i).copied().unwrap_or(Role::Ink))).collect();
     let f = frame(tree, &spec.title, &notes, spec.strip, true);
@@ -508,7 +530,8 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     let body = f.wide_content(tree);
     let art_h = if spec.entries.iter().any(|e| !e.car.is_empty()) { CAR_ART_H } else { ART_H };
     let card_h = CARD_H + art_h - ART_H;
-    let view = tree.add(Some(body), Kind::Control);
+    let stack = tree.add(Some(body), Kind::VBox { sep: UNDER_CARDS_GAP });
+    let view = tree.add(Some(stack), Kind::Control);
     tree.m(view).min = [0.0, card_h + 2.0 * CARD_VIEW_PAD];
     let row = tree.add(Some(view), Kind::HBox { sep: CAROUSEL.step - CAROUSEL.card_w });
     tree.m(row).anchors = [0.5, 0.0, 0.5, 0.0];
@@ -545,6 +568,10 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     let mut order = vec![];
     if !buttons.is_empty() {
         order.push(buttons.clone());
+    }
+    if let Some(e) = &spec.under_cards {
+        tree.m(stack).min[0] = UNDER_CARDS_W;
+        order.push(vec![under_cards_button(tree, &mut page, stack, e)]);
     }
     let mut first = buttons.get(spec.selected.min(buttons.len().saturating_sub(1))).copied();
     let back: Vec<Entry> = spec.back.iter().map(|label| Entry::new("back", label)).collect();

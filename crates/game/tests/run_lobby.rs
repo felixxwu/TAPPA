@@ -1165,3 +1165,34 @@ fn whatever_ends_the_stage_the_run_earned_exactly_what_the_purse_gained() {
         }
     }
 }
+
+#[test]
+fn a_reroll_changes_only_the_cards_of_the_player_who_used_it() {
+    for host_rerolls in [true, false] {
+        let Some((mut h, mut g)) = racing() else { return };
+        finish(&mut h);
+        finish(&mut g);
+        pump(&mut h, &mut g);
+        to_draft(&mut h);
+        if host_rerolls {
+            press(&mut h, "run:reroll");
+        }
+        pump(&mut h, &mut g);
+        to_draft(&mut g);
+        let offer = |x: &Game| x.systems.run().unwrap().offer.clone();
+        let shared = h.systems.lobby().and_then(|l| l.draft_cards(0)).unwrap();
+        if !host_rerolls {
+            press(&mut g, "run:reroll");
+        }
+        let (user, other) = if host_rerolls { (&mut h, &mut g) } else { (&mut g, &mut h) };
+        assert_eq!(offer(other), shared, "the other player keeps the shared cards");
+        let dealt = offer(user);
+        assert!(dealt.iter().all(|c| !shared.contains(c)), "{shared:?} became {dealt:?}");
+        press(user, "back");
+        press(user, "damage:upgrade");
+        pump(&mut h, &mut g);
+        let (user, other) = if host_rerolls { (&h, &g) } else { (&g, &h) };
+        assert_eq!((offer(user), offer(other)), (dealt, shared), "leaving the draft and coming back keeps both hands");
+        assert_eq!((user.systems.run().unwrap().rerolls_left, other.systems.run().unwrap().rerolls_left), (0, 1));
+    }
+}

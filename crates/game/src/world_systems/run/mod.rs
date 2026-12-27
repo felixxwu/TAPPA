@@ -91,6 +91,7 @@ pub struct Params {
     pub weather: Vec<String>,
     pub weather_hard_last: usize,
     pub retries: i64,
+    pub rerolls: i64,
     pub cut_mult: f64,
     pub cut_grace_s: f64,
 }
@@ -120,6 +121,7 @@ impl Params {
             coin_pay: c.f64("run_coin_pay"),
             coin_reach_m: c.f64("run_coin_reach_m") as f32,
             retries: c.f64("run_retries") as i64,
+            rerolls: c.f64("run_rerolls") as i64,
             cut_mult: c.f64("run_cut_penalty_mult"),
             cut_grace_s: c.f64("run_cut_penalty_grace_s"),
             weather: c.get("run_stage_weather").and_then(config::Value::as_str).unwrap_or("").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
@@ -245,6 +247,7 @@ pub struct Run {
     pub coins_got: i64,
     start_coins: Vec<[f32; 2]>,
     pub retries_left: i64,
+    pub rerolls_left: i64,
     pub spent: std::collections::HashSet<usize>,
     cum: Vec<f32>,
     pub trace: Trace,
@@ -257,7 +260,7 @@ pub struct Run {
 impl Run {
     pub fn new(car: &str, opponent: &str, pay_mult: f64, seed: u64, mut params: Params) -> Run {
         params.weather = draw_weather(&params, &mut Rng::new(seed ^ WEATHER_SEED));
-        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, stopped_by: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, rival_pi: None, rival_gain: 0, rival_waits: false, at: [0.0; 2], ghost_line: Vec::new(), ghost_height: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), cue_car: None, pay: Payout::default(), earned: 0, victory_bonus: 0, offer: Vec::new(), hp_history: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), trace: Trace::default(), stats_counted: false, paid: false, rng: Rng::new(seed), seed, params }
+        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, stopped_by: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, rival_pi: None, rival_gain: 0, rival_waits: false, at: [0.0; 2], ghost_line: Vec::new(), ghost_height: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), cue_car: None, pay: Payout::default(), earned: 0, victory_bonus: 0, offer: Vec::new(), hp_history: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), rerolls_left: params.rerolls.max(0), spent: Default::default(), cum: Vec::new(), trace: Trace::default(), stats_counted: false, paid: false, rng: Rng::new(seed), seed, params }
     }
 
     pub fn rng(&mut self) -> &mut Rng {
@@ -353,6 +356,7 @@ impl Run {
             coins_got,
             start_coins,
             retries_left: _,
+            rerolls_left: _,
             spent: _,
             cum: _,
             trace,
@@ -578,6 +582,23 @@ impl Run {
         self.rng.shuffle(&mut pool);
         pool.truncate(self.params.cards);
         pool
+    }
+
+    pub fn can_reroll(&self, pool: &[String]) -> bool {
+        self.phase == Phase::Draft && self.rerolls_left > 0 && pool.iter().any(|c| !self.offer.contains(c))
+    }
+
+    pub fn reroll(&mut self, pool: &[String]) -> bool {
+        if !self.can_reroll(pool) {
+            return false;
+        }
+        let (old, new): (Vec<String>, Vec<String>) = pool.iter().cloned().partition(|c| self.offer.contains(c));
+        let mut cards = self.roll_draft(&new);
+        cards.extend(self.roll_draft(&old));
+        cards.truncate(self.params.cards);
+        self.offer = cards;
+        self.rerolls_left -= 1;
+        true
     }
 
     pub fn advance(&mut self, pool: &[String]) {
@@ -832,6 +853,48 @@ mod tests {
         drive(&mut last, 30.0);
         assert!(!last.repair_advance(), "the last stage finishes the run instead");
         assert_eq!(last.phase, Phase::Victory);
+    }
+
+    fn drafting(pool: &[String], rerolls: i64) -> Run {
+        let mut r = Run::new("x", "o", 1.0, 1, Params { rerolls, retries: 1, ..params() });
+        r.begin_stage(straight(11), steady(12));
+        drive(&mut r, 30.0);
+        r.advance(pool);
+        assert_eq!(r.phase, Phase::Draft);
+        r
+    }
+
+    #[test]
+    fn a_reroll_deals_cards_that_were_not_on_offer_and_is_spent_for_the_whole_run() {
+        let pool: Vec<String> = ["a", "b", "c", "d", "e", "f", "g"].map(String::from).to_vec();
+        let mut r = drafting(&pool, 1);
+        let old = r.offer.clone();
+        assert!(r.reroll(&pool));
+        assert_eq!((r.offer.len(), r.rerolls_left, r.phase, r.k), (old.len(), 0, Phase::Draft, 0));
+        assert!(r.offer.iter().all(|c| pool.contains(c) && !old.contains(c)), "{old:?} became {:?}", r.offer);
+        let new = r.offer.clone();
+        assert!(!r.reroll(&pool), "only the one");
+        assert_eq!(r.offer, new);
+        r.pick(&new[0]);
+        r.begin_stage(straight(11), steady(12));
+        assert!(r.restart_stage(0));
+        drive(&mut r, 30.0);
+        r.advance(&pool);
+        assert_eq!(r.phase, Phase::Draft);
+        assert!(!r.can_reroll(&pool), "a later draft does not bring it back");
+    }
+
+    #[test]
+    fn a_reroll_from_a_small_pool_fills_up_with_old_cards_and_is_refused_when_nothing_is_new() {
+        let pool: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();
+        let mut r = drafting(&pool, 1);
+        let old = r.offer.clone();
+        let new = pool.iter().find(|c| !old.contains(c)).unwrap();
+        assert!(!r.reroll(&old), "no other card to deal");
+        assert_eq!((r.rerolls_left, &r.offer), (1, &old), "a refused reroll is not spent");
+        assert!(r.reroll(&pool));
+        assert!(r.offer.contains(new));
+        assert_eq!(r.offer.iter().collect::<std::collections::HashSet<_>>().len(), old.len(), "still a full hand with no card twice");
     }
 
     #[test]

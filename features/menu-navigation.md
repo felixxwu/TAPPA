@@ -68,7 +68,7 @@ that is not on screen, or is behind an open modal (`input_blocked`, see
 
 **Card pages** (`common::card_page`, see [card-carousel.md](card-carousel.md)) put all
 cards in one order row, so left/right move between cards and the carousel follows the
-focused card (`Page::sync_carousel`); down leaves the row for the bottom bar, and up goes back to the card it left
+focused card (`Page::sync_carousel`); down leaves the row for the bottom bar (on the draft, the Reroll button under the cards comes first, skipped once spent), and up goes back to the card it left
 (`Menus::press`).
 
 **Keys that aren't plain focus moves** are handled by `Menus::press` before `Nav`:

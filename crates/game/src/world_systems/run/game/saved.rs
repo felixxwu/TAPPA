@@ -21,6 +21,8 @@ pub struct SavedRun {
     pub k: usize,
     pub earned: i64,
     pub retries_left: i64,
+    #[serde(default)]
+    pub rerolls_left: Option<i64>,
     pub offer: Vec<String>,
     pub taken: Vec<(String, i64)>,
     pub spent: Vec<usize>,
@@ -52,6 +54,7 @@ impl SavedRun {
             k: run.k,
             earned: run.earned,
             retries_left: run.retries_left,
+            rerolls_left: Some(run.rerolls_left),
             offer: run.offer.clone(),
             taken: run.taken.clone(),
             spent,
@@ -73,6 +76,7 @@ impl SavedRun {
         run.k = self.k;
         run.earned = self.earned;
         run.retries_left = self.retries_left;
+        run.rerolls_left = self.rerolls_left.unwrap_or(run.rerolls_left);
         run.offer = self.offer;
         run.taken = self.taken;
         run.spent = self.spent.into_iter().collect();

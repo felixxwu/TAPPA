@@ -2324,3 +2324,40 @@ fn a_popup_closes_when_the_page_under_it_changes() {
     g.run_quit();
     assert_eq!(g.systems.popup, None, "the card's popup outlived its draft");
 }
+
+#[test]
+fn a_reroll_deals_a_new_hand_once_per_rally_and_survives_save_and_quit() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    let before = g.run_page().unwrap();
+    let reroll = before.reroll.clone().expect("a reroll button");
+    assert!(!reroll.greyed);
+    g.run_key(&reroll.key);
+    let after = g.run_page().unwrap();
+    assert_eq!(g.systems.run_screen, Screen::Draft);
+    assert!(after.deal > before.deal, "the new hand spins in");
+    assert!(after.entries.iter().all(|e| before.entries.iter().all(|b| b.key != e.key)));
+    assert!(after.reroll.as_ref().unwrap().greyed);
+    let hand = keys(&g);
+    g.run_key(&reroll.key);
+    assert_eq!((keys(&g), g.run_page().unwrap().deal), (hand.clone(), after.deal), "a spent reroll does nothing");
+    g.run_key("save_quit");
+    g.run_key("start");
+    g.run_key("continue");
+    assert_eq!(keys(&g), hand);
+    assert!(g.run_page().unwrap().reroll.unwrap().greyed, "saving does not hand the reroll back");
+}
+
+#[test]
+fn a_run_saved_before_rerolls_existed_still_has_its_reroll() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    g.run_key("save_quit");
+    let key = game::world_systems::run::game::saved::SAVED_KEY;
+    let mut saved = g.profile.get_setting(key).unwrap().clone();
+    saved.as_object_mut().unwrap().remove("rerolls_left").expect("the reroll is saved");
+    g.profile.set_setting(key, saved, 0.0);
+    g.run_key("start");
+    g.run_key("continue");
+    assert!(!g.run_page().unwrap().reroll.unwrap().greyed);
+}
