@@ -167,7 +167,7 @@ impl LocalPlayer {
         let edges = self.controls.take_tick_edges();
         let taps = [(RESET_TO_ROAD, TICK_RESET), (SHIFT_UP, TICK_SHIFT_UP), (SHIFT_DOWN, TICK_SHIFT_DOWN)];
         let pressed: Vec<usize> = taps.into_iter().filter(|(action, _)| edges.just_pressed(*action)).map(|(_, bit)| bit).collect();
-        let fitted = self.game().is_some_and(|g| g.nitrous_allowed());
+        let fitted = self.game().is_some_and(|g| g.car.drivetrain.engine.config.has_nitrous());
         TickInput::pack(&strengths, &pressed).with_nitrous_throttle(fitted)
     }
 

@@ -1273,10 +1273,6 @@ impl Game {
         TrapPanel::of(r, self.config.f64("run_trap_result_s"))
     }
 
-    pub fn nitrous_allowed(&self) -> bool {
-        self.car.drivetrain.engine.config.has_nitrous() && self.systems.run().is_none_or(|r| r.traps.is_none())
-    }
-
     pub fn dev_win_rally(&mut self, card: &str) {
         let Some(id) = card.strip_prefix("opp:").filter(|id| self.systems.run_screen == Screen::Opponents && self.is_opponent(id)) else { return };
         self.profile.money += Params::from_config(&self.config).rally_pay(self.opponent_pay_mult(id));

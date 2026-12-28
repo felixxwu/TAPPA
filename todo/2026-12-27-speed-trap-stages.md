@@ -37,7 +37,7 @@ Points marked *(assumed)* were not put to Felix; the rest are Felix's decisions 
 - The car must be on the route (`stage::on_route`).
 - Cutting loses the traps skipped and the next one. What counts as a cut is what costs time on a timed stage (`Run::cut_penalty`), so running a little wide is free. A reset loses the next one, so nobody can back up for a second run-up.
 - No clock, target time or ghost on these stages, so no cut or reset time penalty and no speed bonus *(assumed)*. Stage pay, coins and stunts stay.
-- Nitrous is off and its touch button hidden.
+- Nitrous works as everywhere else. The targets leave it out, so a burst helps at a trap, and its heat limits how often.
 
 **Ending.** Crossing the finish ends the stage. A wreck ends it too: tickets already earned are kept, there is no stage pay *(assumed)*, and the rally goes on. The car must be repaired, which costs `run_ticket_repair` tickets, or what there are. A solo player with the stage's free restart left can instead restart the stage, which takes back that stage's tickets.
 

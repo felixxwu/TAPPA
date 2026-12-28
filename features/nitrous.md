@@ -38,7 +38,7 @@ The first level's change line reads "+N hp, heats the engine", later ones "Less 
 (`fitting::change_line`). An engine upgrade or swap raises the burst too: "+34 hp, +21 hp on nitrous".
 `fit_change` drops whole pieces from the end when a card is too narrow.
 
-On a speed trap stage the touch button is hidden and the button no longer adds throttle (`Game::nitrous_allowed`), and trap targets are worked out without nitrous.
+Speed trap targets are worked out without nitrous (`Game::trap_car`), so a burst helps at a trap; engine heat limits how often.
 
 Unlike forced induction it is not part of the car's torque curve. The before-and-after table shows it
 as "+N hp for N s" (`compare.rs`, `nitrous_figure`), the seconds being how long it can be held from
