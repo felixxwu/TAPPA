@@ -32,7 +32,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `impacts`: Left empty while `suppress_impact_frames` runs, or a reset would sound like a crash.
 - `YAW_CLOSE_S`: How soon a turn-rate gap counts as closed when it is turned into a yaw torque: the torque that would close it in this long.
 - `YawReadout`: The turning story of one tick, in yaw torque about the centre of mass (N m, positive turns the nose left), for the H overlay.
-- `input`: The driver's own steering, -1 (right) to 1 (left), before easing or assists.
+- `input`: The driver's steering, -1 (right) to 1 (left), eased (`steer_request`) but before any assist.
 - `asked`: The yaw torque the steering is after from all four tyres, which may be more than they can make.
 - `tyres`: What the tyres make: the yaw moment of every tyre force this tick.
 - `scale`: A full-scale torque for this car: its weight times half its wheelbase.

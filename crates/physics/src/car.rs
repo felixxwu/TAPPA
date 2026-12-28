@@ -560,7 +560,7 @@ impl Car {
         self.steer_assist_readout = 0.0;
         self.apply_spin_protection(gw, inputs.handbrake);
         self.apply_level_assist(gw);
-        self.read_yaw(steer_input, asked, tyres);
+        self.read_yaw(asked, tyres);
     }
 
     fn resolve_drive_inputs(&mut self, input: &CarInput, speed: f64) -> DriveInputs {
@@ -699,9 +699,9 @@ impl Car {
         if per > 0.0 { 1.0 / per } else { 0.0 }
     }
 
-    fn read_yaw(&mut self, input: f64, asked: f64, tyres: f64) {
+    fn read_yaw(&mut self, asked: f64, tyres: f64) {
         let wheelbase = (self.front_axle - self.rear_axle).length() as f64;
-        self.yaw = YawReadout { input, asked, tyres, assist: self.steer_assist_readout, scale: self.mass() * 9.81 * wheelbase * 0.5 };
+        self.yaw = YawReadout { input: self.steer_request, asked, tyres, assist: self.steer_assist_readout, scale: self.mass() * 9.81 * wheelbase * 0.5 };
     }
 
     fn read_rack(&mut self, delta: f64) {

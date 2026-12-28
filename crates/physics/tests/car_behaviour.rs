@@ -968,7 +968,8 @@ fn the_yaw_readout_points_the_way_the_car_is_asked_to_turn() {
                 let y = sim.car.yaw;
                 (asked, tyres) = (asked + y.asked, tyres + y.tyres);
                 assert!(y.scale > 0.0);
-                assert_eq!(y.input, sign, "{}: the input reads as the driver holds it", cfg.id);
+                assert_eq!(y.input, sim.car.steer_request, "{}: the input reads as eased, not as the key", cfg.id);
+                assert!(y.input * sign > 0.0 && y.input.abs() < 1.0, "{}: {}", cfg.id, y.input);
             }
             assert!(asked * sign > 0.0, "{} {sign}: the steering asks to turn that way ({asked})", cfg.id);
             assert!(tyres * sign > 0.0, "{} {sign}: the tyres turn the car that way ({tyres})", cfg.id);

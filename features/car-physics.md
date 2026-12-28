@@ -104,8 +104,8 @@ off, the input only picks a share of the yaw torque the front tyres can make. A 
 `direct_steering`: the input is the wheel angle as a share of `steer_limit`, with nothing in
 between ([wheel-input.md](wheel-input.md)).
 
-**Yaw readout:** `Car::yaw` (`YawReadout`, filled by `read_yaw`) holds the driver's own steering input
-(-1 to 1, before any easing or assist) and, in N m about the centre of mass, the yaw torque the
+**Yaw readout:** `Car::yaw` (`YawReadout`, filled by `read_yaw`) holds the driver's steering input
+(-1 to 1, eased by `steer_request_rate` but before any assist) and, in N m about the centre of mass, the yaw torque the
 steering asks the whole car for (front and rear tyres together, even when out of reach), what the
 tyres make, and the spin assist's push, with a full scale of weight × half wheelbase. Asked is 0
 with a racing wheel or no front tyre on the ground. The H overlay draws it

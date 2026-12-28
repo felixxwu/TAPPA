@@ -352,7 +352,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `paint_minimap_lifted`: The same square, moved up by `lift` (negative) to clear the touch controls.
 - `YAW_ROWS`: The yaw torque readout's rows: label, colour.
 - `YAW_GAP`: Space between rows, and round the panel's edge.
-- `paint_yaw`: The debug view's turning readout, bottom middle: the driver's steering input (% of full), the yaw torque the steering asks for, what the tyres make and the spin assist's push, each a bar from the middle (left of it turns the nose left) scaled to `y.scale`, with its value in kN m. `lift` raises it clear of touch controls.
+- `paint_yaw`: The debug view's turning readout, bottom middle: the driver's eased steering input (% of full), the yaw torque the steering asks for, what the tyres make and the spin assist's push, each a bar from the middle (left of it turns the nose left) scaled to `y.scale`, with its value in kN m. `lift` raises it clear of touch controls.
 - `paint_yaw`: Positive means nose left and grows left of the middle; the heading says so.
 - `BUTTON_CLEAR`: How far the top readouts stay from the fullscreen button, beside it or below it.
 
