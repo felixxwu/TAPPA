@@ -37,7 +37,7 @@ Tickets buy [upgrades](#tickets-and-upgrades) between stages. Player-facing text
 ## Lap races
 
 - **Loops** (`loops.rs`, `Game::boss_race`): every closed lap of the road graph from `run_boss_loop_min_m` to `run_boss_loop_max_m` (1-3 km) that stays clear of itself, has no very sharp turn and has a straight for the start line (`loops::find`; the limits are in `loops::Params`). `loops::pick` chooses from the run's seed, so a lobby gets the same loop, and the second race's shares less than half its samples with the first's. If no loop is found the stage is a point-to-point route.
-- **Laps:** as many as bring the opponent's time closest to `run_boss_race_min` (5 minutes) on stage 3, and `run_boss_race_step_min` more (8 minutes) on stage 6, at least 2 (`loops::laps`). The stage's line is the lap repeated (`loops::race`), and progress can't jump a lap (`Run::reach`). Coins and junction tapes come from one lap. The HUD says "Lap 1/3" (`Run::lap`).
+- **Laps:** as many as bring the opponent's time closest to `run_boss_race_min` minutes on stage 3, and `run_boss_race_step_min` more on stage 6, at least 2 (`loops::laps`). The stage's line is the lap repeated (`loops::race`), and progress can't jump a lap (`Run::reach`). Coins and junction tapes come from one lap. The HUD says "Lap 1/3" (`Run::lap`).
 - The opponent is a ghost you drive against, and the stage is judged on your time against its time, with the retry above. Its pace is under [Balance](#balance).
 
 ## Tickets and upgrades

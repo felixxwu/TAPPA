@@ -896,7 +896,7 @@ run_money_pi_doubling = 70.0
 run_part_price_per_pi = 300.0
 run_part_min_pi = 10.0
 # A rally's minimum PI is its opponent's stock PI minus this; any owned car at or above it can enter.
-run_entry_below = 135.0
+run_entry_below = 80.0
 # Stage weather is drawn per run from this pool, easiest first: stage 1 gets the first, later stages lean harder, and the last `run_weather_hard_last` never get the first.
 run_stage_weather = "dry,fog,night,storm,snow"
 run_weather_hard_last = 2.0

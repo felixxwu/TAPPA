@@ -1114,7 +1114,8 @@ fn a_boss_stage_races_laps_of_a_loop_at_a_pace_set_by_the_stock_car_whatever_upg
         let stage = run.stage.as_ref().unwrap();
         assert_eq!(run.k, k);
         let (race_s, lap_s) = (run.target_s, run.target_s / run.laps as f64);
-        let wanted_s = 60.0 * if k == 2 { 5.0 } else { 8.0 };
+        let bosses_before = if k == 2 { 0.0 } else { 1.0 };
+        let wanted_s = 60.0 * (game.config.f64("run_boss_race_min") + bosses_before * game.config.f64("run_boss_race_step_min"));
         assert!((race_s - wanted_s).abs() < 0.6 * lap_s, "{} laps in {race_s:.0} s, wanted {wanted_s} s", run.laps);
         let lap = (stage.line.len() - 1) / run.laps;
         assert_eq!(stage.line[0], stage.line[lap], "a lap ends where it starts");

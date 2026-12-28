@@ -419,7 +419,7 @@
     "engine": "merlin_v27_v12",
     "weight_front": 0.55,
     "engine_pos": 0.85,
-    "tire_compound": 1.05,
+    "tire_compound": 0.95,
     "brake_bias_front": 0.75,
     "brake_torque": 2520.0,
     "drive_mode": 0,
