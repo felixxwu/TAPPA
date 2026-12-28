@@ -593,3 +593,65 @@ fn a_turned_car_is_pushed_in_the_worlds_directions() {
     close(forward, 0.0, 5.0);
     assert!(rig.d.contacts.iter().all(|c| c.v_long > 9.99), "it is driving forwards, not sideways");
 }
+
+const UP: Vec3 = Vec3 { x: 0.0, y: 1.0, z: 0.0 };
+
+fn front_yaw_torque_after_turning(mut rig: Rig, turn: f64, wheel_slip: f64) -> f64 {
+    for w in &mut rig.wheels[..2] {
+        w.steering = turn as f32;
+    }
+    let v = rig.chassis.linear_velocity;
+    let along = v.x as f64 * -turn.sin() + -v.z as f64 * turn.cos();
+    for w in &mut rig.d.wheel_w[..2] {
+        *w = (along + wheel_slip) / RADIUS;
+    }
+    let out = rig.step(COAST);
+    out.forces[..4].iter().map(|&(force, at)| at.cross(force).dot(UP) as f64).sum()
+}
+
+fn settled(right: f32, forward: f32, wheel_slip: f64) -> Rig {
+    let mut rig = Rig::new(held(), DriveMode::Fwd).moving(right, forward).rolling_at(forward as f64 + wheel_slip);
+    for _ in 0..60 {
+        rig.step(COAST);
+    }
+    rig
+}
+
+#[test]
+fn turning_the_front_wheels_by_the_angle_found_gives_the_yaw_torque_asked_for() {
+    for slip in [0.0, 1.0, 6.0] {
+        for want in [-2500.0, -800.0, 800.0, 2500.0] {
+            let turn = settled(0.0, 20.0, slip).d.front_turn_for(YawWant::Torque(want), Vec3::ZERO, UP).turn;
+            close(front_yaw_torque_after_turning(settled(0.0, 20.0, slip), turn, slip), want, 60.0);
+        }
+    }
+}
+
+#[test]
+fn a_spinning_front_wheel_turns_further_for_full_steering_than_a_rolling_one() {
+    let full = |slip: f64| settled(0.0, 20.0, slip).d.front_turn_for(YawWant::Share(1.0), Vec3::ZERO, UP).turn;
+    let (rolling, spinning) = (full(0.0), full(8.0));
+    assert!(rolling > 0.05 && rolling < 0.12, "a rolling tyre stops near its peak slip: {rolling}");
+    assert!(spinning > rolling * 3.0, "{spinning} spinning vs {rolling} rolling");
+}
+
+#[test]
+fn a_yaw_torque_out_of_reach_gets_the_same_angle_as_full_steering() {
+    let rig = settled(3.0, 20.0, 2.0);
+    let turn = |want| rig.d.front_turn_for(want, Vec3::ZERO, UP).turn;
+    close(turn(YawWant::Torque(1e9)), turn(YawWant::Share(1.0)), 1e-9);
+    close(turn(YawWant::Torque(-1e9)), turn(YawWant::Share(-1.0)), 1e-9);
+}
+
+#[test]
+fn no_steering_leaves_the_front_wheels_pointing_the_way_they_travel() {
+    let rig = settled(4.0, 20.0, 0.0);
+    close(rig.d.front_turn_for(YawWant::Share(0.0), Vec3::ZERO, UP).turn, rig.d.front_axle_state().slip_angle, 0.01);
+}
+
+#[test]
+fn a_car_rolling_backwards_still_gets_the_yaw_torque_asked_for() {
+    let turn = settled(0.0, -10.0, 0.0).d.front_turn_for(YawWant::Torque(1500.0), Vec3::ZERO, UP).turn;
+    assert!(turn < 0.0, "backwards, the wheels turn the other way: {turn}");
+    close(front_yaw_torque_after_turning(settled(0.0, -10.0, 0.0), turn, 0.0), 1500.0, 60.0);
+}

@@ -325,7 +325,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
         let st = spec.states.get(name).ok_or_else(|| format!("--ui-shot={name} has no HUD state"))?;
         paint_hud(frame, spec.redline, st, &font, &mut list);
         if name == "hud_yaw" {
-            let y = physics::car::YawReadout { wants: 9_000.0, requested: 6_500.0, tyres: 4_200.0, assist: -1_100.0, scale: 12_000.0 };
+            let y = physics::car::YawReadout { input: 0.75, asked: 6_500.0, tyres: 4_200.0, assist: -1_100.0, scale: 12_000.0 };
             chrome::paint_yaw(frame, 0.0, &y, &font, &mut list);
             let tyre = |grip_n, slip_peak, slip: f64| Some(chrome::TyreCurve { slip_peak, slide_ratio: 0.72, fall_span: 1.5, grip_n, slip, slip_angle_rad: slip.min(0.9).asin() });
             let tyres = [tyre(2600.0, 0.13, 0.06), tyre(5200.0, 0.16, 0.155), tyre(2000.0, 0.14, 0.34), None];

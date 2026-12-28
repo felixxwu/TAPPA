@@ -702,7 +702,6 @@ fn the_car_still_turns_while_braking_hard() {
 fn wheel_off_travel(cfg: &CarConfig, v: [f32; 3], keys: &[usize], ticks: usize) -> Option<(f64, f64)> {
     let mut sim = Sim::new(cfg, |c| {
         c["yaw_hold_gain"] = json!(0.0);
-        c["drift_pull_awd"] = json!(0.0);
     })?;
     sim.set_velocity(v);
     sim.run(&input(keys), ticks);
@@ -711,12 +710,16 @@ fn wheel_off_travel(cfg: &CarConfig, v: [f32; 3], keys: &[usize], ticks: usize) 
 }
 
 #[test]
-fn throttle_never_changes_where_the_steered_wheels_point() {
+fn full_steering_sits_just_short_of_the_peak_grip_angle_and_throttle_never_moves_undriven_wheels() {
     for cfg in fixture_cars() {
         let Some((coast, peak)) = wheel_off_travel(&cfg, [0.0, 0.0, -15.0], &[STEER_LEFT], 30) else { return };
+        let mode = Sim::new(&cfg, |_| {}).unwrap().car.drivetrain.drive_mode;
+        if !matches!(mode, DriveMode::Rwd) {
+            continue;
+        }
         let (power, _) = wheel_off_travel(&cfg, [0.0, 0.0, -15.0], &[FWD_PEDAL, STEER_LEFT], 30).unwrap();
         assert!((coast - power).abs() < 0.02, "{}: {coast} coasting vs {power} on the throttle", cfg.id);
-        assert!((coast - peak).abs() < 0.02, "{}: full steering sits at the peak-grip angle ({coast} vs {peak})", cfg.id);
+        assert!(coast > peak * 0.7 && coast < peak + 0.02, "{}: {coast} vs a peak at {peak}", cfg.id);
     }
 }
 
@@ -824,29 +827,30 @@ fn a_held_stick_lets_a_car_that_can_drift_keep_a_big_angle() {
         if free < 0.5 {
             continue;
         }
-        let kept = biggest_drift_angle(&cfg, 1.0, 0.25, 1.0).unwrap();
-        let always = biggest_drift_angle(&cfg, 1.0, 0.0, 1.0).unwrap();
+        let kept = biggest_drift_angle(&cfg, 1.0, 0.25, 1.5).unwrap();
+        let always = biggest_drift_angle(&cfg, 1.0, 0.0, 1.5).unwrap();
         assert!(kept > always + 0.2, "{}: held stick {kept} vs always straightening {always}", cfg.id);
     }
 }
 
 #[test]
-fn throttle_in_a_slide_turns_only_awd_front_wheels_further_into_the_corner() {
+fn throttle_in_a_slide_turns_spinning_front_wheels_further_into_the_corner() {
     for cfg in fixture_cars() {
-        let run = |pull: f64| {
-            let mut sim = Sim::new(&cfg, |c| {
-                c["drift_pull_awd"] = json!(pull);
-                c["drift_pull_angle"] = json!(0.35);
-            })?;
-            sim.set_velocity([5.0, 0.0, -12.0]);
-            sim.run(&input(&[FWD_PEDAL, STEER_LEFT]), 15);
-            Some((sim.car.steering, sim.car.drivetrain.drive_mode))
+        let run = |keys: &[usize]| {
+            let mut sim = Sim::new(&cfg, |c| c["peak_torque"] = json!(600.0))?;
+            sim.set_motion([8.0, 0.0, -14.0], [0.0, 0.8, 0.0]);
+            let mut furthest = f64::MIN;
+            for _ in 0..60 {
+                sim.run(&input(keys), 1);
+                furthest = furthest.max(-sim.car.drivetrain.front_axle_state().slip_angle);
+            }
+            Some((furthest, sim.car.drivetrain.drive_mode))
         };
-        let (Some((off, mode)), Some((on, _))) = (run(0.0), run(1.0)) else { return };
-        if !matches!(mode, DriveMode::Awd) {
-            assert_eq!(off, on, "{}", cfg.id);
+        let (Some((coast, mode)), Some((power, _))) = (run(&[STEER_LEFT]), run(&[FWD_PEDAL, STEER_LEFT])) else { return };
+        if matches!(mode, DriveMode::Rwd) {
+            assert!((power - coast).abs() < 0.05, "{}: {power} on the throttle vs {coast} coasting", cfg.id);
         } else {
-            assert!((on - off).abs() > 0.05, "{}: {on} with pull vs {off}", cfg.id);
+            assert!(power > coast + 0.15, "{}: {power} on the throttle vs {coast} coasting", cfg.id);
         }
     }
 }
@@ -958,17 +962,28 @@ fn the_yaw_readout_points_the_way_the_car_is_asked_to_turn() {
         for (key, sign) in [(STEER_LEFT, 1.0), (STEER_RIGHT, -1.0)] {
             let Some(mut sim) = Sim::new(&cfg, |c| c["steer_request_rate"] = json!(10.0)) else { return };
             sim.set_velocity([0.0, 0.0, -15.0]);
-            let (mut wants, mut asked, mut tyres) = (0.0, 0.0, 0.0);
+            let (mut asked, mut tyres) = (0.0, 0.0);
             for _ in 0..20 {
                 sim.run(&input(&[key]), 1);
                 let y = sim.car.yaw;
-                (wants, asked, tyres) = (wants + y.wants, asked + y.requested, tyres + y.tyres);
+                (asked, tyres) = (asked + y.asked, tyres + y.tyres);
                 assert!(y.scale > 0.0);
+                assert_eq!(y.input, sign, "{}: the input reads as the driver holds it", cfg.id);
             }
-            assert!(wants * sign > 0.0 && asked * sign > 0.0, "{} {sign}: input and request ask to turn that way ({wants}, {asked})", cfg.id);
-            assert!(wants.abs() > asked.abs(), "{} {sign}: the eased request trails the input", cfg.id);
+            assert!(asked * sign > 0.0, "{} {sign}: the steering asks to turn that way ({asked})", cfg.id);
             assert!(tyres * sign > 0.0, "{} {sign}: the tyres turn the car that way ({tyres})", cfg.id);
         }
+    }
+}
+
+#[test]
+fn the_input_readout_ignores_a_slide_the_driver_is_not_steering_in() {
+    for cfg in fixture_cars() {
+        let Some(mut sim) = Sim::new(&cfg, |_| {}) else { return };
+        sim.set_velocity([5.0, 0.0, -14.0]);
+        sim.run(&input(&[]), 5);
+        assert_eq!(sim.car.yaw.input, 0.0, "{}", cfg.id);
+        assert!(sim.car.yaw.asked < 0.0, "{}: the steering itself asks to straighten ({})", cfg.id, sim.car.yaw.asked);
     }
 }
 

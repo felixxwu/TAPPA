@@ -13,7 +13,7 @@ use engine_sim::config::num;
 use engine_sim::geometry::{ground_camber, wheel_frame, AxleGeometry};
 use engine_sim::linkage::Mounts;
 use engine_sim::drivetrain::{
-    engine_config_from_json, Chassis, Controls, DriveMode, Drivetrain, DrivetrainConfig, WheelIn, WheelSpec,
+    engine_config_from_json, Chassis, Controls, DriveMode, Drivetrain, DrivetrainConfig, WheelIn, WheelSpec, YawWant,
 };
 use engine_sim::surface::Surface;
 use gdcompat::{clampf, move_toward, wrapf, Basis, Transform3D, Vec3};
@@ -36,8 +36,8 @@ pub fn ambient_cooling_retain(weather: &str, cfg: &DamageConfig) -> f64 {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct YawReadout {
-    pub wants: f64,
-    pub requested: f64,
+    pub input: f64,
+    pub asked: f64,
     pub tyres: f64,
     pub assist: f64,
     pub scale: f64,
@@ -104,8 +104,6 @@ pub struct Tuning {
     pub yaw_straighten_until: f64,
     pub yaw_rate_scale: f64,
     pub steer_request_rate: f64,
-    pub drift_pull_awd: f64,
-    pub drift_pull_angle: f64,
     pub handbrake_lock_speed: f64,
     pub parking_hold_stiffness: f64,
     pub parking_hold_damping: f64,
@@ -171,8 +169,6 @@ impl Tuning {
             yaw_straighten_until: num(c, "yaw_straighten_until"),
             yaw_rate_scale: num(c, "yaw_rate_scale"),
             steer_request_rate: num(c, "steer_request_rate"),
-            drift_pull_awd: num(c, "drift_pull_awd"),
-            drift_pull_angle: num(c, "drift_pull_angle"),
             handbrake_lock_speed: num(c, "handbrake_lock_speed"),
             parking_hold_stiffness: num(c, "parking_hold_stiffness"),
             parking_hold_damping: num(c, "parking_hold_damping"),
@@ -285,7 +281,6 @@ pub struct Car {
     pub yaw: YawReadout,
     pub rack: RackReadout,
     pub steer_request: f64,
-    yaw_rates: Option<(f64, f64)>,
     pub felled_trees: Vec<u32>,
     pub impacts: Vec<Impact>,
     pub scrape: Option<Scrape>,
@@ -469,7 +464,6 @@ impl Car {
             yaw: YawReadout::default(),
             rack: RackReadout::default(),
             steer_request: 0.0,
-            yaw_rates: None,
             felled_trees: Vec::new(),
             impacts: Vec::new(),
             scrape: None,
@@ -543,23 +537,30 @@ impl Car {
             WheelIn { in_contact: w.in_contact, contact_point: w.contact_point, contact_normal: w.contact_normal, steering: frame.yaw, lean }
         }));
         let ctl = Controls { throttle: inputs.drive, brake: inputs.brake_input, handbrake: inputs.handbrake, declutch: inputs.declutch };
-        let out = self.drivetrain.step(&chassis, &self.wheels_in, surface, delta, &ctl);
+        self.drivetrain.step(&chassis, &self.wheels_in, surface, delta, &ctl);
+        let (out, live) = (&self.drivetrain.out, self.drivetrain.live_contacts());
         let up = self.vehicle.transform.basis.column(1);
         let c = gw.world.mass_state(self.id).center_of_mass;
-        let com = Vec3::new(c[0], c[1], c[2]) - self.vehicle.transform.origin;
-        let mut tyres = 0.0;
-        for &(f, offset) in &out.forces {
-            tyres += (offset - com).cross(f).dot(up) as f64;
+        let c = Vec3::new(c[0], c[1], c[2]);
+        let com = c - self.vehicle.transform.origin;
+        let (mut tyres, mut rear_torque) = (0.0, 0.0);
+        for (k, &(f, offset)) in out.forces.iter().enumerate() {
+            let torque = (offset - com).cross(f).dot(up) as f64;
+            tyres += torque;
+            if self.vehicle.params[live[k / 2]].traction {
+                rear_torque += torque;
+            }
             gw.world.add_force_at(self.id, arr(f), arr(offset));
         }
 
+        let inertia = self.yaw_inertia(gw);
         self.read_rack(delta);
         self.apply_aero(gw, delta);
-        self.update_steering(delta, steer_input, steer_demand, clampf(inputs.drive, 0.0, 1.0));
+        let asked = self.update_steering(delta, steer_input, steer_demand, c, inertia, rear_torque);
         self.steer_assist_readout = 0.0;
         self.apply_spin_protection(gw, inputs.handbrake);
         self.apply_level_assist(gw);
-        self.read_yaw(gw, tyres);
+        self.read_yaw(steer_input, asked, tyres);
     }
 
     fn resolve_drive_inputs(&mut self, input: &CarInput, speed: f64) -> DriveInputs {
@@ -691,16 +692,16 @@ impl Car {
         self.apply_crosswind(gw, delta);
     }
 
-    fn read_yaw(&mut self, gw: &GameWorld, tyres: f64) {
+    fn yaw_inertia(&self, gw: &GameWorld) -> f64 {
         let up = self.vehicle.transform.basis.column(1);
         let inv = Basis { rows: gw.world.mass_state(self.id).inv_inertia_world };
         let per = inv.xform(up).dot(up) as f64;
-        let inertia = if per > 0.0 { 1.0 / per } else { 0.0 };
-        let now = self.vehicle.angular_velocity.dot(up) as f64;
-        let torque = |rate: f64| inertia * (rate - now) / YAW_CLOSE_S;
-        let (wants, requested) = self.yaw_rates.map_or((0.0, 0.0), |(w, r)| (torque(w), torque(r)));
+        if per > 0.0 { 1.0 / per } else { 0.0 }
+    }
+
+    fn read_yaw(&mut self, input: f64, asked: f64, tyres: f64) {
         let wheelbase = (self.front_axle - self.rear_axle).length() as f64;
-        self.yaw = YawReadout { wants, requested, tyres, assist: self.steer_assist_readout, scale: self.mass() * 9.81 * wheelbase * 0.5 };
+        self.yaw = YawReadout { input, asked, tyres, assist: self.steer_assist_readout, scale: self.mass() * 9.81 * wheelbase * 0.5 };
     }
 
     fn read_rack(&mut self, delta: f64) {
@@ -774,7 +775,6 @@ impl Car {
             steer_assist_readout,
             yaw,
             rack,
-            yaw_rates,
             drivetrain,
             impacts,
             scrape,
@@ -810,7 +810,6 @@ impl Car {
         *steer_assist_readout = 0.0;
         *yaw = YawReadout::default();
         *rack = RackReadout::default();
-        *yaw_rates = None;
         impacts.clear();
         *scrape = None;
         drivetrain.reset();
@@ -824,17 +823,17 @@ impl Car {
         }
     }
 
-    fn update_steering(&mut self, delta: f64, steer_input: f64, steer_demand: f64, throttle: f64) {
+    fn update_steering(&mut self, delta: f64, steer_input: f64, steer_demand: f64, com: Vec3, inertia: f64, rear_torque: f64) -> f64 {
         let t = self.tuning.clone();
         let front = self.drivetrain.front_axle_state();
         let mut target;
         let mut null_angle = 0.0;
-        self.yaw_rates = None;
+        let mut asked = 0.0;
         if self.direct_steering {
             self.steer_request = steer_input;
             self.steering = clampf(steer_input * t.steer_limit, -t.steer_limit, t.steer_limit);
             self.pose_wheels();
-            return;
+            return 0.0;
         }
         let given = if steer_demand <= t.steer_deadzone { 0.0 } else { steer_input };
         let ease = if t.steer_request_rate > 0.0 { 1.0 - (-t.steer_request_rate * delta).exp() } else { 1.0 };
@@ -854,19 +853,15 @@ impl Car {
             let straighten = |s: f64| if t.yaw_straighten_until > 0.0 { clampf(1.0 - s.abs() / t.yaw_straighten_until, 0.0, 1.0) } else { 1.0 };
             let slip_turn = self.chassis_slip_angle() / max_rate;
             let wanted = clampf(input + slip_turn * straighten(input), -1.0, 1.0);
-            let raw = clampf(given + slip_turn * straighten(given), -1.0, 1.0);
             let dir = signf(front.v_long);
-            self.yaw_rates = Some((raw * max_rate * dir, wanted * max_rate * dir));
-            let gain = if self.steer_assist { t.yaw_hold_gain } else { 0.0 };
-            let share = clampf(input + gain * (wanted - turn), -1.0, 1.0);
-            let aimed = null_angle + share * peak_grip_angle(front.slip_peak);
-            let aimed = if self.steer_assist && matches!(self.drivetrain.drive_mode, DriveMode::Awd) {
-                let nose_in = -self.chassis_slip_angle() * signf(input);
-                let sliding = clampf(nose_in / t.drift_pull_angle.max(0.01), 0.0, 1.0);
-                aimed + (signf(input) * t.steer_limit - aimed) * t.drift_pull_awd * throttle * input.abs() * sliding
+            let want = if self.steer_assist && t.yaw_hold_gain > 0.0 {
+                YawWant::Torque(t.yaw_hold_gain * inertia * (wanted - turn) * max_rate * dir / YAW_CLOSE_S - rear_torque)
             } else {
-                aimed
+                YawWant::Share(input)
             };
+            let aim = self.drivetrain.front_turn_for(want, com, up);
+            asked = aim.torque + rear_torque;
+            let aimed = self.steering + aim.turn;
             target = aimed * travel + input * t.steer_limit * (1.0 - travel);
         }
         let counter_steering = self.steering != null_angle
@@ -875,6 +870,7 @@ impl Car {
         self.steering = clampf(move_toward(self.steering, target, rate * delta), -t.steer_limit, t.steer_limit);
         let _ = &mut target;
         self.pose_wheels();
+        asked
     }
 
     pub fn pose_wheels(&mut self) {

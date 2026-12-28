@@ -18,6 +18,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `forces`: `(force, offset from the chassis origin)` in the order `car.apply_force` was called: longitudinal then lateral, per live contact.
 - `Scratch`, `Drivetrain::out`: Buffers `step` refills every tick, so driving never allocates (`crates/physics/tests/no_alloc.rs`). `step` returns a borrow of `out`; clone it to keep it past the next step.
 - `grip_force`: The most sideways force all the tyres on the ground can make right now, in newtons: what caps how fast the car can turn.
+- `front_turn_for`: How far to turn the front wheels from where they point now to make the yaw torque wanted. In reverse the torque from a wheel angle flips, so the search runs mirrored.
+- `FrontAim::torque`: The front yaw torque that was asked for, before it is cut to what the tyres can reach.
+- `YawWant::Share`: Part of the strongest torque available that way, measured from wheels pointing along their travel.
+- `front_yaw_torque`: Keeps each wheel's slip along itself as the angle changes, because its engine or brake torque does not change with the angle. Holding the wheel's speed instead made braked wheels look as if full lock would grip.
+- `steady_slip`: The slip along the wheel smoothed over `SLIP_SETTLE_S`, so ABS pulses do not shake the steering.
+- `YAW_REACH`: The share of the strongest torque the steering settles for; the rest costs much more angle, and so speed.
+- `slip_push`: A tyre's combined slip and its push along and across the wheel, as a share of its grip.
 - `tire_force`: A leaning tyre pushes sideways towards its lean, as if it carried a little extra lateral slip; the push is also let past the "stop the slide in one tick" cap below, which would otherwise zero it at no sideslip.
 - `tire_force`: Never push sideways harder than stops the slide in one tick, or a parked car shakes; half, as a push at the ground also rolls the car.
 - `surface_params`: The memoised weather μ times the global grip multiplier, re-resolved only when either changes.

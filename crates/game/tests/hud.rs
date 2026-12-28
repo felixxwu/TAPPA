@@ -226,7 +226,7 @@ fn distance_left_follows_the_route_and_reads_in_km() {
 }
 
 #[test]
-fn the_yaw_readout_draws_left_turns_right_of_the_middle_and_right_turns_left_of_it() {
+fn the_yaw_readout_draws_left_turns_left_of_the_middle_and_right_turns_right_of_it() {
     let Some(bytes) = assets::testing::repo_file("build/neutral/fonts/Jersey10.ttf.tapn") else { return };
     let font = ui::FontMetrics::from_font(&assets::font::Font::load(&bytes).unwrap()).unwrap();
     let screen = [1280.0, 720.0];
@@ -237,8 +237,20 @@ fn the_yaw_readout_draws_left_turns_right_of_the_middle_and_right_turns_left_of_
         out.quads.iter().filter(|q| q.color == theme::GREEN && q.rect[2] > 20.0).map(|q| q.rect).next().expect("a tyres bar")
     };
     let (left, right) = (bar(500.0), bar(-500.0));
-    assert!(left[0] > right[0] + right[2] - 1.0, "a left turn's bar starts where a right turn's ends: {left:?} vs {right:?}");
+    assert!(right[0] > left[0] + left[2] - 1.0, "a right turn's bar starts where a left turn's ends: {left:?} vs {right:?}");
     assert!((bar(5000.0)[2] - bar(1000.0)[2]).abs() < 1.0, "past full scale the bar stops growing");
+}
+
+#[test]
+fn the_yaw_readouts_input_bar_is_the_share_of_full_steering_whatever_the_cars_scale() {
+    let font = ui::text::test_font(8.0);
+    let length = |input: f64, scale: f64| {
+        let mut out = DrawList::default();
+        game::hud::chrome::paint_yaw([1280.0, 720.0], 0.0, &physics::car::YawReadout { input, scale, ..Default::default() }, &font, &mut out);
+        out.quads.iter().filter(|q| q.color == theme::INK_DIM && q.rect[3] == 10.0).map(|q| q.rect[2]).fold(0.0, f32::max)
+    };
+    assert_eq!(length(0.5, 1000.0), length(0.5, 90_000.0));
+    assert!((length(1.0, 1000.0) - 2.0 * length(0.5, 1000.0)).abs() <= 1.0);
 }
 
 #[test]

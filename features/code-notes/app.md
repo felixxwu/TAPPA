@@ -285,7 +285,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `level_map_data`: The minimap as the game shows it on the level's first frame: the car at the spawn point, ground shown within the reveal radius.
 - `spawn_minimap`: The UI shots' minimap start: the car on road 31 at node 4, facing node 3. `with_route` draws a route from there along the road to node 0.
 - `render`: `assets` holds `fonts/Jersey10.ttf.tapn`, `levels` the level files; returns `FRAME` RGBA pixels.
-- `render`: The H overlay's turning readout mid-corner: the input asks for more than the eased request, the tyres lag it, the assist catches a slide.
+- `render`: The H overlay's turning readout mid-corner: the tyres lag what the steering asks for, the assist catches a slide.
 - `render`: Wrapped text takes its height from the width the pass before gave it.
 - `render`: The whole level, then zoomed in on a corner of it, with the cursor away from the car.
 - `render`: Mid coin burst.

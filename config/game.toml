@@ -58,21 +58,17 @@ ffb_rumble_offroad = 0.6
 ffb_rumble_abs_hz = 15.0
 ffb_rumble_abs_amp = 0.35
 ffb_rumble_slider_default = 1.0
-# How hard the wheels chase the asked-for turn rate; 0 = steering only picks a share of grip, no slide catching.
-yaw_hold_gain = 1.0
+# How hard the wheels chase the asked-for turn rate: higher turns in sooner, lower feels lazier; 0 = steering only picks a share of grip, no slide catching.
+yaw_hold_gain = 4.0
 # Stick share at which steering stops pointing the nose back where the car is going (fully on when centred, fading to off
 # here), so a held stick keeps a drift's angle. 0 = always on.
 yaw_straighten_until = 0.25
 # Full lock's asked-for turn rate as a multiple of the tightest turn grip allows at this speed; above 1 the steering lets the
 # car rotate faster than that before it countersteers.
-yaw_rate_scale = 1.5
+yaw_rate_scale = 2.0
 # How fast the steering's request eases toward what the input wants (per second; 0 = at once). A keyboard's full lock then
 # asks for the turn over about 1 / rate seconds instead of in one tick.
 steer_request_rate = 6.0
-# On AWD cars, how far throttle plus a held stick turn the wheels from their peak-grip angle toward full lock while
-# sliding nose-in (0 = never, 1 = all the way), fading in until the slide reaches drift_pull_angle (radians).
-drift_pull_awd = 0.6
-drift_pull_angle = 0.6
 spin_assist_accel = 1.2
 spin_assist_accel_wheel = 1.2
 spin_assist_angle = 0.5

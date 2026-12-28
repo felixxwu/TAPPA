@@ -62,22 +62,29 @@ reckless driving there reached about 11 m/s. From 12 m/s up a few still go throu
 Steering asks for a **turn rate**, not a wheel angle. The input is a share of the fastest turn grip
 allows (`Drivetrain::grip_force` over mass over speed, so downforce counts, times
 `yaw_rate_scale`), plus a turn that brings the nose back toward the direction of travel (the
-chassis slip angle). The wheels aim at `null + share × peak_grip_angle(slip_peak)`, where:
+chassis slip angle). The gap between that and the measured turn becomes a yaw torque, and the tyre
+model says which wheel angle makes it:
 
-- **`null`** is the angle at which the front tyres do no sideways work: the steering angle plus the
-  front axle's own measured slip angle (`Drivetrain::front_axle_state`, load-weighted). Everything
-  is measured from there, so countersteer needs no rule: a centred stick aims at the null and the
-  slide catches. It is re-measured every tick, so nothing winds up.
-- **`share = input + yaw_hold_gain × (wanted − measured turn)`**, clamped to ±1, so the wheels
-  never pass the peak-grip angle off the front axle's travel. With the stick centred this
-  countersteers a spinning or sliding car until it points where it is going.
+- **Torque wanted** = `yaw_hold_gain × yaw inertia × (wanted − measured turn) / YAW_CLOSE_S`, less the
+  yaw torque the rear tyres are making, so the fronts supply what the rears don't. It is re-measured
+  every tick, so nothing winds up. With the stick centred this countersteers a spinning or sliding
+  car until it points where it is going.
+- **Wheel angle** (`Drivetrain::front_turn_for`): searches the angles up to 90° either side of the front
+  axle's own direction of travel for the strongest left and right torque, then for the angle
+  between them that makes the torque wanted. It uses the same force law as the tyres
+  (`slip_push`), with each wheel's measured slip along itself, smoothed over `SLIP_SETTLE_S`
+  (`WheelContact::steady_slip`) so ABS pulses and gear changes don't shake the wheels.
+- **Out of reach**, it stops at `YAW_REACH` of the strongest torque: the last few percent cost a lot of
+  angle, and so speed. For a rolling tyre that is just short of its peak-grip angle. A spinning
+  front tyre pushes the way it points, so its best angle is much further into the corner: that is
+  what keeps throttle from snapping a sliding FWD or AWD car straight. An FWD car's undriven rears
+  still straighten it in the end.
+- `yaw_rate_scale` sets how far a held stick can rotate the car. The wheels hold the car to the
+  turn rate asked for, so RWD power slides grow with this value.
 - The nose-back-to-travel part only counts near a centred stick: it fades out by a stick share of
   `yaw_straighten_until` (0 = always on), so holding steer can hold a big drift angle.
 - `input` is not the raw stick but `Car::steer_request`, easing toward it at `steer_request_rate`
   per second (0 = at once), so a key's full lock asks for the turn over a moment.
-- **Drift pull (AWD only):** while sliding nose-in toward the held side, the target moves toward
-  full lock by `drift_pull_awd` × throttle × stick, full at `drift_pull_angle` of slide, so a
-  spinning front tyre pulls the way it points.
 - **At low speed** (below `tire_norm_floor`) the target blends toward `input × steer_limit`, so the
   wheels still reach full lock at a standstill and centre when released. Airborne (or no front
   grip), the wheels follow the raw input.
@@ -88,20 +95,21 @@ chassis slip angle). The wheels aim at `null + share × peak_grip_angle(slip_pea
   toed frame, so the steering holds a bent car straight with the wheels visibly off centre.
 
 Throttle and brake reach the tyres unscaled, so steering under power on a FWD/AWD car understeers
-through the tyre model's own friction ellipse, and braking hard while turning with ABS off
+through the tyre model's own friction ellipse (the wheels turn in further, but there is less grip to share), and braking hard while turning with ABS off
 (`abs_enabled`) locks the fronts.
 
 The **steering assist** (Settings → Display, profile setting `steer_assist`, on by default;
-`game::tick::steer_assist_on` copies it onto `Car::steer_assist` each tick) switches the yaw hold
-and the drift pull; off, the input only picks a share of grip. A racing wheel sets
+`game::tick::steer_assist_on` copies it onto `Car::steer_assist` each tick) switches the yaw hold;
+off, the input only picks a share of the yaw torque the front tyres can make. A racing wheel sets
 `direct_steering`: the input is the wheel angle as a share of `steer_limit`, with nothing in
 between ([wheel-input.md](wheel-input.md)).
 
-**Yaw readout:** `Car::yaw` (`YawReadout`, filled by `read_yaw`) holds, in N m about the centre of
-mass, the yaw torque the raw input wants and the eased request asks for (each the torque that would
-close that turn-rate gap in `YAW_CLOSE_S`), what the tyres make, and the spin assist's push, with a
-full scale of weight × half wheelbase. The H overlay draws it (`hud::chrome::paint_yaw`,
-`viewer --ui-shot=hud_yaw`).
+**Yaw readout:** `Car::yaw` (`YawReadout`, filled by `read_yaw`) holds the driver's own steering input
+(-1 to 1, before any easing or assist) and, in N m about the centre of mass, the yaw torque the
+steering asks the whole car for (front and rear tyres together, even when out of reach), what the
+tyres make, and the spin assist's push, with a full scale of weight × half wheelbase. Asked is 0
+with a racing wheel or no front tyre on the ground. The H overlay draws it
+(`hud::chrome::paint_yaw`, `viewer --ui-shot=hud_yaw`), left turns to the left.
 
 **Rack readout:** `Car::rack` (`RackReadout`, `read_rack`) is the tyres' twist on each steered
 wheel about its steering axis: mechanical trail and scrub from the geometry plus
@@ -263,7 +271,7 @@ compares two runs tick by tick.
 ## Related config
 
 `mass`, `drag_coefficient`, `rolling_resistance`, `downforce_front/rear`, `steer_*`,
-`yaw_hold_gain`, `yaw_rate_scale`, `yaw_straighten_until`, `steer_request_rate`, `drift_pull_*`,
+`yaw_hold_gain`, `yaw_rate_scale`, `yaw_straighten_until`, `steer_request_rate`,
 `spin_assist_accel`, `spin_assist_angle`, `level_assist_torque`, `level_assist_grounded`,
 `crosswind_gust_wavelength_m`, `crosswind_nose_on_fraction`, `suspension_*`, `damping_ratio`,
 `bump_stop_*`, `hidden_bump_travel`, `hull_floor_clearance_m`, `hitbox_chamfer_fraction`,

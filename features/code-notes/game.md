@@ -352,8 +352,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `paint_minimap_lifted`: The same square, moved up by `lift` (negative) to clear the touch controls.
 - `YAW_ROWS`: The yaw torque readout's rows: label, colour.
 - `YAW_GAP`: Space between rows, and round the panel's edge.
-- `paint_yaw`: The debug view's turning readout, bottom middle: the yaw torque the input wants, what the handling model asks for (eased toward the input), what the tyres make and the spin assist's push, each a bar from the middle (left of it turns the nose right, right of it left) scaled to `y.scale`, with its value in kN m. `lift` raises it clear of touch controls.
-- `paint_yaw`: Positive (nose left) grows right of the middle; the heading says so.
+- `paint_yaw`: The debug view's turning readout, bottom middle: the driver's steering input (% of full), the yaw torque the steering asks for, what the tyres make and the spin assist's push, each a bar from the middle (left of it turns the nose left) scaled to `y.scale`, with its value in kN m. `lift` raises it clear of touch controls.
+- `paint_yaw`: Positive means nose left and grows left of the middle; the heading says so.
 - `BUTTON_CLEAR`: How far the top readouts stay from the fullscreen button, beside it or below it.
 
 ## `crates/game/src/hud/dial.rs`
@@ -1526,7 +1526,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/tests/hud.rs`
 
-- `the_yaw_readout_draws_left_turns_right_of_the_middle_and_right_turns_left_of_it`: The tyres row's bar: the only quad in the tyres colour wider than a glyph pixel and shorter than a text line.
+- `the_yaw_readout_draws_left_turns_left_of_the_middle_and_right_turns_right_of_it`: The tyres row's bar: the only quad in the tyres colour wider than a glyph pixel and shorter than a text line.
 
 ## `crates/game/tests/pages_mp.rs`
 

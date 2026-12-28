@@ -213,7 +213,7 @@ the lean (and allowed past the sideways cap, which would otherwise zero it with 
 
 ## Snapshot
 
-`Drivetrain::snapshot` / `restore` save the spins, spin angles, ABS latches and the engine
+`Drivetrain::snapshot` / `restore` save the spins, spin angles, ABS latches, smoothed slips and the engine
 (`Engine::snapshot`), part of the car's snapshot ([car-physics.md](car-physics.md)); test
 `snapshot_is_stable_and_round_trips_through_restore`.
 

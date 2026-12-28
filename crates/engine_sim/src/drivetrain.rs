@@ -7,9 +7,14 @@ use crate::tire::{grip_curve, grip_fraction, load_factor, low_speed_grip_boost, 
 use gdcompat::{clampf, move_toward, Transform3D, Vec3};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
-use std::f64::consts::TAU;
+use std::f64::consts::{FRAC_PI_2, TAU};
 
 pub const SPIN_SUBSTEPS: usize = 8;
+const YAW_SEARCH_STEPS: f64 = 12.0;
+const YAW_SEARCH_NARROWINGS: usize = 6;
+const YAW_SEARCH_HALVINGS: usize = 14;
+const YAW_REACH: f64 = 0.98;
+const SLIP_SETTLE_S: f64 = 0.05;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DriveMode {
@@ -231,6 +236,7 @@ pub struct WheelContact {
     pub slip_use: f64,
     pub lean: f64,
     pub slip_long_norm: f64,
+    pub steady_slip: f64,
     pub force_n: f64,
     pub road_weight: f64,
     pub tarmac_weight: f64,
@@ -241,6 +247,18 @@ pub struct WheelContact {
 #[derive(Clone, Debug, Default)]
 pub struct DriveOut {
     pub forces: Vec<(Vec3, Vec3)>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum YawWant {
+    Torque(f64),
+    Share(f64),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct FrontAim {
+    pub turn: f64,
+    pub torque: f64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -274,7 +292,7 @@ pub struct Drivetrain {
     weather_mu_global: f64,
     braking: bool,
     burnout: bool,
-    out: DriveOut,
+    pub out: DriveOut,
     scratch: Scratch,
 }
 
@@ -317,14 +335,15 @@ impl Drivetrain {
     }
 
     pub fn snapshot(&self) -> Value {
-        let (mut wheel, mut spin, mut abs_on) = (Map::new(), Map::new(), Map::new());
+        let (mut wheel, mut spin, mut abs_on, mut steady) = (Map::new(), Map::new(), Map::new(), Map::new());
         for (i, s) in self.specs.iter().enumerate() {
             wheel.insert(s.name.clone(), json!(self.wheel_w[i]));
             spin.insert(s.name.clone(), json!(self.spin_angle[i]));
             abs_on.insert(s.name.clone(), json!(self.contacts[i].abs_active));
+            steady.insert(s.name.clone(), json!(self.contacts[i].steady_slip));
         }
         json!({
-            "rear_omega": self.rear_omega, "wheel_omega": wheel, "spin_angle": spin, "abs_active": abs_on,
+            "rear_omega": self.rear_omega, "wheel_omega": wheel, "spin_angle": spin, "abs_active": abs_on, "steady_slip": steady,
             "_weather_mu": self.weather_mu, "_weather_mu_id": self.weather_mu_id, "_weather_mu_global": self.weather_mu_global,
             "engine": self.engine.snapshot(),
         })
@@ -337,6 +356,7 @@ impl Drivetrain {
             self.wheel_w[i] = s["wheel_omega"][name].as_f64().or_else(|| s["front_omega"][name].as_f64()).unwrap_or(self.rear_omega);
             self.spin_angle[i] = s["spin_angle"][name].as_f64().unwrap_or(0.0);
             self.contacts[i].abs_active = s["abs_active"][name].as_bool().unwrap_or(false);
+            self.contacts[i].steady_slip = s["steady_slip"][name].as_f64().unwrap_or(0.0);
         }
         self.weather_mu = s["_weather_mu"].as_f64().unwrap_or(1.0);
         self.weather_mu_id = s["_weather_mu_id"].as_str().unwrap_or("").to_string();
@@ -383,6 +403,7 @@ impl Drivetrain {
             let n_force = self.wheel_normal_force(ch, i, w);
             if n_force <= 0.0 {
                 self.contacts[i].abs_active = false;
+                self.contacts[i].steady_slip = 0.0;
                 continue;
             }
             let cp = w.contact_point;
@@ -484,12 +505,14 @@ impl Drivetrain {
         self.scratch = Scratch { fronts, rears, react };
 
         let up = ch.transform.basis.column(1);
+        let settle = 1.0 - libm::exp(-delta / SLIP_SETTLE_S);
         self.out.forces.clear();
         for k in 0..self.live.len() {
             let i = self.live[k];
             let c = &mut self.contacts[i];
             let long_force = c.fwd * c.impulse_long as f32 / delta as f32;
             let lat_force = c.side * c.impulse_lat as f32 / delta as f32;
+            c.steady_slip += (c.slip_long_norm - c.steady_slip) * settle;
             let offset = c.cp - ch.transform.origin;
             let vertical = up * up.dot(offset);
             let rolled_offset = (offset - vertical) + vertical * self.cfg.wheel_roll_influence as f32;
@@ -559,6 +582,65 @@ impl Drivetrain {
 
     pub fn grip_force(&self) -> f64 {
         self.live.iter().map(|&i| self.contacts[i].mu * self.contacts[i].n_force).sum()
+    }
+
+    fn front_yaw_torque(&self, turn: f64, com: Vec3, up: Vec3) -> f64 {
+        let cfg = &self.cfg;
+        let (sin, cos) = (libm::sin(turn), libm::cos(turn));
+        let mut torque = 0.0;
+        for &i in &self.live {
+            if self.specs[i].use_as_traction {
+                continue;
+            }
+            let c = &self.contacts[i];
+            let v_side = c.s_lat * cos - c.v_long * sin;
+            let thrust = if cfg.camber.uses_camber() { cfg.camber.thrust * c.lean } else { 0.0 };
+            let (_, long, lat) = slip_push(cfg, c, c.steady_slip, v_side / c.v_ref + thrust);
+            let fwd = c.fwd * cos as f32 - c.side * sin as f32;
+            let side = c.side * cos as f32 + c.fwd * sin as f32;
+            let push = fwd * (long / cfg.traction_ellipse_ratio as f32) + side * lat;
+            torque += (c.cp - com).cross(push).dot(up) as f64 * c.mu * c.n_force;
+        }
+        torque
+    }
+
+    pub fn front_turn_for(&self, want: YawWant, com: Vec3, up: Vec3) -> FrontAim {
+        let front = self.front_axle_state();
+        let torque = |off_travel: f64| self.front_yaw_torque(front.slip_angle + off_travel, com, up);
+        let forwards = if front.v_long < 0.0 { -1.0 } else { 1.0 };
+        let strongest = |side: f64| {
+            let angle = |k: f64| side * FRAC_PI_2 * (k / YAW_SEARCH_STEPS).powi(2);
+            let pull = |k: f64| side * forwards * torque(angle(k));
+            let mut best = (0.0, pull(0.0));
+            for k in 1..=YAW_SEARCH_STEPS as usize {
+                let p = pull(k as f64);
+                if p > best.1 {
+                    best = (k as f64, p);
+                }
+            }
+            let (mut a, mut b) = ((best.0 - 1.0).max(0.0), (best.0 + 1.0).min(YAW_SEARCH_STEPS));
+            for _ in 0..YAW_SEARCH_NARROWINGS {
+                let (l, r) = (a + (b - a) / 3.0, b - (b - a) / 3.0);
+                if pull(l) < pull(r) { a = l } else { b = r }
+            }
+            angle((a + b) * 0.5)
+        };
+        let (mut right, mut left) = (strongest(-1.0), strongest(1.0));
+        let (least, most) = (forwards * torque(right), forwards * torque(left));
+        let wanted = match want {
+            YawWant::Torque(t) => forwards * t,
+            YawWant::Share(s) => {
+                let rolling = forwards * torque(0.0);
+                rolling + if s > 0.0 { s * (most - rolling) } else { -s * (least - rolling) }
+            }
+        };
+        let spare = (most - least) * 0.5 * (1.0 - YAW_REACH);
+        let reachable = clampf(wanted, least + spare, most - spare);
+        for _ in 0..YAW_SEARCH_HALVINGS {
+            let middle = (left + right) * 0.5;
+            if forwards * torque(middle) < reachable { right = middle } else { left = middle }
+        }
+        FrontAim { turn: front.slip_angle + (left + right) * 0.5, torque: forwards * wanted }
     }
 
     pub fn front_axle_state(&self) -> FrontAxleState {
@@ -646,9 +728,7 @@ impl Drivetrain {
         let camber = cfg.camber.uses_camber();
         let thrust = if camber { cfg.camber.thrust * c.lean } else { 0.0 };
         let s_lat = c.slip_lat_norm + thrust;
-        let er = cfg.traction_ellipse_ratio;
-        let (sx, sy) = ((s_long * er) as f32, s_lat as f32);
-        let s = (sx * sx + sy * sy).sqrt() as f64;
+        let (s, fx, fy) = slip_push(cfg, c, s_long, s_lat);
         c.slip_use = grip_fraction(s, c.slip_peak);
         c.slip_long_norm = s_long;
         if s < 0.0001 {
@@ -658,9 +738,9 @@ impl Drivetrain {
         let camber_grip = if camber { (1.0 - cfg.camber.grip_loss * c.lean * c.lean).max(0.0) } else { 1.0 };
         let boost = if self.burnout { 1.0 } else { low_speed_grip_boost(cfg.low_speed_grip_boost_kmh, cfg.low_speed_grip_boost_max, ch.linear_velocity.length() as f64, rev, cfg.low_speed_grip_boost_rev_start) };
         let mu = c.mu * camber_grip * boost;
-        let scale = |v: f32| v / s as f32 * mu as f32 * c.n_force as f32 * grip_curve(c.slip_peak, c.slide_ratio, c.fall_span, s) as f32;
-        let (fx, fy) = (scale(sx), scale(sy));
-        let mut f_long = fx as f64 / er;
+        let scale = |push: f32| push * mu as f32 * c.n_force as f32;
+        let (fx, fy) = (scale(fx), scale(fy));
+        let mut f_long = fx as f64 / cfg.traction_ellipse_ratio;
         if self.braking && s_long_v * c.v_long < 0.0 {
             f_long *= cfg.brake_grip_mult;
         }
@@ -718,6 +798,16 @@ fn rotated(v: Vec3, axis: Vec3, angle: f32) -> Vec3 {
     let row1 = Vec3::new(xy + zs, axis.y * axis.y + cosine * (1.0 - axis.y * axis.y), yz - xs);
     let row2 = Vec3::new(xz - ys, yz + xs, axis.z * axis.z + cosine * (1.0 - axis.z * axis.z));
     Vec3::new(row0.dot(v), row1.dot(v), row2.dot(v))
+}
+
+fn slip_push(cfg: &DrivetrainConfig, c: &WheelContact, s_long: f64, s_lat: f64) -> (f64, f32, f32) {
+    let (sx, sy) = ((s_long * cfg.traction_ellipse_ratio) as f32, s_lat as f32);
+    let s = (sx * sx + sy * sy).sqrt() as f64;
+    if s < 0.0001 {
+        return (s, 0.0, 0.0);
+    }
+    let grip = grip_curve(c.slip_peak, c.slide_ratio, c.fall_span, s) as f32;
+    (s, sx / s as f32 * grip, sy / s as f32 * grip)
 }
 
 pub fn prime_contact_slip(cfg: &DrivetrainConfig, c: &mut WheelContact) {

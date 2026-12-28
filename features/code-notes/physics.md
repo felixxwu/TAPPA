@@ -30,10 +30,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `hardest_touch`: Has to run before `react_to_trees`: felling a tree rebuilds its tile's shape, after which the same contact names another tree or none.
 - `impacts`: Left empty while `suppress_impact_frames` runs, or a reset would sound like a crash.
-- `YAW_CLOSE_S`: How soon a turn-rate gap counts as closed when it is turned into a yaw torque for the readout: the torque that would close it in this long.
+- `YAW_CLOSE_S`: How soon a turn-rate gap counts as closed when it is turned into a yaw torque: the torque that would close it in this long.
 - `YawReadout`: The turning story of one tick, in yaw torque about the centre of mass (N m, positive turns the nose left), for the H overlay.
-- `wants`: What the steering input wants right now: the torque that would bring the car to its turn rate in `YAW_CLOSE_S`.
-- `requested`: The same for what the handling model asks for, eased toward the input (`steer_request_rate`).
+- `input`: The driver's own steering, -1 (right) to 1 (left), before easing or assists.
+- `asked`: The yaw torque the steering is after from all four tyres, which may be more than they can make.
 - `tyres`: What the tyres make: the yaw moment of every tyre force this tick.
 - `scale`: A full-scale torque for this car: its weight times half its wheelbase.
 - `RackReadout`: What the tyres twist the steering with, about each steered wheel's own steering axis (N m, positive = towards a left turn).
@@ -51,7 +51,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `steer_assist_readout`: This tick's spin-assist yaw torque (N m, positive turns the nose left), for the debug arrows.
 - `rack`: The steering torque the tyres make this tick (see `read_rack`).
 - `steer_request`: The steering input as the handling model asks for it: eased toward the real input at `steer_request_rate`.
-- `yaw_rates`: This tick's wanted and requested turn rates about the car's up axis (rad/s), for `yaw`.
 - `mass_shape`: The authored hull, which `set_mass` works the inertia out from (the body collides with the raised one).
 - `set_mass`: The only way to change a spawned car's mass: the suspension and the Jolt body each hold it, and parts change it after the spawn.
 - `HULL_MIN_THICKNESS_M`: The least height the collision hull keeps between its raised floor and its top.
@@ -74,7 +73,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `update_steering`: The input asks for a turn rate, as a share of the fastest turn grip allows, on top of turning the nose back toward the direction of travel; the wheels aim to close the gap.
 - `update_steering`: Pointing the nose back where the car is going only counts near a centred stick, so holding steer can hold a drift.
 - `update_steering`: Near a standstill there is no direction of travel to aim from, so the input turns the wheels directly.
-- `update_steering`: On the power in a slide, AWD fronts pull the way they point, so they turn into the corner while the driven rears keep pushing.
+- `update_steering`: The rear tyres turn the car too, so the front wheels are asked only for the rest of the yaw torque wanted.
 - `after_step`: What follows the Jolt step: impact damage, regen, thermal and tree felling, then the suspension sync.
 - `react_to_trees`: Fell every tree the hull touched fast enough, and give back some of the shed forward speed when nothing solid is left. Returns the new linear velocity when it changes.
 - `react_to_trees`: Reads the touches a second time, before anything is felled, only when a tree gives way. That keeps an ordinary scrape free of allocations.
@@ -236,7 +235,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `(module)`: Behaviour of the car on flat ground. Cars are synthetic (`physics::testing`) on the default config.
 - `radiator_broken_by_a_wall`: Sends a settled car into a wall just beyond the side of it facing `toward`, at a multiple of `kmh_to_break_the_radiator`.
 - `kmh_to_break_the_radiator`: The speed whose HP loss dents exactly `radiator_breaks_at_m` at the point of contact. The nose point sits a little off a real contact, so a real hit needs somewhat more.
-- `wheel_off_travel`: How far the front wheels point away from their own direction of travel (positive = left), after `ticks` of `keys` from `v`. The yaw-hold assist and the AWD drift pull are off: they steer on purpose, and this measures the plain grip-servo aim.
+- `wheel_off_travel`: How far the front wheels point away from their own direction of travel (positive = left), after `ticks` of `keys` from `v`. The yaw-hold assist is off: it steers on purpose, and this measures the plain aim.
 - `yaw_rate_with_hold`: Yaw rate (positive = left) after `ticks` of `keys`, from 15 m/s straight ahead with the car already rotating at `spin`.
 - `slide_angle_with`: The average angle between the nose and the direction of travel over ticks `from..to` on the throttle, from a sideways slide.
 - `a_centred_stick_points_the_nose_where_the_car_is_going`: Averaged once the first swing of the slide is over: the car fishtails, so one instant could catch either run mid-swing.
