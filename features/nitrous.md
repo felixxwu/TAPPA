@@ -20,14 +20,14 @@ puts into the engine is what limits it.
 
 ## How a car gets it
 
-Speeding tickets buy it in a run: the `nitrous` row in `config/catalogue/parts.json` (system
-`nitrous`, `max` 4, so up to three levels, bought in small steps, [rally-runs.md](rally-runs.md)). In free roam it is a row on the
-Upgrades page. `fitting::apply_part` writes two config fields from the first step up:
+It is an upgrade card in a run, bought with speeding tickets: the `nitrous` row in `config/catalogue/parts.json` (system
+`nitrous`, `max` 4, so up to three levels, [rally-runs.md](rally-runs.md)). In free roam it is a row on the
+Upgrades page. `fitting::apply_part` writes two config fields from the first level up:
 
 | Field | Meaning |
 |---|---|
-| `nitrous_boost_gain` | extra torque share while firing: delivered torque × `(1 + gain)`. Rises to `run_nitrous_gain` over the first level, then stays. |
-| `nitrous_heat_c_per_s` | extra engine heat while firing, from the list `run_nitrous_heat_c_per_s` (one number per level, each lower than the last, blended between levels). |
+| `nitrous_boost_gain` | extra torque share while firing: delivered torque × `(1 + gain)`. `run_nitrous_gain`, the same at every level. |
+| `nitrous_heat_c_per_s` | extra engine heat while firing, from the list `run_nitrous_heat_c_per_s` (one number per level, each lower than the last). |
 
 So a later level adds no power, only a longer burst before the engine overheats. Both are 0 in
 `config/game.toml` (no stock car has nitrous), and `Catalogue::apply_engine` zeroes them, so only the

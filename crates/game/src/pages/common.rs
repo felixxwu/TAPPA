@@ -1,7 +1,6 @@
 //! Shared page shapes: the house page frame, the card page and the list page, and how a nav outcome becomes an intent.
 
-use crate::world_systems::run::compare::Stat;
-use ui::layout::{Align, Kind, NodeId};
+use ui::layout::{Align, Focus, Kind, NodeId};
 use ui::nav::{Nav, Opts, Outcome};
 use ui::theme::{self, BoxStyle, Role};
 use ui::Tree;
@@ -15,6 +14,7 @@ pub struct Page {
     pub steps: Vec<(NodeId, [NodeId; 2])>,
     pub area: Option<NodeId>,
     pub bar_gap: Option<NodeId>,
+    pub reels: Vec<NodeId>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -27,7 +27,7 @@ pub enum Intent {
 
 impl Page {
     pub fn new(root: NodeId) -> Page {
-        Page { root, keys: vec![], back_key: None, carousel: None, rows: vec![], steps: vec![], area: None, bar_gap: None }
+        Page { root, keys: vec![], back_key: None, carousel: None, rows: vec![], steps: vec![], area: None, bar_gap: None, reels: vec![] }
     }
 
     pub fn key(&mut self, id: NodeId, key: &str) {
@@ -73,6 +73,9 @@ impl Page {
         for (j, card) in tree.n(row).children.clone().into_iter().enumerate() {
             let near = (1.0 - (x - carousel_x(tree, row, j)).abs() / CAROUSEL.step).clamp(0.0, 1.0);
             for held in tree.n(card).children.clone() {
+                if matches!(tree.n(held).kind, Kind::Reel { .. }) {
+                    continue;
+                }
                 tree.m(held).alpha = card_alpha(false) + (card_alpha(true) - card_alpha(false)) * near;
             }
         }
@@ -169,6 +172,12 @@ pub fn weather_icon(id: &str) -> String {
 }
 
 const CARD_VIEW_PAD: f32 = 4.0;
+const UNDER_CARDS_W: f32 = 360.0;
+const UNDER_CARDS_GAP: f32 = 10.0;
+const UNDER_CARDS_END_PAD: f32 = 3.0;
+const UNDER_CARDS_TWO_LINES_BELOW: f32 = 146.0;
+const UNDER_CARDS_SIDE_PAD: f32 = 14.0;
+const UNDER_CARDS_ICON: f32 = 40.0;
 const ART_H: f32 = 124.0;
 const CAR_ART_H: f32 = 130.0;
 const CARD_ICON_INSET: f32 = 0.22;
@@ -412,7 +421,6 @@ pub struct Entry {
     pub section: String,
     pub role: Option<Role>,
     pub opens: bool,
-    pub at_end: [bool; 2],
     pub main: bool,
     pub danger: bool,
     pub stats: Vec<CardStat>,
@@ -474,10 +482,6 @@ impl Entry {
         self.role = Some(role);
         self
     }
-    pub fn ends(mut self, least: bool, most: bool) -> Entry {
-        self.at_end = [least, most];
-        self
-    }
     pub fn kind(mut self, row: Row) -> Entry {
         self.row = row;
         self
@@ -510,8 +514,11 @@ pub struct CardSpec {
     pub back: Option<String>,
     pub back_key: Option<String>,
     pub actions: Vec<Entry>,
+    pub left_actions: Vec<Entry>,
+    pub under_cards: Vec<Entry>,
     pub strip: Option<Strip>,
     pub cards_centred: bool,
+    pub reels: Vec<Vec<Entry>>,
     pub gear: bool,
     pub next_weather: String,
 }
@@ -580,6 +587,34 @@ fn stats_face(tree: &mut Tree, parent: NodeId, e: &Entry) -> (NodeId, NodeId) {
     (col, b)
 }
 
+fn under_cards_button(tree: &mut Tree, page: &mut Page, parent: NodeId, e: &Entry) -> NodeId {
+    let b = bar_button(tree, page, parent, &Entry { title: String::new(), ..e.clone() });
+    tree.m(b).min[0] = 0.0;
+    tree.m(b).max_w = UNDER_CARDS_W;
+    tree.m(b).h_expand = true;
+    let n = tree.m(b);
+    for style in [&mut n.style, &mut n.focus_style].into_iter().flatten() {
+        style.margin = [UNDER_CARDS_SIDE_PAD, UNDER_CARDS_END_PAD, UNDER_CARDS_SIDE_PAD, UNDER_CARDS_END_PAD];
+    }
+    let line = tree.add(Some(b), Kind::HBox { sep: PANEL_GAP });
+    let role = |r| if e.greyed { Role::Muted } else { r };
+    let icon = tree.add(Some(line), Kind::Icon { name: e.icon.clone() });
+    tree.m(icon).min = [UNDER_CARDS_ICON; 2];
+    tree.m(icon).v_align = Align::Center;
+    tree.m(icon).color = theme::role_color(role(Role::Ink));
+    let words = tree.add(Some(line), Kind::Split { sep: UNDER_CARDS_GAP, stack_below: UNDER_CARDS_TWO_LINES_BELOW });
+    tree.m(words).h_expand = true;
+    tree.m(words).v_align = Align::Center;
+    for (text, r) in [(&e.title, Role::Ink), (&e.extra, e.role.unwrap_or(Role::Gold))] {
+        if !text.is_empty() {
+            let l = tree.label(words, text, role(r));
+            tree.m(l).v_align = Align::Center;
+            tree.m(l).h_expand = text == &e.title;
+        }
+    }
+    b
+}
+
 pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     let notes: Vec<(String, Role)> = spec.header.iter().enumerate().map(|(i, h)| (h.clone(), spec.header_roles.get(i).copied().unwrap_or(Role::Ink))).collect();
     let f = frame(tree, &spec.title, &notes, spec.strip, true);
@@ -589,19 +624,36 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     let body = f.wide_content(tree);
     let art_h = if spec.entries.iter().any(|e| !e.car.is_empty()) { CAR_ART_H } else { ART_H };
     let card_h = CARD_H + art_h - ART_H;
-    let view = tree.add(Some(body), Kind::Control);
+    let stack = tree.add(Some(body), Kind::VBox { sep: UNDER_CARDS_GAP });
+    tree.m(stack).h_expand = true;
+    let view = tree.add(Some(stack), Kind::Control);
     tree.m(view).min = [0.0, card_h + 2.0 * CARD_VIEW_PAD];
     let row = tree.add(Some(view), Kind::HBox { sep: CAROUSEL.step - CAROUSEL.card_w });
     tree.m(row).anchors = [0.5, 0.0, 0.5, 0.0];
     tree.m(row).offsets[3] = -CARD_VIEW_PAD;
     let mut buttons = vec![];
     for (i, e) in spec.entries.iter().enumerate() {
+        let reel = spec.reels.get(i);
         let card = tree.add(Some(row), Kind::Panel);
         tree.m(card).min = [if e.stats.is_empty() { CAROUSEL.card_w } else { CAROUSEL.stats_card_w }, card_h];
         tree.m(card).style = Some(theme::mark_panel_focused(false, CARD_PAD));
-        tree.m(card).focus_style = Some(theme::mark_panel_focused(true, CARD_PAD));
-        let (col, b) = if e.stats.is_empty() { card_face(tree, card, e, art_h, spec.cards_centred) } else { stats_face(tree, card, e) };
-        tree.m(col).alpha = card_alpha(i == spec.selected);
+        tree.m(card).focus_style = reel.is_none().then(|| theme::mark_panel_focused(true, CARD_PAD));
+        let parent = match reel {
+            Some(_) => {
+                let window = tree.add(Some(card), Kind::Reel { left: 0.0, over: 0.0, bleed: CARD_PAD as f32 - theme::LINE_W, fade: 0.0 });
+                page.reels.push(window);
+                window
+            }
+            None => card,
+        };
+        let (col, b) = if e.stats.is_empty() { card_face(tree, parent, e, art_h, spec.cards_centred) } else { stats_face(tree, parent, e) };
+        if reel.is_none() {
+            tree.m(col).alpha = card_alpha(i == spec.selected);
+        }
+        for filler in reel.into_iter().flatten() {
+            let (_, b) = card_face(tree, parent, filler, art_h, spec.cards_centred);
+            tree.m(b).focus = Focus::None;
+        }
         if !e.key.is_empty() {
             page.key(b, &e.key);
         }
@@ -612,8 +664,14 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     if !buttons.is_empty() {
         order.push(buttons.clone());
     }
+    if !spec.under_cards.is_empty() {
+        let held = tree.add(Some(stack), Kind::Margin([UNDER_CARDS_GAP, 0.0, UNDER_CARDS_GAP, 0.0]));
+        let line = tree.add(Some(held), Kind::HBox { sep: UNDER_CARDS_GAP });
+        tree.m(line).max_w = 2.0 * UNDER_CARDS_W + UNDER_CARDS_GAP;
+        order.push(spec.under_cards.iter().map(|e| under_cards_button(tree, &mut page, line, e)).collect());
+    }
     let mut first = buttons.get(spec.selected.min(buttons.len().saturating_sub(1))).copied();
-    let back: Vec<Entry> = spec.back.iter().map(|label| Entry::new("back", label)).collect();
+    let back: Vec<Entry> = spec.back.iter().map(|label| Entry::new("back", label)).chain(spec.left_actions.iter().cloned()).collect();
     let bottom = f.actions(tree, &mut page, &back, &spec.actions, true);
     first = first.or(bottom.first().copied());
     if !bottom.is_empty() {
@@ -674,7 +732,7 @@ fn row_line(tree: &mut Tree, panel: NodeId, e: &Entry) -> Option<[NodeId; 2]> {
         let note = tree.label(left, &e.desc, Role::Muted);
         wrapped(tree, note);
     }
-    let less = (e.row == Row::Step).then(|| step_box(tree, line, "-", e.greyed || e.at_end[0]));
+    let less = (e.row == Row::Step).then(|| step_box(tree, line, "-", e.greyed));
     if !value.is_empty() {
         let role = role(e.role.unwrap_or(Role::Gold));
         let v = if less.is_some() { centred_label(tree, line, value, role, false) } else { tree.label(line, value, role) };
@@ -686,7 +744,7 @@ fn row_line(tree: &mut Tree, panel: NodeId, e: &Entry) -> Option<[NodeId; 2]> {
     if e.opens {
         tree.add(Some(line), Kind::Chevron);
     }
-    less.map(|less| [less, step_box(tree, line, "+", e.greyed || e.at_end[1])])
+    less.map(|less| [less, step_box(tree, line, "+", e.greyed)])
 }
 
 pub fn press_row(tree: &mut Tree, page: &mut Page, parent: NodeId, e: &Entry) -> NodeId {
@@ -747,7 +805,6 @@ pub struct ListSpec {
     pub keypad: Vec<Vec<Entry>>,
     pub slots: Vec<Entry>,
     pub slots_total: String,
-    pub stats: Vec<Stat>,
     pub selected: usize,
     pub footer: Vec<Entry>,
     pub leave: Option<Entry>,
@@ -755,18 +812,14 @@ pub struct ListSpec {
     pub back_key: Option<String>,
     pub strip: Option<Strip>,
     pub gear: bool,
-    pub next_weather: String,
-    pub banner: String,
 }
 
 const KEYPAD_KEY_PAD: f32 = 6.0;
 const CELL: f32 = 112.0;
 const CELL_MULT: u32 = theme::BODY * 4;
 const SLOT: f32 = 52.0;
-const STATS_PAD: f32 = 8.0;
 const SLOTS_RATIO: f32 = 0.48;
 const SLOTS_STACK_BELOW: f32 = 760.0;
-const STATS_RATIO: f32 = 0.55;
 
 pub fn scroll_list(tree: &mut Tree, parent: NodeId) -> NodeId {
     let scroll = tree.add(Some(parent), Kind::Scroll { follow_focus: true, scroll_y: 0.0 });
@@ -779,18 +832,16 @@ pub fn section_tag(tree: &mut Tree, parent: NodeId, text: &str) {
     tree.m(t).h_align = Align::Begin;
 }
 
-fn gold_banner(tree: &mut Tree, parent: NodeId, text: &str) {
-    let panel = tree.add(Some(parent), Kind::Panel);
-    tree.m(panel).style = Some(BoxStyle { bg: theme::GOLD, margin: [14.0, 6.0, 14.0, 6.0], ..BoxStyle::EMPTY });
-    let l = tree.title(panel, text);
-    tree.m(l).color = theme::BLACK;
-}
-
 pub const TOTAL_LABEL: &str = "Total over stock";
 
 fn slots_panel(tree: &mut Tree, parent: NodeId, slots: &[Entry], total: &str) {
     let inner = tagged_panel(tree, parent, "Fitted parts");
-    side_column(tree, parent, inner, SLOTS_RATIO);
+    let mut top = inner;
+    while tree.n(top).parent != Some(parent) {
+        top = tree.n(top).parent.unwrap_or(parent);
+    }
+    tree.m(top).h_expand = true;
+    tree.m(top).ratio = SLOTS_RATIO;
     for e in slots {
         let line = tree.add(Some(inner), Kind::HBox { sep: PANEL_GAP });
         let slot = tree.add(Some(line), Kind::Slot { icon: e.icon.clone() });
@@ -810,44 +861,6 @@ fn slots_panel(tree: &mut Tree, parent: NodeId, slots: &[Entry], total: &str) {
     }
 }
 
-fn side_column(tree: &mut Tree, split: NodeId, inside: NodeId, ratio: f32) {
-    let column = tree.ancestors(inside).find(|&a| tree.n(a).parent == Some(split)).unwrap_or(inside);
-    tree.m(column).h_expand = true;
-    tree.m(column).ratio = ratio;
-}
-
-fn stats_panel(tree: &mut Tree, split: NodeId, stats: &[Stat]) {
-    let scroll = tree.add(Some(split), Kind::Scroll { follow_focus: false, scroll_y: 0.0 });
-    tree.m(scroll).v_expand = true;
-    let inner = tagged_panel(tree, scroll, "Your car");
-    side_column(tree, split, inner, STATS_RATIO);
-    if let Kind::VBox { sep } = &mut tree.m(inner).kind {
-        *sep = 0.0;
-    }
-    if let Some(Kind::Margin(m)) = tree.n(inner).parent.map(|pad| &mut tree.m(pad).kind) {
-        (m[1], m[3]) = (STATS_PAD, STATS_PAD);
-    }
-    for s in stats {
-        let line = tree.add(Some(inner), Kind::HBox { sep: theme::GAP_TIGHT as f32 });
-        let left = tree.add(Some(line), Kind::Flow { sep: 0.0, dots: true, clear_corner: false });
-        tree.m(left).h_expand = true;
-        let name = tree.label(left, &s.name, Role::Muted);
-        wrapped(tree, name);
-        let changed = s.before != s.after;
-        let role = match s.better {
-            Some(true) => Role::Green,
-            Some(false) => Role::Red,
-            None => Role::Ink,
-        };
-        if changed {
-            tree.label(line, &s.before, Role::Muted);
-            let arrow = tree.add(Some(line), Kind::Chevron);
-            tree.m(arrow).color = theme::role_color(role);
-        }
-        tree.label(line, &s.after, role);
-    }
-}
-
 fn points_label(tree: &mut Tree, parent: NodeId, text: &str) {
     if !text.is_empty() {
         let l = tree.label(parent, text, Role::Accent);
@@ -859,7 +872,6 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
     let f = frame(tree, &spec.title, spec.header.get(..1).unwrap_or(&[]), spec.strip, true);
     let mut page = Page::new(f.root);
     let gear = spec.gear.then(|| f.gear(tree, &mut page));
-    f.next_weather(tree, &spec.next_weather);
     let content = f.content(tree);
     for (text, role) in spec.header.iter().skip(1) {
         let l = tree.label(content, text, *role);
@@ -879,24 +891,15 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
             }
         }
     }
-    let list = if spec.slots.is_empty() && spec.stats.is_empty() {
+    let list = if spec.slots.is_empty() {
         scroll_list(tree, content)
     } else {
         let split = tree.add(Some(content), Kind::Split { sep: PANEL_GAP, stack_below: SLOTS_STACK_BELOW });
         tree.m(split).v_expand = true;
-        if !spec.slots.is_empty() {
-            slots_panel(tree, split, &spec.slots, &spec.slots_total);
-        }
-        let column = tree.add(Some(split), Kind::VBox { sep: PANEL_GAP });
-        tree.m(column).v_expand = true;
-        if !spec.banner.is_empty() {
-            gold_banner(tree, column, &spec.banner);
-        }
-        let list = scroll_list(tree, column);
-        side_column(tree, split, list, 1.0);
-        if !spec.stats.is_empty() {
-            stats_panel(tree, split, &spec.stats);
-        }
+        slots_panel(tree, split, &spec.slots, &spec.slots_total);
+        let list = scroll_list(tree, split);
+        let scroll = tree.ancestors(list).find(|&a| tree.n(a).parent == Some(split)).unwrap_or(list);
+        tree.m(scroll).h_expand = true;
         list
     };
     let mut buttons: Vec<(usize, NodeId)> = vec![];

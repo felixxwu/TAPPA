@@ -16,7 +16,7 @@ methods, `Glide`, `carousel_x`), `crates/game/src/pages/menus.rs` (pointer and d
 
 A horizontal row of big cards, one choice each, with the selected card in the middle of the screen
 at full opacity and what the others hold dimmed, on panels that stay solid black. It is how the run screens offer choices: the main screen, the
-opponent and car picks, the garage, free roam's Change car, and the Wrecked page
+opponent and car picks, the garage, the upgrade cards, free roam's Change car, and the Wrecked page
 (`pages/wreck.rs`). Run screens that set `RunPage::list` (parts, free-roam upgrades, stats, pause and
 the like) use `list_page` instead; see [rally-runs.md](rally-runs.md).
 
@@ -72,6 +72,28 @@ A tap without a drag selects the tapped card, or presses it if it was already se
 `last_card` up to date before focus moves off the row, so the run's "Fit parts" button knows which
 car was highlighted.
 
+`CardSpec::under_cards` is a row of buttons centred right under the cards (`under_cards_button`): the
+upgrade cards' **Reroll** and **Repair** (`RunPage::under_cards`), each with an icon, a name and a price. They
+always sit side by side; where one gets too narrow for a single line the price goes under the name.
+
+## Upgrade card spin
+
+Newly dealt upgrade cards are revealed like a slot machine (`pages/spin.rs`, `Menus::offer_spin`): each
+card's frame stays still while its whole content turns as a vertical reel (`Kind::Reel`, clipped to
+the card's inside with a shade top and bottom), past other upgrades the car could have been dealt
+(`RunPage::reel`, from `Game::card_pool`), then overshoots slightly and settles. Cards land left to right,
+`upgrade_spin_s` for the first and `upgrade_spin_gap_s` more for each next one. No card looks
+selected until all have landed, and the landed page is an ordinary card page, opened on the middle card.
+
+- Display only: the cards are already dealt. Fillers are picked by hashing, not from the run's RNG,
+  and nothing about the spin is saved or sent to a lobby.
+- Once per deal: `RunPage::deal` counts the deals of this session and `Menus` remembers the
+  last one it spun, so going back, cancelling the confirm, a purchase, a rebuild or a resumed run show the cards
+  landed. A reroll is a new deal, so it spins too.
+- A confirm, back, direction press, click, tap or wheel scroll during the spin lands every card and does nothing else.
+- Ticks while it turns and a clunk per landing are `Cue`s the shell plays through `Audio::play_beep`
+  (`upgrade_spin_tick_*`, `upgrade_spin_clunk_*`), so the sound effect and master settings apply.
+
 ## Car previews
 
 `Entry::car(id)` cards draw `Kind::CarPreview`. `render::CarPreview` renders up to `ui::PREVIEW_CELLS`
@@ -86,4 +108,5 @@ icon. The preview is the stock car: owned-car paint and fitted parts are not sho
 ## Tunables
 
 Card width, gap, unselected fade, glide time and drag step come from the `card_carousel_*` keys in
-`config/game.toml`, read once into `common::CAROUSEL`; the card height `CARD_H` is a constant in `common.rs`.
+`config/game.toml`, read once into `common::CAROUSEL`; the card height `CARD_H` is a constant in `common.rs`. The upgrade
+spin's timing and sounds are the `upgrade_spin_*` keys, read into `spin::SPIN`.

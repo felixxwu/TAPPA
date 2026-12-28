@@ -31,7 +31,7 @@ fn load_car(index: usize, wide_entry: bool) -> Option<Game> {
     let mut cfg = authored.clone();
     let car = catalogue.apply_car(&mut cfg, &authored, index);
     if wide_entry {
-        let _ = cfg.set("run_entry_below", config::Value::Float(10_000.0));
+        let _ = cfg.set("run_entry_any_car", config::Value::Bool(true));
     }
     let first = rec.pose(0).unwrap();
     let spawn = Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
@@ -470,22 +470,26 @@ fn whatever_rallies_you_win_in_whatever_order_you_are_never_stuck() {
     g.run_menu_boot();
     let opponents = g.opponents();
     assert!(opponents.len() < 20, "the search is over subsets of the prizes");
-    let score = |id: &str| g.perf_of(&game::fitting::record(id, &[])).unwrap();
-    let mine = g.perf_of_car(&starter).unwrap();
-    let prizes: Vec<i64> = opponents.iter().map(|id| score(id)).collect();
-    let needed: Vec<i64> = opponents.iter().map(|id| g.entry_min(id)).collect();
+    let ranges: Vec<[i64; 2]> = opponents.iter().map(|id| g.entry_range(id).unwrap()).collect();
+    let entered = |car: &str| {
+        let parts = game::fitting::shop_parts(&g.catalogue, car);
+        let pairs = parts.iter().enumerate().flat_map(|(i, a)| parts[i + 1..].iter().map(move |b| vec![a.clone(), b.clone()]));
+        let sets = [vec![]].into_iter().chain(parts.iter().map(|p| vec![p.clone()])).chain(pairs);
+        let scores: Vec<i64> = sets.filter(|s| s.len() < 2 || game::fitting::part_type(&s[0]) != game::fitting::part_type(&s[1])).map(|s| g.perf_of(&game::fitting::record(car, &s.into_iter().map(|p| (p, 1)).collect::<Vec<_>>())).unwrap()).collect();
+        ranges.iter().enumerate().filter(|(_, [min, max])| scores.iter().any(|pi| (min..=max).contains(&pi))).fold(0u32, |all, (i, _)| all | 1 << i)
+    };
+    let (first, by_prize) = (entered(&starter), opponents.iter().map(|id| entered(id)).collect::<Vec<_>>());
+    assert!(g.can_enter(&starter, &opponents[0]), "the starter car needs no parts for the first rally");
     let mut seen = std::collections::HashSet::new();
     let mut stack = vec![0u32];
     while let Some(won) = stack.pop() {
         if !seen.insert(won) {
             continue;
         }
-        let owned = |i: usize| won >> i & 1 == 1;
-        let fits = |i: usize| mine >= needed[i] || (0..opponents.len()).any(|j| owned(j) && prizes[j] >= needed[i]);
-        let next: Vec<usize> = (0..opponents.len()).filter(|&i| !owned(i) && fits(i)).collect();
-        let owned_names: Vec<&String> = (0..opponents.len()).filter(|&i| owned(i)).map(|i| &opponents[i]).collect();
-        assert!(next.len() > 0 || owned_names.len() == opponents.len(), "stuck owning {owned_names:?} after starting on {starter}");
-        stack.extend(next.into_iter().map(|i| won | 1 << i));
+        let owned: Vec<usize> = (0..opponents.len()).filter(|i| won >> i & 1 == 1).collect();
+        let next = owned.iter().fold(first, |all, &i| all | by_prize[i]) & !won;
+        assert!(next != 0 || owned.len() == opponents.len(), "stuck owning {:?} after starting on {starter}", owned.iter().map(|&i| &opponents[i]).collect::<Vec<_>>());
+        stack.extend((0..opponents.len()).filter(|i| next >> i & 1 == 1).map(|i| won | 1 << i));
     }
 }
 
@@ -496,7 +500,7 @@ fn measure_perf() {
     let Some(mut g) = load_car(0, false) else { return };
     g.run_menu_boot();
     let lvl = g.config.f64("run_level_max") as i64;
-    eprintln!("MEASURE car, stock time_s, stock PI, maxed PI, pay, entry minimum, part prices");
+    eprintln!("MEASURE car, stock time_s, stock PI, maxed PI, pay, entry range, part prices");
     for id in g.catalogue_ids() {
         let time_s = perf::time_s(&stock_car(&g.catalogue, &g.authored, &g.config, &id, "").unwrap(), g.perf_benchmark());
         let (kits, plain): (Vec<_>, Vec<_>) = game::fitting::shop_items(&g.catalogue, &id).into_iter().partition(|p| game::fitting::part_type(p) == "drivetrain");
@@ -505,7 +509,7 @@ fn measure_perf() {
         let score = |parts: &[(String, i64)]| g.perf_of(&game::fitting::record(&id, parts)).unwrap();
         let maxed = kitted.map(|parts| score(&parts)).chain([score(&base)]).max().unwrap();
         let prices: Vec<String> = plain.iter().chain(&kits).map(|p| format!("{p}={}", g.part_price(&id, p))).collect();
-        eprintln!("MEASURE {id}, {time_s:.2}, {}, {maxed}, {:.3}, {}, {}", score(&[]), g.opponent_pay_mult(&id), g.entry_min(&id), prices.join(" "));
+        eprintln!("MEASURE {id}, {time_s:.2}, {}, {maxed}, {:.3}, {:?}, {}", score(&[]), g.opponent_pay_mult(&id), g.entry_range(&id), prices.join(" "));
     }
 }
 
@@ -1063,9 +1067,9 @@ fn a_trap_stage_pays_a_ticket_for_each_trap_passed_fast_enough_and_shows_no_time
     let bare = game.profile.owned.clone();
     let before = asked(&mut game, 0);
     game.profile.owned = game::fitting::with_part(&bare, "engine", 3);
-    assert_eq!(asked(&mut game, 0), before, "upgrades only ever make the traps easier");
+    assert_eq!(asked(&mut game, 0), before, "the limits don't follow your car");
     game.profile.owned = bare;
-    assert!(asked(&mut game, 1).0 > before.0, "later stages expect the tickets of the ones before");
+    assert!(asked(&mut game, 1).0 > before.0, "later stages expect the upgrades sold before them");
     let m = game.run_page().unwrap().roadmap.unwrap();
     assert_eq!(m.traps.iter().map(|t| t.mph).collect::<Vec<_>>(), traps.iter().map(|t| t.target_mph).collect::<Vec<_>>());
     assert!(m.traps.windows(2).all(|w| w[0].along < w[1].along) && m.traps[9].along == 1.0, "{:?}", m.traps);
@@ -1093,7 +1097,7 @@ fn a_trap_stage_pays_a_ticket_for_each_trap_passed_fast_enough_and_shows_no_time
 }
 
 #[test]
-fn a_boss_stage_races_laps_of_a_loop_at_a_pace_set_by_the_stock_car_whatever_upgrades_it_has() {
+fn a_boss_stage_races_laps_of_a_loop_at_a_pace_that_never_follows_your_car() {
     let Some(mut game) = load() else { return };
     let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     game.profile.cars = vec![json!(car)];

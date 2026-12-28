@@ -231,7 +231,7 @@ Engine temperature and the cooling warning show on the dial. See [hud.md](hud.md
 
 ## Health and repair between stages
 
-Damage carries into the next stage unless repaired on the upgrade page, where Health is a stat in the "Your car" sheet (`compare::health_percent`: only an unhurt car reads 100%). Repair costs tickets and is applied on Continue; a wreck on a speed trap stage repairs automatically for what tickets there are, up to the price ([rally-runs.md](rally-runs.md), "Tickets and upgrades").
+Damage carries into the next stage unless repaired on the upgrade page, whose Repair button shows the car's health (`compare::health_percent`: only an unhurt car reads 100%). Repair costs tickets and mends the car at once; a wreck on a speed trap stage repairs automatically for what tickets there are, up to the price ([rally-runs.md](rally-runs.md), "Tickets and upgrades").
 
 ## Config knobs (`config/game.toml`, read by `damage_config_from_json`)
 

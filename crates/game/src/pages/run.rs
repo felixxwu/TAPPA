@@ -28,13 +28,15 @@ pub struct RunPage {
     pub cards_centred: bool,
     pub slots: Vec<Entry>,
     pub slots_total: String,
-    pub stats: Vec<crate::world_systems::run::compare::Stat>,
     pub header_roles: Vec<Role>,
     pub footer: Vec<Entry>,
     pub actions: Vec<Entry>,
     pub gear: bool,
     pub next_weather: String,
-    pub banner: String,
+    pub left_actions: Vec<Entry>,
+    pub under_cards: Vec<Entry>,
+    pub deal: u64,
+    pub reel: Vec<Entry>,
 }
 
 impl RunPage {
@@ -81,15 +83,19 @@ impl RunPage {
 }
 
 pub fn build(tree: &mut Tree, p: &RunPage) -> Page {
+    build_reels(tree, p, vec![])
+}
+
+pub fn build_reels(tree: &mut Tree, p: &RunPage, reels: Vec<Vec<Entry>>) -> Page {
     if p.painted() || p.replay {
         return button_page(tree, p);
     }
     let selected = p.selected.min(p.entries.len().saturating_sub(1));
     if p.list {
         let header = p.header.iter().enumerate().map(|(i, h)| (h.clone(), p.header_roles.get(i).copied().unwrap_or(Role::Ink))).collect();
-        return list_page(tree, &ListSpec { title: p.title.clone(), header, rows: p.entries.clone(), cells: p.cells.clone(), keypad: p.keypad.clone(), slots: p.slots.clone(), slots_total: p.slots_total.clone(), stats: p.stats.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), strip: p.strip, gear: p.gear, next_weather: p.next_weather.clone(), banner: p.banner.clone(), ..Default::default() });
+        return list_page(tree, &ListSpec { title: p.title.clone(), header, rows: p.entries.clone(), cells: p.cells.clone(), keypad: p.keypad.clone(), slots: p.slots.clone(), slots_total: p.slots_total.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), strip: p.strip, gear: p.gear, ..Default::default() });
     }
-    card_page(tree, &CardSpec { title: p.title.clone(), header: p.header.clone(), header_roles: p.header_roles.clone(), entries: p.entries.clone(), selected, back: p.back_key.as_ref().map(|_| "< Back".into()), back_key: p.back_key.clone(), actions: p.actions.clone(), strip: p.strip, cards_centred: p.cards_centred, gear: p.gear, next_weather: p.next_weather.clone() })
+    card_page(tree, &CardSpec { title: p.title.clone(), header: p.header.clone(), header_roles: p.header_roles.clone(), entries: p.entries.clone(), selected, back: p.back_key.as_ref().map(|_| "< Back".into()), back_key: p.back_key.clone(), actions: p.actions.clone(), strip: p.strip, cards_centred: p.cards_centred, gear: p.gear, next_weather: p.next_weather.clone(), left_actions: p.left_actions.clone(), under_cards: p.under_cards.clone(), reels })
 }
 
 fn button_page(tree: &mut Tree, p: &RunPage) -> Page {

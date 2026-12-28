@@ -74,20 +74,19 @@ impl Game {
         page.title = "Pick a rally".into();
         page.header = vec![format!("Beat all {} stages to win their car", params.stages)];
         let rallies = self.ranked_opponents();
-        let best = self.best_owned_perf();
         page.entries = rallies
             .iter()
             .enumerate()
             .map(|(n, (pi, id))| {
-                let min = self.entry_min_at(*pi);
+                let [min, max] = self.entry_range(id).unwrap_or_default();
                 let won = self.owns(id);
                 let mut e = Entry::new(&format!("opp:{id}"), &format!("Rally {}", n + 1)).desc(&format!("Reward: {}", self.car_name(id)));
                 e.pay = stage_pay_text(&params, self.pay_mult(*pi));
-                e.extra = format!("MIN. PI {min}");
-                e.greyed = best.is_none_or(|b| b < min);
+                e.extra = format!("PI {min}-{max}");
+                e.greyed = !self.opponent_open(id);
                 e.role = Some(if e.greyed { Role::Muted } else { Role::Green });
                 if e.greyed {
-                    e.note = "Your cars are too slow".into();
+                    e.note = "No car in range".into();
                     e.icon = "lock".into();
                 } else {
                     e.icon = "trophy".into();
@@ -105,14 +104,18 @@ impl Game {
     fn cars_page(&self, page: &mut RunPage) {
         let owned = self.owned_ids();
         page.title = format!("vs {}: pick your car", self.car_name(&self.systems.run_opponent));
-        let min = self.entry_min(&self.systems.run_opponent);
+        let range = self.entry_range(&self.systems.run_opponent);
+        page.header = range.map(|[min, max]| format!("Enter a car of PI {min}-{max}")).into_iter().collect();
         page.entries = owned
             .iter()
             .map(|id| {
                 let mut e = Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.car_figures(id)).perf(&self.perf_text(id)).extra(&self.slots_text(id), true);
                 if !self.can_enter(id, &self.systems.run_opponent) {
                     e.greyed = true;
-                    e.note = format!("MIN. PI {min}");
+                    e.note = match self.off_range(id, &self.systems.run_opponent) {
+                        Some(off) if off > 0 => format!("{off} PI too fast"),
+                        off => format!("{} PI too slow", off.map_or(0, i64::abs)),
+                    };
                 }
                 e
             })

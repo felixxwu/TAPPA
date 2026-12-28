@@ -23,18 +23,20 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 pub const FRAME: (u32, u32) = (1280, 720);
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 64] = [
-    "results_tickets", "finish_tickets", "roadmap_traps", "upgrades",
+const PAGES: [&str; 69] = [
+    "results_tickets", "finish_tickets", "roadmap_traps", "upgrades", "upgrades_spin", "upgrades_buy", "upgrades_broke",
     "map", "touch_buttons", "touch_slider",
     "pause_car", "tune", "loading", "finish_behind", "finish_dnf", "replay",
     "stats", "leaderboard",
-    "settings_controls", "settings_dev", "confirm", "results", "results_settled", "results_dnf", "results_multiplayer", "finish", "roadmap", "ready", "gift", "opponents", "list",
+    "settings_controls", "settings_dev", "confirm", "results", "results_settled", "results_dnf", "results_multiplayer", "finish", "roadmap", "ready", "gift", "opponents", "cars", "list",
     "settings_account", "settings_text", "settings_display", "settings_framerate", "settings_camera", "settings_racing_line", "settings_schemes", "pause_resume", "pause_stage", "restart_confirm", "pause_roam", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
-    "multiplayer", "local_players", "local_players_shared", "join_code", "main_in_lobby", "parts", "parts_group", "engines", "garage",
+    "multiplayer", "local_players", "local_players_shared", "join_code", "main_in_lobby", "parts", "parts_group", "parts_buy", "engines", "garage",
     "settings_bindings", "settings_wheel", "settings_devices",
     "resume", "failed", "lobby_wait_host", "lobby_offer", "lobby_wait_cars", "lobby_ready", "lobby_failed",
 ];
-const MONEY: i64 = 3000;
+const MONEY: i64 = 30_000;
+const FLAT_ROUTE_REF_PI: f64 = 249.0;
+const SPIN_SHOT_FRAMES: usize = 45;
 const LOBBY: (&str, usize) = ("K7Q2", 3);
 const HUD_STATES: &str = include_str!("../../../benchmark/flows/hud_states.json");
 
@@ -153,6 +155,13 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         return Some(game::pages::run::build(tree, &p));
     }
     if let Some(p) = game_page(name) {
+        if name == "upgrades_spin" {
+            let mut spin = game::pages::spin::Spin::new(p.deal, &p.entries, &p.reel);
+            (0..SPIN_SHOT_FRAMES).for_each(|_| drop(spin.step(1.0 / 60.0)));
+            let page = game::pages::run::build_reels(tree, &p, spin.reels.clone());
+            spin.turn(tree, &page.reels);
+            return Some(page);
+        }
         return Some(game::pages::run::build(tree, &p));
     }
     let pause = |tree: &mut Tree, key: &str| pause::build(tree, &PauseModel { note: "Stage 3 of 6".into(), ..PauseModel::run() }, key);
@@ -172,50 +181,12 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "pause_photo" => pause(tree, "Photo Mode"),
         "pause_settings" => pause(tree, "Settings"),
         "settings_list" => settings::build(tree, SettingsPage::List, &SettingsModel::default()),
-        "opponents" => {
-            let entry = |n: u32, id: &str, name: &str, pay: i64, min: i64, open: bool, won: bool| {
-                let mut e = game::pages::common::Entry::new(&format!("opp:{id}"), &format!("Rally {n}")).desc(&format!("Reward: {name}"));
-                e.pay = format!("{} per stage", ui::number::money(pay));
-                e.extra = format!("MIN. PI {min}");
-                e.greyed = !open;
-                e.role = Some(if open { ui::theme::Role::Green } else { ui::theme::Role::Muted });
-                if open {
-                    e.icon = "trophy".into();
-                    e.icon_role = won.then_some(ui::theme::Role::Gold);
-                } else {
-                    e.note = "Your cars are too slow".into();
-                    e.icon = "lock".into();
-                }
-                e
-            };
-            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick a rally".into(), header: vec!["Beat all 6 stages to win their car".into()], entries: vec![entry(1, "miata", "Miot Roadster", 1_000, 100, true, true), entry(2, "twingo", "Rondel Twist", 8_500, 230, true, false), entry(3, "viper", "Serpent RT/10", 23_500, 350, false, false)], selected: 1, back_key: Some("back".into()), ..Default::default() })
-        }
         "stats" => {
             use game::pages::common::{Entry, Row};
             use ui::theme::Role;
             let rows = [("Racing", "Rallies won", "4", Role::Ink), ("Racing", "Coins collected", "312", Role::Ink), ("Driving", "Top speed", "131 mph", Role::Ink), ("Drifting", "Drifts", "86", Role::Ink), ("Drifting", "Longest drift", "412 m, 9.8 s", Role::Ink), ("Drifting", "Best drift", "\u{a3}98", Role::Money), ("Jumping", "Jumps", "23", Role::Ink), ("Jumping", "Longest jump", "64 m, 2.1 s", Role::Ink), ("Money", "Earned from stunts", "\u{a3}5.12K", Role::Money)];
             let entries = rows.iter().map(|(sec, name, v, role)| Entry::new("", name).value(v, *role).section(sec).kind(Row::Press)).collect();
             game::pages::run::build(tree, &game::pages::run::RunPage { title: "Stats".into(), list: true, entries, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() })
-        }
-        "parts" | "parts_group" => {
-            use game::pages::common::Entry;
-            use ui::theme::Role;
-            let cat = config::Catalogue::authored();
-            let groups = game::fitting::groups(&cat, &game::fitting::shop_items(&cat, ""));
-            let state = |i: usize| match i {
-                0 | 3 => ("Fitted".to_string(), Role::Green),
-                1 => ("Owned".to_string(), Role::Ink),
-                _ => (ui::number::money(3000 + 840 * i as i64), Role::Money),
-            };
-            let cards = || groups.iter().map(game::world_systems::run::game::group_entry).enumerate().map(|(i, e)| if i == 0 { e.value("2 fitted", Role::Green) } else { e }).collect();
-            let parts = || groups[0].parts.iter().enumerate().map(|(i, id)| {
-                let label = game::fitting::shop_label(&cat, id).0;
-                let (v, role) = state(i);
-                Entry::new(&format!("part:{id}"), &label).icon(&game::fitting::part_icon(&cat, id)).perf(&format!("{:+} PI", 12 + 9 * i)).value(&v, role)
-            }).collect();
-            let (title, entries) = if name == "parts" { ("Rally Hatch", cards()) } else { ("Rally Hatch", parts()) };
-            let slots = vec![Entry::new("", "2.0 Skyactiv-G i4").icon("engine_swap").perf("+84 PI"), Entry::new("", "Sequential gearbox").icon("gearbox").perf("+21 PI"), Entry::new("", "Empty slot")];
-            game::pages::run::build(tree, &game::pages::run::RunPage { id: "Parts".into(), title: title.into(), list: true, header: vec![if name == "parts" { "Parts" } else { "Engine parts" }.into()], slots, slots_total: "+97 PI".into(), entries, selected: 1, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() })
         }
         "engines" => {
             use game::pages::common::Entry;
@@ -376,7 +347,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
         let cars: Vec<String> = match name {
             "gift" => vec![sample_gift().car],
             "roadmap" => vec![sample_roadmap(0).opponent.car],
-            "garage" => game_page(name).into_iter().flat_map(|p| p.entries).map(|e| e.car).filter(|c| !c.is_empty()).collect(),
+            "garage" | "cars" => game_page(name).into_iter().flat_map(|p| p.entries).map(|e| e.car).filter(|c| !c.is_empty()).collect(),
             _ => vec![],
         };
         if !cars.is_empty() {
@@ -392,8 +363,9 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
         if let (Some((p, t)), Some(area)) = (painted_sample(name), page.area) {
             p.paint(t, tree.n(area).rect, &font, &mut list);
         }
-        if name == "confirm" {
-            let c = game::pages::confirm::build(&mut tree, &game::pages::confirm::wipe_progress(game::pages::settings::RESET_WARNING));
+        let popup = if name == "confirm" { Some(game::pages::confirm::wipe_progress(game::pages::settings::RESET_WARNING)) } else { game_page(name).and_then(|p| p.confirm) };
+        if let Some(spec) = &popup {
+            let c = game::pages::confirm::build(&mut tree, spec);
             tree.layout(c.root, Rect::new(0.0, 0.0, frame[0], frame[1]), &font);
             if let Some(n) = Nav::of(&tree, c.root) {
                 Nav::update(&mut tree, n);
@@ -404,7 +376,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
             paint_corner(frame, None, &font, &mut list);
             paint(&tree, c.root, &font, &mut list);
         }
-        if has_money(name) && name != "confirm" {
+        if has_money(name) && popup.is_none() {
             paint_corner(frame, (name == "main_in_lobby" || name.starts_with("lobby")).then_some(LOBBY), &font, &mut list);
         }
         if let Some(strip) = preview_strip.as_mut() {
@@ -454,7 +426,10 @@ pub fn game_page(name: &str) -> Option<game::pages::run::RunPage> {
     let screen = match name {
         "garage" => Screen::Garage,
         "resume" => Screen::Upgrades,
-        "upgrades" => Screen::Cleared,
+        "opponents" => Screen::Opponents,
+        "cars" => Screen::Cars,
+        "parts" | "parts_group" | "parts_buy" => Screen::Parts,
+        _ if name.starts_with("upgrades") => Screen::Cleared,
         "failed" | "lobby_failed" => Screen::Failed,
         "lobby_wait_host" | "lobby_offer" => Screen::Invite,
         "lobby_wait_cars" => Screen::WaitStart,
@@ -462,6 +437,7 @@ pub fn game_page(name: &str) -> Option<game::pages::run::RunPage> {
         _ => return None,
     };
     let mut g = crate::play::test_game();
+    g.config.set_num("perf_ref_pi", FLAT_ROUTE_REF_PI).ok()?;
     let ids = g.catalogue_ids();
     let (mine, rival) = (ids.first()?.clone(), ids.last()?.clone());
     g.profile.cars = vec![serde_json::json!(mine)];
@@ -470,6 +446,24 @@ pub fn game_page(name: &str) -> Option<game::pages::run::RunPage> {
         g.profile.set_setting("garage", serde_json::json!({ mine.as_str(): { "bought": ["turbo"], "fitted": ["turbo"] } }), 0.0);
         g.systems.run_screen = screen;
         g.systems.parts_car = mine;
+        return g.run_page();
+    }
+    if matches!(screen, Screen::Opponents | Screen::Cars | Screen::Parts) {
+        let rival = g.opponents().get(5)?.clone();
+        g.profile.cars = ["acty", "clio", "yaris", "focus", "mx5"].map(|id| serde_json::json!(id)).to_vec();
+        g.profile.money = MONEY;
+        g.profile.set_setting("garage", serde_json::json!({ "focus": { "bought": ["turbo"], "fitted": ["turbo"] } }), 0.0);
+        g.systems.run_opponent = rival;
+        g.systems.run_screen = screen;
+        g.systems.parts_car = "focus".into();
+        if name != "parts" && screen == Screen::Parts {
+            let group = g.run_page()?.entries.first()?.key.clone();
+            g.run_key(&group);
+        }
+        if name == "parts_buy" {
+            let part = g.run_page()?.entries.into_iter().find(|e| !e.greyed && e.key != "part:turbo")?.key;
+            g.run_key(&part);
+        }
         return g.run_page();
     }
     let mut run = Run::new(&mine, &rival, 1.0, 3, Params::from_config(&g.config));
@@ -487,14 +481,19 @@ pub fn game_page(name: &str) -> Option<game::pages::run::RunPage> {
         g.systems.enter_lobby(lobby);
     }
     g.systems.run_screen = screen;
-    if name == "upgrades" {
-        (run.phase, run.tickets) = (Phase::Cleared, 9);
+    if name.starts_with("upgrades") {
+        run.phase = Phase::Cleared;
+        run.tickets = if name == "upgrades_broke" { 2 } else { 12 };
+        g.profile.owned = game::fitting::record(&mine, &[]);
         g.systems.start_run(run);
         g.car.damage.hp = g.car.damage.max_hp * 0.6;
         g.run_key("continue");
-        for row in 0..2 {
-            let key = g.run_page()?.entries.get(row)?.key.clone();
-            g.run_key(&format!("{key}:+"));
+        let card = g.run_page()?.entries.get(2)?.key.clone();
+        if matches!(name, "upgrades" | "upgrades_buy") {
+            g.run_key(&card);
+        }
+        if name == "upgrades" {
+            g.run_key("run:buy");
         }
     } else if name == "resume" {
         run.phase = Phase::Upgrades;

@@ -87,15 +87,24 @@ fn upgrading() -> Game {
 }
 
 #[test]
-fn an_upgrade_sounds_once_when_a_ticket_buys_it() {
+fn an_upgrade_or_a_repair_sounds_once_when_tickets_buy_it() {
     let mut g = upgrading();
-    g.systems.run_mut().unwrap().tickets = 1;
-    g.run_key("buy:nothing:+");
-    assert_eq!(heard(&mut g), [""; 0], "nothing is fitted for a system not offered");
-    g.run_key("buy:engine:+");
+    g.systems.run_mut().unwrap().tickets = 50;
+    let card = format!("card:{}", g.systems.run().unwrap().cards[0].id);
+    for key in ["card:nothing", "run:buy", card.as_str(), "run:cancel", "repair"] {
+        g.run_key(key);
+    }
+    assert_eq!(heard(&mut g), [""; 0], "nothing was bought");
+    g.run_key(&card);
+    g.run_key("run:buy");
     assert_eq!(heard(&mut g), ["fit_part"]);
-    g.run_key("buy:engine:+");
-    assert_eq!(heard(&mut g), [""; 0], "out of tickets");
+    g.run_key("run:buy");
+    g.run_key(&card);
+    assert_eq!(heard(&mut g), [""; 0], "it is sold");
+    g.car.damage.hp *= 0.5;
+    g.run_key("repair");
+    g.run_key("repair");
+    assert_eq!(heard(&mut g), ["fit_part"]);
 }
 
 fn hello() -> Msg {

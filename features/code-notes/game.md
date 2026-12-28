@@ -288,9 +288,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `drawback`: The fixed cost of having part `id` fitted, in a few words.
 - `invulnerable`: The car takes no damage at all (the Indestructible upgrade).
 - `pairs`: `(field, config key)` pairs of a part row's `table`.
-- `apply_part`: Puts one part row on the car at `steps` above level 1, whole or a fraction. A step only ever adds; a part's drawbacks don't change with it.
-- `part_of`: The garage part this row is one half of; only tickets buy the halves.
-- `ticket_systems`: Everything tickets can buy for a car: each system or its halves, and the AWD conversion.
+- `apply_part`: Puts one part row on the car at its level. A level only ever adds; a part's drawbacks don't change with it.
+- `ticket_price`: The speeding tickets a part costs when its row sets them, for a part whose worth the score can't measure.
 - `close_ratios`: The extra gear comes with the first step; `share` then moves the ratios from the car's own spacing to the new one.
 - `apply_part`: A car that already has this kind of boost from the factory keeps its own and gains the part's on top.
 - `field`: The config half of fielding an owned car: the car's baseline, its engine swap, its switched-on parts, then its tuning. `base` is the config untouched by any earlier fielding.
@@ -1086,12 +1085,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `graph`: The road samples joined along their chain and across junctions (another chain's sample within twice the junction tolerance).
 - `is_junction`: Whether road sample `id` is where roads split: joined to more than the samples either side of it.
 
-## `crates/game/src/world_systems/run/tickets.rs`
+## `crates/game/src/world_systems/run/cards.rs`
 
-- `Offer`: One system tickets can raise: `share` is how much of its full effect one ticket gives, `most` how many a stock car can take, `price` the tickets for each.
-- `offers`: Worked out on the stock car, so a step is the same size whatever is fitted. It drives the benchmark lap about 15 times per system, so keep the result.
-- `most`: How many tickets a car with garage parts can take; what the garage already gives is not sold again.
-- `SHORT_STEP`: The last step may fall this far short of a full one before it is dropped.
+- `deal`: Shuffles the whole deck before leaving out what a car can't take, so lobby players with different cars still share the rest.
+- `price`: Measured against the stock car's PI, so a card costs about the same on a slow car and a fast one for the same relative gain.
+- `deal_rng`: Its own generator, apart from the stage's, so rerolls never change the roads.
 
 ## `crates/game/src/world_systems/run/compare.rs`
 
@@ -1579,5 +1577,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world_systems/run/speed_traps.rs`
 
+- `NEAR_SAMPLES`: How far a car's place on the road may be from the trap's when it crosses. The trap is on the racing line and the place is measured along the middle of the road, which differ by several samples in a wide hairpin. Off the route it is `NEAR_SAMPLES_OFF_ROUTE`, so a cut past a trap still skips it.
 - `spots`: The last is always the finish line.
 - `FirstPass`: The speed the first time each point was reached, so backing up for a second run doesn't count.

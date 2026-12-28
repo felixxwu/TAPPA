@@ -197,7 +197,7 @@ A beaten speed trap beeps (`trap_sfx_freq_hz`, `Audio::play_beep`).
 
 | Row | When |
 |---|---|
-| `fit_part` | a speeding ticket buys or takes back an upgrade or the repair, or the garage buys, fits or takes off a part or changes engine |
+| `fit_part` | a speeding ticket buys an upgrade or the repair, or the garage buys, fits or takes off a part or changes engine |
 | `count_tick` | the results page's amounts are counting, at most one each `sfx_count_gap_s` |
 | `lobby_join`, `lobby_leave` | another player joins or leaves; a guest also hears the host leaving |
 | `lobby_ready` | on the host only: another player presses go on the ready screen |

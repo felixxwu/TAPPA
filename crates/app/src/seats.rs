@@ -346,13 +346,14 @@ mod tests {
         let shared = &host.shared.as_ref().unwrap().bake;
         assert!(std::sync::Arc::ptr_eq(shared, &seat.player.view.as_ref().unwrap().world.bake()), "the seat draws the host's level bake, not a copy");
         host.systems.enter_lobby(Lobby::host("K7Q2", "host"));
+        let _ = seat.player.game_mut().unwrap().config.set("run_entry_any_car", config::Value::Bool(true));
         seat.player.game_mut().unwrap().systems.enter_lobby(Lobby::guest("K7Q2", "local2", "host"));
         seat.player.game_mut().unwrap().lobby_joined("host");
         pump(&mut host, &mut seat.player.game_mut().unwrap());
         let mut host_shell = Shell::with_font(&gpu, font);
         host_shell.prepare(&gpu, Some(&host), (1280, 720), 1.0 / 60.0, 1.0);
         host_shell.run_step(&mut host);
-        let _ = host.config.set("run_entry_below", config::Value::Float(10_000.0));
+        let _ = host.config.set("run_entry_any_car", config::Value::Bool(true));
         host.run_key("start");
         let opponent = host.opponents().into_iter().find(|o| host.opponent_open(o)).expect("a rally open");
         host.run_key(&format!("opp:{opponent}"));

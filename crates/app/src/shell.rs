@@ -13,7 +13,7 @@ use game::hud::arrival::Arrival;
 use game::hud::map_page::MapInput;
 use game::hud::hud::Hud;
 use game::pages::loading::{self, Loading, LoadingPage};
-use game::pages::menu_sound::Gate;
+use game::pages::menu_sound::{Gate, MenuSound};
 use game::pages::menus::{caret_visible, Menus};
 use game::pages::ready::Leaving;
 use game::pages::settings::TextKey;
@@ -579,7 +579,10 @@ impl Shell {
         }
         let level_db = game.config.f64("sfx_gearbox_volume_db");
         for sound in self.menu_gate.pass(self.menus.take_sounds(), platform::now_ms() / 1000.0) {
-            if let Some(row) = sound.row() {
+            if let MenuSound::Reel(cue) = sound {
+                let (hz, sec, db) = cue.beep();
+                game.audio.play_beep(hz, sec, db);
+            } else if let Some(row) = sound.row() {
                 game.audio.play(row, level_db, 0.0);
             }
         }
@@ -828,6 +831,7 @@ impl Shell {
             paint(&self.tree, root, &self.font, &mut self.list);
         } else {
             self.menus.glide_tick(dt);
+            self.menus.spin_tick(dt);
             if let (Some(g), None, false) = (game, &self.photo, self.menus.replay_up()) {
                 let from = self.list.quads.len();
                 self.paint_hud(g, safe, dt, seconds);

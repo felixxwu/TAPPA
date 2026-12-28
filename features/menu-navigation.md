@@ -20,7 +20,7 @@ themselves are in [menus.md](menus.md).
 
 The button focused on open is the page's main action, at the right of the bottom bar. `button_page` in `crates/game/src/pages/run.rs` falls back to the first enabled button when the selected one is disabled.
 
-On the upgrade page up and down move through the rows, left takes an upgrade back and right buys it (`Row::Step`), and down from the list reaches Save & quit and Continue. Test: `the_upgrade_page_buys_and_takes_back_by_keyboard_and_reaches_both_buttons`.
+On the upgrade cards left and right move between the cards, down reaches **Reroll** and **Repair** side by side under them (one that can't be pressed is skipped), then Save & quit and Continue, and up goes back the same way to the card it left. Tests: `down_from_any_card_reaches_the_row_under_the_cards_then_the_bottom_bar_and_up_returns_to_that_card`, `the_buttons_under_the_cards_sit_side_by_side_at_every_size`.
 
 ## Device events → actions
 
@@ -70,7 +70,7 @@ that is not on screen, or is behind an open modal (`input_blocked`, see
 
 **Card pages** (`common::card_page`, see [card-carousel.md](card-carousel.md)) put all
 cards in one order row, so left/right move between cards and the carousel follows the
-focused card (`Page::sync_carousel`); down leaves the row for the bottom bar, and up goes back to the card it left
+focused card (`Page::sync_carousel`); down leaves the row for the buttons under the cards, where there are any, or the bottom bar, and up goes back to the card it left
 (`Menus::press`).
 
 **Keys that aren't plain focus moves** are handled by `Menus::press` before `Nav`:

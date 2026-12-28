@@ -5,7 +5,7 @@ use super::trace::Trace;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROTOCOL: u32 = 7;
+pub const PROTOCOL: u32 = 8;
 pub const MAX_PLAYERS: usize = 8;
 pub const MAX_LOCAL_PLAYERS: usize = 4;
 pub const WAIT_S: f64 = 30.0;

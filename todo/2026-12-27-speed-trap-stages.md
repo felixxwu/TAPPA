@@ -1,6 +1,6 @@
 # Speed trap stages and boss loops
 
-**Status:** 2026-12-27, reviewed, step 1 in progress. The speed log it builds on is in the working tree (`run/speed_traps.rs`, `features/debug-tools.md`, "Speed log").
+**Status:** 2026-12-28. Built; sections 2, 3 and 5 were then changed by Felix (see "Changed on 2026-12-28"). The speed log it builds on is in the working tree (`run/speed_traps.rs`, `features/debug-tools.md`, "Speed log").
 
 **Depends on:** nothing.
 
@@ -13,9 +13,21 @@ Points marked *(assumed)* were not put to Felix; the rest are Felix's decisions 
 | 1, 2, 4, 5 | Speed traps: 10 traps, a speeding ticket for each one beaten | Only by quitting |
 | 3, 6 | Boss: laps of a 1-3 km loop against the opponent | Yes, if lost with no retry left |
 
-- Tickets buy small upgrades between stages, each worth about 5% of the car's PI. They replace the draft of three cards and its reroll.
+- Tickets buy upgrades between stages, from three random cards.
 - Unspent tickets carry over to the next stage and are lost when the rally ends *(assumed)*.
 - Beating the boss on stage 6 wins the rally and the car, as the last stage does today.
+
+## Changed on 2026-12-28
+
+Felix played it and asked for this. It replaces what the sections below say.
+
+- **Upgrade cards are back**, with the slot-machine spin, each a whole level of one system. The 5% steps, the list page, undo and the split gearbox are gone.
+- **Tickets pay for them.** Price by the share of the stock PI a card adds (`run_card_pi_share`), so about one good card a stage. Buy any or all of the three. A bought card shows Sold.
+- **Reroll** deals three new cards for 1 ticket, 1 more each further time on a visit. **Repair** (3 tickets) is beside it.
+- **PI range to enter a rally**, 80% to 93% of the prize car's stock PI (`run_entry_min`, `run_entry_max`). The first always lets the starter car in. Tune by playing.
+- **Each rally's difficulty is fixed.** Trap limits and the boss start from the middle of the range and grow by `run_rival_growth` a trap stage, whatever the player drives.
+- **Garage parts cost less** (`run_part_price_per_pi` 300 to 120), so players can tune a car into range.
+- **Multiplayer:** the same cards, limits and boss for everyone; tickets, purchases and rerolls are each player's own.
 
 ## 1. The traps
 

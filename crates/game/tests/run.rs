@@ -1,7 +1,7 @@
 //! The rally-run screens and money flow on a game with no level: what each screen offers and what its cards do.
 
 use game::world_systems::run::game::Screen;
-use game::world_systems::run::{stage::Stage, Params, Phase, Run, WrongWay};
+use game::world_systems::run::{cards::Card, stage::Stage, Params, Phase, Run, WrongWay};
 use game::{Game, TickInput};
 use physics::car::Car;
 use physics::testing::{baseline_car, synthetic_setup};
@@ -21,7 +21,7 @@ fn game() -> Option<Game> {
 }
 
 fn keys(g: &Game) -> Vec<String> {
-    g.run_page().map(|p| p.entries.iter().chain(&p.footer).map(|e| e.key.clone()).filter(|k| !k.is_empty()).collect()).unwrap_or_default()
+    g.run_page().map(|p| p.entries.iter().chain(&p.under_cards).chain(&p.left_actions).chain(&p.footer).map(|e| e.key.clone()).filter(|k| !k.is_empty()).collect()).unwrap_or_default()
 }
 
 fn straight() -> Stage {
@@ -83,33 +83,73 @@ fn the_main_screen_cards_are_centred_with_nothing_under_their_titles() {
 }
 
 #[test]
-fn a_rally_opens_when_a_car_you_own_scores_its_minimum_or_more() {
+fn a_rallys_range_is_a_share_of_its_prizes_own_score_whatever_you_drive() {
+    let Some(mut g) = game() else { return };
+    new_player(&mut g);
+    spread_scores(&mut g);
+    g.config.set_num("run_entry_min", 0.5).unwrap();
+    g.config.set_num("run_entry_max", 0.8).unwrap();
+    let tens = |pi: f64| (pi.round() as i64).div_euclid(10) * 10;
+    let ranges = |g: &Game| g.opponents().iter().map(|id| g.entry_range(id).unwrap()).collect::<Vec<_>>();
+    let before = ranges(&g);
+    for (id, range) in g.opponents().iter().zip(&before).skip(1) {
+        let score = g.perf_of(&game::fitting::record(id, &[])).unwrap() as f64;
+        assert_eq!(*range, [tens(score * 0.5), tens(score * 0.8)], "{id}");
+    }
+    g.profile.cars = g.catalogue_ids().into_iter().map(|id| json!(id)).collect();
+    assert_eq!(ranges(&g), before);
+}
+
+#[test]
+fn the_first_rally_always_takes_the_starter_car_as_it_comes() {
     let Some(mut g) = game() else { return };
     let starter = new_player(&mut g);
-    let mine = g.perf_of_car(&starter).unwrap();
-    for id in g.opponents() {
-        assert_eq!(g.opponent_open(&id), mine >= g.entry_min(&id), "{id}");
-    }
-    let _ = g.config.set("run_entry_below", config::Value::Float(10_000.0));
-    assert!(g.opponents().iter().all(|id| g.opponent_open(id)), "a low minimum lets every car in");
-    let _ = g.config.set("run_entry_below", config::Value::Float(0.0));
-    for id in g.opponents() {
-        let min = g.entry_min(&id);
-        let score = g.perf_of(&game::fitting::record(&id, &[])).unwrap();
-        assert_eq!(min % 10, 0, "{id}");
-        assert!((0..10).contains(&(score - min)), "no margin rounds only down to the ten below the opponent's own score");
+    spread_scores(&mut g);
+    g.config.set_num("run_entry_min", 0.99).unwrap();
+    g.config.set_num("run_entry_max", 1.0).unwrap();
+    let (first, second) = (g.opponents()[0].clone(), g.opponents()[1].clone());
+    assert!(g.can_enter(&starter, &first));
+    assert!(!g.can_enter(&starter, &second));
+}
+
+fn only_range(g: &mut Game, opponent: &str, [min, max]: [i64; 2]) {
+    let stock = g.perf_of(&game::fitting::record(opponent, &[])).unwrap() as f64;
+    g.config.set_num("run_entry_min", min as f64 / stock).unwrap();
+    g.config.set_num("run_entry_max", max as f64 / stock).unwrap();
+    let got = g.entry_range(opponent).unwrap();
+    assert!(got[0] <= min && got[0] + 10 > min && got[1] <= max && got[1] + 10 > max, "{got:?}");
+}
+
+#[test]
+fn a_car_too_slow_or_too_fast_for_the_rally_cant_enter_it() {
+    let Some(mut g) = game() else { return };
+    g.profile.cars = g.catalogue_ids().into_iter().map(|id| json!(id)).collect();
+    spread_scores(&mut g);
+    let opponent = g.opponents().pop().unwrap();
+    let car = g.opponents()[2].clone();
+    let pi = g.perf_of_car(&car).unwrap();
+    for (range, off) in [([pi - 30, pi + 30], 0), ([pi + 40, pi + 80], -1), ([pi - 80, pi - 40], 1)] {
+        only_range(&mut g, &opponent, range);
+        assert_eq!(g.off_range(&car, &opponent).unwrap().signum(), off, "{range:?} for {pi}");
+        assert_eq!(g.can_enter(&car, &opponent), off == 0);
     }
 }
 
 #[test]
-fn a_car_far_better_than_the_opponent_can_still_enter() {
-    let mut g = game().unwrap();
-    let (slow, _) = field_with_a_slow_car_below_the_minimum(&mut g);
-    g.profile.cars = g.catalogue_ids().into_iter().map(|id| json!(id)).collect();
-    g.config.set("level_car_id", config::Value::Str(String::new())).unwrap();
-    let fast = g.catalogue_ids().into_iter().max_by_key(|id| g.perf_of_car(id)).unwrap();
-    assert!(g.perf_of_car(&fast) > g.perf_of_car(&slow));
-    assert!(g.can_enter(&fast, &slow));
+fn parts_bought_for_a_car_count_towards_the_range() {
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    g.profile.cars = vec![json!(car)];
+    g.profile.money = i64::MAX / 4;
+    let opponent = g.opponents().pop().unwrap();
+    let bare = g.perf_of_car(&car).unwrap();
+    assert!(g.buy_part(&car, "turbo"));
+    let fitted = g.perf_of_car(&car).unwrap();
+    assert!(fitted > bare);
+    only_range(&mut g, &opponent, [fitted, fitted + 100]);
+    assert!(g.can_enter(&car, &opponent));
+    g.toggle_part(&car, "turbo");
+    assert_eq!(g.can_enter(&car, &opponent), bare >= g.entry_range(&opponent).unwrap()[0]);
 }
 
 #[test]
@@ -118,8 +158,10 @@ fn a_closed_rally_shows_a_lock_where_an_open_one_shows_a_trophy_and_neither_show
     new_player(&mut g);
     g.run_menu_boot();
     g.run_key("start");
-    for (below, open) in [(10_000.0, true), (-10_000.0, false)] {
-        let _ = g.config.set("run_entry_below", config::Value::Float(below));
+    g.config.set_num("run_entry_min", 0.0).unwrap();
+    g.config.set_num("run_entry_max", 0.0).unwrap();
+    for open in [false, true] {
+        g.config.set("run_entry_any_car", config::Value::Bool(open)).unwrap();
         for e in g.run_page().unwrap().entries {
             let id = e.key.trim_start_matches("opp:");
             assert_eq!(g.opponent_open(id), open, "{id}");
@@ -129,12 +171,11 @@ fn a_closed_rally_shows_a_lock_where_an_open_one_shows_a_trophy_and_neither_show
 }
 
 #[test]
-fn a_rally_card_shows_its_opponent_and_its_minimum_and_nothing_else() {
+fn a_rally_card_shows_its_opponent_and_its_range_and_nothing_else() {
     let Some(mut g) = game() else { return };
     let starter = new_player(&mut g);
     g.config.set("run_stage_pay_growth", config::Value::Float(1.0)).unwrap();
-    let gap = g.perf_of_car(&g.opponents()[0]).unwrap() - g.perf_of_car(&starter).unwrap();
-    g.config.set_num("run_entry_below", gap.max(0) as f64).unwrap();
+    spread_scores(&mut g);
     g.run_menu_boot();
     g.run_key("start");
     let page = g.run_page().unwrap();
@@ -148,16 +189,20 @@ fn a_rally_card_shows_its_opponent_and_its_minimum_and_nothing_else() {
         let pay = Params::from_config(&g.config).stage_pay(g.opponent_pay_mult(id), 0);
         assert_eq!(e.pay, format!("{} per stage", ui::number::money(pay)), "{id}");
         assert!(e.perf.is_empty() && e.subtitle.is_empty(), "{id}");
-        assert_eq!(e.note, if g.opponent_open(id) { "" } else { "Your cars are too slow" }, "{id}");
-        assert_eq!(e.extra, format!("MIN. PI {}", g.entry_min(id)), "{id}");
+        assert_eq!(e.note, if g.opponent_open(id) { "" } else { "No car in range" }, "{id}");
+        let [min, max] = g.entry_range(id).unwrap();
+        assert_eq!(e.extra, format!("PI {min}-{max}"), "{id}");
         let want = if g.opponent_open(id) { ui::theme::Role::Green } else { ui::theme::Role::Muted };
         assert_eq!(e.role, Some(want), "the requirement is green when you can enter and grey when you can't");
         assert_eq!(e.greyed, !g.opponent_open(id), "{id}");
     }
-    if let Some(locked) = g.opponents().into_iter().find(|id| !g.opponent_open(id)) {
-        g.run_key(&format!("opp:{locked}"));
-        assert_eq!(g.systems.run_screen, Screen::Opponents, "a closed rally can't be raced");
-    }
+    let locked = g.opponents().into_iter().find(|id| !g.opponent_open(id)).expect("a rally out of reach");
+    g.run_key(&format!("opp:{locked}"));
+    assert_eq!(g.systems.run_screen, Screen::Cars, "a closed rally still leads to the cars, to fit parts for it");
+    g.run_key(&format!("car:{starter}"));
+    assert_eq!(g.systems.run_screen, Screen::Cars, "but can't be raced");
+    g.run_key("back");
+    assert_eq!(g.systems.run_screen, Screen::Opponents);
     let open = g.opponents().into_iter().find(|id| g.opponent_open(id)).expect("someone to race");
     g.run_key(&format!("opp:{open}"));
     assert_eq!(g.systems.run_screen, Screen::Cars);
@@ -170,8 +215,9 @@ fn a_rally_card_shows_its_opponent_and_its_minimum_and_nothing_else() {
     assert_eq!(g.systems.run_screen, Screen::Cars, "back to where the parts were opened from");
 }
 
-fn field_with_a_slow_car_below_the_minimum(g: &mut Game) -> (String, String) {
-    g.config.set_num("run_entry_below", 0.0).unwrap();
+fn field_with_a_slow_car_below_the_range(g: &mut Game) -> (String, String) {
+    g.config.set_num("run_entry_min", 0.9).unwrap();
+    g.config.set_num("run_entry_max", 1.1).unwrap();
     let opponent = g.opponents().pop().unwrap();
     let slow = g.catalogue_ids().into_iter().find(|id| *id != opponent).unwrap();
     for spec in &mut g.catalogue.cars {
@@ -183,45 +229,45 @@ fn field_with_a_slow_car_below_the_minimum(g: &mut Game) -> (String, String) {
             *mass = config::Value::Float(100_000.0);
         }
     }
-    assert!(g.perf_of_car(&slow).unwrap() < g.entry_min(&opponent), "the slow car is below the minimum");
+    assert!(g.off_range(&slow, &opponent).unwrap() < 0, "the slow car is below the range");
     (slow, opponent)
 }
 
 #[test]
-fn the_car_pick_greys_out_cars_below_the_minimum_and_wont_start_with_them() {
+fn the_car_pick_greys_out_cars_outside_the_range_and_wont_start_with_them() {
     let Some(mut g) = game() else { return };
-    let (outside, opponent) = field_with_a_slow_car_below_the_minimum(&mut g);
+    let (outside, opponent) = field_with_a_slow_car_below_the_range(&mut g);
     g.profile.cars = g.catalogue_ids().into_iter().map(|id| json!(id)).collect();
-    let min = g.entry_min(&opponent);
-    let fits = |g: &Game, id: &str| g.perf_of_car(id).is_some_and(|p| p >= min);
+    let [min, max] = g.entry_range(&opponent).unwrap();
     g.run_menu_boot();
     g.run_key("start");
     g.run_key(&format!("opp:{opponent}"));
     let page = g.run_page().unwrap();
+    assert!(page.header.iter().any(|h| h.contains(&format!("{min}-{max}"))), "{:?}", page.header);
     for e in &page.entries {
-        let ok = fits(&g, e.key.trim_start_matches("car:"));
-        assert_eq!(e.greyed, !ok, "{}", e.key);
-        assert_eq!(e.note, if ok { String::new() } else { format!("MIN. PI {min}") }, "{}", e.key);
+        let pi = g.perf_of_car(e.key.trim_start_matches("car:")).unwrap();
+        let note = if pi < min { format!("{} PI too slow", min - pi) } else if pi > max { format!("{} PI too fast", pi - max) } else { String::new() };
+        assert_eq!((e.greyed, &e.note), (!note.is_empty(), &note), "{}", e.key);
     }
     assert!(!page.entries[page.selected].greyed, "the pick opens on a car that can enter");
-    assert!(!g.can_enter(&outside, &opponent));
     g.run_key(&format!("car:{outside}"));
     assert_eq!(g.systems.run_screen, Screen::Cars);
     assert!(g.systems.run().is_none());
     g.run_key(&format!("fit:car:{outside}"));
-    assert_eq!(g.systems.run_screen, Screen::Parts, "parts can still bring the car up to the minimum");
+    assert_eq!(g.systems.run_screen, Screen::Parts, "parts can still bring the car into the range");
 }
 
 #[test]
-fn a_lobby_lets_every_player_bring_any_car() {
+fn a_lobby_holds_every_player_to_the_range() {
     let Some(mut g) = game() else { return };
-    let (outside, opponent) = field_with_a_slow_car_below_the_minimum(&mut g);
-    g.profile.cars = vec![json!(outside)];
+    let (outside, opponent) = field_with_a_slow_car_below_the_range(&mut g);
+    g.profile.cars = vec![json!(outside), json!(opponent)];
     g.systems.enter_lobby(game::world_systems::run::lobby::Lobby::guest("K7Q2", "g", "h"));
     g.systems.run_opponent = opponent.clone();
     g.systems.run_screen = Screen::Cars;
-    assert!(g.run_page().unwrap().entries.iter().all(|e| !e.greyed));
-    assert!(g.can_enter(&outside, &opponent), "a guest who has no car good enough still starts with everyone else");
+    let greyed = |id: &str| g.run_page().unwrap().entries.iter().find(|e| e.key == format!("car:{id}")).unwrap().greyed;
+    assert!(greyed(&outside) && !greyed(&opponent));
+    assert!(!g.can_enter(&outside, &opponent) && g.can_enter(&opponent, &opponent));
 }
 
 #[test]
@@ -230,7 +276,7 @@ fn a_won_rally_has_a_gold_trophy_and_still_names_its_reward() {
     new_player(&mut g);
     let prize = g.opponents()[0].clone();
     g.profile.cars.push(json!({"model_id": prize}));
-    g.config.set("run_entry_below", config::Value::Float(10_000.0)).unwrap();
+    let _ = g.config.set("run_entry_any_car", config::Value::Bool(true));
     g.run_menu_boot();
     g.run_key("start");
     for e in g.run_page().unwrap().entries {
@@ -347,6 +393,7 @@ fn the_garage_lists_cars_by_performance_index_then_id_and_stays_on_the_picked_ca
 fn rally_free_roam_and_car_lists_go_by_performance_index_and_the_fastest_car_is_picked_first() {
     let Some(mut g) = game() else { return };
     spread_scores(&mut g);
+    let _ = g.config.set("run_entry_any_car", config::Value::Bool(true));
     let (template, mass) = fastest_car(&g);
     g.catalogue.cars = [("a", mass), ("d", mass * 1.5), ("b", mass * 1.5), ("c", mass * 3.0)].map(|(id, m)| car_like(&template, id, m)).into();
     g.profile.cars = vec![json!("a"), json!("d"), json!("b"), json!("c")];
@@ -566,22 +613,14 @@ fn a_run_starts_with_the_fitted_parts_at_level_1() {
 #[test]
 fn a_cleared_stage_leads_straight_to_the_upgrades_which_show_the_cars_health() {
     let Some(mut g) = game() else { return };
-    let car = first_car(&g);
-    game::fitting::switch_to(&mut g, &car);
-    cleared_run(&mut g, &car);
-    g.run_key("continue");
-    assert_eq!(g.systems.run_screen, Screen::Upgrades);
-    let health = |g: &Game| {
-        let s = g.run_page().unwrap().stats.into_iter().find(|s| s.name == "Health").expect("health is one of the figures");
-        (s.before, s.after)
-    };
-    for (left, shown) in [(1.0, "100%"), (0.998, "99%"), (0.5, "50%"), (0.0, "1%")] {
+    at_the_upgrades(&mut g, 100);
+    let health = |g: &Game| under_cards(g, "repair").title;
+    for (left, shown) in [(1.0, "Repair 100%"), (0.998, "Repair 99%"), (0.5, "Repair 50%"), (0.0, "Repair 1%")] {
         g.car.damage.hp = g.car.damage.max_hp * left;
-        assert_eq!(health(&g), (shown.to_string(), shown.to_string()), "never perfect when scratched, and a wreck that rolled over the line limps on");
+        assert_eq!(health(&g), shown, "never perfect when scratched, and a wreck that rolled over the line limps on");
     }
-    g.systems.run_mut().unwrap().tickets = 100;
-    g.run_key("buy:repair:+");
-    assert_eq!(health(&g), ("1%".to_string(), "100%".to_string()));
+    g.run_key("repair");
+    assert_eq!(health(&g), "Repair 100%");
 }
 
 #[test]
@@ -599,8 +638,8 @@ fn a_wreck_takes_what_tickets_there_are_for_the_repair_and_a_saved_run_keeps_it(
     g.run_key("save_quit");
     g.run_key("start");
     g.run_key("continue");
-    let run = g.systems.run().unwrap();
-    assert!(run.repair && run.wrecked());
+    assert_eq!(g.systems.run().unwrap().tickets, 0);
+    assert_eq!(g.car.damage.hp, g.car.damage.max_hp, "the wreck is mended all the same, and stays so");
 }
 
 #[test]
@@ -711,7 +750,7 @@ fn a_wreck_is_watched_for_a_while_before_the_stage_is_lost_unless_it_rolls_over_
 #[test]
 fn a_run_with_no_stage_to_drive_is_not_counted_as_started() {
     let Some(mut g) = game() else { return };
-    g.config.set_num("run_entry_below", 1e6).unwrap();
+    let _ = g.config.set("run_entry_any_car", config::Value::Bool(true));
     let car = first_car(&g);
     g.profile.cars = vec![json!(car)];
     let opponent = g.opponents().into_iter().find(|id| g.opponent_open(id)).expect("someone to race");
@@ -1255,13 +1294,10 @@ fn the_ready_screen_lists_the_garage_slots_and_only_what_this_run_added() {
     assert!(m.upgrades.is_empty(), "a garage part is not an upgrade of this run");
     let gain = format!("{:+} PI", g.fitted_gain(&car).unwrap());
     assert_eq!((&m.slots[0].as_ref().unwrap().gain, &m.total), (&gain, &gain), "the only part fitted is the whole gain");
-    let offers = g.ticket_offers(&car);
-    let offer = offers.iter().find(|o| o.id == added).expect("a system for tickets").clone();
-    let run = g.systems.run_mut().unwrap();
-    (run.offers, run.bought) = (offers, vec![(added.clone(), 2)]);
+    g.profile.owned = game::fitting::with_part(&g.profile.owned, &added, 2);
     let m = sheet(&g);
     assert_eq!(m.upgrades.len(), 1);
-    assert_eq!(m.upgrades[0].name, game::fitting::part_label(&g.catalogue, &offer.id).0);
+    assert_eq!(m.upgrades[0].name, game::fitting::part_label(&g.catalogue, &added).0);
     assert!(!m.upgrades[0].change.is_empty());
 }
 
@@ -1781,9 +1817,9 @@ fn the_nitrous_time_on_the_card_is_how_long_it_takes_to_overheat_the_engine() {
 }
 
 #[test]
-fn a_rally_is_open_when_any_owned_car_reaches_its_minimum() {
+fn a_rally_is_open_when_any_owned_car_is_in_its_range() {
     let Some(mut g) = game() else { return };
-    let (slow, _) = field_with_a_slow_car_below_the_minimum(&mut g);
+    let (slow, _) = field_with_a_slow_car_below_the_range(&mut g);
     let others: Vec<String> = g.catalogue_ids().into_iter().filter(|id| *id != slow).collect();
     for owned in [vec![], vec![slow.clone()], vec![slow.clone(), others[0].clone()], vec![others[1].clone(), slow.clone(), others[0].clone()]] {
         g.profile.cars = owned.iter().map(|id| json!(id)).collect();
@@ -1805,7 +1841,7 @@ fn the_pickers_open_on_the_next_rally_and_the_best_car() {
     g.profile.cars.push(json!({"model_id": prize}));
     assert_ne!(g.perf_of_car(&prize), g.perf_of_car(&starter));
     let fastest = [&starter, &prize].into_iter().max_by_key(|id| g.perf_of_car(id)).unwrap().clone();
-    let _ = g.config.set("run_entry_below", config::Value::Float(10_000.0));
+    let _ = g.config.set("run_entry_any_car", config::Value::Bool(true));
     g.run_menu_boot();
     g.run_key("start");
     let page = g.run_page().unwrap();
@@ -1838,7 +1874,7 @@ fn the_aero_kit_shows_on_a_car_that_has_an_aero_upgrade_and_never_on_an_opponent
     assert!(g.buy_part(&car, "aero"));
     let kitted = game::fitting::model_key(&car, true, None);
     assert_eq!(g.garage_model(&car), kitted);
-    g.config.set_num("run_entry_below", 10_000.0).unwrap();
+    let _ = g.config.set("run_entry_any_car", config::Value::Bool(true));
     g.run_menu_boot();
     g.run_key("start");
     let rallies = g.run_page().unwrap();
@@ -2141,92 +2177,167 @@ fn at_the_upgrades(g: &mut Game, tickets: i64) -> String {
     car
 }
 
-fn affordable(g: &Game) -> String {
-    let page = g.run_page().unwrap();
-    page.entries.iter().find(|e| !e.greyed && !e.key.contains("repair")).expect("something to buy").key.clone()
+fn first_card(g: &Game) -> String {
+    g.run_page().unwrap().entries[0].key.clone()
+}
+
+fn buy(g: &mut Game, key: &str) {
+    g.run_key(key);
+    g.run_key("run:buy");
+}
+
+fn under_cards(g: &Game, key: &str) -> game::pages::common::Entry {
+    g.run_page().unwrap().under_cards.into_iter().find(|e| e.key == key).unwrap()
+}
+
+fn tickets(g: &Game) -> i64 {
+    g.systems.run().unwrap().tickets
 }
 
 #[test]
-fn speeding_tickets_buy_steps_that_can_be_taken_back_until_continue() {
+fn speeding_tickets_buy_any_of_the_cards_and_the_rest_carry_over() {
     let Some(mut g) = game() else { return };
-    at_the_upgrades(&mut g, 10);
-    let before = g.profile.owned.clone();
-    let row = affordable(&g);
-    g.run_key(&format!("{row}:+"));
-    let left = g.systems.run().unwrap().tickets;
-    assert!(left < 10);
-    assert_ne!(g.profile.owned, before, "the step is on the car at once");
-    g.run_key(&format!("{row}:-"));
-    assert_eq!(g.systems.run().unwrap().tickets, 10);
-    assert_eq!(g.perf_of(&g.profile.owned), g.perf_of(&before));
-    g.run_key(&format!("{row}:-"));
-    assert_eq!(g.systems.run().unwrap().tickets, 10, "nothing more to take back");
-    g.run_key(&format!("{row}:+"));
-    let k = g.systems.run().unwrap().k;
+    at_the_upgrades(&mut g, 100);
+    let cards = g.systems.run().unwrap().cards.clone();
+    assert_eq!(cards.len(), g.config.f64("run_cards") as usize);
+    assert_eq!(keys(&g)[..cards.len()], cards.iter().map(|c| format!("card:{}", c.id)).collect::<Vec<_>>());
+    let mut left = 100;
+    for card in &cards {
+        let (key, before) = (format!("card:{}", card.id), g.profile.owned.clone());
+        g.run_key(&key);
+        let popup = g.run_page().unwrap().confirm.expect("the figures are shown first");
+        assert!(!popup.stats.is_empty());
+        assert_eq!((popup.actions[popup.default_index].key.as_str(), popup.actions[popup.back_index as usize].key.as_str()), ("run:buy", "run:cancel"));
+        g.run_key("run:cancel");
+        assert!(g.run_page().unwrap().confirm.is_none());
+        assert_eq!((tickets(&g), &g.profile.owned), (left, &before), "nothing is bought yet");
+        buy(&mut g, &key);
+        left -= card.price;
+        assert_eq!(tickets(&g), left);
+        assert_ne!(g.profile.owned, before, "it is on the car at once");
+        let e = g.run_page().unwrap().entries.into_iter().find(|e| e.key == key).unwrap();
+        assert_eq!((e.extra.as_str(), e.greyed), ("Sold", true));
+        g.run_key(&key);
+        assert!(g.run_page().unwrap().confirm.is_none(), "it is sold once");
+    }
+    let (k, owned) = (g.systems.run().unwrap().k, g.profile.owned.clone());
     g.run_key("continue");
     let run = g.systems.run().unwrap();
     assert_eq!((run.k, run.tickets), (k + 1, left), "unspent tickets carry over");
-    assert_eq!(run.bought, run.bought_before, "and what was bought stays");
+    assert_eq!(g.profile.owned, owned, "and what was bought stays");
+    assert!(run.cards.is_empty(), "the next visit deals its own");
 }
 
 #[test]
-fn the_upgrade_page_shows_what_the_steps_bought_here_do_to_the_car() {
+fn a_card_raises_its_system_one_level_without_mending_the_car() {
     let Some(mut g) = game() else { return };
-    at_the_upgrades(&mut g, 10);
-    let changed = |g: &Game| g.run_page().unwrap().stats.iter().filter(|s| s.before != s.after).count();
-    assert!(!g.run_page().unwrap().stats.is_empty());
-    assert_eq!(changed(&g), 0, "nothing is bought yet");
-    let row = affordable(&g);
-    g.run_key(&format!("{row}:+"));
-    assert!(changed(&g) > 0);
-    g.run_key(&format!("{row}:-"));
-    assert_eq!(changed(&g), 0);
+    at_the_upgrades(&mut g, 100);
+    g.systems.run_mut().unwrap().cards = vec![Card { id: "engine".into(), price: 1, sold: false }];
+    let lost = g.car.damage.max_hp * 0.5;
+    g.car.damage.hp = g.car.damage.max_hp - lost;
+    buy(&mut g, "card:engine");
+    assert!((g.car.damage.max_hp - g.car.damage.hp - lost).abs() < 1e-6);
+    assert_eq!(g.profile.owned["parts"], json!([{"id": "engine", "level": 2}]));
+}
+
+#[test]
+fn every_card_says_what_it_changes_and_the_part_that_levels_with_it() {
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    g.profile.cars = vec![json!(car)];
+    g.profile.money = i64::MAX / 4;
+    assert!(g.buy_part(&car, "turbo"));
+    at_the_upgrades(&mut g, 100);
+    let reel = g.run_page().unwrap().reel;
+    assert_eq!(reel.iter().map(|e| e.key.trim_start_matches("card:").to_string()).collect::<Vec<_>>(), g.card_pool(&car, &g.profile.owned), "the reel turns through all that could be dealt");
+    assert!(reel.iter().all(|e| !e.desc.is_empty()));
+    assert!(reel.iter().find(|e| e.key == "card:engine").unwrap().subtitle.ends_with(" too"));
+}
+
+#[test]
+fn a_system_at_its_top_level_or_a_drivetrain_the_car_has_is_never_dealt() {
+    let Some(g) = game() else { return };
+    let max = g.config.f64("run_level_max") as i64;
+    let kit = game::fitting::AWD_KIT.to_string();
+    for car in g.catalogue_ids() {
+        let stock = game::fitting::record(&car, &[]);
+        let pool = g.card_pool(&car, &stock);
+        assert_eq!(pool.contains(&kit), game::fitting::kit_mode(&kit) != Some(game::fitting::stock_mode(&g.catalogue, &car)), "{car}");
+        let full = pool.iter().fold(stock, |owned, id| (0..max).fold(owned, |o, _| if g.card_pool(&car, &o).contains(id) { g.with_card(&o, id) } else { o }));
+        assert_eq!(g.card_pool(&car, &full), Vec::<String>::new(), "{car}");
+    }
+}
+
+#[test]
+fn a_reroll_deals_other_cards_and_costs_more_each_time_until_the_next_visit() {
+    let Some(mut g) = game() else { return };
+    g.config.set_num("run_reroll_tickets", 2.0).unwrap();
+    g.config.set_num("run_reroll_tickets_step", 3.0).unwrap();
+    at_the_upgrades(&mut g, 9);
+    let hand = |g: &Game| g.run_page().unwrap().entries.iter().map(|e| e.key.clone()).collect::<Vec<_>>();
+    for (price, left) in [(2, 7), (5, 2)] {
+        let (before, deal) = (hand(&g), g.run_page().unwrap().deal);
+        let e = under_cards(&g, "reroll");
+        assert_eq!((e.extra, e.greyed), (format!("{price} tickets"), false));
+        g.run_key("reroll");
+        assert_eq!(tickets(&g), left);
+        assert!(hand(&g).iter().all(|c| !before.contains(c)), "all new");
+        assert!(g.run_page().unwrap().deal > deal, "the new hand spins in");
+    }
+    let (before, deal) = (hand(&g), g.run_page().unwrap().deal);
+    assert!(under_cards(&g, "reroll").greyed);
+    g.run_key("reroll");
+    assert_eq!((hand(&g), g.run_page().unwrap().deal, tickets(&g)), (before, deal, 2), "too dear to use again");
+    assert!(g.systems.run_mut().unwrap().move_on());
+    assert_eq!(g.systems.run().unwrap().rerolls, 0);
 }
 
 #[test]
 fn nothing_is_sold_beyond_the_tickets_in_hand() {
     let Some(mut g) = game() else { return };
     at_the_upgrades(&mut g, 0);
-    let page = g.run_page().unwrap();
-    assert!(page.entries.iter().all(|e| e.greyed));
-    g.run_key(&format!("{}:+", page.entries[0].key));
-    assert_eq!(g.systems.run().unwrap().tickets, 0);
-    assert!(g.systems.run().unwrap().bought.is_empty());
+    g.car.damage.hp *= 0.5;
+    let (page, owned) = (g.run_page().unwrap(), g.profile.owned.clone());
+    assert!(page.entries.iter().chain(&page.under_cards).all(|e| e.greyed));
+    for key in [page.entries[0].key.as_str(), "run:buy", "reroll", "repair"] {
+        g.run_key(key);
+    }
+    assert_eq!((tickets(&g), &g.profile.owned, g.run_page().unwrap().deal), (0, &owned, page.deal));
+    assert!(g.car.damage.hp < g.car.damage.max_hp);
 }
 
 #[test]
-fn a_repair_costs_tickets_and_mends_the_car_on_continue() {
+fn a_repair_costs_tickets_and_mends_the_car_at_once() {
     let Some(mut g) = game() else { return };
     at_the_upgrades(&mut g, 10);
     let price = g.config.f64("run_ticket_repair") as i64;
-    g.run_key("buy:repair:+");
-    assert_eq!(g.systems.run().unwrap().tickets, 10, "a car in one piece needs no repair");
+    g.run_key("repair");
+    assert_eq!(tickets(&g), 10, "a car in one piece needs no repair");
     g.car.damage.hp = g.car.damage.max_hp * 0.5;
-    g.run_key("buy:repair:+");
-    g.run_key("buy:repair:+");
-    assert_eq!(g.systems.run().unwrap().tickets, 10 - price, "it is bought once");
-    g.run_key("buy:repair:-");
-    assert_eq!(g.systems.run().unwrap().tickets, 10, "and can be taken back");
-    g.run_key("buy:repair:+");
-    g.run_key("continue");
-    assert_eq!(g.car.damage.hp, g.car.damage.max_hp);
+    g.car.damage.engine_temp = 100.0;
+    g.run_key("repair");
+    g.run_key("repair");
+    assert_eq!(tickets(&g), 10 - price, "it is bought once");
+    assert_eq!((g.car.damage.hp, g.car.damage.engine_temp), (g.car.damage.max_hp, 0.0));
 }
 
 #[test]
-fn a_run_saved_at_the_upgrades_comes_back_with_its_tickets_and_steps() {
+fn a_run_saved_at_the_upgrades_comes_back_with_its_tickets_and_cards() {
     let Some(mut g) = game() else { return };
-    at_the_upgrades(&mut g, 10);
-    let row = affordable(&g);
-    g.run_key(&format!("{row}:+"));
-    let (tickets, bought, owned) = (g.systems.run().unwrap().tickets, g.systems.run().unwrap().bought.clone(), g.profile.owned.clone());
+    at_the_upgrades(&mut g, 100);
+    g.run_key("reroll");
+    let card = first_card(&g);
+    buy(&mut g, &card);
+    let state = |g: &Game| {
+        let run = g.systems.run().unwrap();
+        (run.tickets, run.cards.clone(), run.rerolls, g.profile.owned.clone())
+    };
+    let before = state(&g);
+    assert!(before.1[0].sold && before.2 == 1);
     g.run_key("save_quit");
     g.run_key("start");
     g.run_key("continue");
-    assert_eq!(g.systems.run_screen, Screen::Upgrades);
-    let run = g.systems.run().unwrap();
-    assert_eq!((run.tickets, &run.bought, &g.profile.owned), (tickets, &bought, &owned));
-    g.run_key(&format!("{row}:-"));
-    assert_eq!(g.systems.run().unwrap().tickets, 10, "a step bought before the save can still be taken back");
+    assert_eq!((g.systems.run_screen, state(&g)), (Screen::Upgrades, before));
 }
 
 fn reopened(closed: &Game) -> Option<Game> {
@@ -2243,10 +2354,10 @@ fn reopened(closed: &Game) -> Option<Game> {
 #[test]
 fn closing_the_game_on_the_upgrade_page_leaves_the_run_as_it_was() {
     let Some(mut g) = game() else { return };
-    at_the_upgrades(&mut g, 10);
-    let row = affordable(&g);
-    let steps = |g: &Game| (g.systems.run().unwrap().tickets, g.systems.run().unwrap().bought.clone(), g.profile.owned["parts"].clone());
-    for key in [None, Some(format!("{row}:+")), Some(format!("{row}:-"))] {
+    at_the_upgrades(&mut g, 100);
+    let card = first_card(&g);
+    let steps = |g: &Game| (tickets(g), g.systems.run().unwrap().cards.clone(), g.profile.owned["parts"].clone());
+    for key in [None, Some("reroll".to_string()), Some(card), Some("run:buy".to_string())] {
         if let Some(key) = &key {
             g.run_key(key);
         }
@@ -2261,9 +2372,10 @@ fn closing_the_game_on_the_upgrade_page_leaves_the_run_as_it_was() {
 #[test]
 fn closing_the_game_during_the_next_stage_goes_back_to_the_upgrades_before_it() {
     let Some(mut g) = game() else { return };
-    at_the_upgrades(&mut g, 10);
-    g.run_key(&format!("{}:+", affordable(&g)));
-    let (k, bought) = (g.systems.run().unwrap().k, g.systems.run().unwrap().bought.clone());
+    at_the_upgrades(&mut g, 100);
+    let card = first_card(&g);
+    buy(&mut g, &card);
+    let (k, cards, owned) = (g.systems.run().unwrap().k, g.systems.run().unwrap().cards.clone(), g.profile.owned["parts"].clone());
     let run = g.systems.run_mut().unwrap();
     assert!(run.move_on());
     run.begin_stage(straight(), (0..12).map(f64::from).collect());
@@ -2271,7 +2383,7 @@ fn closing_the_game_during_the_next_stage_goes_back_to_the_upgrades_before_it() 
     later.run_key("start");
     later.run_key("continue");
     let run = later.systems.run().unwrap();
-    assert_eq!((later.systems.run_screen, run.k, &run.bought), (Screen::Upgrades, k, &bought));
+    assert_eq!((later.systems.run_screen, run.k, &run.cards, &later.profile.owned["parts"]), (Screen::Upgrades, k, &cards, &owned));
 }
 
 #[test]
@@ -2344,12 +2456,12 @@ fn a_rally_that_ends_can_no_longer_be_continued() {
 }
 
 #[test]
-fn a_run_saved_before_speeding_tickets_is_ended_as_quit() {
+fn a_run_saved_before_the_upgrade_cards_is_ended_as_quit() {
     let Some(mut g) = game() else { return };
     upgrading(&mut g);
     g.run_key("save_quit");
     let mut old = g.profile.get_setting("run_saved").unwrap().clone();
-    old.as_object_mut().unwrap().remove("tickets").expect("the tickets are saved");
+    old.as_object_mut().unwrap().remove("cards").expect("the cards are saved");
     g.profile.set_setting("run_saved", old, 0.0);
     assert!(g.saved_run().is_none());
     g.run_key("start");

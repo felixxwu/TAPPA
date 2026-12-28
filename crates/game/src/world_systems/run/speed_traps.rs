@@ -9,7 +9,8 @@ pub const SKILLS: [f64; 15] = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 
 pub const PERFECT: f64 = 1.0;
 pub const SLOPPY: f64 = 0.75;
 const SMALLEST_GAP_MPS: f64 = 0.5;
-const NEAR_SAMPLES: usize = 4;
+const NEAR_SAMPLES: usize = 8;
+const NEAR_SAMPLES_OFF_ROUTE: usize = 4;
 pub const MPH_PER_MPS: f64 = 2.236_936;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -178,13 +179,14 @@ impl Course {
 
     pub fn drive(&mut self, now: &Moment) {
         let from = self.last.replace(now.at);
+        let slack = if now.on_route { NEAR_SAMPLES } else { NEAR_SAMPLES_OFF_ROUTE };
         while let Some(i) = self.next() {
             let trap = &self.traps[i];
-            let near = now.progress.abs_diff(trap.sample) <= NEAR_SAMPLES;
+            let near = now.progress.abs_diff(trap.sample) <= slack;
             let crossed = now.on_route && near && from.is_some_and(|p| !trap.past(p)) && trap.past(now.at);
             if crossed {
                 self.settle(i, Passed::At(mph(now.mps)), now.clock_s);
-            } else if now.progress > trap.sample + NEAR_SAMPLES {
+            } else if now.progress > trap.sample + slack {
                 self.settle(i, Passed::Skipped, now.clock_s);
             } else {
                 break;
@@ -307,6 +309,17 @@ mod tests {
     fn drive(course: &mut Course, samples: std::ops::Range<usize>, mps: f64) {
         for x in samples.start * 4..samples.end * 4 {
             course.drive(&Moment { at: [x as f32, 1.0], mps, progress: x / 4, on_route: true, clock_s: x as f64 });
+        }
+    }
+
+    #[test]
+    fn a_trap_counts_for_a_car_that_takes_the_bend_wide_and_so_reaches_it_later_on_the_road_than_the_racing_line_does() {
+        for late in [0, 5, 7] {
+            let (_, mut c) = course(&[10.0]);
+            for x in 60..140 {
+                c.drive(&Moment { at: [x as f32, 0.0], mps: 12.0, progress: x / 4 + late, on_route: true, clock_s: 0.0 });
+            }
+            assert_eq!(c.traps[0].passed, Some(Passed::At(mph(12.0))), "{late} samples on");
         }
     }
 

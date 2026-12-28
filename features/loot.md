@@ -17,7 +17,7 @@ upgrades use parts is in [rally-runs.md](rally-runs.md); this page is the part m
 
 - **`boosts`**: one row per upgrade. A row with a `system` (engine `power`, tyres `grip`, brakes,
   `chassis` (`hp`), weight, downforce, gearbox, streamline (`drag`), nitrous) is a stock system every
-  car has, levelled by speeding tickets (`fitting::systems`). A row without one is a bought part (turbo,
+  car has, levelled by the upgrade cards speeding tickets buy (`fitting::systems`). A row without one is a bought part (turbo,
   supercharger, aero kit; lightweight panels is no longer sold) with a `mass_kg`, and the config fields it
   changes: `levelled` (grows with the part's level by `run_part_level_step`), `set` (set once,
   when the part switches a feature on through `enable`) and `mult`. Its `follows` names the system

@@ -5,7 +5,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/bake/examples/run_balance.rs`
 
 - `(module)`: Times are the target pace's own speed profile, so it compares cars with each other and with the ghost, not with a human. `cargo run --release -p bake --example run_balance`.
-- `spend`: Buys greedily, the most PI per ticket first, as a player chasing lap time would.
 
 ## `crates/bake/src/build.rs`
 

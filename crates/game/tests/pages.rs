@@ -1140,31 +1140,6 @@ mod menus {
     }
 
     #[test]
-    fn the_upgrade_page_buys_and_takes_back_by_keyboard_and_reaches_both_buttons() {
-        use game::pages::common::{Entry, Row};
-        let Some(font) = font() else { return };
-        let row = |id: &str| Entry::new(&format!("buy:{id}"), id).kind(Row::Step);
-        let mut m = Menus::default();
-        let stats = vec![game::world_systems::run::compare::Stat { name: "Power".into(), before: "90 hp".into(), after: "95 hp".into(), better: Some(true) }];
-        m.open_run(game::pages::run::RunPage { id: "Upgrades".into(), stats, entries: vec![row("engine"), row("dear").greyed(), row("tyres")], footer: vec![Entry::new("save_quit", "Save & quit"), Entry::new("continue", "Continue").main()], ..list(vec![]) });
-        laid_out(&mut m, &font);
-        assert_eq!(at(&m).as_deref(), Some("buy:engine"));
-        assert_eq!(m.press(Nav::Right), vec![Effect::RunKey("buy:engine:+".into())]);
-        assert_eq!(m.press(Nav::Left), vec![Effect::RunKey("buy:engine:-".into())]);
-        m.press(Nav::Down);
-        assert_eq!(at(&m).as_deref(), Some("buy:tyres"));
-        m.press(Nav::Down);
-        let first = at(&m).unwrap();
-        m.press(if first == "continue" { Nav::Left } else { Nav::Right });
-        let mut both = [first, at(&m).unwrap()];
-        both.sort();
-        assert_eq!(both, ["continue", "save_quit"]);
-        m.press(Nav::Up);
-        assert_eq!(at(&m).as_deref(), Some("buy:tyres"));
-        assert_eq!(m.press(Nav::Back), vec![Effect::RunKey("back".into())]);
-    }
-
-    #[test]
     fn tapping_the_minus_and_plus_of_a_step_row_takes_back_and_buys_at_once() {
         use game::pages::common::{Entry, Row};
         let Some(font) = font() else { return };
@@ -3459,26 +3434,6 @@ fn a_frame_keeps_the_way_back_bottom_left_and_the_main_action_bottom_right_and_f
 }
 
 #[test]
-fn the_upgrade_pages_buttons_stay_on_screen_beside_a_full_sheet_of_figures_at_every_size() {
-    use game::pages::common::{Entry, Row, Strip};
-    let Some(font) = font() else { return };
-    let stat = |i: usize| game::world_systems::run::compare::Stat { name: format!("Figure number {i}"), before: "1,234 kg".into(), after: "1,200 kg".into(), better: Some(true) };
-    let rows = (0..10).map(|i| Entry::new(&format!("buy:{i}"), "Weight").icon("weight").kind(Row::Step).value("0 of 4   1 ticket", ui::theme::Role::Ink)).collect();
-    let run = game::pages::run::RunPage { title: "Upgrades".into(), list: true, banner: "10 tickets to spend".into(), strip: Some(Strip { stages: 6, done: 1, current: None }), entries: rows, stats: (0..12).map(stat).collect(), footer: vec![Entry::new("save_quit", "Save & quit"), Entry::new("continue", "Continue").main()], next_weather: "storm".into(), gear: true, ..Default::default() };
-    for (w, h) in FRAMES {
-        let (tree, page) = laid(&run, w, h, &font);
-        for key in ["save_quit", "continue"] {
-            let r = tree.n(page.node(key).unwrap()).rect;
-            assert!(r.bottom() <= h && r.x >= 0.0 && r.right() <= w, "{w}x{h}: {key} at {r:?}");
-        }
-        let first = page.node("buy:0").unwrap();
-        let list = tree.ancestors(first).find(|&a| matches!(tree.n(a).kind, ui::Kind::Scroll { .. })).unwrap();
-        let (row, seen) = (tree.n(first).rect, tree.n(list).rect);
-        assert!(row.h > 0.0 && row.bottom() <= seen.bottom() && seen.bottom() <= h, "{w}x{h}: {row:?} in {seen:?}");
-    }
-}
-
-#[test]
 fn the_parts_list_moves_up_and_down_past_the_fitted_parts_and_ends_on_back() {
     let Some(font) = font() else { return };
     for (w, h) in FRAMES {
@@ -3552,4 +3507,279 @@ fn a_ticket_shows_its_photo_and_a_miss_never_does() {
         assert!(shown[0][1] > 0.0 && shown[0][3] >= 24.0 && shown[0][1] + shown[0][3] < tile_h as f32);
     }
     assert!(photos(Rect::new(0.0, 0.0, 900.0, 50.0)).is_empty(), "no room at all");
+}
+
+mod upgrade_spin {
+    use game::pages::common::Entry;
+    use game::pages::menus::{Effect, Menus};
+    use game::pages::run::RunPage;
+    use game::pages::spin::{Cue, SPIN};
+    use ui::layout::Rect;
+    use ui::nav::Action;
+    use ui::{DrawList, FontMetrics};
+
+    fn card(id: &str) -> Entry {
+        Entry::new(id, id).icon("generic").desc("+1% of something").perf("Level 0 -> 1")
+    }
+
+    fn draft(deal: u64) -> RunPage {
+        RunPage {
+            id: "Draft".into(),
+            title: "Pick one".into(),
+            entries: ["a", "b", "c"].map(card).to_vec(),
+            reel: ["a", "b", "c", "d", "e"].map(card).to_vec(),
+            deal,
+            left_actions: vec![Entry::new("save_quit", "Save & quit")],
+            actions: vec![Entry::new("continue", "Continue").main()],
+            ..Default::default()
+        }
+    }
+
+    fn layout(m: &mut Menus, font: &FontMetrics) {
+        m.update();
+        for r in m.roots() {
+            m.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 720.0), font);
+        }
+    }
+
+    fn open(page: RunPage) -> (Menus, FontMetrics) {
+        let (mut m, font) = (Menus::default(), ui::text::test_font(8.0));
+        m.open_run(page);
+        layout(&mut m, &font);
+        (m, font)
+    }
+
+    fn reel_cues(m: &mut Menus) -> Vec<Cue> {
+        m.take_sounds().into_iter().filter_map(|s| if let game::pages::menu_sound::MenuSound::Reel(c) = s { Some(c) } else { None }).collect()
+    }
+
+    #[test]
+    fn a_press_that_lands_the_spin_clunks_and_makes_no_other_sound() {
+        use game::pages::menu_sound::MenuSound;
+        for a in [Action::Accept, Action::Back, Action::Right, Action::Down] {
+            let (mut m, font) = open(draft(1));
+            run_for(&mut m, &font, 0.2);
+            m.take_sounds();
+            m.press(a);
+            assert_eq!(m.take_sounds(), [MenuSound::Reel(Cue::Clunk)], "{a:?}");
+        }
+        let (mut m, font) = open(draft(1));
+        run_for(&mut m, &font, 0.2);
+        m.take_sounds();
+        m.pointer_down([5.0, 5.0]);
+        m.pointer_up([5.0, 5.0]);
+        assert_eq!(m.take_sounds(), [MenuSound::Reel(Cue::Clunk)]);
+    }
+
+    fn run_for(m: &mut Menus, font: &FontMetrics, secs: f32) {
+        for _ in 0..(secs * 100.0).round() as u32 {
+            m.glide_tick(0.01);
+            m.spin_tick(0.01);
+            layout(m, font);
+        }
+    }
+
+    fn picture(m: &Menus, font: &FontMetrics) -> Vec<([f32; 4], [f32; 4])> {
+        let mut out = DrawList::default();
+        for r in m.roots() {
+            ui::draw::paint(&m.tree, r, font, &mut out);
+        }
+        out.quads.iter().map(|q| (q.rect, q.color)).collect()
+    }
+
+    fn presses(fx: &[Effect]) -> Vec<String> {
+        fx.iter().filter_map(|e| if let Effect::RunKey(k) = e { Some(k.clone()) } else { None }).collect()
+    }
+
+    #[test]
+    fn the_cards_land_one_after_another_from_the_left() {
+        let (mut m, font) = open(draft(1));
+        assert_eq!(m.spin_landed(), Some(0));
+        run_for(&mut m, &font, SPIN.spin_s - 0.05);
+        assert_eq!(m.spin_landed(), Some(0));
+        run_for(&mut m, &font, 0.1);
+        assert_eq!(m.spin_landed(), Some(1));
+        run_for(&mut m, &font, SPIN.gap_s);
+        assert_eq!(m.spin_landed(), Some(2));
+        run_for(&mut m, &font, SPIN.gap_s);
+        assert_eq!(m.spin_landed(), None);
+    }
+
+    #[test]
+    fn a_spin_ticks_while_it_turns_and_clunks_once_for_each_card() {
+        let (mut m, font) = open(draft(1));
+        run_for(&mut m, &font, SPIN.spin_s + 3.0 * SPIN.gap_s);
+        let cues = reel_cues(&mut m);
+        assert_eq!(cues.iter().filter(|c| **c == Cue::Clunk).count(), 3);
+        assert!(cues.iter().filter(|c| **c == Cue::Tick).count() > 3);
+        assert!(m.take_sounds().is_empty());
+    }
+
+    #[test]
+    fn a_press_during_the_spin_lands_every_card_and_picks_nothing() {
+        for a in [Action::Accept, Action::Back, Action::Right, Action::Down] {
+            let (mut m, font) = open(draft(1));
+            run_for(&mut m, &font, 0.2);
+            assert_eq!(presses(&m.press(a)), Vec::<String>::new(), "{a:?}");
+            layout(&mut m, &font);
+            assert_eq!(m.spin_landed(), None);
+            assert_eq!(presses(&m.press(Action::Accept)), ["a"], "{a:?} left the selection on the first card");
+        }
+    }
+
+    #[test]
+    fn a_tap_during_the_spin_lands_every_card_and_picks_nothing() {
+        let (mut m, font) = open(draft(1));
+        run_for(&mut m, &font, 0.2);
+        let row = m.page.as_ref().unwrap().carousel.unwrap();
+        let at = m.tree.n(m.tree.n(row).children[0]).rect.center();
+        let mut fx = m.pointer_down(at);
+        layout(&mut m, &font);
+        fx.extend(m.pointer_up(at));
+        assert_eq!(presses(&fx), Vec::<String>::new());
+        assert_eq!(m.spin_landed(), None);
+    }
+
+    #[test]
+    fn a_wheel_scroll_during_the_spin_lands_every_card_and_picks_nothing() {
+        let (mut m, font) = open(draft(1));
+        run_for(&mut m, &font, 0.2);
+        m.wheel(1.0);
+        layout(&mut m, &font);
+        assert_eq!(m.spin_landed(), None);
+        assert_eq!(presses(&m.press(Action::Accept)), ["a"]);
+    }
+
+    #[test]
+    fn after_landing_the_page_looks_like_one_that_never_spun_and_navigates() {
+        let (mut m, font) = open(draft(1));
+        assert_ne!(picture(&m, &font), picture(&open(draft(0)).0, &font));
+        run_for(&mut m, &font, SPIN.spin_s + 3.0 * SPIN.gap_s);
+        let (mut still, _) = open(draft(0));
+        run_for(&mut still, &font, 0.1);
+        assert_eq!(picture(&m, &font), picture(&still, &font));
+        m.press(Action::Right);
+        layout(&mut m, &font);
+        assert_eq!(presses(&m.press(Action::Accept)), ["b"]);
+        m.press(Action::Down);
+        assert!(["continue", "save_quit"].contains(&presses(&m.press(Action::Accept))[0].as_str()));
+    }
+
+    #[test]
+    fn a_rebuilt_page_keeps_spinning_and_a_landed_offer_never_spins_again() {
+        let (mut m, font) = open(draft(1));
+        run_for(&mut m, &font, SPIN.spin_s + 0.05);
+        m.open_run(draft(1));
+        layout(&mut m, &font);
+        assert_eq!(m.spin_landed(), Some(1), "a rebuild mid-spin carries on");
+        run_for(&mut m, &font, 2.0 * SPIN.gap_s);
+        m.open_run(draft(1));
+        assert_eq!(m.spin_landed(), None);
+        m.close_run();
+        m.open_run(draft(1));
+        assert_eq!(m.spin_landed(), None, "going back does not replay");
+        m.open_run(draft(2));
+        assert_eq!(m.spin_landed(), Some(0), "a new offer spins");
+    }
+
+    fn with_reroll(deal: u64) -> RunPage {
+        RunPage { under_cards: vec![Entry::new("reroll", "Reroll").icon("dice").value("1 ticket", ui::theme::Role::Gold), Entry::new("repair", "Repair 60%").icon("repair").value("3 tickets", ui::theme::Role::Gold)], ..draft(deal) }
+    }
+
+    #[test]
+    fn down_from_any_card_reaches_the_row_under_the_cards_then_the_bottom_bar_and_up_returns_to_that_card() {
+        for (i, card) in ["a", "b", "c"].into_iter().enumerate() {
+            let (mut m, font) = open(with_reroll(0));
+            for _ in 0..i {
+                m.press(Action::Right);
+                layout(&mut m, &font);
+            }
+            m.press(Action::Down);
+            let under = |m: &mut Menus| ["reroll", "repair"].contains(&presses(&m.press(Action::Accept))[0].as_str());
+            assert!(under(&mut m), "down from {card}");
+            m.press(Action::Down);
+            assert!(["continue", "save_quit"].contains(&presses(&m.press(Action::Accept))[0].as_str()));
+            m.press(Action::Up);
+            assert!(under(&mut m));
+            m.press(Action::Up);
+            assert_eq!(presses(&m.press(Action::Accept)), [card]);
+        }
+    }
+
+    #[test]
+    fn a_reroll_spins_the_new_cards_with_a_card_selected_and_a_spent_one_is_skipped() {
+        let (mut m, font) = open(with_reroll(0));
+        m.press(Action::Down);
+        let mut spent = with_reroll(2);
+        spent.under_cards.iter_mut().for_each(|e| *e = e.clone().greyed());
+        m.open_run(spent);
+        layout(&mut m, &font);
+        assert_eq!(m.spin_landed(), Some(0));
+        m.press(Action::Accept);
+        layout(&mut m, &font);
+        assert_eq!(presses(&m.press(Action::Accept)), ["a"]);
+        m.press(Action::Down);
+        assert!(["continue", "save_quit"].contains(&presses(&m.press(Action::Accept))[0].as_str()));
+    }
+
+    #[test]
+    fn a_tap_on_the_reroll_presses_it() {
+        let (mut m, font) = open(with_reroll(0));
+        let at = m.tree.n(m.page.as_ref().unwrap().node("reroll").unwrap()).rect.center();
+        m.pointer_down(at);
+        layout(&mut m, &font);
+        assert_eq!(presses(&m.pointer_up(at)), ["reroll"]);
+    }
+
+    #[test]
+    fn the_reroll_and_repair_sit_centred_between_the_cards_and_the_bottom_bar_at_every_size() {
+        let Some(font) = super::font() else { return };
+        for (w, h) in [(1280.0, 720.0), (1560.0, 600.0), (500.0, 625.0), (400.0, 640.0)] {
+            let mut tree = ui::Tree::new();
+            tree.corner = [150.0, game::hud::chrome::menu_corner([w, h]).bottom()];
+            let strip = Some(game::pages::common::Strip { stages: 6, done: 1, current: None });
+            let page = game::pages::run::build(&mut tree, &RunPage { strip, header: vec!["Levels last for this run".into(), "Rival PI 412".into()], ..with_reroll(0) });
+            for _ in 0..4 {
+                tree.layout(page.root, Rect::new(0.0, 0.0, w, h), &font);
+            }
+            let b = tree.n(page.node("reroll").unwrap()).rect;
+            let card = tree.n(tree.n(page.carousel.unwrap()).children[0]).rect;
+            let bar = tree.n(page.node("save_quit").unwrap()).rect;
+            let stages = tree.descendants(page.root).into_iter().find(|&i| matches!(&tree.n(i).kind, ui::layout::Kind::Strip { .. })).map(|i| tree.n(i).rect).unwrap();
+            let last = tree.n(page.node("repair").unwrap()).rect;
+            assert!(((b.x + last.right()) / 2.0 - w / 2.0).abs() <= 1.0 && b.x >= 8.0, "{b:?} {last:?} at {w}x{h}");
+            assert!(card.y >= stages.bottom() && b.y >= card.bottom() && last.bottom() <= bar.y && bar.bottom() <= h - 8.0, "strip {stages:?} card {card:?} reroll {b:?} bar {bar:?} at {w}x{h}");
+            assert!(tree.descendants(page.root).into_iter().all(|i| tree.n(i).rect.x.fract() == 0.0 || !matches!(tree.n(i).kind, ui::layout::Kind::Label { .. })), "text off whole pixels at {w}x{h}");
+        }
+    }
+
+    #[test]
+    fn an_offer_no_one_rolled_this_session_shows_landed() {
+        assert_eq!(open(draft(0)).0.spin_landed(), None);
+    }
+}
+
+#[test]
+fn the_buttons_under_the_cards_sit_side_by_side_at_every_size() {
+    use game::pages::common::Entry;
+    let Some(font) = font() else { return };
+    let run = game::pages::run::RunPage { title: "Upgrades".into(), entries: ["a", "b", "c"].map(|k| Entry::new(k, k)).to_vec(), under_cards: vec![Entry::new("reroll", "Reroll").icon("dice").value("12 tickets", ui::theme::Role::Gold), Entry::new("repair", "Repair 100%").icon("repair").value("Not needed", ui::theme::Role::Muted)], actions: vec![Entry::new("continue", "Continue").main()], left_actions: vec![Entry::new("save_quit", "Save & quit")], ..Default::default() };
+    for (w, h) in [(1280.0, 720.0), (900.0, 600.0), (540.0, 960.0), (500.0, 625.0), (400.0, 640.0)] {
+        let (mut tree, page) = laid(&run, w, h, &font);
+        let [a, b, end] = ["reroll", "repair", "continue"].map(|k| tree.n(page.node(k).unwrap()).rect);
+        assert!(a.y == b.y && a.right() < b.x, "{w}x{h}: {a:?} {b:?}");
+        for (key, r) in [("reroll", a), ("repair", b)] {
+            let words = tree.descendants(page.node(key).unwrap()).into_iter().filter(|&i| matches!(tree.n(i).kind, ui::layout::Kind::Label { .. } | ui::layout::Kind::Icon { .. })).map(|i| tree.n(i).rect).collect::<Vec<_>>();
+            assert!(words.windows(2).all(|w| w[0].right() < w[1].x || w[0].bottom() <= w[1].y) && words.iter().all(|w| w.x > r.x && w.right() < r.right() && w.y >= r.y && w.bottom() <= r.bottom()), "{w}x{h}: {key} {r:?} {words:?}");
+        }
+        assert!(((a.x + b.right()) / 2.0 - w / 2.0).abs() <= 1.0 && a.x >= 0.0 && b.right() <= w && b.bottom() <= end.y, "{w}x{h}: {a:?} {b:?}");
+        let nav = N::of(&tree, page.root).unwrap();
+        N::update(&mut tree, nav);
+        N::handle(&mut tree, nav, Nav::Down);
+        assert_eq!(tree.focus, page.node("reroll"), "{w}x{h}");
+        assert_eq!(N::handle(&mut tree, nav, Nav::Right), Outcome::Moved(page.node("repair").unwrap()), "{w}x{h}");
+        assert_eq!(N::handle(&mut tree, nav, Nav::Left), Outcome::Moved(page.node("reroll").unwrap()), "{w}x{h}");
+        N::handle(&mut tree, nav, Nav::Down);
+        assert!([page.node("continue"), page.node("save_quit")].contains(&tree.focus), "{w}x{h}");
+    }
 }

@@ -80,30 +80,6 @@
    "max": 2
   },
   {
-   "id": "shifts",
-   "category": "Transmission",
-   "sold": false,
-   "label": "Gearbox",
-   "blurb": "Quicker shifts and closer ratios.",
-   "icon": "gearbox",
-   "system": "gearbox",
-   "step": "run_gearbox_shift_s",
-   "max": 2,
-   "part_of": "gearbox"
-  },
-  {
-   "id": "diff",
-   "category": "Transmission",
-   "sold": false,
-   "label": "Limited-slip diff",
-   "blurb": "Puts the power down out of corners.",
-   "icon": "gearbox",
-   "system": "diff",
-   "max": 2,
-   "part_of": "gearbox",
-   "ticket_steps": 1
-  },
-  {
    "id": "streamline",
    "category": "Body",
    "label": "Streamlining",
@@ -113,8 +89,7 @@
    "icon": "streamline",
    "system": "drag",
    "step": "run_drag_level_step",
-   "max": 2,
-   "ticket_levels": 2
+   "max": 2
   },
   {
    "id": "turbo",

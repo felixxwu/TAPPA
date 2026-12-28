@@ -196,7 +196,7 @@ fn start_rally(game: &mut Game) -> Result<(), String> {
     let car = game::fitting::car_id(game);
     game.profile.cars = vec![serde_json::json!(car)];
     game.run_menu_boot();
-    let _ = game.config.set("run_entry_below", config::Value::Float(10_000.0));
+    let _ = game.config.set("run_entry_any_car", config::Value::Bool(true));
     let opponent = game.opponents().into_iter().next().ok_or("no opponents")?;
     if game.run_start(&car, &opponent) { Ok(()) } else { Err("no stage could be built".into()) }
 }

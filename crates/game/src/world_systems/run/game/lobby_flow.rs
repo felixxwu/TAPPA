@@ -101,7 +101,7 @@ impl Game {
             (Screen::Main, "start") if !host => self.run_goto(Screen::Invite),
             (Screen::Opponents, "back") => return false,
             (Screen::Opponents, k) => {
-                if let Some(id) = k.strip_prefix("opp:").filter(|id| host && self.opponent_open(id)) {
+                if let Some(id) = k.strip_prefix("opp:").filter(|id| host && self.is_opponent(id)) {
                     self.systems.run_opponent = id.to_string();
                     let seed = self.run_seed();
                     self.lobby_do(|l| l.propose(id, seed));
@@ -109,7 +109,7 @@ impl Game {
             }
             (Screen::Invite, "back") => self.run_goto(Screen::Main),
             (Screen::Invite, "accept") if self.systems.invited() => {
-                self.systems.parts_car = if self.systems.local_seat { crate::fitting::car_id(self) } else { self.owned_ids().pop().unwrap_or_default() };
+                self.systems.parts_car = if self.systems.local_seat { crate::fitting::car_id(self) } else { self.nearest_car(&self.systems.run_opponent) };
                 self.run_goto(Screen::Cars);
             }
             (Screen::Invite, "decline") | (Screen::Cars | Screen::WaitStart, "back") => {
@@ -118,7 +118,7 @@ impl Game {
             }
             (Screen::Cars, k) if k.starts_with("car:") => {
                 let id = &k["car:".len()..];
-                if self.owns(id) {
+                if self.can_enter(id, &self.systems.run_opponent) {
                     self.systems.parts_car = id.to_string();
                     self.run_goto(Screen::WaitStart);
                     self.lobby_do(|l| l.accept(id));
@@ -237,7 +237,7 @@ impl Game {
                 }
                 self.systems.run_opponent = opponent;
                 if host {
-                    self.systems.parts_car = self.owned_ids().pop().unwrap_or_default();
+                    self.systems.parts_car = self.nearest_car(&self.systems.run_opponent);
                     self.run_goto(Screen::Cars);
                 } else if self.systems.local_seat {
                     self.systems.parts_car = crate::fitting::car_id(self);

@@ -85,6 +85,7 @@ impl Screen {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Popup {
     BuyPart(String),
+    BuyCard(String),
 }
 
 pub use super::stats::Stats;
@@ -423,33 +424,35 @@ impl Game {
         ranked
     }
 
-    pub fn entry_min(&self, id: &str) -> i64 {
-        self.entry_min_at(self.stock_pi(id))
+    pub fn entry_range(&self, opponent: &str) -> Option<[i64; 2]> {
+        let (pi, tens) = (self.stock_pi(opponent)?, |pi: i64| (pi.div_euclid(10) * 10).max(0));
+        let [mut min, max] = ["run_entry_min", "run_entry_max"].map(|share| tens((pi as f64 * self.config.f64(share)).round() as i64));
+        let first = self.ranked_opponents().first().is_some_and(|(_, id)| id == opponent);
+        if let Some(starter) = self.authored.get("level_car_id").and_then(Cv::as_str).filter(|_| first).and_then(|id| self.stock_pi(id)) {
+            min = min.min(tens(starter));
+        }
+        Some([min, max])
     }
 
-    pub(crate) fn entry_min_at(&self, pi: Option<i64>) -> i64 {
-        let min = pi.unwrap_or(0) - self.config.f64("run_entry_below").round() as i64;
-        (min.div_euclid(10) * 10).max(0)
+    pub fn off_range(&self, car: &str, opponent: &str) -> Option<i64> {
+        let ([min, max], pi) = (self.entry_range(opponent)?, self.perf_of_car(car)?);
+        Some(if self.config.bool("run_entry_any_car") { 0 } else { (pi - max).max(0) + (pi - min).min(0) })
     }
 
     pub fn opponent_open(&self, id: &str) -> bool {
-        self.is_opponent(id) && self.best_owned_perf().is_some_and(|best| best >= self.entry_min(id))
+        self.is_opponent(id) && self.profile.models().any(|car| self.off_range(car, id) == Some(0))
     }
 
-    pub(crate) fn best_owned_perf(&self) -> Option<i64> {
-        self.profile.models().filter_map(|car| self.perf_of_car(car)).max()
+    pub(super) fn nearest_car(&self, opponent: &str) -> String {
+        self.owned_ids().into_iter().rev().min_by_key(|car| self.off_range(car, opponent).map_or(i64::MAX, i64::abs)).unwrap_or_default()
     }
 
     fn is_opponent(&self, id: &str) -> bool {
         self.catalogue_ids().iter().any(|o| o == id) && !self.is_starter(id)
     }
 
-    fn meets_entry(&self, car: &str, opponent: &str) -> bool {
-        self.perf_of_car(car).is_some_and(|p| p >= self.entry_min(opponent))
-    }
-
     pub fn can_enter(&self, car: &str, opponent: &str) -> bool {
-        self.owns(car) && self.is_opponent(opponent) && (self.systems.lobby().is_some() || self.meets_entry(car, opponent))
+        self.owns(car) && self.is_opponent(opponent) && self.off_range(car, opponent) == Some(0)
     }
 
     pub fn owns(&self, id: &str) -> bool {
@@ -719,15 +722,12 @@ impl Game {
 
     fn trap_course(&self, run: &Run, line: &[[f32; 2]], height: &[f32]) -> Course {
         use super::speed_traps::{along, at_skill, rising, spots, PERFECT, SLOPPY};
-        let weather = run.params.weather_for(run.k);
         let grip: Vec<f32> = line.iter().map(|&p| road_grip(self, p)).collect();
         let c = &self.config;
-        let own = self.trap_car(run).unwrap_or_else(|| self.untuned_car(weather));
-        let same_for_all = self.systems.lobby().and_then(|_| stock_car(&self.catalogue, &self.authored, c, &run.opponent, weather));
-        let speeds = |car: &super::target::Car, skill: f64| at_skill(line, height, &grip, car, skill);
-        let placing = same_for_all.as_ref().unwrap_or(&own);
-        let spots = spots(&along(line), &speeds(placing, PERFECT), &speeds(placing, SLOPPY), c.f64("run_traps") as usize, c.f64("run_trap_apart_m"));
-        let targets = rising(&spots, &speeds(&own, c.f64("run_trap_skill")), &speeds(&own, c.f64("run_trap_skill_last")));
+        let car = self.trap_car(run).unwrap_or_else(|| self.untuned_car(run.params.weather_for(run.k)));
+        let speeds = |skill: f64| at_skill(line, height, &grip, &car, skill);
+        let spots = spots(&along(line), &speeds(PERFECT), &speeds(SLOPPY), c.f64("run_traps") as usize, c.f64("run_trap_apart_m"));
+        let targets = rising(&spots, &speeds(c.f64("run_trap_skill")), &speeds(c.f64("run_trap_skill_last")));
         Course::new(line, &spots, &targets)
     }
 
@@ -934,9 +934,9 @@ impl Game {
                 }
             }
             (Screen::Opponents, k) => {
-                if let Some(id) = k.strip_prefix("opp:").filter(|id| self.opponent_open(id)) {
+                if let Some(id) = k.strip_prefix("opp:").filter(|id| self.is_opponent(id)) {
                     self.systems.run_opponent = id.to_string();
-                    self.systems.parts_car = self.owned_ids().into_iter().rfind(|car| self.can_enter(car, id)).unwrap_or_default();
+                    self.systems.parts_car = self.nearest_car(id);
                     self.run_goto(Screen::Cars);
                 }
             }

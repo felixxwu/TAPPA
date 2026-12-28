@@ -1,5 +1,6 @@
 //! Rally runs: a chain of stages against one opponent's car, with speed traps paying tickets for upgrades between the boss races.
 
+pub mod cards;
 pub mod compare;
 pub mod game;
 pub mod garage;
@@ -13,7 +14,6 @@ pub mod stage;
 pub mod stats;
 pub mod loops;
 pub mod target;
-pub mod tickets;
 pub mod trace;
 
 use config::Config;
@@ -95,6 +95,8 @@ pub struct Params {
     pub boss_every: usize,
     pub trap_first_m: f64,
     pub trap_step_m: f64,
+    pub cards: usize,
+    pub level_max: i64,
 }
 
 impl Params {
@@ -123,6 +125,8 @@ impl Params {
             boss_every: c.f64("run_boss_every") as usize,
             trap_first_m: c.f64("run_trap_stage_m"),
             trap_step_m: c.f64("run_trap_stage_step_m"),
+            cards: c.f64("run_cards") as usize,
+            level_max: c.f64("run_level_max") as i64,
             weather: c.get("run_stage_weather").and_then(config::Value::as_str).unwrap_or("").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
             weather_hard_last: c.f64("run_weather_hard_last") as usize,
         }
@@ -253,10 +257,8 @@ pub struct Run {
     pub traps: Option<speed_traps::Course>,
     pub laps: usize,
     pub tickets: i64,
-    pub offers: Vec<tickets::Offer>,
-    pub bought: Vec<(String, i64)>,
-    pub bought_before: Vec<(String, i64)>,
-    pub repair: bool,
+    pub cards: Vec<cards::Card>,
+    pub rerolls: i64,
     pub speed_mps: f64,
     stats_counted: bool,
     pub(crate) paid: bool,
@@ -267,7 +269,7 @@ pub struct Run {
 impl Run {
     pub fn new(car: &str, opponent: &str, pay_mult: f64, seed: u64, mut params: Params) -> Run {
         params.weather = draw_weather(&params, &mut Rng::new(seed ^ WEATHER_SEED));
-        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, stopped_by: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), ghost_height: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), cue_car: None, pay: Payout::default(), earned: 0, victory_bonus: 0, coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), trace: Trace::default(), first_pass: Default::default(), traps: None, laps: 1, tickets: 0, offers: Vec::new(), bought: Vec::new(), bought_before: Vec::new(), repair: false, speed_mps: 0.0, stats_counted: false, paid: false, rng: Rng::new(seed), seed, params }
+        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, stopped_by: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), ghost_height: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), cue_car: None, pay: Payout::default(), earned: 0, victory_bonus: 0, coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), trace: Trace::default(), first_pass: Default::default(), traps: None, laps: 1, tickets: 0, cards: Vec::new(), rerolls: 0, speed_mps: 0.0, stats_counted: false, paid: false, rng: Rng::new(seed), seed, params }
     }
 
     pub fn rng(&mut self) -> &mut Rng {
@@ -368,10 +370,8 @@ impl Run {
             traps,
             tickets: _,
             laps: _,
-            offers: _,
-            bought: _,
-            bought_before: _,
-            repair: _,
+            cards: _,
+            rerolls: _,
             speed_mps: _,
             stats_counted: _,
             paid,
@@ -668,6 +668,8 @@ impl Run {
         }
         self.k += 1;
         self.retries_left = self.params.retries;
+        self.cards.clear();
+        self.rerolls = 0;
         true
     }
 

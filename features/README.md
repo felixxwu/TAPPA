@@ -68,7 +68,7 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | [level-ao.md](level-ao.md) | Fake ambient occlusion in the level view: a ground-darkening map round trees / buildings / log piles, bush-cover vertex shade, and base-darkening on trees, bushes, buildings and log piles |
 | [level-streamer.md](level-streamer.md) | The level's ground streamed in four levels of detail with collision under the car, under a strict frame budget, on worker threads (`crates/terrain`, `crates/game/src/streamer.rs`) |
 | [stage-replay.md](stage-replay.md) | The cleared stage replayed on a loop before its results: recording, pose-fed playback through the real car tick, the five-shot director camera |
-| [rally-runs.md](rally-runs.md) | The game mode: runs of speed trap stages and lap races on random roads, speeding tickets that buy upgrades, opponent cars won by beating them, per-car bought parts, free roam; `tools/racing_line_lab.html` for the racing line |
+| [rally-runs.md](rally-runs.md) | The game mode: runs of speed trap stages and lap races on random roads, speeding tickets that buy random upgrade cards, a PI range to enter each rally, opponent cars won by beating them, per-car bought parts, free roam; `tools/racing_line_lab.html` for the racing line |
 | [rust-game.md](rust-game.md) | The game crates (`config`, `ui`, `game`): what each owns |
 | [rust-spike.md](rust-spike.md) | Platform base: the physics, renderer and platform crates, the app entry points and the web build |
 | [rust-sim.md](rust-sim.md) | The simulation crates (`gdcompat`, `synth`, `level`, `terrain`, `engine_sim`, `physics`) |

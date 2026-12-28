@@ -61,7 +61,7 @@ fn pump(h: &mut Game, g: &mut Game) {
 
 fn link(h: &mut Game, g: &mut Game) {
     for x in [&mut *h, &mut *g] {
-        let _ = x.config.set("run_entry_below", config::Value::Float(10_000.0));
+        let _ = x.config.set("run_entry_any_car", config::Value::Bool(true));
         let car = x.catalogue_ids()[0].clone();
         x.profile.cars = vec![json!(car)];
         game::fitting::switch_to(x, &car);
@@ -310,10 +310,19 @@ fn lobby_players_drive_the_same_stage_past_the_same_traps_after_different_upgrad
         to_upgrades(x);
         assert!(!keys(x).contains(&"save_quit".to_string()), "a lobby rally can't be saved");
     }
+    let cards = |x: &Game| x.systems.run().unwrap().cards.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+    let shared = cards(&h);
+    assert!(!shared.is_empty());
+    assert_eq!(cards(&g), shared, "everyone is dealt the same cards");
     g.systems.run_mut().unwrap().tickets = 50;
-    for _ in 0..5 {
-        press(&mut g, "buy:engine:+");
-    }
+    press(&mut g, &format!("card:{}", shared[0]));
+    press(&mut g, "run:buy");
+    press(&mut g, "reroll");
+    pump(&mut h, &mut g);
+    assert!(h.systems.run().unwrap().cards.iter().all(|c| !c.sold), "a card one player buys is still there for the other");
+    assert_eq!(cards(&h), shared, "a reroll changes only the cards of the player who paid for it");
+    assert_ne!(cards(&g), shared);
+    assert_ne!(h.profile.owned["parts"], g.profile.owned["parts"]);
     for x in [&mut h, &mut g] {
         press(x, "continue");
     }
@@ -394,7 +403,9 @@ fn two_players_drive_a_whole_rally_with_a_wreck_a_repair_and_a_lost_race_and_bot
             to_upgrades(x);
             let paid = had - x.systems.run().unwrap().tickets;
             assert_eq!(paid > 0, k == 1 && x.systems.lobby().is_some_and(|l| !l.is_host()), "only a wreck is repaired");
-            press(x, "buy:engine:+");
+            let card = keys(x)[0].clone();
+            press(x, &card);
+            press(x, "run:buy");
             press(x, "continue");
         }
         pump(&mut h, &mut g);
@@ -909,8 +920,8 @@ fn a_wrecked_car_is_repaired_for_tickets_and_starts_the_next_stage_ready_to_wrec
     g.systems.run_mut().unwrap().tickets = price + 1;
     to_upgrades(&mut g);
     assert_eq!(g.systems.run().unwrap().tickets, 1);
-    press(&mut g, "buy:repair:-");
-    assert_eq!(g.systems.run().unwrap().tickets, 1, "the repair can't be taken back");
+    press(&mut g, "repair");
+    assert_eq!(g.systems.run().unwrap().tickets, 1, "it is mended already");
     press(&mut g, "continue");
     assert_eq!(g.systems.run_screen, Screen::Roadmap);
     let d = &mut g.car.damage;

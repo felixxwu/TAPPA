@@ -240,20 +240,13 @@ impl Game {
         self.perf_of(&self.run_record(car))
     }
 
-    fn slowest_entry_pi(&self, opponent: &str) -> Option<f64> {
-        let enters = self.entry_min(opponent);
-        let stock = |id: &String| self.raw_perf_of(&fitting::record(id, &[]));
-        self.catalogue_ids().iter().filter(|id| self.stock_pi(id).is_some_and(|pi| pi >= enters)).filter_map(stock).min_by(f64::total_cmp)
-    }
-
     pub fn boss_pi(&self, run: &super::Run) -> Option<f64> {
-        let stock = if self.systems.lobby().is_some() { self.slowest_entry_pi(&run.opponent)? } else { self.raw_perf_of(&fitting::record(&run.car, &[]))? };
-        Some(self.pi_with_expected_tickets(stock, run.params.traps_before_boss(run.k)))
+        self.rally_pi(&run.opponent, run.params.traps_before_boss(run.k))
     }
 
-    fn pi_with_expected_tickets(&self, stock: f64, trap_stages: usize) -> f64 {
-        let c = &self.config;
-        stock * (1.0 + c.f64("run_ticket_pi_share")).powf(c.f64("run_boss_tickets_per_stage") * trap_stages as f64)
+    fn rally_pi(&self, opponent: &str, trap_stages: usize) -> Option<f64> {
+        let [min, max] = self.entry_range(opponent)?;
+        Some((min + max) as f64 / 2.0 * self.config.f64("run_rival_growth").powi(trap_stages as i32))
     }
 
     fn effort_to_reach(&self, car: &str, pi: f64) -> Option<f64> {
@@ -262,11 +255,9 @@ impl Game {
     }
 
     pub fn trap_car(&self, run: &super::Run) -> Option<super::target::Car> {
-        let bare = fitting::record(&run.car, &[]);
-        let fitted = fitting::field(&self.catalogue, &self.authored, &self.config, &bare)?.cfg;
-        let mut car = self.cue_car(&fitted, run.params.weather_for(run.k));
-        let pi = self.pi_with_expected_tickets(self.raw_perf_of(&bare)?, run.params.traps_before(run.k));
-        car.ease(self.effort_to_reach(&run.car, pi)?);
+        let mut car = super::game::stock_car(&self.catalogue, &self.authored, &self.config, &run.opponent, run.params.weather_for(run.k))?;
+        car.grip *= self.config.f64("run_draw_brake_grip");
+        car.ease(self.effort_to_reach(&run.opponent, self.rally_pi(&run.opponent, run.params.traps_before(run.k))?)?);
         Some(car)
     }
 

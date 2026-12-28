@@ -2,6 +2,7 @@
 
 use super::{Entry, RunPage, Screen};
 use crate::fitting;
+use crate::world_systems::run::cards::Card;
 use crate::world_systems::run::rng::Rng;
 use crate::world_systems::run::{Params, Phase, Reason, Run};
 use crate::Game;
@@ -32,13 +33,11 @@ pub struct SavedRun {
     #[serde(default)]
     pub damper_wear: [f64; 4],
     #[serde(default)]
-    pub tickets: Option<i64>,
+    pub tickets: i64,
     #[serde(default)]
-    pub bought: Vec<(String, i64)>,
+    pub cards: Option<Vec<Card>>,
     #[serde(default)]
-    pub bought_before: Vec<(String, i64)>,
-    #[serde(default)]
-    pub repair: bool,
+    pub rerolls: i64,
     #[serde(default)]
     pub wrecked: bool,
 }
@@ -63,10 +62,9 @@ impl SavedRun {
             wheel_toe: damage.wheel_toe,
             dents: damage.dents.to_flat(),
             damper_wear: damage.damper_wear,
-            tickets: Some(run.tickets),
-            bought: run.bought.clone(),
-            bought_before: run.bought_before.clone(),
-            repair: run.repair,
+            tickets: run.tickets,
+            cards: Some(run.cards.clone()),
+            rerolls: run.rerolls,
             wrecked: run.wrecked(),
         }
     }
@@ -79,8 +77,7 @@ impl SavedRun {
         run.earned = self.earned;
         run.retries_left = self.retries_left.min(run.params.retries);
         run.spent = self.spent.into_iter().collect();
-        run.tickets = self.tickets.unwrap_or(0);
-        (run.bought, run.bought_before, run.repair) = (self.bought, self.bought_before, self.repair);
+        (run.tickets, run.cards, run.rerolls) = (self.tickets, self.cards.unwrap_or_default(), self.rerolls);
         run.stopped_by = self.wrecked.then_some(Reason::Wrecked);
         run.phase = Phase::Cleared;
         run
@@ -89,7 +86,7 @@ impl SavedRun {
 
 impl Game {
     pub fn saved_run(&self) -> Option<SavedRun> {
-        self.any_saved_run().filter(|saved| saved.tickets.is_some())
+        self.any_saved_run().filter(|saved| saved.cards.is_some())
     }
 
     fn any_saved_run(&self) -> Option<SavedRun> {
@@ -150,7 +147,6 @@ impl Game {
         d.carry_hp(saved.hp);
         let mut run = saved.into_run(Params::from_config(&self.config));
         run.pay_mult = self.opponent_pay_mult(&run.opponent);
-        run.offers = self.ticket_offers(&run.car);
         self.systems.start_run(run);
         self.run_after_stage();
     }
