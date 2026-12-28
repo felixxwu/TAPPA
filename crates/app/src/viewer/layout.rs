@@ -29,6 +29,10 @@ pub(super) struct Layout {
     pub(super) active: Vec<(usize, [[f32; 4]; 3])>,
     pub(super) active_from: Vec<game::world::LinePose>,
     pub(super) line_rev: u64,
+    pub(super) trap_slot: (usize, usize),
+    pub(super) traps: Option<([[f32; 4]; 3], f32)>,
+    pub(super) traps_from: (Vec<game::trap_scene::Site>, game::trap_scene::Shown),
+    pub(super) trap_rev: u64,
     pub(super) spheres: BTreeMap<usize, (Vec3, f32)>,
 }
 
@@ -39,7 +43,8 @@ impl Layout {
             let at = rows.map(|r| r[0] * c.x + r[1] * c.y + r[2] * c.z + r[3]);
             (mesh, at, radius)
         };
-        self.buildings.iter().chain(&self.active).map(place).collect()
+        let traps = self.traps.map(|(rows, reach)| (self.trap_slot.0, rows.map(|r| r[3]), reach));
+        self.buildings.iter().chain(&self.active).map(place).chain(traps).collect()
     }
 
     pub(super) fn sync_lines(&mut self, renderer: &mut Renderer, bake: &LevelBake, poses: &[game::world::LinePose]) -> bool {
@@ -54,6 +59,44 @@ impl Layout {
         self.line_rev += 1;
         true
     }
+}
+
+impl Layout {
+    pub(super) fn sync_traps(&mut self, renderer: &mut Renderer, bake: &LevelBake, sites: &[game::trap_scene::Site], shown: game::trap_scene::Shown) -> bool {
+        let moved = self.traps_from.0 != sites;
+        if !moved && (sites.is_empty() || self.traps_from.1 == shown) {
+            return false;
+        }
+        self.traps_from = (sites.to_vec(), shown);
+        let Some(first) = sites.first() else {
+            self.traps = None;
+            self.trap_rev += 1;
+            return true;
+        };
+        let height = |x: f64, z: f64| ground(bake, x as f32, z as f32) as f64;
+        let [x, z] = first.camera.at;
+        let origin = Vec3::new(x, ground(bake, x, z), z);
+        let m = game::trap_scene::mesh(sites, shown, &height);
+        let mut vertices = prop_vertices(&Building { head: Value::Null, p: m.pos, n: m.nrm, uv: m.uv, c: m.col }, &|_, _| -1.0e6);
+        vertices.truncate(self.trap_slot.1);
+        let mut reach = 0.0f32;
+        for v in &mut vertices {
+            let at = Vec3::from(v.pos) - origin;
+            reach = reach.max(at.length());
+            v.pos = at.to_array();
+        }
+        renderer.rewrite_mesh(self.trap_slot.0, &vertices, vertices.len() as u32, &[]);
+        if moved {
+            self.traps = Some((translation(origin.to_array()), reach));
+            self.trap_rev += 1;
+        }
+        moved
+    }
+}
+
+fn trap_slot() -> MeshSource {
+    let n = game::trap_scene::most_vertices(config::Config::defaults().f64("run_traps") as usize);
+    MeshSource { vertices: vec![Vertex::default(); n], lods: vec![(0..n as u32).collect()], pipe: Pipe::Prop, coarse: vec![(f32::MAX, Vec::new())] }
 }
 
 fn tuft_meshes(kinds: &Value) -> Vec<((String, bool), MeshSource)> {
@@ -108,7 +151,7 @@ fn building_mesh(b: &Building, rows: &[[f32; 4]; 3], bake: &LevelBake) -> MeshSo
     }
 }
 
-fn building_mesh_on(b: &Building, ground: &dyn Fn(f32, f32) -> f32) -> MeshSource {
+fn prop_vertices(b: &Building, ground: &dyn Fn(f32, f32) -> f32) -> Vec<Vertex> {
     let mut vertices = Vec::new();
     for t in (0..b.p.len() / 3).step_by(3) {
         for k in [t, t + 2, t + 1] {
@@ -123,6 +166,11 @@ fn building_mesh_on(b: &Building, ground: &dyn Fn(f32, f32) -> f32) -> MeshSourc
             });
         }
     }
+    vertices
+}
+
+fn building_mesh_on(b: &Building, ground: &dyn Fn(f32, f32) -> f32) -> MeshSource {
+    let vertices = prop_vertices(b, ground);
     let n = vertices.len() as u32;
     let pos: Vec<[f32; 3]> = vertices.iter().map(|v| v.pos).collect();
     if let Some(levels) = b.head["lods"].as_array() {
@@ -221,6 +269,11 @@ pub(super) fn assemble(inp: &Kept, level: LevelSource) -> Result<(Assets, Layout
         a.meshes.len() - 1
     });
 
+    let slot = trap_slot();
+    let trap_slot = (a.meshes.len(), slot.vertices.len());
+    a.meshes.push(slot);
+    a.row_names = vec![(trap_slot.0, "speed traps")];
+
     let frame = Texture::rgba8("road frame", inp.bake.raw.frame_n, inp.bake.raw.frame_n, inp.bake.raw.frame.clone());
     let mut textures = level.textures;
     let atlas = textures.pop().ok_or("no atlas")?;
@@ -247,8 +300,8 @@ pub(super) fn assemble(inp: &Kept, level: LevelSource) -> Result<(Assets, Layout
         let (lo, hi) = a.meshes[m].vertices.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), v| (lo.min(v.pos.into()), hi.max(v.pos.into())));
         (m, ((lo + hi) / 2.0, (hi - lo).length() / 2.0))
     }).collect();
-    a.instance_limits = placed.iter().map(|p| p.0).chain(lines).map(|m| (m, 1)).collect();
-    Ok((a, Layout { spheres, levels, vertex_counts, terrain_ids: Vec::new(), mesh_ids: Vec::new(), tufts, card, buildings: placed, lines, active: Vec::new(), active_from: Vec::new(), line_rev: 0 }))
+    a.instance_limits = placed.iter().map(|p| p.0).chain(lines).chain([trap_slot.0]).map(|m| (m, 1)).collect();
+    Ok((a, Layout { spheres, levels, vertex_counts, terrain_ids: Vec::new(), mesh_ids: Vec::new(), tufts, card, buildings: placed, lines, active: Vec::new(), active_from: Vec::new(), line_rev: 0, trap_slot, traps: None, traps_from: Default::default(), trap_rev: 0 }))
 }
 
 #[cfg(test)]

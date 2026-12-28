@@ -396,3 +396,16 @@ fn with_the_mirror_on_the_gap_sits_beside_it_and_takes_no_height_below() {
         assert!(quads.iter().all(|q| q.rect[1] >= mirror.bottom()));
     }
 }
+
+#[test]
+fn the_speed_trap_panel_stays_on_a_narrow_screen() {
+    use game::hud::trap::{paint, Mark, TrapPanel};
+    use game::world_systems::run::speed_traps::Passed;
+    let Some(font) = game_font() else { return };
+    let panel = TrapPanel { shown: 1, target_mph: 157, speed_mph: 48, passed: Some(Passed::At(152)), left_m: 0.0, marks: vec![Mark::Lost; 10] };
+    for screen in [[400.0, 640.0], [1280.0, 720.0]] {
+        let mut out = DrawList::default();
+        paint(screen, 18.0, &panel, &font, &mut out);
+        assert!(!out.quads.is_empty() && out.quads.iter().all(|q| q.rect[0] >= 0.0 && q.rect[0] + q.rect[2] <= screen[0]), "{screen:?}");
+    }
+}

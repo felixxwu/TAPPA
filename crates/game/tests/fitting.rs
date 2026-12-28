@@ -28,6 +28,7 @@ fn game() -> Option<Game> {
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
     let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
     let mut g = Game::new(gw, car);
+    let _ = g.config.set("run_boss_every", config::Value::Int(1));
     g.config.set("run_money_pi_doubling", config::Value::Float(1e9)).unwrap();
     let parts = json!({
         "boosts": [
@@ -84,7 +85,7 @@ fn stock_systems_are_sold_in_the_garage_and_take_a_part_slot() {
 }
 
 #[test]
-fn a_bought_system_enters_a_run_at_its_first_upgrade_and_the_draft_still_levels_it() {
+fn a_bought_system_enters_a_run_at_its_first_upgrade_and_can_be_levelled_further() {
     let Some(mut g) = game() else { return };
     let id = fitting::car_id(&g);
     g.profile.cars = vec![json!(id)];
@@ -96,19 +97,8 @@ fn a_bought_system_enters_a_run_at_its_first_upgrade_and_the_draft_still_levels_
     let stock = fitting::record(&id, &[]);
     let torque = |owned: &serde_json::Value| fitting::field(&g.catalogue, &g.authored, &g.config, owned).unwrap().cfg.f64("peak_torque");
     assert!(torque(&record) > torque(&stock), "the bought system reaches the car");
-    let taken = fitting::starting_taken(&g.catalogue, &record);
-    assert!(taken.contains(&("eng".into(), 1)) && taken.contains(&("gearbox".into(), 1)));
-    let mut run = game::world_systems::run::Run::new(&id, "o", 1.0, 3, game::world_systems::run::Params::from_config(&g.config));
-    run.taken = taken;
-    let pool = g.run_pool(&run);
-    assert!(pool.contains(&"eng".to_string()), "a system bought at its first level can still be drafted higher");
-    assert!(!pool.contains(&"gearbox".to_string()), "a system at its max level is not offered");
-    assert_eq!(run.level("eng"), 2);
-    run.phase = game::world_systems::run::Phase::Draft;
-    run.offer = vec!["eng".into()];
-    assert_eq!(run.pick("eng"), Some(2));
     let next = fitting::with_part(&record, "eng", 3);
-    assert!(torque(&next) > torque(&record), "the draft pick levels it further");
+    assert!(torque(&next) > torque(&record), "an upgrade bought in the run levels it further");
 }
 
 #[test]
@@ -626,7 +616,7 @@ fn with_rows(g: &mut Game, rows: serde_json::Value) {
 }
 
 #[test]
-fn the_shop_names_a_part_by_its_shop_label_while_the_draft_keeps_the_card_label() {
+fn the_shop_names_a_part_by_its_shop_label_while_a_run_keeps_the_card_label() {
     let Some(mut g) = game() else { return };
     with_rows(&mut g, json!([
         {"id": "tyres", "label": "Tyres", "blurb": "More grip.", "shop_label": "Rally tyres", "shop_blurb": "Stickier rubber.", "system": "grip", "step": "run_tyre_level_step"},
@@ -672,7 +662,7 @@ fn the_garage_opens_a_group_to_show_its_parts_and_back_returns_to_that_group() {
 }
 
 #[test]
-fn a_system_not_sold_is_still_a_draft_card_but_is_not_in_the_garage() {
+fn a_system_not_sold_is_still_levelled_in_a_run_but_is_not_in_the_garage() {
     let Some(mut g) = game() else { return };
     with_rows(&mut g, json!([
         {"id": "eng", "label": "Engine", "system": "power", "step": "run_engine_level_step", "sold": false},
@@ -713,8 +703,7 @@ fn the_buy_confirm_warns_when_the_part_will_not_be_fitted() {
 }
 
 #[test]
-fn the_buy_and_draft_popups_keep_the_capitals_of_awd_rwd_and_fwd() {
-    use game::world_systems::run::{game::Screen, Params, Phase, Run};
+fn the_buy_popup_keeps_the_capitals_of_awd_rwd_and_fwd() {
     let Some(mut g) = game() else { return };
     let id = fitting::car_id(&g);
     g.profile.cars = vec![json!(id)];
@@ -730,13 +719,6 @@ fn the_buy_and_draft_popups_keep_the_capitals_of_awd_rwd_and_fwd() {
     }
     parts_confirm_body(&mut g, &id, "eng");
     assert_eq!(g.run_page().unwrap().confirm.unwrap().title, "Buy engine?");
-    let mut run = Run::new(&id, "o", 1.0, 3, Params::from_config(&g.config));
-    (run.phase, run.offer) = (Phase::Draft, vec![kits[0].clone()]);
-    g.systems.start_run(run);
-    g.systems.run_screen = Screen::Draft;
-    g.run_key(&kits[0]);
-    let drive = fitting::drive_text(fitting::kit_mode(&kits[0]).unwrap());
-    assert_eq!(g.run_page().unwrap().confirm.unwrap().title, format!("Take {drive} conversion?"));
 }
 
 const SWAP_CARS: [&str; 4] = ["own", "twin", "big", "blown"];

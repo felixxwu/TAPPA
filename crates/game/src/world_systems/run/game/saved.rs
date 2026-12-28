@@ -3,7 +3,7 @@
 use super::{Entry, RunPage, Screen};
 use crate::fitting;
 use crate::world_systems::run::rng::Rng;
-use crate::world_systems::run::{Params, Phase, Run};
+use crate::world_systems::run::{Params, Phase, Reason, Run};
 use crate::Game;
 use physics::damage::Damage;
 use serde::{Deserialize, Serialize};
@@ -21,10 +21,6 @@ pub struct SavedRun {
     pub k: usize,
     pub earned: i64,
     pub retries_left: i64,
-    #[serde(default)]
-    pub rerolls_left: Option<i64>,
-    pub offer: Vec<String>,
-    pub taken: Vec<(String, i64)>,
     pub spent: Vec<usize>,
     pub owned: Value,
     pub hp: f64,
@@ -36,9 +32,15 @@ pub struct SavedRun {
     #[serde(default)]
     pub damper_wear: [f64; 4],
     #[serde(default)]
-    pub hp_history: Vec<f32>,
-    #[serde(default, rename = "rival_score")]
-    pub rival_pi: Option<f64>,
+    pub tickets: Option<i64>,
+    #[serde(default)]
+    pub bought: Vec<(String, i64)>,
+    #[serde(default)]
+    pub bought_before: Vec<(String, i64)>,
+    #[serde(default)]
+    pub repair: bool,
+    #[serde(default)]
+    pub wrecked: bool,
 }
 
 impl SavedRun {
@@ -54,9 +56,6 @@ impl SavedRun {
             k: run.k,
             earned: run.earned,
             retries_left: run.retries_left,
-            rerolls_left: Some(run.rerolls_left),
-            offer: run.offer.clone(),
-            taken: run.taken.clone(),
             spent,
             owned: owned.clone(),
             hp: damage.hp,
@@ -64,8 +63,11 @@ impl SavedRun {
             wheel_toe: damage.wheel_toe,
             dents: damage.dents.to_flat(),
             damper_wear: damage.damper_wear,
-            hp_history: run.hp_history.clone(),
-            rival_pi: run.rival_pi,
+            tickets: Some(run.tickets),
+            bought: run.bought.clone(),
+            bought_before: run.bought_before.clone(),
+            repair: run.repair,
+            wrecked: run.wrecked(),
         }
     }
 
@@ -76,22 +78,24 @@ impl SavedRun {
         run.k = self.k;
         run.earned = self.earned;
         run.retries_left = self.retries_left.min(run.params.retries);
-        run.rerolls_left = self.rerolls_left.unwrap_or(run.rerolls_left);
-        run.offer = self.offer;
-        run.taken = self.taken;
         run.spent = self.spent.into_iter().collect();
-        run.hp_history = self.hp_history;
-        run.rival_pi = self.rival_pi;
-        run.phase = Phase::Draft;
+        run.tickets = self.tickets.unwrap_or(0);
+        (run.bought, run.bought_before, run.repair) = (self.bought, self.bought_before, self.repair);
+        run.stopped_by = self.wrecked.then_some(Reason::Wrecked);
+        run.phase = Phase::Upgrades;
         run
     }
 }
 
 impl Game {
     pub fn saved_run(&self) -> Option<SavedRun> {
+        self.any_saved_run().filter(|saved| saved.tickets.is_some())
+    }
+
+    fn any_saved_run(&self) -> Option<SavedRun> {
         let saved: SavedRun = serde_json::from_value(self.profile.get_setting(SAVED_KEY)?.clone()).ok()?;
         let known = [&saved.car, &saved.opponent].into_iter().all(|id| config::Catalogue::by_id(&self.catalogue.cars, id).is_some());
-        (known && !saved.offer.is_empty()).then_some(saved)
+        known.then_some(saved)
     }
 
     pub(crate) fn clear_saved_run(&mut self) {
@@ -101,7 +105,7 @@ impl Game {
     }
 
     pub(crate) fn discard_saved_run(&mut self) {
-        if let Some(saved) = self.saved_run() {
+        if let Some(saved) = self.any_saved_run() {
             let mut run = saved.into_run(Params::from_config(&self.config));
             run.quit(0);
             self.run_finish_stats(&mut run, false);
@@ -113,7 +117,7 @@ impl Game {
         if self.systems.lobby().is_some() {
             return;
         }
-        let Some(run) = self.systems.run().filter(|r| r.phase == Phase::Draft) else { return };
+        let Some(run) = self.systems.run().filter(|r| r.phase == Phase::Upgrades) else { return };
         let saved = SavedRun::of(run, &self.profile.owned, &self.car.damage);
         let Ok(value) = serde_json::to_value(saved) else { return };
         self.profile.set_setting(SAVED_KEY, value, 0.0);
@@ -135,8 +139,9 @@ impl Game {
         d.carry_hp(saved.hp);
         let mut run = saved.into_run(Params::from_config(&self.config));
         run.pay_mult = self.opponent_pay_mult(&run.opponent);
+        run.offers = self.ticket_offers(&run.car);
         self.systems.start_run(run);
-        self.run_goto(Screen::Draft);
+        self.run_goto(Screen::Upgrades);
     }
 
     pub(super) fn resume_page(&self, page: &mut RunPage) {

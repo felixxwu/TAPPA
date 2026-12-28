@@ -11,7 +11,7 @@ const PERFORMANCE: &str = "Performance";
 const NITROUS: &str = "Nitrous";
 const NOT_FITTED: &str = "-";
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Stat {
     pub name: String,
     pub before: String,
@@ -21,6 +21,10 @@ pub struct Stat {
 
 pub fn durability(max_hp: f64, hp_per_point: f64) -> i64 {
     (max_hp / hp_per_point).round().clamp(1.0, 10.0) as i64
+}
+
+pub fn health_percent(share: f64) -> i64 {
+    if share >= 1.0 { 100 } else { ((share * 100.0).round() as i64).clamp(1, 99) }
 }
 
 fn nitrous_figure(hp: &str, hold_s: f64) -> String {
@@ -63,6 +67,24 @@ pub fn sheet(g: &Game, before: &Value, after: &Value) -> Vec<Stat> {
         .map(|((name, a, before, more_is_good), (_, b, after, _))| Stat { name: name.into(), better: (before != after && a != b).then_some((b > a) == more_is_good), before, after })
         .filter(|s| s.name != NITROUS || s.before != NOT_FITTED || s.after != NOT_FITTED)
         .collect()
+}
+
+pub fn duel(g: &Game, run: &super::Run) -> Vec<Stat> {
+    let them = super::game::stock_car(&g.catalogue, &g.authored, &g.config, &run.opponent, "").zip(g.rival_effort(run)).map(|(car, effort)| super::perf::eased(&car, effort));
+    let you = fitting::field(&g.catalogue, &g.authored, &g.config, &g.profile.owned).map(|f| sim_fielded(&g.config, &f.cfg));
+    let Some((them, you)) = them.zip(you) else { return Vec::new() };
+    let rows = |car: &super::target::Car| {
+        let pi = super::perf::score(car, g.perf_benchmark(), super::perf::Scale::from_config(&g.config));
+        let sprint = car.sprint_s(60.0 * MPH);
+        let grip = car.tyre_accel(30.0 * MPH, 1.0) / 9.81;
+        [
+            (PERFORMANCE, format!("PI {pi}"), pi as f64),
+            ("0-60 mph", sprint.map_or("-".into(), |s| format!("{s:.1} s")), -sprint.unwrap_or(f64::INFINITY)),
+            ("Top speed", format!("{:.0} mph", car.top_mps / MPH), car.top_mps),
+            ("Grip at 30 mph", format!("{grip:.2} g"), grip),
+        ]
+    };
+    rows(&them).into_iter().zip(rows(&you)).map(|((name, before, theirs), (_, after, yours))| Stat { name: name.into(), better: (before != after).then_some(yours > theirs), before, after }).collect()
 }
 
 pub fn garage_stats(g: &Game, cars: &[Value]) -> Vec<Vec<CardStat>> {

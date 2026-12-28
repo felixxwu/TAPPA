@@ -4,17 +4,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/bake/examples/run_balance.rs`
 
-- `(module)`: Balance report for rally runs on sample Hafren stages: the lead each stage leaves over every opponent as it catches up between stages, assuming the player always takes the upgrade that saves the most time. Timed by the target pace's own speed profile, so it compares cars with each other and with the ghost, not with a human. `cargo run --release -p bake --example run_balance`.
-- `DRAFTS`: Random drafts per car for the typical run, and the share of picks the player spends on Repair (one in this many).
-- `Drive`: One car on one stage: its speed over the benchmark (1 / seconds) and its time on the stage. PI is linear in that speed, so catching up in speed is the same as catching up in PI, whatever the scale and offset.
-- `next_levels`: The system levels after one more pick, taking the offer `seconds` likes best.
-- `at_pi`: The stage time of a ghost with this PI, read between the efforts timed beforehand.
-- `main`: Each car's drafts and ghosts are worked out on their own thread.
-- `main`: Racing lines of a few stages of each length.
-- `typical`: The average time of car `id` on stage `k` over random drafts.
-- `main`: A conversion counts only once taken.
-- `main`: The starter against the first opponent sets the lead every other rally is matched to.
-- `main`: What the player could own by then: the starter and every opponent before it in PI order, each already won.
+- `(module)`: Times are the target pace's own speed profile, so it compares cars with each other and with the ghost, not with a human. `cargo run --release -p bake --example run_balance`.
+- `spend`: Buys greedily, the most PI per ticket first, as a player chasing lap time would.
 
 ## `crates/bake/src/build.rs`
 

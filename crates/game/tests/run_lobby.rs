@@ -5,7 +5,8 @@ use game::replay::Recording;
 use game::world_systems::run::game::roam::CHANGE_CAR;
 use game::world_systems::run::game::Screen;
 use game::world_systems::run::lobby::{Lobby, Out, WAIT_S};
-use game::world_systems::run::{stage::Stage, Params, Phase, Run, REPAIR};
+use game::world_systems::run::speed_traps::Course;
+use game::world_systems::run::{stage::Stage, Params, Phase, Run};
 use game::world_systems::NetCmd;
 use game::{Game, LevelFiles, Spawn, TickInput};
 use physics::car::Car;
@@ -20,7 +21,9 @@ fn game() -> Option<Game> {
     let mut gw = GameWorld::new();
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
     let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
-    Some(Game::new(gw, car))
+    let mut g = Game::new(gw, car);
+    let _ = g.config.set("run_boss_every", config::Value::Int(1));
+    Some(g)
 }
 
 fn level_game() -> Option<Game> {
@@ -227,20 +230,33 @@ fn racing_from(k: usize, retries: i64) -> Option<(Game, Game)> {
     Some((h, g))
 }
 
+fn put_traps(x: &mut Game, spots: &[usize]) {
+    let line = line(x);
+    x.systems.run_mut().unwrap().traps = Some(Course::new(&line, spots, &vec![1.0; line.len()]));
+}
+
+fn drive_past(x: &mut Game, from_m: f32, to_m: f32) {
+    let steps = ((to_m - from_m) / 0.5) as usize;
+    for i in 0..=steps {
+        let at = [from_m + i as f32 * 0.5, 0.8, 0.0];
+        x.world.world.set_body_state(x.car.id, at, [0.0, 0.0, 0.0, 1.0], [30.0, 0.0, 0.0], [0.0; 3]);
+        x.tick(&TickInput::default());
+    }
+}
+
 fn finish(x: &mut Game) {
     x.dev_finish_stage();
     x.tick(&TickInput::default());
 }
 
-fn to_draft(x: &mut Game) {
+fn to_upgrades(x: &mut Game) {
     for _ in 0..8 {
         match x.systems.run_screen {
-            Screen::Draft => return,
-            Screen::Damage => press(x, "damage:upgrade"),
+            Screen::Upgrades => return,
             _ => press(x, "continue"),
         }
     }
-    assert_eq!(x.systems.run_screen, Screen::Draft);
+    assert_eq!(x.systems.run_screen, Screen::Upgrades);
 }
 
 fn wreck(x: &mut Game) {
@@ -266,14 +282,18 @@ fn line(x: &Game) -> Vec<[f32; 2]> {
 }
 
 #[test]
-fn lobby_players_drive_the_same_stage_after_different_draft_picks() {
+fn lobby_players_drive_the_same_stage_past_the_same_traps_after_different_upgrades() {
     let (Some(mut h), Some(mut g)) = (level_game(), level_game()) else { return };
     link(&mut h, &mut g);
     pick_rally(&mut h, &mut g);
     for x in [&h, &g] {
         assert_eq!(x.systems.run_screen, Screen::Roadmap, "the rally started for both");
     }
+    let traps = |x: &Game| x.systems.run().unwrap().traps.as_ref().unwrap().traps.clone();
+    let spots = |x: &Game| traps(x).iter().map(|t| t.at).collect::<Vec<_>>();
+    let targets = |x: &Game| traps(x).iter().map(|t| t.target_mph).collect::<Vec<_>>();
     assert_eq!(line(&h), line(&g), "the first stage is the same road");
+    assert_eq!(spots(&h), spots(&g));
     for x in [&mut h, &mut g] {
         press(x, "go");
         press(x, "go");
@@ -287,59 +307,23 @@ fn lobby_players_drive_the_same_stage_after_different_draft_picks() {
     pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
         assert_eq!(x.systems.run_screen, Screen::Finish);
-        to_draft(x);
+        to_upgrades(x);
+        assert!(!keys(x).contains(&"save_quit".to_string()), "a lobby rally can't be saved");
     }
-    let cards = |x: &Game| x.systems.run().unwrap().offer.iter().filter(|k| *k != REPAIR).cloned().collect::<Vec<_>>();
-    assert_eq!(cards(&h), cards(&g), "both players get the host's upgrade choices");
-    press(&mut h, "back");
-    assert_eq!(h.systems.run_screen, Screen::Damage, "back from the draft returns to the damage report");
-    let before = h.rival_pi(h.systems.run().unwrap()).unwrap();
-    press(&mut h, "damage:repair");
-    press(&mut h, "damage:repair");
-    let waiting = |x: &Game| x.run_page().unwrap().roadmap.unwrap().opponent.perf;
-    assert_eq!(waiting(&h), "Waiting for others", "the ghost depends on everyone's pick");
-    press(&mut h, "go");
-    assert!(h.run_page().unwrap().entries.iter().any(|e| e.key == "go" && e.greyed), "the stage can't start before the ghost is known");
-    press(&mut h, "go");
-    assert!(!h.systems.lobby().unwrap().pressed_ready(h.systems.run().unwrap().k));
-    h.systems.run_screen = Screen::Roadmap;
-    let card = keys(&g).into_iter().find(|k| k != REPAIR).expect("a card on offer");
-    press(&mut g, &card);
-    press(&mut g, "run:take");
-    press(&mut g, "run:take");
+    g.systems.run_mut().unwrap().tickets = 50;
+    for _ in 0..5 {
+        press(&mut g, "buy:engine:+");
+    }
+    for x in [&mut h, &mut g] {
+        press(x, "continue");
+    }
     pump(&mut h, &mut g);
     for x in [&h, &g] {
         assert_eq!(x.systems.run_screen, Screen::Roadmap);
     }
-    let average = [&h, &g].map(|x| x.raw_perf_of(&x.profile.owned).unwrap()).iter().sum::<f64>() / 2.0;
-    let (host, guest) = (h.systems.run().unwrap(), g.systems.run().unwrap());
-    assert_eq!(host.rival_pi, Some(host.params.catch_up(before, average)), "the ghost closes on the players' average");
-    assert_eq!((host.rival_pi, &host.pace), (guest.rival_pi, &guest.pace), "and is the same for both");
-    assert_ne!(waiting(&h), "Waiting for others");
-    assert_ne!(h.systems.run().unwrap().taken, g.systems.run().unwrap().taken, "they drafted differently");
     assert_eq!(line(&h), line(&g), "and still drive the same second stage");
-}
-
-#[test]
-fn a_guest_replaces_a_shared_card_it_cannot_take() {
-    let Some((mut h, mut g)) = racing() else { return };
-    finish(&mut h);
-    finish(&mut g);
-    pump(&mut h, &mut g);
-    let host_cards = h.systems.lobby().and_then(|l| l.draft_cards(0)).expect("the host rolled the draft");
-    let blocked = host_cards[0].clone();
-    g.systems.run_mut().unwrap().taken.push((blocked.clone(), 99));
-    for x in [&mut h, &mut g] {
-        to_draft(x);
-    }
-    let g_cards: Vec<String> = g.systems.run().unwrap().offer.iter().filter(|k| *k != REPAIR).cloned().collect();
-    let h_cards: Vec<String> = h.systems.run().unwrap().offer.iter().filter(|k| *k != REPAIR).cloned().collect();
-    assert_eq!(h_cards, host_cards);
-    assert_eq!(g_cards.len(), host_cards.len());
-    assert!(!g_cards.contains(&blocked), "the maxed card was substituted");
-    assert_ne!(h_cards, g_cards);
-    let pool = g.run_pool(g.systems.run().unwrap());
-    assert!(g_cards.iter().all(|c| pool.contains(c)), "the replacement is a real card for the guest");
+    assert_eq!(spots(&h), spots(&g), "past cameras in the same places");
+    assert_ne!(targets(&h), targets(&g), "each with limits for their own car");
 }
 
 #[test]
@@ -789,7 +773,7 @@ fn a_guest_ready_when_the_host_quits_can_press_start_in_the_next_rally() {
 }
 
 #[test]
-fn a_lobby_stage_shows_the_leaderboard_before_the_draft_for_everyone() {
+fn a_lobby_stage_shows_the_leaderboard_before_the_upgrades_for_everyone() {
     let Some((mut h, mut g)) = racing() else { return };
     h.systems.run_mut().unwrap().elapsed_s = 5.0;
     finish(&mut h);
@@ -816,18 +800,12 @@ fn a_lobby_stage_shows_the_leaderboard_before_the_draft_for_everyone() {
     press(&mut h, "continue");
     press(&mut g, "continue");
     for x in [&h, &g] {
-        assert_eq!(x.systems.run_screen, Screen::Damage, "after the leaderboard comes the damage report");
-        assert!(x.run_page().unwrap().damage.is_some());
-    }
-    press(&mut h, "damage:upgrade");
-    press(&mut g, "damage:upgrade");
-    for x in [&h, &g] {
-        assert_eq!(x.systems.run_screen, Screen::Draft);
+        assert_eq!(x.systems.run_screen, Screen::Upgrades);
     }
 }
 
 #[test]
-fn a_wrecked_car_upgraded_instead_of_repaired_starts_the_next_stage_ready_to_wreck_again() {
+fn a_wrecked_car_is_repaired_for_tickets_and_starts_the_next_stage_ready_to_wreck_again() {
     let (Some(mut h), Some(mut g)) = (level_game(), level_game()) else { return };
     link(&mut h, &mut g);
     pick_rally(&mut h, &mut g);
@@ -843,16 +821,19 @@ fn a_wrecked_car_upgraded_instead_of_repaired_starts_the_next_stage_ready_to_wre
     wreck(&mut g);
     finish(&mut h);
     pump(&mut h, &mut g);
-    to_draft(&mut g);
-    let card = g.run_page().unwrap().entries[0].key.clone();
-    press(&mut g, &card);
-    press(&mut g, "run:take");
+    let price = g.config.f64("run_ticket_repair") as i64;
+    g.systems.run_mut().unwrap().tickets = price + 1;
+    to_upgrades(&mut g);
+    assert_eq!(g.systems.run().unwrap().tickets, 1);
+    press(&mut g, "buy:repair:-");
+    assert_eq!(g.systems.run().unwrap().tickets, 1, "the repair can't be taken back");
+    press(&mut g, "continue");
     assert_eq!(g.systems.run_screen, Screen::Roadmap);
     let d = &mut g.car.damage;
-    assert!(d.hp > 0.0 && d.hp < d.max_hp * 0.05, "it limps on, unrepaired: {}", d.hp);
+    assert_eq!(d.hp, d.max_hp);
     let wrecks = d.gave_up_count;
     d.thermal = true;
-    d.apply_loss(50.0);
+    d.apply_loss(d.max_hp);
     assert_eq!(d.gave_up_count, wrecks + 1);
 }
 
@@ -874,12 +855,8 @@ fn a_player_wrecked_in_one_stage_drives_the_next_one() {
     finish(&mut h);
     pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
-        to_draft(x);
-        press(x, "back");
-        press(x, "damage:repair");
-        if x.systems.run_screen == Screen::Damage {
-            press(x, "damage:repair");
-        }
+        to_upgrades(x);
+        press(x, "continue");
     }
     pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
@@ -1069,6 +1046,68 @@ fn every_way_a_stage_ends_pays_counts_and_shows_the_same_for_a_solo_player_a_hos
 }
 
 #[test]
+fn a_trap_stage_goes_on_to_the_results_however_it_ends_and_pays_unless_wrecked() {
+    use Seat::*;
+    type End = fn(&mut Game);
+    let cases: [(&str, End, bool); 3] = [("finish", finish, true), ("too slow", too_slow, true), ("wreck", wreck, false)];
+    for (name, end, paid) in cases {
+        for seat in [Alone, Host, Guest] {
+            let mut s = Seated::new(seat, 0).unwrap();
+            put_traps(&mut s.me, &[5]);
+            s.act(|me, other| {
+                if let Some(other) = other {
+                    put_traps(other, &[5]);
+                }
+                end(me);
+            });
+            if seat != Alone {
+                assert_eq!(s.seen(), seen(Screen::Waiting, false, 0, true), "{name} as {seat:?}");
+                s.act(|_, other| wreck(other.unwrap()));
+            }
+            assert_eq!(s.seen(), seen(Screen::Finish, paid, 0, false), "{name} as {seat:?}");
+        }
+    }
+}
+
+#[test]
+fn the_wait_running_out_on_a_trap_stage_still_pays_whoever_was_driving() {
+    for seat in [Seat::Host, Seat::Guest] {
+        let mut s = Seated::new(seat, 0).unwrap();
+        put_traps(&mut s.me, &[5]);
+        s.act(|_, other| {
+            let other = other.unwrap();
+            put_traps(other, &[5]);
+            finish(other);
+        });
+        s.time_runs_out();
+        assert_eq!(s.seen(), seen(Screen::Finish, true, 0, false), "{seat:?}");
+    }
+}
+
+#[test]
+fn a_trap_stages_leaderboard_ranks_by_speeding_tickets_with_the_time_beneath() {
+    let Some((mut h, mut g)) = racing() else { return };
+    for x in [&mut h, &mut g] {
+        put_traps(x, &[3, 5, 7]);
+    }
+    drive_past(&mut h, 5.0, 40.0);
+    drive_past(&mut g, 5.0, 60.0);
+    finish(&mut h);
+    wreck(&mut g);
+    pump(&mut h, &mut g);
+    assert_eq!([&h, &g].map(|x| x.systems.run().unwrap().tickets), [1, 2]);
+    for x in [&mut h, &mut g] {
+        x.systems.run_screen = Screen::Leaderboard;
+        let page = x.run_page().unwrap();
+        let rows: Vec<_> = page.entries.iter().map(|e| (e.title.as_str(), e.extra.as_str())).collect();
+        assert_eq!(rows, [("1. Player 2", "2 speeding tickets"), ("2. Player 1", "1 speeding ticket")]);
+        assert_eq!(page.entries[0].desc, "Wrecked");
+        assert!(page.entries[1].desc.contains(':'), "{}", page.entries[1].desc);
+        assert!(page.header.is_empty(), "there is no time to beat");
+    }
+}
+
+#[test]
 fn quitting_a_finished_stage_pays_it_once_and_counts_it() {
     for seat in [Seat::Alone, Seat::Host] {
         let mut s = Seated::new(seat, 1).unwrap();
@@ -1163,36 +1202,5 @@ fn whatever_ends_the_stage_the_run_earned_exactly_what_the_purse_gained() {
             let run = s.me.systems.run().unwrap();
             assert_eq!(run.earned, s.me.profile.money - s.money, "{name} as {seat:?}, on {:?}", s.me.systems.run_screen);
         }
-    }
-}
-
-#[test]
-fn a_reroll_changes_only_the_cards_of_the_player_who_used_it() {
-    for host_rerolls in [true, false] {
-        let Some((mut h, mut g)) = racing() else { return };
-        finish(&mut h);
-        finish(&mut g);
-        pump(&mut h, &mut g);
-        to_draft(&mut h);
-        if host_rerolls {
-            press(&mut h, "run:reroll");
-        }
-        pump(&mut h, &mut g);
-        to_draft(&mut g);
-        let offer = |x: &Game| x.systems.run().unwrap().offer.clone();
-        let shared = h.systems.lobby().and_then(|l| l.draft_cards(0)).unwrap();
-        if !host_rerolls {
-            press(&mut g, "run:reroll");
-        }
-        let (user, other) = if host_rerolls { (&mut h, &mut g) } else { (&mut g, &mut h) };
-        assert_eq!(offer(other), shared, "the other player keeps the shared cards");
-        let dealt = offer(user);
-        assert!(dealt.iter().all(|c| !shared.contains(c)), "{shared:?} became {dealt:?}");
-        press(user, "back");
-        press(user, "damage:upgrade");
-        pump(&mut h, &mut g);
-        let (user, other) = if host_rerolls { (&h, &g) } else { (&g, &h) };
-        assert_eq!((offer(user), offer(other)), (dealt, shared), "leaving the draft and coming back keeps both hands");
-        assert_eq!((user.systems.run().unwrap().rerolls_left, other.systems.run().unwrap().rerolls_left), (0, 1));
     }
 }

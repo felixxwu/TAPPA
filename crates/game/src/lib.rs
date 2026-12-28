@@ -17,6 +17,7 @@ pub mod stage_replay;
 pub mod spectators;
 pub mod streamer;
 pub mod touch;
+pub mod trap_scene;
 pub mod trace;
 pub mod trees;
 pub mod log;

@@ -43,6 +43,7 @@ it, which also owns its default:
 | Mobile control scheme | `game::touch::SETTING_KEY` | `touch::scheme_from_setting` (each HUD frame, `Shell::paint_hud`) |
 | Racing line | `world_systems::run::game::RACING_LINE_KEY` | `racing_line` |
 | Rear-view mirror | `game::hud::live::MIRROR_KEY` | `hud::live::mirror_on` (off unless true) |
+| Speed camera flash | `game::trap_scene::FLASH_KEY` | `trap_scene::flash_on` (on unless false) |
 | Steering assist | `game::tick::STEER_ASSIST_KEY` | `steer_assist_on` |
 | Key bindings | `game::input::remap::SETTING_KEY` | `local_player.rs` `sync_bindings`, `Shell::show_saved_settings` |
 | Dev mode | `DEV_MODE_KEY` (`crates/app/src/shell.rs`) | `dev_mode` |
@@ -68,7 +69,7 @@ from the pause menu or the main screen. Test: `a_rebind_from_the_main_menus_sett
 - **Display:** its own **Frame rate** submenu (`SettingsPage::FrameRate`, opened by key `frame_rate`, back returns to Display) with the frame-rate options (`FPS_OPTIONS`: Auto, 30, 60, Uncapped; Auto = `fps::AUTO`, resolved each frame by `fps::resolve_auto` to the monitor refresh rate rounded down, read from winit every 2 s in `play.rs` and 60 when unknown; saved as `fps_cap`; `play.rs` waits out the rest of
   each frame's budget, `game::shell::fps::wait_ms`; the desktop default is `target_fps = -1` (Auto): with vsync (`present_mode = fifo`) an uncapped game queues frames in bursts, a quick few then a long wait, which measured as a 95th-percentile frame of 34 ms against 19 ms with a 58-60 cap), plus the Display toggles: Fullscreen (only where
   `SettingsModel::can_fullscreen`, i.e. not iOS/Android; toggles the window),
-  Rear-view mirror (off by default, `Effect::Mirror`), Steering assist.
+  Rear-view mirror (off by default, `Effect::Mirror`), Speed camera flash (on by default, `Effect::TrapFlash`), Steering assist.
 - **Racing line** (`SettingsPage::RacingLine`, inside Display): Off, Braking only, Line only or Full
   (`run::game::RACING_LINES`, names only, no descriptions) → `Effect::RacingLine`, saved as a number in `racing_line`.
   An older save's `true` reads as Full and `false` as Off.

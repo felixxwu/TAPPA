@@ -11,5 +11,6 @@ pub mod map_page;
 pub mod minimap;
 pub mod minimap_paint;
 pub mod route_arrow;
+pub mod trap;
 pub mod nav;
 pub mod live;

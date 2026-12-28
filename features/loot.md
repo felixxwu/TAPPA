@@ -5,11 +5,11 @@ car), `config/catalogue/parts.json` (the systems, parts and drivetrain kits),
 `crates/game/src/world_systems/run/garage.rs` (bought and fitted parts per car),
 `crates/game/src/world_systems/stunts.rs` (`Stunts`).
 
-**Tests:** `crates/game/tests/fitting.rs`, `crates/game/tests/run.rs` (garage, draft and part
+**Tests:** `crates/game/tests/fitting.rs`, `crates/game/tests/run.rs` (garage, upgrades and part
 levels), `crates/game/tests/stunts.rs`, `crates/physics/tests/trees.rs` (`Trees::standing_near`).
 
 Money is earned on rally runs and by stunts, and only buys car parts. How runs, the garage and the
-draft use parts is in [rally-runs.md](rally-runs.md); this page is the part maths.
+upgrades use parts is in [rally-runs.md](rally-runs.md); this page is the part maths.
 
 ## The catalogue
 
@@ -17,7 +17,7 @@ draft use parts is in [rally-runs.md](rally-runs.md); this page is the part math
 
 - **`boosts`**: one row per upgrade. A row with a `system` (engine `power`, tyres `grip`, brakes,
   `chassis` (`hp`), weight, downforce, gearbox, streamline (`drag`), nitrous) is a stock system every
-  car has, levelled by draft cards (`fitting::systems`). A row without one is a bought part (turbo,
+  car has, levelled by speeding tickets (`fitting::systems`). A row without one is a bought part (turbo,
   supercharger, aero kit; lightweight panels is no longer sold) with a `mass_kg`, and the config fields it
   changes: `levelled` (grows with the part's level by `run_part_level_step`), `set` (set once,
   when the part switches a feature on through `enable`) and `mult`. Its `follows` names the system
@@ -49,7 +49,7 @@ into a `Fielded` config:
    level 1 makes the car `invulnerable`.
 
 `fitting::apply` pushes the result into the running car (`push`: drivetrain, engine, tuning,
-damage config, mass, max HP). `fitting::change_line` writes the before/after line a draft card or
+damage config, mass, max HP). `fitting::change_line` writes the before/after line an upgrade or
 part shows. `drawn_car` / `model_key` pick the `+aero` model when the aero kit or downforce is on.
 
 ## Stunt money

@@ -111,16 +111,14 @@ only the darkening. The cost on a phone has not been measured.
 - **Slider** (`slider_row`): the words at its ends and its value have set widths, so every slider on a page lines up. A slider with a
   middle fills outwards from it in whole blocks (`DrawList::slider`).
 - **Strip** (`Kind::Strip`, `STRIP_H`): the run's stages as numbered blocks, on the screens between stages.
-  The current stage's moving sweep shows behind its number; only filled blocks put a black plate there.
+  Lap races can be outlined in red and labelled "RACE" (`DrawList::strip_with_races`). The current stage's moving sweep shows behind its number; only filled blocks put a black plate there.
 - **Content** in tagged panels (`tagged_panel`) or rows (`Rows`, `scroll_list`).
 - **Bottom bar** (`BOTTOM_BAR_H`): `< Back` and anything else that leaves on the left, the way on at the far right.
   A greyed button is skipped by navigation.
 
-Two kinds of page leave the bottom bar out. The damage report has two equal **choice cards** in its place (`choice_card`:
-icon, name, and one line for what it costs in gold). The finish screen and the replay only have Continue at the
-bottom right, over the clear world.
+The finish screen and the replay leave the bottom bar out: only their buttons stand at the bottom right, over the clear world.
 
-The screens between stages (`roadmap`, `ready`, `finish`, `results`, `damage`, `gift`) paint their panels themselves into
+The screens between stages (`roadmap`, `ready`, `finish`, `results`, `gift`) paint their panels themselves into
 `Page::area` through `RunPage::paint`, with the helpers in `pages/panels.rs`. Columns stack below
 `panels::THREE_COLUMNS_MIN_W`. Navigation: [menu-navigation.md](menu-navigation.md).
 

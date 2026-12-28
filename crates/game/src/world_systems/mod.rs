@@ -68,11 +68,11 @@ pub struct WorldSystems {
     pub(crate) part_cursor: String,
     pub(crate) part_group: Option<String>,
     pub run_rev: u64,
-    pub(crate) run_deal: u64,
     pub run_seed: Option<u64>,
     pub launch_seed: u64,
     pub run_booted: bool,
     pub can_quit: bool,
+    pub speed_log: Option<std::path::PathBuf>,
     pub quit: bool,
     pub run_scenic: Option<[f32; 2]>,
     pub run_tapes: Vec<run::stage::Tape>,
@@ -138,10 +138,10 @@ impl WorldSystems {
             part_cursor: String::new(),
             part_group: None,
             run_rev: 0,
-            run_deal: 0,
             run_seed: None,
             launch_seed: 0,
             can_quit: false,
+            speed_log: std::env::var_os("TAPPA_SPEED_LOG").map(Into::into),
             quit: false,
             run_booted: false,
             run_scenic: None,
@@ -527,9 +527,8 @@ impl Game {
     pub fn reset_to_road(&mut self) {
         let skipped_s = self.wait_left_s();
         if self.put_back_on_road() && self.run_driving() {
-            if let Some(run) = self.systems.run_mut() {
-                run.penalty_s += skipped_s;
-            }
+            let Some(run) = self.systems.run_mut().filter(|r| r.traps.is_none()) else { return };
+            run.penalty_s += skipped_s;
             self.systems.stunts.say(format!("+{skipped_s:.1} s reset"), self.config.f64("stunt_message_s"));
         }
     }

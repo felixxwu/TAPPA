@@ -23,6 +23,12 @@ pub struct Upgrade {
     pub change: String,
 }
 
+impl Upgrade {
+    pub fn count_text(&self) -> String {
+        format!("{} of {}", self.level - 1, self.top - 1)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ready {
     pub stage: usize,
@@ -40,8 +46,6 @@ impl Ready {
 
 const SLOT: f32 = 52.0;
 const ROW_H: f32 = 72.0;
-const PIP: f32 = 12.0;
-const PIP_STEP: f32 = 16.0;
 const TIGHT_MIN_H: f32 = 22.0;
 const STACKED_ROW_H: f32 = 28.0;
 const STACKED_FRAME_H: f32 = 56.0;
@@ -55,7 +59,7 @@ pub struct Layout {
 pub fn layout(m: &Ready, area: Rect) -> Layout {
     let (strip, body) = under_strip(area);
     if body.w >= THREE_COLUMNS_MIN_W {
-        let [parts, _, upgrades] = columns(body, [1.0; 3]);
+        let [parts, _, upgrades] = columns(body, [1.0, 0.8, 1.0]);
         return Layout { strip, parts, upgrades };
     }
     let (a, b) = (m.part_rows().max(1) as f32 + 1.5, m.upgrades.len().max(1) as f32 + 1.5);
@@ -207,16 +211,8 @@ fn paint_upgrades(m: &Ready, t: f32, area: Rect, font: &FontMetrics, out: &mut D
             }
             out.text(font, &theme::caps(&u.name), x, y, theme::BODY, theme::INK);
             out.text(font, &theme::caps(&change), x, y + line + theme::LINE_SPACING, theme::BODY, theme::GREEN);
-            let (added, most) = (u.level - 1, u.top - 1);
-            let left = r.right() - most as f32 * PIP_STEP + PIP_STEP - PIP;
-            for p in 0..most {
-                let pip = Rect::new(left + p as f32 * PIP_STEP, (y + (line - PIP) * 0.5).round(), PIP, PIP);
-                if p < added {
-                    out.solid(pip, theme::GREEN);
-                } else {
-                    out.outline(pip, 1.0, theme::MUTED);
-                }
-            }
+            let count = theme::caps(&u.count_text());
+            out.text(font, &count, (r.right() - font.width(&count, theme::BODY)).round(), y, theme::BODY, theme::GREEN);
         });
     }
 }

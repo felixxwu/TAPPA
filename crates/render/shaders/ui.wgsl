@@ -7,6 +7,7 @@ struct Screen {
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var image: texture_2d<f32>;
 @group(0) @binding(3) var preview: texture_2d<f32>;
+@group(0) @binding(4) var photos: texture_2d<f32>;
 
 struct VIn {
     @builtin(vertex_index) vi: u32,
@@ -33,8 +34,8 @@ fn vs(v: VIn) -> VOut {
         let fade = select(1.0, mix(v.uv.z, v.uv.w, corner.x), mode < 5.5);
         return VOut(vec4<f32>(ndc, 0.0, 1.0), p, vec4<f32>(v.color.rgb, v.color.a * fade), mode, v.uv.yzw);
     }
-    let scale = select(select(1.0, v.uv.y, mode == 2.0), select(1.0, v.uv.z, v.uv.z > 0.0), mode > 3.5);
-    let own = corner * v.rect.zw * scale + select(vec2<f32>(0.0), vec2<f32>(v.uv.y, select(0.0, v.uv.w, mode < 4.5)), mode > 3.5) + select(vec2<f32>(0.0), v.uv.zw, mode == 2.0);
+    let scale = select(select(1.0, v.uv.y, mode == 2.0), select(1.0, v.uv.z, v.uv.z > 0.0), mode > 2.5);
+    let own = corner * v.rect.zw * scale + select(vec2<f32>(0.0), vec2<f32>(v.uv.y, select(0.0, v.uv.w, mode < 4.5)), mode > 2.5) + select(vec2<f32>(0.0), v.uv.zw, mode == 2.0);
     return VOut(vec4<f32>(ndc, 0.0, 1.0), select(v.uv.xy + corner * v.uv.zw, own, mode > 1.5), v.color, mode, vec3<f32>(0.0));
 }
 
@@ -52,6 +53,10 @@ fn fs(v: VOut) -> @location(0) vec4<f32> {
     if v.mode > 3.5 {
         let dims = vec2<i32>(textureDimensions(preview));
         return textureLoad(preview, clamp(vec2<i32>(floor(v.uv)), vec2<i32>(0), dims - 1), 0) * v.color;
+    }
+    if v.mode > 2.5 {
+        let dims = vec2<i32>(textureDimensions(photos));
+        return vec4<f32>(textureLoad(photos, clamp(vec2<i32>(floor(v.uv)), vec2<i32>(0), dims - 1), 0).rgb, 1.0) * v.color;
     }
     if v.mode > 1.5 {
         let dims = vec2<i32>(textureDimensions(image));

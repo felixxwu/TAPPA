@@ -13,7 +13,7 @@ pub const IMPACT_FLASH_MAX: f32 = 0.6;
 pub const IMPACT_FLASH_DECAY: f32 = 2.0;
 pub const GAUGE_SAT: f32 = 0.55;
 pub const GAUGE_VAL: f32 = 0.60;
-const MPH_PER_MPS: f32 = 2.236_936;
+use crate::world_systems::run::speed_traps::MPH_PER_MPS;
 pub const HP_HUE_FULL: f32 = 0.33;
 pub const BOOST_HUE: f32 = 0.58;
 
@@ -95,6 +95,7 @@ pub struct Damage {
 pub struct Hud {
     pub dial: Dial,
     pub impact_flash: f32,
+    pub camera_flash: f32,
     pub cooling_text: String,
     last_seen: Option<Damage>,
     hp_pulse_t: f32,
@@ -102,7 +103,7 @@ pub struct Hud {
 
 impl Default for Hud {
     fn default() -> Self {
-        Hud { dial: Dial { boost_color: gauge_color(BOOST_HUE), ..Dial::default() }, impact_flash: 0.0, cooling_text: String::new(), last_seen: None, hp_pulse_t: 0.0 }
+        Hud { dial: Dial { boost_color: gauge_color(BOOST_HUE), ..Dial::default() }, impact_flash: 0.0, camera_flash: 0.0, cooling_text: String::new(), last_seen: None, hp_pulse_t: 0.0 }
     }
 }
 
@@ -110,6 +111,9 @@ impl Hud {
     pub fn paint_flash(&self, screen: [f32; 2], out: &mut DrawList) {
         if self.impact_flash > 0.0 {
             out.solid(super::chrome::past_edges(screen), [1.0, 0.15, 0.1, self.impact_flash]);
+        }
+        if self.camera_flash > 0.0 {
+            out.solid(super::chrome::past_edges(screen), [1.0, 1.0, 1.0, self.camera_flash]);
         }
     }
 
@@ -135,7 +139,7 @@ impl Hud {
     pub fn update_gauges(&mut self, game: &Game) {
         let car = game.shown_car();
         let d = &mut self.dial;
-        d.speed_mph = car.speed_mps * MPH_PER_MPS;
+        d.speed_mph = car.speed_mps * MPH_PER_MPS as f32;
         d.rpm = car.rpm;
         d.redline_rpm = car.redline_rpm;
         d.scale_rpm = scale_for(car.redline_rpm);

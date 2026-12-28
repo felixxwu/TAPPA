@@ -136,7 +136,7 @@ Today cars have 600 to 1,700 HP, and the comparison shows "Health" and "15 mph c
 ## Later, not part of this
 
 - **Pacenotes.** Form not decided (icons, voice or both).
-- **Boss stages.** Lap races on closed loops: a mini boss on stage 3 and the boss on the last stage. Routes today never touch themselves (`stage::build`), so loops need their own route finder.
+- **Boss stages.** Now in [2026-12-27-speed-trap-stages.md](2026-12-27-speed-trap-stages.md).
 
 ## Docs
 

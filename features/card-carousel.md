@@ -16,7 +16,7 @@ methods, `Glide`, `carousel_x`), `crates/game/src/pages/menus.rs` (pointer and d
 
 A horizontal row of big cards, one choice each, with the selected card in the middle of the screen
 at full opacity and what the others hold dimmed, on panels that stay solid black. It is how the run screens offer choices: the main screen, the
-opponent and car picks, the garage, the upgrade draft, free roam's Change car, and the Wrecked page
+opponent and car picks, the garage, free roam's Change car, and the Wrecked page
 (`pages/wreck.rs`). Run screens that set `RunPage::list` (parts, free-roam upgrades, stats, pause and
 the like) use `list_page` instead; see [rally-runs.md](rally-runs.md).
 
@@ -72,27 +72,6 @@ A tap without a drag selects the tapped card, or presses it if it was already se
 `last_card` up to date before focus moves off the row, so the run's "Fit parts" button knows which
 car was highlighted.
 
-`CardSpec::under_cards` is one more button, centred right under the row (`under_cards_button`): the
-draft's **Reroll** (`RunPage::reroll`), with an icon, a name and a note.
-
-## Upgrade draft spin
-
-A newly rolled draft is revealed like a slot machine (`pages/spin.rs`, `Menus::offer_spin`): each
-card's frame stays still while its whole content turns as a vertical reel (`Kind::Reel`, clipped to
-the card's inside with a shade top and bottom), past other upgrades the draft could have offered
-(`RunPage::reel`, the `run_pool`), then overshoots slightly and settles. Cards land left to right,
-`upgrade_spin_s` for the first and `upgrade_spin_gap_s` more for each next one. No card looks
-selected until all have landed, and the landed page is an ordinary card page.
-
-- Display only: the offer is already rolled. Fillers are picked by hashing, not from the run's RNG,
-  and nothing about the spin is saved or sent to a lobby.
-- Once per offer: `RunPage::deal` counts the offers rolled this session and `Menus` remembers the
-  last one it spun, so going back, cancelling the confirm, a rebuild or a resumed run show the cards
-  landed. A lobby guest spins when the host's cards arrive. A reroll is a new deal, so it spins too, with the first card selected.
-- A confirm, back, direction press, click, tap or wheel scroll during the spin lands every card and does nothing else.
-- Ticks while it turns and a clunk per landing are `Cue`s the shell plays through `Audio::play_beep`
-  (`upgrade_spin_tick_*`, `upgrade_spin_clunk_*`), so the sound effect and master settings apply.
-
 ## Car previews
 
 `Entry::car(id)` cards draw `Kind::CarPreview`. `render::CarPreview` renders up to `ui::PREVIEW_CELLS`
@@ -107,5 +86,4 @@ icon. The preview is the stock car: owned-car paint and fitted parts are not sho
 ## Tunables
 
 Card width, gap, unselected fade, glide time and drag step come from the `card_carousel_*` keys in
-`config/game.toml`, read once into `common::CAROUSEL`; the card height `CARD_H` is a constant in `common.rs`. The draft
-spin's timing and sounds are the `upgrade_spin_*` keys, read into `spin::SPIN`.
+`config/game.toml`, read once into `common::CAROUSEL`; the card height `CARD_H` is a constant in `common.rs`.

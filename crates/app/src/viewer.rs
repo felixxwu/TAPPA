@@ -16,7 +16,7 @@ use cars::{car_footprint, CarVisual};
 use game::car_visual::LampWear;
 use game::Game;
 use glam::{Mat4, Vec3};
-use instances::{camera_cell, cover_changes, wanted_but_cover, CoverShown, GroundShown, RoadTrees, Wanted, ALL_BUT_COVER, COVER_PART, LINE};
+use instances::{camera_cell, cover_changes, wanted_but_cover, CoverShown, GroundShown, RoadTrees, Wanted, ALL_BUT_COVER, COVER_PART, LINE, TRAPS};
 use layout::{assemble, Layout};
 use load::Kept;
 use render::params;
@@ -129,8 +129,19 @@ fn rear_camera(pose: &[f32; 12], half_length: f32, cfg: &render::mirror::Config,
     Camera { planes, pos_radius: [eye.x, eye.y, eye.z, CULL_SLACK_M], view_proj: vp.to_cols_array_2d(), info: [0, batches, 0, 0] }
 }
 
+fn looking(eye: Vec3, target: Vec3, fov: f32, clip: [f32; 2]) -> [f32; 15] {
+    let z = (eye - target).normalize();
+    let x = Vec3::Y.cross(z).normalize();
+    let mut f = [0.0; 15];
+    f[..9].copy_from_slice(&[x, z.cross(x), z].map(|c| c.to_array()).concat());
+    f[9..12].copy_from_slice(&eye.to_array());
+    (f[12], f[13], f[14]) = (fov, clip[0], clip[1]);
+    f
+}
+
 pub struct World {
     pub renderer: Renderer,
+    pub photos: game::trap_scene::Photos,
     pub alpha: f32,
     pub mirror_away: f32,
     smooth: crate::smooth::Smooth,
@@ -219,7 +230,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, alpha: 1.0, mirror_away: 0.0, smooth: Default::default(), shutter: Default::default(), size: (width, height), inp, layout, live, params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, tree_cell: [i64::MIN; 2], cover_shown: CoverShown::new(), ground: GroundShown::default(), clip, row: -2, road_trees: RoadTrees::default(), trees: 0 })
+        Ok(World { renderer, photos: Default::default(), alpha: 1.0, mirror_away: 0.0, smooth: Default::default(), shutter: Default::default(), size: (width, height), inp, layout, live, params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, tree_cell: [i64::MIN; 2], cover_shown: CoverShown::new(), ground: GroundShown::default(), clip, row: -2, road_trees: RoadTrees::default(), trees: 0 })
     }
 
     pub fn bake(&self) -> std::sync::Arc<level::Bake> {
@@ -343,6 +354,8 @@ impl World {
             changes = self.live.restock();
         }
         let lines_changed = self.layout.sync_lines(&mut self.renderer, &self.inp.bake.raw, game.level.as_ref().map_or(&[], |l| &l.active[..]));
+        let sites = game.level.as_ref().map_or(&[][..], |l| &l.traps[..]);
+        let lines_changed = self.layout.sync_traps(&mut self.renderer, &self.inp.bake.raw, sites, game.traps_shown()) || lines_changed;
         if lines_changed {
             self.renderer.set_places(self.layout.places());
         }
@@ -355,6 +368,7 @@ impl World {
             let from_road = self.road_trees.seen_from(&self.inp.bake.raw, row);
             (keys, self.trees) = wanted_but_cover(&self.inp, &self.layout, from_road, &self.ground.keys, game, [eye[0], eye[2]]);
             keys.extend((0..self.layout.active.len() as u64).map(|i| LINE | self.layout.line_rev << 16 | i));
+            keys.extend(self.layout.traps.map(|_| TRAPS | self.layout.trap_rev));
             changes.extend(self.live.retarget(ALL_BUT_COVER, &keys));
             (self.row, self.tree_cell, self.felled_rev) = (row, cell, game.felled.rev());
         }
@@ -413,6 +427,7 @@ impl World {
         let mirror = (game::hud::live::mirror_shown(game) && self.eye.is_none() && self.cam.is_none())
             .then(|| rear_camera(&pose, game.half_length, &mirror_cfg, self.clip, self.renderer.batch_count()));
         self.renderer.set_mirror(mirror, mirror_cfg);
+        self.take_ticket_photo(game, &pose);
         let open_s = if self.eye.is_none() { game.config.f64("motion_blur_shutter_s") as f32 } else { 0.0 };
         let drawn_s = self.smooth.drawn_s(if blend { self.alpha } else { 1.0 });
         self.renderer.set_motion(self.shutter.frame(&cam, drawn_s, open_s));
@@ -440,6 +455,91 @@ impl World {
         })
     }
 
+    fn take_ticket_photo(&mut self, game: &Game, pose: &[f32; 12]) {
+        let course = game.systems.run().and_then(|r| r.traps.as_ref());
+        let Some(cell) = self.photos.due(course, [pose[9], pose[11]]) else { return };
+        let (Some(trap), Some(site)) = (course.and_then(|c| c.traps.get(cell)), game.level.as_ref().and_then(|l| l.traps.get(cell))) else { return };
+        let right = (site.width_m / 2.0) as f32 - LENS_INSIDE_EDGE_M;
+        let (x, z) = (trap.at[0] + trap.dir[0] * LENS_BEYOND_M - trap.dir[1] * right, trap.at[1] + trap.dir[1] * LENS_BEYOND_M + trap.dir[0] * right);
+        let eye = Vec3::new(x, ground(&self.inp.bake.raw, x, z) + LENS_UP_M, z);
+        let car = Vec3::new(pose[9], pose[10], pose[11]);
+        let view = looking(eye, car, game::trap_scene::photo_fov_deg(eye.distance(car)), self.clip);
+        let (camera, _) = camera_at(&view, ui::PHOTO_PX[0] / ui::PHOTO_PX[1], self.renderer.batch_count());
+        self.renderer.take_photo(cell, camera);
+    }
+
+    fn look_from(&mut self, eye: Vec3, target: Vec3, fov: f32) {
+        self.eye = Some(looking(eye, target, fov, self.clip));
+    }
+
+    pub fn aim_at_trap(&mut self, game: &mut Game, spec: &str, flash: bool) -> Result<(), String> {
+        use game::world_systems::run::{speed_traps::Passed, Phase};
+        let v: Vec<f32> = number_list("--trap", spec)?;
+        let n = (v[0].max(1.0) as usize) - 1;
+        let or = |i: usize, d: f32| v.get(i).copied().unwrap_or(d);
+        game.replay = None;
+        game.pose_feed = false;
+        let car = game::fitting::car_id(game);
+        game.profile.cars = vec![serde_json::json!(car)];
+        game.run_menu_boot();
+        let _ = game.config.set("run_entry_below", config::Value::Float(10_000.0));
+        let opponent = game.opponents().into_iter().next().ok_or("no opponents")?;
+        if !game.run_start(&car, &opponent) {
+            return Err("--trap: no stage could be built".into());
+        }
+        let run = game.systems.run_mut().ok_or("--trap: no run")?;
+        run.phase = Phase::Driving;
+        let now = run.elapsed_s;
+        let traps = &mut run.traps.as_mut().ok_or("--trap: the first stage has no speed traps")?.traps;
+        for t in traps.iter_mut().take(n) {
+            t.passed = Some(Passed::Skipped);
+        }
+        let t = traps.get_mut(n).ok_or("--trap: there is no such trap")?;
+        if flash {
+            (t.passed, t.passed_s) = (Some(Passed::At(t.target_mph)), now);
+        }
+        let (at, dir) = (t.at, t.dir);
+        let spot = |back: f32, right: f32| [at[0] - dir[0] * back - dir[1] * right, at[1] - dir[1] * back + dir[0] * right];
+        let ground = |p: [f32; 2]| game.streamer.as_ref().map_or(0.0, |s| s.terrain.bake.height(p[0] as f64, p[1] as f64) as f32);
+        let stand = game.level.as_ref().and_then(|l| l.traps.get(n)).ok_or("--trap: nothing stands at the trap")?.camera.at;
+        let eye = spot(or(1, 8.0), or(2, 0.0));
+        let eye = Vec3::new(eye[0], ground(eye) + or(3, 1.4), eye[1]);
+        let parked = spot(or(1, 8.0) + PARKED_BEHIND_M, 0.0);
+        let at = gdcompat::Vec3::new(parked[0], ground(parked) + 1.0, parked[1]);
+        let look = Vec3::new(stand[0], ground(stand) + or(5, 2.6), stand[1]);
+        game.car.reset_to(&mut game.world, gdcompat::Transform3D { origin: at, ..gdcompat::Transform3D::IDENTITY });
+        if let Some(s) = game.streamer.as_mut() {
+            s.settle([eye.x as f64, eye.z as f64], [0.0; 2], 0);
+        }
+        self.look_from(eye, look, or(4, 50.0));
+        Ok(())
+    }
+
+    pub fn photograph_traps(&mut self, gpu: &Gpu, game: &mut Game) -> Result<game::pages::tickets::Tickets, String> {
+        use game::world_systems::run::speed_traps::Passed;
+        let count = game.systems.run().and_then(|r| r.traps.as_ref()).map_or(0, |c| c.traps.len());
+        for i in 0..count {
+            let Some(t) = game.systems.run().and_then(|r| r.traps.as_ref()).map(|c| c.traps[i].clone()) else { continue };
+            let dir = Vec3::new(t.dir[0], 0.0, t.dir[1]);
+            let at = Vec3::new(t.at[0], 0.0, t.at[1]) + dir * PHOTOGRAPHED_BEYOND_M;
+            let y = game.streamer.as_ref().map_or(0.0, |s| s.terrain.bake.height(at.x as f64, at.z as f64) as f32) + 0.5;
+            let basis = gdcompat::Basis::axis_angle(gdcompat::Vec3::UP, (-dir.x).atan2(-dir.z));
+            game.car.reset_to(&mut game.world, gdcompat::Transform3D::new(basis, gdcompat::Vec3::new(at.x, y, at.z)));
+            if let Some(s) = game.streamer.as_mut() {
+                s.settle([at.x as f64, at.z as f64], [0.0; 2], 0);
+            }
+            let from = at - dir * 12.0;
+            self.look_from(from.with_y(y + 2.0), at.with_y(y), 60.0);
+            self.settle_game(gpu, game);
+            if let Some(course) = game.systems.run_mut().and_then(|r| r.traps.as_mut()) {
+                course.traps[i].passed = Some(Passed::At(t.target_mph + i as i64));
+            }
+            self.settle_game(gpu, game);
+        }
+        let course = game.systems.run().and_then(|r| r.traps.as_ref()).ok_or("the stage has no speed traps")?;
+        Ok(game::pages::tickets::Tickets { traps: course.traps.clone(), to_spend: course.beaten() })
+    }
+
     pub fn aim_at_crowd(&mut self, game: &mut Game, spec: &str) -> Result<(), String> {
         let v: Vec<f32> = number_list("--eye", spec)?;
         if v.len() < 4 {
@@ -448,15 +548,7 @@ impl World {
         let ground = |game: &Game, x: f32, z: f32| game.streamer.as_ref().map_or(0.0, |s| s.terrain.bake.height(x as f64, z as f64) as f32);
         let eye = Vec3::new(v[0], ground(game, v[0], v[1]) + v.get(4).copied().unwrap_or(2.0), v[1]);
         let target = Vec3::new(v[2], v.get(6).copied().unwrap_or(eye.y - 1.0), v[3]);
-        let z = (eye - target).normalize();
-        let x = Vec3::Y.cross(z).normalize();
-        let mut f = [0.0; 15];
-        f[..9].copy_from_slice(&[x, z.cross(x), z].map(|c| c.to_array()).concat());
-        f[9..12].copy_from_slice(&eye.to_array());
-        f[12] = v.get(5).copied().unwrap_or(66.0);
-        f[13] = self.clip[0];
-        f[14] = self.clip[1];
-        self.eye = Some(f);
+        self.look_from(eye, target, v.get(5).copied().unwrap_or(66.0));
         if v.len() > 6 {
             return Ok(());
         }
@@ -525,6 +617,12 @@ pub struct Options {
 pub fn device_info(gpu: &Gpu, web: bool) -> Value {
     json!({ "os": if web { "web" } else { std::env::consts::OS }, "model": gpu.adapter_name, "web": web, "gl": gpu.gl })
 }
+
+const PHOTOGRAPHED_BEYOND_M: f32 = 7.5;
+const LENS_INSIDE_EDGE_M: f32 = 0.3;
+const LENS_BEYOND_M: f32 = 1.5;
+const LENS_UP_M: f32 = 2.2;
+const PARKED_BEHIND_M: f32 = 30.0;
 
 pub fn number_list<T: std::str::FromStr>(option: &str, list: &str) -> Result<Vec<T>, String> {
     list.split(',').map(|n| n.trim().parse().map_err(|_| format!("{option}: \"{n}\" is not a valid number"))).collect()

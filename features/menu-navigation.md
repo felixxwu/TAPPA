@@ -18,7 +18,9 @@ themselves are in [menus.md](menus.md).
 > existing one, wire its navigation in the SAME piece of work and add or update a nav test.
 > Don't ship a menu reachable only by pointer.
 
-The button focused on open is the page's main action, at the right of the bottom bar. On the damage report it is **Upgrade car**, the right-hand card, with **Repair** to its left. `button_page` in `crates/game/src/pages/run.rs` falls back to the first enabled button when the selected one is disabled.
+The button focused on open is the page's main action, at the right of the bottom bar. `button_page` in `crates/game/src/pages/run.rs` falls back to the first enabled button when the selected one is disabled.
+
+On the upgrade page up and down move through the rows, left takes an upgrade back and right buys it (`Row::Step`), and down from the list reaches Save & quit and Continue. Test: `the_upgrade_page_buys_and_takes_back_by_keyboard_and_reaches_both_buttons`.
 
 ## Device events → actions
 
@@ -68,7 +70,7 @@ that is not on screen, or is behind an open modal (`input_blocked`, see
 
 **Card pages** (`common::card_page`, see [card-carousel.md](card-carousel.md)) put all
 cards in one order row, so left/right move between cards and the carousel follows the
-focused card (`Page::sync_carousel`); down leaves the row for the bottom bar (on the draft, the Reroll button under the cards comes first, skipped once spent), and up goes back to the card it left
+focused card (`Page::sync_carousel`); down leaves the row for the bottom bar, and up goes back to the card it left
 (`Menus::press`).
 
 **Keys that aren't plain focus moves** are handled by `Menus::press` before `Nav`:

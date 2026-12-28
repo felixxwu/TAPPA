@@ -392,7 +392,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `tube`: The sat nav's column of light over the destination (`level_nav_beam_*`).
 - `crowd`: One mesh per spectator model, feet at y 0; posed each frame by `Props::set_crowd`.
-- `TAPE_VERTS`: Room for this many tape vertices (about 40 tapes of posts and sagging ribbon).
+- `TAPE_VERTS`: Room for the tapes and coins of a stage, about 80 tapes' worth of posts and sagging ribbon.
 - `TAPE_HEIGHT_M`: Ribbon width, stripe length, the gap between posts, the post's height and thickness, and how far the ribbon droops mid-span, in metres.
 - `tape_mesh`: Posts across each pair of ground points with a red and white ribbon drooping between them; no collision. Ground between the ends is taken as a straight line, fine for the few metres a junction road is wide.
 - `LINE_VERTS`: Room for the chevrons of the racing line ahead of the car, and their colours.

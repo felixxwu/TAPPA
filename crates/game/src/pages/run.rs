@@ -1,6 +1,6 @@
-//! The rally-run screens (main, car pick, garage, stage cleared, draft, result): cards or a list, whose content the game supplies.
+//! The rally-run screens (main, car pick, garage, stage cleared, upgrades, result): cards or a list, whose content the game supplies.
 
-use super::common::{card_page, choice_card, frame, list_page, CardSpec, Entry, ListSpec, Page, Strip, PANEL_GAP};
+use super::common::{card_page, frame, list_page, CardSpec, Entry, ListSpec, Page, Strip};
 use ui::layout::Kind;
 use ui::nav::{Nav, Opts};
 use ui::theme::Role;
@@ -19,7 +19,6 @@ pub struct RunPage {
     pub confirm: Option<super::confirm::ConfirmSpec>,
     pub gift: Option<super::gift::Gift>,
     pub roadmap: Option<super::roadmap::Roadmap>,
-    pub damage: Option<super::damage::DamageReport>,
     pub ready: Option<super::ready::Ready>,
     pub finish: Option<super::finish::Finish>,
     pub replay: bool,
@@ -29,31 +28,32 @@ pub struct RunPage {
     pub cards_centred: bool,
     pub slots: Vec<Entry>,
     pub slots_total: String,
+    pub stats: Vec<crate::world_systems::run::compare::Stat>,
     pub header_roles: Vec<Role>,
     pub footer: Vec<Entry>,
     pub actions: Vec<Entry>,
-    pub reroll: Option<Entry>,
-    pub deal: u64,
-    pub reel: Vec<Entry>,
     pub gear: bool,
     pub next_weather: String,
+    pub banner: String,
 }
 
 impl RunPage {
     pub fn painted(&self) -> bool {
-        self.results.is_some() || self.roadmap.is_some() || self.gift.is_some() || self.damage.is_some() || self.ready.is_some() || self.finish.is_some()
+        self.results.is_some() || self.roadmap.is_some() || self.gift.is_some() || self.ready.is_some() || self.finish.is_some()
     }
 
     fn heading(&self) -> (String, Vec<(String, Role)>) {
         let stage = |n: usize, note: String| (format!("Stage {n}"), vec![(note, Role::Muted)]);
         if let Some(m) = &self.roadmap {
-            stage(m.done + 1, format!("of {}", m.stages))
+            let (title, mut notes) = stage(m.done + 1, format!("of {}", m.stages));
+            notes.extend(m.is_race().then(|| ("Lap race".into(), Role::Red)));
+            (title, notes)
         } else if let Some(m) = &self.ready {
             stage(m.stage, "Ready".into())
         } else if let Some(m) = &self.results {
-            stage(m.stage, "Cleared".into())
-        } else if let Some(m) = &self.damage {
-            stage(m.stage, "Damage".into())
+            let (title, mut notes) = stage(m.stage, "Cleared".into());
+            notes.extend(m.tickets.as_ref().map(|t| (super::tickets::count_text(t.won()), Role::Gold)));
+            (title, notes)
         } else if let Some(m) = &self.gift {
             ("Victory".into(), vec![(m.beat.clone(), Role::Green)])
         } else {
@@ -71,9 +71,6 @@ impl RunPage {
         if let Some(m) = &self.roadmap {
             super::roadmap::paint(m, t, area, font, out);
         }
-        if let Some(m) = &self.damage {
-            super::damage::paint(m, self.strip.map_or(m.stage, |s| s.stages), t, area, font, out);
-        }
         if let Some(m) = &self.ready {
             super::ready::paint(m, t, area, font, out);
         }
@@ -84,22 +81,16 @@ impl RunPage {
 }
 
 pub fn build(tree: &mut Tree, p: &RunPage) -> Page {
-    build_reels(tree, p, vec![])
-}
-
-pub fn build_reels(tree: &mut Tree, p: &RunPage, reels: Vec<Vec<Entry>>) -> Page {
     if p.painted() || p.replay {
         return button_page(tree, p);
     }
     let selected = p.selected.min(p.entries.len().saturating_sub(1));
     if p.list {
         let header = p.header.iter().enumerate().map(|(i, h)| (h.clone(), p.header_roles.get(i).copied().unwrap_or(Role::Ink))).collect();
-        return list_page(tree, &ListSpec { title: p.title.clone(), header, rows: p.entries.clone(), cells: p.cells.clone(), keypad: p.keypad.clone(), slots: p.slots.clone(), slots_total: p.slots_total.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), strip: p.strip, gear: p.gear, ..Default::default() });
+        return list_page(tree, &ListSpec { title: p.title.clone(), header, rows: p.entries.clone(), cells: p.cells.clone(), keypad: p.keypad.clone(), slots: p.slots.clone(), slots_total: p.slots_total.clone(), stats: p.stats.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), strip: p.strip, gear: p.gear, next_weather: p.next_weather.clone(), banner: p.banner.clone(), ..Default::default() });
     }
-    card_page(tree, &CardSpec { title: p.title.clone(), header: p.header.clone(), header_roles: p.header_roles.clone(), entries: p.entries.clone(), selected, back: p.back_key.as_ref().map(|_| "< Back".into()), back_key: p.back_key.clone(), actions: p.actions.clone(), under_cards: p.reroll.clone(), strip: p.strip, cards_centred: p.cards_centred, reels, gear: p.gear, next_weather: p.next_weather.clone() })
+    card_page(tree, &CardSpec { title: p.title.clone(), header: p.header.clone(), header_roles: p.header_roles.clone(), entries: p.entries.clone(), selected, back: p.back_key.as_ref().map(|_| "< Back".into()), back_key: p.back_key.clone(), actions: p.actions.clone(), strip: p.strip, cards_centred: p.cards_centred, gear: p.gear, next_weather: p.next_weather.clone() })
 }
-
-const CHOICES_STACK_BELOW: f32 = 640.0;
 
 fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
     let (title, notes) = p.heading();
@@ -111,23 +102,10 @@ fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
     let field = tree.add(Some(content), Kind::Control);
     tree.m(field).v_expand = true;
     page.area = Some(field);
-    let choices: Vec<NodeId> = if p.damage.is_some() {
-        let row = tree.add(Some(content), Kind::Split { sep: PANEL_GAP, stack_below: CHOICES_STACK_BELOW });
-        p.entries.iter().map(|e| choice_card(tree, &mut page, row, e)).collect()
-    } else {
-        vec![]
-    };
-    let (order, first) = if p.damage.is_some() {
-        let enabled = |i: &usize| p.entries.get(*i).is_some_and(|e| !e.greyed);
-        let first = Some(p.selected).filter(enabled).or_else(|| (0..choices.len()).find(enabled)).map(|i| choices[i]);
-        (choices, first)
-    } else {
-        let (main, lesser) = p.entries.split_at(p.entries.len().min(1));
-        let main: Vec<Entry> = main.iter().cloned().map(Entry::main).collect();
-        let order = f.actions(tree, &mut page, lesser, &main, !p.replay);
-        let first = order.iter().rev().copied().find(|&b| !tree.n(b).disabled());
-        (order, first)
-    };
+    let (main, lesser) = p.entries.split_at(p.entries.len().min(1));
+    let main: Vec<Entry> = main.iter().cloned().map(Entry::main).collect();
+    let order = f.actions(tree, &mut page, lesser, &main, !p.replay);
+    let first = order.iter().rev().copied().find(|&b| !tree.n(b).disabled());
     Nav::attach(tree, f.root, Opts { first, has_back: false, no_grab: false, order: gear.map(|g| vec![g]).into_iter().chain([order]).collect(), landing: first });
     page
 }

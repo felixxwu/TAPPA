@@ -69,7 +69,7 @@ with `chrome::past_edges`, which also covers the strips beside a notch or home b
 
 `LiveHud::paint_top` stacks everything centred at the top, one item per row (`top_items`, `paint_top_stack`),
 starting below the rear-view mirror when it is on: the spectating label, that player's gap to the ghost
-(`Game::spectate_delta`) and the wait; or your own gap and time penalty; then the off-road warning and reset
+(`Game::spectate_delta`) and the wait; or your own gap, time penalty and lap ("Lap 1/3"), or on a speed trap stage the trap panel; then the off-road warning and reset
 countdown (`chrome::off_road_text`), the lobby wreck notice (`Game::lobby_wreck_hud`, red, "Player N wrecked")
 and the lobby wait. The gap comes first so it doesn't jump when a warning appears. A banner ("Wrong way")
 moves down below the stack when the two would meet (look check `--ui-shot=hud_top_full`). While spectating, the own run's delta is hidden
@@ -87,7 +87,7 @@ buttons sit top-right (`chrome::paint_pause_button`, `fullscreen_button`).
 
 The minimap (bottom-left) turns with the camera (`LiveHud::paint_minimap_image`) and only its
 car arrow follows the car (`minimap::on_map`), so a drift swings the arrow. Your car (or the one you are spectating) is green and every opponent,
-the ghost and lobby players alike, is red, as on the versus screen (`minimap_paint::PLAYER`, `OPPONENT`). During a stage
+the ghost and lobby players alike, is red (`minimap_paint::PLAYER`, `OPPONENT`). Speed traps are dots: red ahead, green beaten, grey missed (`trap::map_color`). During a stage
 the distance left is a light tag at the bottom middle of the minimap
 (`chrome::paint_minimap_readout`, `distance_text`); stunt messages sit just above the
 minimap (`chrome::paint_stunt`). `banner.rs` draws the "State sent" / "Photo saved" band.
@@ -136,9 +136,13 @@ bottom-right; on touch screens it shares that corner with the gas pedal of
 
 Every number the player reads that can reach four digits goes through `crates/ui/src/number.rs`: `grouped` ("12,500"),
 `signed` ("+1,200", for change lines and gains) and `money` ("£950", "£1.12K", "£240K", "-£1.19M": at most three digits, cut toward zero so it never shows more than there is; balances stay exact). Money (purse, prices, pay, coins, stunts,
-results count-up), the upgrade change lines (hp, kg, downforce), the car picker's cards and the upgrade confirmation
-table (hp, kg), engine-swap torque, the debug rpm and the cloud profile's minutes all use it.
+results count-up), the upgrade change lines (hp, kg, downforce), the car picker's cards and the upgrade page's figures
+(hp, kg), engine-swap torque, the debug rpm and the cloud profile's minutes all use it.
 Don't write `format!("£{n}")` or `{n:+}` for a player-facing number.
+
+## Speed trap panel
+
+`hud/trap.rs` (`TrapPanel`, from `Game::trap_hud`) takes the ghost gap's place on a speed trap stage ([rally-runs.md](rally-runs.md)): the next trap's limit in large figures, green when you are fast enough and red when not, the distance to it, a bar of your speed against it, "Trap n of 10" and a box per trap (filled beaten, hatched missed). After a trap it shows the speed you passed at and "+1 ticket", "n mph too slow" or "Trap skipped" for `run_trap_result_s`. A beaten trap also whites out the screen (`Hud::camera_flash`, from `Game::trap_flash`). Look check: `--ui-shot=hud_trap`, `hud_trap_beaten`, `hud_trap_missed`.
 
 ## Stage start
 

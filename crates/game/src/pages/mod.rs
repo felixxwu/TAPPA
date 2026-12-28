@@ -4,7 +4,6 @@ pub mod account;
 pub mod common;
 pub mod confirm;
 pub mod conflict;
-pub mod damage;
 pub mod finish;
 pub mod loading;
 pub mod menu_sound;
@@ -18,8 +17,8 @@ pub mod ready;
 pub mod roadmap;
 pub mod run;
 pub mod settings;
-pub mod spin;
 pub mod stage_graph;
+pub mod tickets;
 pub mod tune;
 pub mod wreck;
 

@@ -1,7 +1,6 @@
 //! Which sound each menu action calls for, and how soon one may repeat, so every menu sounds the same whatever drives it.
 
 use super::common::{is_way_back, Page};
-use super::spin::Cue;
 use std::sync::LazyLock;
 use ui::layout::Kind;
 use ui::nav::{Action, Outcome};
@@ -14,7 +13,6 @@ pub enum MenuSound {
     Back,
     Slider,
     Blocked,
-    Reel(Cue),
 }
 
 impl MenuSound {
@@ -44,7 +42,6 @@ impl MenuSound {
             MenuSound::Back => Some("menu_back"),
             MenuSound::Slider => Some("menu_slider"),
             MenuSound::Blocked => Some("menu_blocked"),
-            MenuSound::Reel(_) => None,
         }
     }
 }
@@ -69,7 +66,6 @@ impl Gate {
         let mut out = vec![];
         for s in sounds {
             let gap = match s {
-                MenuSound::Reel(_) => 0.0,
                 MenuSound::Blocked => GAPS.blocked_s,
                 _ => GAPS.repeat_s,
             };

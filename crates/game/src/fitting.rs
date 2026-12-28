@@ -94,7 +94,25 @@ pub fn engine_text(cat: &Catalogue, car: &str) -> String {
 pub const AWD_KIT: &str = "drivetrain:1";
 
 pub fn systems(cat: &Catalogue) -> Vec<String> {
-    boost_ids(cat, true).collect()
+    boost_ids(cat, true).filter(|id| part_of(cat, id).is_none()).collect()
+}
+
+pub fn part_of<'a>(cat: &'a Catalogue, id: &str) -> Option<&'a str> {
+    text(boost(cat, id), "part_of")
+}
+
+pub fn ticket_systems(cat: &Catalogue, car_id: &str) -> Vec<String> {
+    let split = |id: &str| rows(cat, "boosts").iter().any(|b| text(Some(b), "part_of") == Some(id));
+    let awd = kit_mode(AWD_KIT) == Some(stock_mode(cat, car_id));
+    boost_ids(cat, true).filter(|id| !split(id)).chain((!awd).then(|| AWD_KIT.to_string())).collect()
+}
+
+pub fn ticket_number(cat: &Catalogue, id: &str, key: &str) -> Option<i64> {
+    let row = match kit_mode(id) {
+        Some(mode) => rows(cat, "kits").iter().find(|k| k.get("mode").and_then(C::as_i64) == Some(mode)),
+        None => boost(cat, id),
+    };
+    row?.get(key)?.as_i64()
 }
 
 pub fn shop_parts(cat: &Catalogue, car_id: &str) -> Vec<String> {
@@ -108,14 +126,6 @@ pub fn off_sale(cat: &Catalogue, id: &str) -> bool {
 
 pub fn shop_items(cat: &Catalogue, car_id: &str) -> Vec<String> {
     systems(cat).into_iter().filter(|id| !off_sale(cat, id)).chain(shop_parts(cat, car_id)).chain(cat.parts.get(SWAP).map(|_| SWAP.to_string())).collect()
-}
-
-pub fn starting_taken(cat: &Catalogue, owned: &Value) -> Vec<(String, i64)> {
-    owned["parts"].as_array().into_iter().flatten().filter_map(|p| {
-        let id = id_of(p);
-        let level = p.get("level").and_then(Value::as_i64).unwrap_or(1);
-        (is_system(cat, id) && level > 1).then(|| (id.to_string(), level - 1))
-    }).collect()
 }
 
 pub fn part_type(id: &str) -> &str {
@@ -208,8 +218,9 @@ fn scale(cfg: &mut Config, f: &str, k: f64) {
     put(cfg, f, cfg.f64(f) * k);
 }
 
-fn raise(cfg: &mut Config, f: &str, floor: f64) {
-    put(cfg, f, cfg.f64(f).max(floor));
+fn tighten(cfg: &mut Config, f: &str, lock: f64, share: f64) {
+    let stock = cfg.f64(f);
+    put(cfg, f, mix(stock, stock.max(lock), share));
 }
 
 fn pairs<'a>(row: &'a C, table: &str) -> Vec<(&'a str, &'a str)> {
@@ -228,8 +239,19 @@ fn add_downforce(cfg: &mut Config, v: f64) {
     put(cfg, "downforce_rear", cfg.f64("downforce_rear") + v);
 }
 
-fn apply_part(cfg: &mut Config, base: &Config, row: &C, level: f64) {
-    let steps = (level - 1.0).max(0.0);
+fn mix(from: f64, to: f64, share: f64) -> f64 {
+    from * (1.0 - share) + to * share
+}
+
+fn nitrous_heat(base: &Config, steps: f64) -> f64 {
+    let heats: Vec<f64> = base.get("run_nitrous_heat_c_per_s").and_then(C::as_list).into_iter().flatten().filter_map(C::as_f64).collect();
+    let last = heats.len().checked_sub(1).expect("run_nitrous_heat_c_per_s has a number per pick");
+    let at = (steps - 1.0).clamp(0.0, last as f64);
+    mix(heats[at as usize], heats[(at as usize + 1).min(last)], at.fract())
+}
+
+fn apply_part(cfg: &mut Config, base: &Config, row: &C, steps: f64) {
+    let steps = steps.max(0.0);
     if let Some(system) = text(Some(row), "system") {
         let step = steps * text(Some(row), "step").map_or(0.0, |s| base.f64(s));
         match system {
@@ -237,16 +259,16 @@ fn apply_part(cfg: &mut Config, base: &Config, row: &C, level: f64) {
             "drag" => scale(cfg, "drag_coefficient", drag_left(base, row, steps)),
             "downforce" => add_downforce(cfg, step),
             "gearbox" if steps > 0.0 => {
+                let share = steps.min(1.0);
                 let quick = text(Some(row), "step").map_or(0.0, |s| base.f64(s));
-                put(cfg, "shift_time", cfg.f64("shift_time").min(quick));
-                close_ratios(cfg, base.f64("run_gearbox_first_share"), base.f64("run_gearbox_step_shrink"));
-                put(cfg, "engine_gear_whine_gain", base.f64("run_boost_gear_whine_gain"));
+                let shift_s = cfg.f64("shift_time");
+                put(cfg, "shift_time", mix(shift_s, shift_s.min(quick), share));
+                close_ratios(cfg, base.f64("run_gearbox_first_share"), base.f64("run_gearbox_step_shrink"), share);
+                put(cfg, "engine_gear_whine_gain", mix(cfg.f64("engine_gear_whine_gain"), base.f64("run_boost_gear_whine_gain"), share));
             }
             "nitrous" if steps > 0.0 => {
-                put(cfg, "nitrous_boost_gain", base.f64("run_nitrous_gain"));
-                let heats: Vec<f64> = base.get("run_nitrous_heat_c_per_s").and_then(C::as_list).into_iter().flatten().filter_map(C::as_f64).collect();
-                let heat = heats.get(steps as usize - 1).or(heats.last()).expect("run_nitrous_heat_c_per_s has a number per pick");
-                put(cfg, "nitrous_heat_c_per_s", *heat);
+                put(cfg, "nitrous_boost_gain", base.f64("run_nitrous_gain") * steps.min(1.0));
+                put(cfg, "nitrous_heat_c_per_s", nitrous_heat(base, steps));
             }
             "brake" if steps > 0.0 => {
                 put(cfg, "brake_grip_mult", 1.0 + steps * base.f64("run_brake_grip_step"));
@@ -304,7 +326,11 @@ fn tune_axis(spec: Option<&C>, owned: &Value, key: &str) -> f64 {
 }
 
 pub fn gearbox_upgraded(owned: &Value) -> bool {
-    level_on(owned, "gearbox").is_some_and(|l| l > 1)
+    diff_share(owned) > 0.0
+}
+
+fn diff_share(owned: &Value) -> f64 {
+    if steps_on(owned, "gearbox") > 0.0 { 1.0 } else { steps_on(owned, "diff").min(1.0) }
 }
 
 pub const TUNE_AXES: [(&str, f64); 4] = [("grip_balance", 0.2), ("brake_bias", 1.0), ("aero_balance", 1.0), ("torque_split", 0.3)];
@@ -415,18 +441,19 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
             added += kit_mass(cat, m) - kit_mass(cat, stock_mode);
         } else if let Some(row) = boost(cat, id) {
             added += num(row.get("mass_kg"));
-            let level = match text(Some(row), "follows") {
-                Some(system) => level_on(owned, system).unwrap_or(1),
-                None => p.get("level").and_then(Value::as_i64).unwrap_or(1),
+            let steps = match text(Some(row), "follows") {
+                Some(system) => steps_on(owned, system),
+                None => steps_of(p),
             };
-            apply_part(&mut cfg, base, row, level as f64);
+            apply_part(&mut cfg, base, row, steps);
             if text(Some(row), "follows") == Some("engine") {
-                apply_part(&mut flat, base, row, 1.0);
+                apply_part(&mut flat, base, row, 0.0);
             }
         }
     }
-    if let Some(level) = level_on(owned, "engine").filter(|l| *l > 1) {
-        let k = 1.0 + (level - 1) as f64 * text(boost(cat, "engine"), "step").map_or(0.0, |s| base.f64(s));
+    let engine_steps = steps_on(owned, "engine");
+    if engine_steps > 0.0 {
+        let k = 1.0 + engine_steps * text(boost(cat, "engine"), "step").map_or(0.0, |s| base.f64(s));
         let grown = boost_mult(&cfg) / boost_mult(&flat);
         scale(&mut cfg, "peak_torque", (1.0 / grown).max(1.0 / k));
     }
@@ -450,19 +477,20 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
         let split = (cfg.f64("diff_center_split_front") + tune_axis(Some(spec), owned, "torque_split")).clamp(0.0, 1.0);
         put(&mut cfg, "diff_center_split_front", split);
     }
-    if gearbox_upgraded(owned) {
+    let lock = diff_share(owned);
+    if lock > 0.0 {
         let (axle, centre) = match drive_mode {
             1 => ("diff_lock_awd", "diff_lock_awd_centre"),
             2 => ("diff_lock_fwd", ""),
             _ => ("diff_lock_rwd", ""),
         };
-        raise(&mut cfg, "diff_lock_axle", base.f64(axle));
+        tighten(&mut cfg, "diff_lock_axle", base.f64(axle), lock);
         if !centre.is_empty() {
-            raise(&mut cfg, "diff_lock_center", base.f64(centre));
+            tighten(&mut cfg, "diff_lock_center", base.f64(centre), lock);
         }
     }
     gear_for_top_speed(&mut cfg, streamlined(cat, base, owned));
-    let invulnerable = rows(cat, "boosts").iter().filter(|b| text(Some(b), "system") == Some("hp")).filter_map(|b| b.get("id").and_then(C::as_str)).any(|id| level_on(owned, id).is_some_and(|l| l > 1));
+    let invulnerable = rows(cat, "boosts").iter().filter(|b| text(Some(b), "system") == Some("hp")).filter_map(|b| b.get("id").and_then(C::as_str)).any(|id| steps_on(owned, id) > 0.0);
     Some(Fielded { cfg, setup, max_hp, drive_mode, engine, invulnerable })
 }
 
@@ -511,7 +539,7 @@ fn streamlined(cat: &Catalogue, base: &Config, owned: &Value) -> f64 {
     rows(cat, "boosts")
         .iter()
         .filter(|b| text(Some(b), "system") == Some("drag"))
-        .map(|b| drag_left(base, b, b.get("id").and_then(C::as_str).and_then(|id| level_on(owned, id)).map_or(0, |l| (l - 1).max(0)) as f64))
+        .map(|b| drag_left(base, b, b.get("id").and_then(C::as_str).map_or(0.0, |id| steps_on(owned, id))))
         .product()
 }
 
@@ -519,13 +547,19 @@ fn drag_left(base: &Config, row: &C, steps: f64) -> f64 {
     (1.0 - text(Some(row), "step").map_or(0.0, |s| base.f64(s))).powf(steps)
 }
 
-fn close_ratios(cfg: &mut Config, first_share: f64, shrink: f64) {
+fn close_ratios(cfg: &mut Config, first_share: f64, shrink: f64, share: f64) {
     let g: Vec<f64> = cfg.get("gear_ratios").and_then(C::as_list).into_iter().flatten().filter_map(C::as_f64).collect();
     let (Some(&first), Some(&top)) = (g.first(), g.last()) else { return };
     let first_share = first_share.min(top / first);
     let gaps: Vec<f64> = (0..g.len()).map(|i| shrink.powi(i as i32)).collect();
     let total: f64 = gaps.iter().sum();
-    let spaced = (0..=gaps.len()).map(|i| C::Float(top * first_share.powf(-gaps[i..].iter().sum::<f64>() / total))).collect();
+    let own = |i: usize| {
+        let at = i as f64 * (g.len() - 1) as f64 / g.len() as f64;
+        let next = (at as usize + 1).min(g.len() - 1);
+        g[at as usize].powf(1.0 - at.fract()) * g[next].powf(at.fract())
+    };
+    let closed = |i: usize| top * first_share.powf(-gaps[i..].iter().sum::<f64>() / total);
+    let spaced = (0..=gaps.len()).map(|i| C::Float(own(i).powf(1.0 - share) * closed(i).powf(share))).collect();
     let _ = cfg.set("gear_ratios", C::List(spaced));
 }
 
@@ -572,7 +606,7 @@ pub fn car_in_model_key(model: &str) -> &str {
 pub fn drawn_car(game: &Game) -> String {
     let owned = &game.profile.owned;
     let kit = owned["parts"].as_array().into_iter().flatten().filter_map(|p| kit_mode(id_of(p))).last();
-    model_key(&car_id(game), level_on(owned, "aero").is_some() || level_on(owned, "downforce").is_some_and(|l| l > 1), kit)
+    model_key(&car_id(game), level_on(owned, "aero").is_some() || steps_on(owned, "downforce") > 0.0, kit)
 }
 
 pub fn apply(game: &mut Game) -> bool {
@@ -601,6 +635,16 @@ pub fn switch_to(game: &mut Game, id: &str) {
 }
 
 pub fn with_part(owned: &Value, id: &str, level: i64) -> Value {
+    with_level(owned, id, json!(level))
+}
+
+pub fn with_steps(owned: &Value, id: &str, steps: f64) -> Value {
+    let whole = steps.round();
+    let level = if (steps - whole).abs() < 1e-9 { json!(1 + whole as i64) } else { json!(1.0 + steps) };
+    with_level(owned, id, level)
+}
+
+fn with_level(owned: &Value, id: &str, level: Value) -> Value {
     let mut out = owned.clone();
     let mut parts = out["parts"].as_array().cloned().unwrap_or_default();
     parts.retain(|p| part_type(id_of(p)) != part_type(id));
@@ -617,17 +661,17 @@ pub fn without_part(owned: &Value, id: &str) -> Value {
     out
 }
 
-pub fn with_part_from(owned: &Value, start: &Value, id: &str) -> Value {
-    let parts = start["parts"].as_array();
-    match parts.into_iter().flatten().find(|p| part_type(id_of(p)) == part_type(id)) {
-        Some(p) => with_part(owned, id_of(p), level_on(start, id_of(p)).unwrap_or(1)),
-        None => without_part(owned, id),
-    }
-}
-
 pub fn level_on(owned: &Value, id: &str) -> Option<i64> {
     let p = owned["parts"].as_array()?.iter().find(|p| id_of(p) == id)?;
     Some(p["level"].as_f64().unwrap_or(1.0) as i64)
+}
+
+fn steps_of(part: &Value) -> f64 {
+    (part["level"].as_f64().unwrap_or(1.0) - 1.0).max(0.0)
+}
+
+pub fn steps_on(owned: &Value, id: &str) -> f64 {
+    owned["parts"].as_array().into_iter().flatten().find(|p| id_of(p) == id).map_or(0.0, steps_of)
 }
 
 const RPM_TO_RAD_S: f64 = std::f64::consts::TAU / 60.0;

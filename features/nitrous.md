@@ -20,23 +20,25 @@ puts into the engine is what limits it.
 
 ## How a car gets it
 
-Nitrous is a draft card in a run: the `nitrous` row in `config/catalogue/parts.json` (system
-`nitrous`, `max` 4, so three picks; [rally-runs.md](rally-runs.md)). In free roam it is a row on the
-Upgrades page. `fitting::apply_part` writes two config fields from the second level up:
+Speeding tickets buy it in a run: the `nitrous` row in `config/catalogue/parts.json` (system
+`nitrous`, `max` 4, so up to three levels, bought in small steps, [rally-runs.md](rally-runs.md)). In free roam it is a row on the
+Upgrades page. `fitting::apply_part` writes two config fields from the first step up:
 
 | Field | Meaning |
 |---|---|
-| `nitrous_boost_gain` | extra torque share while firing: delivered torque × `(1 + gain)`. Set to `run_nitrous_gain`, the same at every pick. |
-| `nitrous_heat_c_per_s` | extra engine heat while firing, from the list `run_nitrous_heat_c_per_s` (one number per pick, each lower than the last). |
+| `nitrous_boost_gain` | extra torque share while firing: delivered torque × `(1 + gain)`. Rises to `run_nitrous_gain` over the first level, then stays. |
+| `nitrous_heat_c_per_s` | extra engine heat while firing, from the list `run_nitrous_heat_c_per_s` (one number per level, each lower than the last, blended between levels). |
 
-So a later pick adds no power, only a longer burst before the engine overheats. Both are 0 in
+So a later level adds no power, only a longer burst before the engine overheats. Both are 0 in
 `config/game.toml` (no stock car has nitrous), and `Catalogue::apply_engine` zeroes them, so only the
 upgrade writes them. `EngineConfig::has_nitrous()` (the gain is positive) is the one "is nitrous
 fitted" test, used by the sim and the touch layout.
 
-The first pick's card reads "+N hp, heats the engine", later ones "Less nitrous heat"
-(`fitting::change_line`). An engine pick or swap raises the burst too: "+34 hp, +21 hp on nitrous".
+The first level's change line reads "+N hp, heats the engine", later ones "Less nitrous heat"
+(`fitting::change_line`). An engine upgrade or swap raises the burst too: "+34 hp, +21 hp on nitrous".
 `fit_change` drops whole pieces from the end when a card is too narrow.
+
+On a speed trap stage the touch button is hidden and the button no longer adds throttle (`Game::nitrous_allowed`), and trap targets are worked out without nitrous.
 
 Unlike forced induction it is not part of the car's torque curve. The before-and-after table shows it
 as "+N hp for N s" (`compare.rs`, `nitrous_figure`), the seconds being how long it can be held from

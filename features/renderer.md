@@ -224,14 +224,18 @@ No level adds a draw call:
 `ui.rs` + `ui.wgsl`: `UiPass::prepare(.., &[ui::Quad], logical_size)` and `draw` inside
 `Renderer::draw_over`. The whole UI is one instanced 4-vertex-strip draw: solid quads, glyph
 quads from the Jersey 10 atlas (18 and 36 px rows, then card icons; 512 wide), the minimap
-image (`UiPass::set_image`, drawn 1:1 by `DrawList::image`) and the car preview strip
-(`preview.rs`).
+image (`UiPass::set_image`, drawn 1:1 by `DrawList::image`), the car preview strip
+(`preview.rs`) and the ticket photo sheet (`UiPass::set_photos`, `DrawList::photo`).
+
+## Ticket photos
+
+`Renderer::take_photo` (`photos.rs`) asks for one extra scene pass on the next frame, from a given camera, into one cell of a 5×2 texture that keeps the others. The player's car is drawn even when the view hides it. It costs a whole scene's draws for that one frame (P overlay row "ticket photo"). Who asks and when: [rally-runs.md](rally-runs.md), "Speed cameras on the road".
 
 ## Checking a render
 
-`viewer --game-shot=<tick> [--eye=ex,ez,tx,tz,h,fov[,ty]] [--ui=hud|pause|loading|damage|ready] --out=dir`
+`viewer --game-shot=<tick> [--eye=ex,ez,tx,tz,h,fov[,ty]] [--ui=hud|pause|loading|ready|tickets] --out=dir`
 (a seventh `--eye` value aims at height `ty` and leaves the replayed car where it is; without it the
-car is parked behind the camera for crowd shots; `--ui=damage` and `--ui=ready` draw those screens over the frame), `--state=<state.json>`, and
+car is parked behind the camera for crowd shots; `--ui=ready` and `--ui=tickets` draw those screens over the frame), `--state=<state.json>`, and
 `--game-shot=0 --drive=lock_brake --cam=side|front|rear|three_quarter|cockpit|bonnet [--car=<id>]`
 render to PNG ([debug-tools.md](debug-tools.md)). A mistyped number in `--game-shot`, `--eye` or
 `--wheel-rig` (`viewer::number_list`), `--size`, `--ticks`, `--frames` or `--pads` (`crates/app/src/args.rs`) is an error. The web replay benchmark

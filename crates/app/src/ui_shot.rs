@@ -6,6 +6,7 @@ use game::hud::live::{self, TopItem};
 use game::hud::minimap::{self, Minimap, MinimapCfg};
 use game::hud::minimap_paint::{self, Lens, MapData};
 use game::hud::dial::{self, Dial};
+use ui::theme;
 use game::hud::hud::{gauge_color, gear_text, Damage, Hud, HP_HUE_FULL};
 use game::hud::nav::route_left;
 use game::pages::common::Page;
@@ -22,11 +23,12 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 pub const FRAME: (u32, u32) = (1280, 720);
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 63] = [
+const PAGES: [&str; 64] = [
+    "results_tickets", "finish_tickets", "roadmap_traps", "upgrades",
     "map", "touch_buttons", "touch_slider",
     "pause_car", "tune", "loading", "finish_behind", "finish_dnf", "replay",
-    "stats", "leaderboard", "damage",
-    "settings_controls", "settings_dev", "confirm", "results", "results_settled", "results_dnf", "results_multiplayer", "finish", "draft", "draft_confirm", "roadmap", "ready", "gift", "opponents", "list",
+    "stats", "leaderboard",
+    "settings_controls", "settings_dev", "confirm", "results", "results_settled", "results_dnf", "results_multiplayer", "finish", "roadmap", "ready", "gift", "opponents", "list",
     "settings_account", "settings_text", "settings_display", "settings_framerate", "settings_camera", "settings_racing_line", "settings_schemes", "pause_resume", "pause_stage", "restart_confirm", "pause_roam", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
     "multiplayer", "local_players", "local_players_shared", "join_code", "main_in_lobby", "parts", "parts_group", "engines", "garage",
     "settings_bindings", "settings_wheel", "settings_devices",
@@ -79,6 +81,7 @@ struct HudState {
     #[serde(default)]
     flash: f32,
     gap: Option<f64>,
+    trap: Option<[i64; 2]>,
     #[serde(default)]
     top: Vec<TopText>,
     #[serde(default)]
@@ -131,7 +134,7 @@ fn paint_hud(frame: [f32; 2], redline: f32, st: &HudState, font: &ui::FontMetric
         TopText::Note(t) => TopItem::Note(t),
         TopText::Warning(t) => TopItem::Warning(t),
     });
-    let items: Vec<TopItem> = st.gap.map(TopItem::Gap).into_iter().chain(labels).collect();
+    let items: Vec<TopItem> = st.gap.map(TopItem::Gap).into_iter().chain(st.trap.map(|t| TopItem::Trap(sample_trap(t)))).chain(labels).collect();
     let mirror = st.mirror.then(|| {
         let c = config::Config::defaults();
         let [x, y, w, h] = live::mirror_rect(frame, &c, c.f64("horizontal_stretch") as f32);
@@ -226,21 +229,6 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
             game::pages::run::build(tree, &game::pages::run::RunPage { id: "Engines".into(), title: format!("{} engine", name("acty")), header: vec!["Engines from your cars, which keep theirs".into()], entries, selected: 1, back_key: Some("back".into()), ..Default::default() })
         }
         "list" => game::pages::common::list_page(tree, &game::pages::common::sample_list()),
-        "draft" => {
-            let card = |id: &str, name: &str, icon: &str, change: &str, too: &str| {
-                let mut e = game::pages::common::Entry::new(id, name).icon(icon).desc(change);
-                (e.subtitle, e.extra) = (too.into(), if id == "gearbox" { "Level 0 -> Max" } else { "Level 0 -> 1" }.into());
-                e
-            };
-            let entries = vec![card("engine", "Engine", "engine_swap", "+34 hp, +21 hp on nitrous", "Turbo, Supercharger, Nitrous too"), card("downforce", "Downforce", "aero", "+157 kg downforce at 100 km/h", "Aero kit too"), card("gearbox", "Gearbox", "gearbox", "Near-instant shifts", "")];
-            game::pages::run::build(tree, &game::pages::run::RunPage { gear: true, next_weather: "fog".into(), title: "Pick one".into(), strip: Some(game::pages::common::Strip { stages: 6, done: 1, current: None }), header: vec!["Levels last for this run".into(), "Rival PI 412".into()], entries, selected: 1, back_key: Some("back".into()), actions: vec![game::pages::common::Entry::new("save_quit", "Save & quit")], reroll: Some(game::pages::common::Entry::new("run:reroll", "Reroll").icon("dice").value("1 left this rally", ui::theme::Role::Gold)), ..Default::default() })
-        }
-        "draft_confirm" => {
-            let stat = |name: &str, before: &str, after: &str, better: Option<bool>| game::world_systems::run::compare::Stat { name: name.into(), before: before.into(), after: after.into(), better };
-            let stats = vec![stat("Power", "100 hp", "150 hp", Some(true)), stat("Weight", "950 kg", "950 kg", None), stat("Top speed", "104 mph", "119 mph", Some(true)), stat("0-60 mph", "12.4 s", "8.9 s", Some(true)), stat("60-0 braking", "42 m", "42 m", None), stat("Grip at 30 mph", "0.98 g", "0.98 g", None), stat("Grip at 90 mph", "0.99 g", "0.99 g", None), stat("Durability", "5", "5", None), stat("Gear change", "200 ms", "200 ms", None), stat("Nitrous", "+20 hp", "+30 hp", Some(true))];
-            let actions = ["Cancel", "Repair", "Take engine"].map(|a| game::pages::confirm::Action::new(a, a)).to_vec();
-            game::pages::confirm::build(tree, &game::pages::confirm::ConfirmSpec { title: "Take engine?".into(), body: "Radiator damaged: without a repair the engine may overheat before the end of the next stage.".into(), stats, actions, default_index: 1, back_index: 0 })
-        }
         "leaderboard" => game::pages::run::build(tree, &game::pages::run::RunPage { gear: true, id: "Leaderboard".into(), title: "Stage 3 results".into(), header: vec!["Target 1:58.0".into()], list: true, entries: sample_standings(), footer: vec![game::pages::common::Entry::new("continue", "Continue")], ..Default::default() }),
         "settings_audio" => settings::build(tree, SettingsPage::Audio, &SettingsModel { master: 0.5, music: 0.4, ..SettingsModel::default() }),
         "settings_account" => settings::build(tree, SettingsPage::Account, &SettingsModel::default()),
@@ -313,8 +301,9 @@ async fn spawn_minimap(screen: [f32; 2], levels: &str, with_route: bool, snow: b
     };
     let pic = minimap_paint::paint_picture(&data, &cfg, &frame, pos, d as f32, &route);
     let left_m = route.last().map(|&end| route_left(pos, &route, end));
+    let traps: &[_] = if with_route { &[([4.0, -40.0], theme::RED), ([14.0, -95.0], theme::RED), ([-3.0, 12.0], theme::GREEN)] } else { &[] };
     let opponents: &[_] = if with_route { &[([12.0, -60.0], [0.0, -1.0]), ([-5000.0, 0.0], [0.6, -0.8])] } else { &[] };
-    Ok(MinimapShot { rgba: Lens::new(&cfg, d).warp(&pic, &cfg, &frame, [0.0, -1.0], opponents), side: d, left_m })
+    Ok(MinimapShot { rgba: Lens::new(&cfg, d).warp(&pic, &cfg, &frame, [0.0, -1.0], traps, opponents), side: d, left_m })
 }
 
 fn paint_corner(frame: [f32; 2], lobby: Option<(&str, usize)>, font: &ui::FontMetrics, list: &mut DrawList) {
@@ -386,7 +375,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
         tree.layout(page.root, Rect::new(0.0, 0.0, frame[0], frame[1]), &font);
         let cars: Vec<String> = match name {
             "gift" => vec![sample_gift().car],
-            "roadmap" => vec![sample_roadmap().you.car, sample_roadmap().opponent.car],
+            "roadmap" => vec![sample_roadmap(0).opponent.car],
             "garage" => game_page(name).into_iter().flat_map(|p| p.entries).map(|e| e.car).filter(|c| !c.is_empty()).collect(),
             _ => vec![],
         };
@@ -398,10 +387,6 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
             }
             list.preview_ready = strip.ids();
             preview_strip = Some(strip);
-        }
-        let money_under_popup = name == "draft_confirm";
-        if money_under_popup {
-            paint_corner(frame, None, &font, &mut list);
         }
         paint(&tree, page.root, &font, &mut list);
         if let (Some((p, t)), Some(area)) = (painted_sample(name), page.area) {
@@ -419,7 +404,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
             paint_corner(frame, None, &font, &mut list);
             paint(&tree, c.root, &font, &mut list);
         }
-        if has_money(name) && name != "confirm" && !money_under_popup {
+        if has_money(name) && name != "confirm" {
             paint_corner(frame, (name == "main_in_lobby" || name.starts_with("lobby")).then_some(LOBBY), &font, &mut list);
         }
         if let Some(strip) = preview_strip.as_mut() {
@@ -453,22 +438,9 @@ pub fn ready_page() -> game::pages::run::RunPage {
     game::pages::run::RunPage { ready: Some(sample_ready()), entries: vec![Entry::new("go", "Start stage 4"), Entry::new(game::pages::ready::TUNE, "Tune car")], ..Default::default() }
 }
 
-pub fn damage_page() -> game::pages::run::RunPage {
-    use game::pages::common::{Entry, Strip};
-    let choice = |key: &str, name: &str, icon: &str, cost: &str| {
-        let mut e = Entry::new(key, name).icon(icon);
-        e.note = cost.into();
-        e
-    };
-    game::pages::run::RunPage {
-        id: "Damage".into(),
-        damage: Some(sample_damage()),
-        next_weather: "storm".into(),
-        strip: Some(Strip { stages: 6, done: 3, current: None }),
-        selected: 1,
-        entries: vec![choice("damage:repair", "Repair to 100%", "repair", "No upgrade this stage"), choice("damage:upgrade", "Upgrade car", "engine_swap", "Start stage 4 on 20% health")],
-        ..Default::default()
-    }
+pub fn tickets_page(tickets: game::pages::tickets::Tickets) -> game::pages::run::RunPage {
+    let results = game::pages::results::Results { tickets: Some(tickets), ..sample_results() };
+    game::pages::run::RunPage { results: Some(results), entries: vec![game::pages::common::Entry::new("continue", "Continue")], ..Default::default() }
 }
 
 fn garage_cars(ids: &[String]) -> Vec<String> {
@@ -481,7 +453,8 @@ pub fn game_page(name: &str) -> Option<game::pages::run::RunPage> {
     use game::world_systems::run::{Params, Phase, Reason, Run};
     let screen = match name {
         "garage" => Screen::Garage,
-        "resume" => Screen::Draft,
+        "resume" => Screen::Upgrades,
+        "upgrades" => Screen::Cleared,
         "failed" | "lobby_failed" => Screen::Failed,
         "lobby_wait_host" | "lobby_offer" => Screen::Invite,
         "lobby_wait_cars" => Screen::WaitStart,
@@ -514,9 +487,18 @@ pub fn game_page(name: &str) -> Option<game::pages::run::RunPage> {
         g.systems.enter_lobby(lobby);
     }
     g.systems.run_screen = screen;
-    if name == "resume" {
-        run.phase = Phase::Draft;
-        run.offer = vec!["engine".into()];
+    if name == "upgrades" {
+        (run.phase, run.tickets) = (Phase::Cleared, 9);
+        g.systems.start_run(run);
+        g.car.damage.hp = g.car.damage.max_hp * 0.6;
+        g.run_key("continue");
+        for row in 0..2 {
+            let key = g.run_page()?.entries.get(row)?.key.clone();
+            g.run_key(&format!("{key}:+"));
+        }
+    } else if name == "resume" {
+        run.phase = Phase::Upgrades;
+        run.tickets = 4;
         g.systems.start_run(run);
         g.run_key("save_quit");
         g.run_key("start");
@@ -530,17 +512,19 @@ fn painted_sample(name: &str) -> Option<(game::pages::run::RunPage, f32)> {
     use game::pages::common::Entry;
     use game::pages::run::RunPage;
     let one = |key: &str, label: &str| vec![Entry::new(key, label)];
-    let finish = |time_s: Option<f64>, penalty_s: f64, stopped: Option<&str>| game::pages::finish::Finish { stage: 3, time_s, opponent: "Rondel Twist".into(), target_s: 118.0, penalty_s, stopped: stopped.map(String::from) };
+    let finish = |time_s: Option<f64>, penalty_s: f64, stopped: Option<&str>| game::pages::finish::Finish { stage: 3, time_s, opponent: "Rondel Twist".into(), target_s: 118.0, penalty_s, stopped: stopped.map(String::from), tickets: None, flash: None };
     let results = |time_s| game::pages::results::Results { time_s, ..sample_results() };
     let done = |r| RunPage { results: Some(r), entries: one("continue", "Continue"), ..Default::default() };
     let board = |f| RunPage { finish: Some(f), replay: true, entries: one("continue", "Continue"), ..Default::default() };
     let (page, t) = match name {
-        "damage" => (damage_page(), 3.0),
         "results" => (done(sample_results()), 2.95),
         "results_settled" => (done(sample_results()), 5.2),
         "results_dnf" => (done(results(None)), 5.2),
         "results_multiplayer" => (done(game::pages::results::Results { graph: sample_graph(7), ..sample_results() }), 5.2),
-        "roadmap" => (RunPage { roadmap: Some(sample_roadmap()), entries: vec![Entry::new("go", "Continue"), Entry::new("quit", "Quit run")], ..Default::default() }, 2.0),
+        "results_tickets" => (done(game::pages::results::Results { tickets: Some(sample_tickets()), ..sample_results() }), 5.2),
+        "finish_tickets" => (board(game::pages::finish::Finish { tickets: Some([7, 10]), ..finish(Some(114.58), 0.0, None) }), 3.0),
+        "roadmap_traps" => (RunPage { roadmap: Some(sample_roadmap(10)), entries: vec![Entry::new("go", "Continue"), Entry::new("quit", "Quit run")], ..Default::default() }, 2.0),
+        "roadmap" => (RunPage { roadmap: Some(sample_roadmap(0)), entries: vec![Entry::new("go", "Continue"), Entry::new("quit", "Quit run")], ..Default::default() }, 2.0),
         "ready" => (ready_page(), 2.0),
         "gift" => (RunPage { gift: Some(sample_gift()), entries: ["Garage", "Main menu"].map(|l| Entry::new(l, l)).into(), ..Default::default() }, 2.0),
         "finish" => (board(finish(Some(114.58), 0.0, None)), 3.0),
@@ -553,10 +537,25 @@ fn painted_sample(name: &str) -> Option<(game::pages::run::RunPage, f32)> {
     Some((RunPage { gear: true, ..page }, t))
 }
 
-fn sample_damage() -> game::pages::damage::DamageReport {
-    use game::pages::damage::Grade::{Heavy, Light, Ok as Fine, Severe};
-    game::pages::damage::DamageReport { stage: 3, timeline: vec![1.0, 0.8, 0.5, 0.2], health: 0.2, engine_pos: 0.85, radiator: Severe, tyres: [Light, Fine, Heavy, Severe], nose_left: [false, false, true, true], dampers: [Fine, Light, Heavy, Severe] }
+fn sample_trap([target_mph, passed_mph]: [i64; 2]) -> game::hud::trap::TrapPanel {
+    use game::hud::trap::{Mark, TrapPanel};
+    use game::world_systems::run::speed_traps::Passed;
+    let mut marks = vec![Mark::Beaten, Mark::Beaten, Mark::Lost];
+    marks.resize(10, Mark::Ahead);
+    let passed = (passed_mph > 0).then_some(Passed::At(passed_mph));
+    if passed.is_some() {
+        marks[3] = if passed_mph >= target_mph { Mark::Beaten } else { Mark::Lost };
+    }
+    TrapPanel { shown: 3, target_mph, speed_mph: 48, passed, left_m: 120.0, marks }
 }
+
+fn sample_tickets() -> game::pages::tickets::Tickets {
+    use game::world_systems::run::speed_traps::{Passed, Trap};
+    let traps = [(44, 49), (52, 55), (61, 58), (57, 61), (39, 42), (66, 63), (48, 48), (71, 74), (55, 0), (63, 67)];
+    let trap = |(target_mph, mph)| Trap { sample: 0, at: [0.0; 2], dir: [1.0, 0.0], target_mph, passed: Some(if mph > 0 { Passed::At(mph) } else { Passed::Skipped }), passed_s: 0.0 };
+    game::pages::tickets::Tickets { traps: traps.map(trap).into(), to_spend: 14 }
+}
+
 
 fn sample_standings() -> Vec<game::pages::common::Entry> {
     use game::pages::common::{Entry, Row};
@@ -564,7 +563,7 @@ fn sample_standings() -> Vec<game::pages::common::Entry> {
 }
 
 fn sample_results() -> game::pages::results::Results {
-    game::pages::results::Results { stage: 3, stages: 6, time_s: Some(112.4), penalty_s: 2.5, target_s: 118.0, lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200, graph: sample_graph(0) }
+    game::pages::results::Results { stage: 3, stages: 6, time_s: Some(112.4), penalty_s: 2.5, target_s: 118.0, lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200, graph: sample_graph(0), tickets: None }
 }
 
 fn sample_graph(others: usize) -> game::pages::stage_graph::StageGraph {
@@ -586,8 +585,26 @@ fn sample_ready() -> game::pages::ready::Ready {
     Ready { stage: 4, stages: 6, slots: vec![part("turbo", "Turbo", "+84 PI"), part("gearbox", "Sequential gearbox", "+21 PI"), None], total: "+97 PI".into(), upgrades: vec![up("engine_swap", "Engine", 3, "+68 hp"), up("tire", "Tyres", 2, "+12% grip")] }
 }
 
-fn sample_roadmap() -> game::pages::roadmap::Roadmap {
-    game::pages::roadmap::Roadmap { stages: 6, done: 2, retries: 3, you: game::pages::roadmap::Side { car: "mx5".into(), name: "Miot Roadster".into(), perf: "PI 148".into(), gain: String::new() }, opponent: game::pages::roadmap::Side { car: "twingo".into(), name: "Rondel Twist".into(), perf: "PI 155".into(), gain: "Increased by 12".into() }, route: (0..60).map(|i| { let a = i as f32 * 0.1; [a.sin() * 300.0 + 40.0 * i as f32, (a * 1.7).cos() * 220.0] }).collect(), target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }
+fn sample_roadmap(traps: usize) -> game::pages::roadmap::Roadmap {
+    use game::pages::roadmap::{Opponent, Roadmap, TrapMark};
+    let race = traps == 0;
+    let stat = |name: &str, before: &str, after: &str, better| game::world_systems::run::compare::Stat { name: name.into(), before: before.into(), after: after.into(), better: Some(better) };
+    let open = |i: usize| { let a = i as f32 * 0.1; [a.sin() * 300.0 + 40.0 * i as f32, (a * 1.7).cos() * 220.0] };
+    let looped = |i: usize| { let a = i as f32 / 59.0 * std::f32::consts::TAU; let r = 200.0 + 50.0 * (a * 3.0).sin(); [a.sin() * r * 1.5, a.cos() * r] };
+    Roadmap {
+        stages: 6,
+        done: if race { 2 } else { 1 },
+        races: vec![2, 5],
+        retries: 1,
+        opponent: Opponent { car: "twingo".into(), name: "Rondel Twist".into(), pi: 266 },
+        duel: if race { vec![stat("Performance", "PI 266", "PI 251", false), stat("0-60 mph", "10.4 s", "9.8 s", true), stat("Top speed", "112 mph", "108 mph", false), stat("Grip at 30 mph", "0.94 g", "1.02 g", true)] } else { vec![] },
+        route: (0..60).map(if race { looped } else { open }).collect(),
+        length_m: if race { 7705.0 } else { 3120.0 },
+        weather: "fog".into(),
+        pay: 2000,
+        laps: if race { 5 } else { 1 },
+        traps: (0..traps).map(|i| TrapMark { along: 0.07 + i as f32 * 0.09, mph: 48 + (i as i64 * 7) % 31 }).collect(),
+    }
 }
 
 fn sample_gift() -> game::pages::gift::Gift {

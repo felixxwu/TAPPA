@@ -44,6 +44,7 @@ impl Game {
     fn after_stage(&mut self, run: &mut Run, end: StageEnd) -> After {
         match end {
             StageEnd::Driven => {
+                self.write_speed_log(run);
                 if run.phase == Phase::Cleared {
                     self.end_wreck();
                 }
@@ -57,7 +58,7 @@ impl Game {
                     self.pay_stage(run);
                 }
                 if cleared && run.k + 1 >= run.params.stages {
-                    run.advance_with(&[]);
+                    run.advance();
                     return After::Show(self.run_won(run));
                 }
                 run.quit(self.stage_stunts());
@@ -109,13 +110,7 @@ impl Game {
         if std::mem::replace(&mut run.paid, true) {
             return;
         }
-        let mut history = self.systems.attempt.tape.hp_timeline();
-        let end = self.hp_fraction();
-        if history.last().is_none_or(|last| (last - end).abs() > 1e-4) {
-            history.push(end);
-        }
-        run.hp_history = history;
-        if let Some(time) = run.finish_s() {
+        if let Some(time) = run.finish_s().filter(|_| run.traps.is_none()) {
             self.stat(|s| s.best("best_margin_s", run.target_s - time));
         }
         self.profile.money += run.pay.due();
@@ -132,6 +127,7 @@ impl Game {
         let now = self.lobby_now();
         let lobby = self.systems.lobby_mut()?;
         let out = match run.phase {
+            Phase::Cleared if run.stopped_by == Some(Reason::Wrecked) => lobby.wrecked(run.k, now),
             Phase::Cleared => lobby.finished(run.k, true, run.total_s(), now),
             Phase::Over(Reason::TooSlow) => lobby.finished(run.k, false, run.total_s(), now),
             Phase::Over(Reason::Wrecked) => lobby.wrecked(run.k, now),
@@ -157,7 +153,7 @@ impl Game {
         }
         let driving = matches!(run.phase, Phase::Countdown | Phase::Driving);
         run.stop(|| self.settle_stunts());
-        if cleared && run.phase != Phase::Cleared {
+        if (cleared || run.traps.is_some()) && run.phase != Phase::Cleared {
             run.group_clear();
         }
         if run.phase != Phase::Cleared {
@@ -166,12 +162,6 @@ impl Game {
             }
             return After::Show(Screen::Leaderboard);
         }
-        let after = self.settled(run);
-        if self.systems.lobby().is_some_and(|l| l.is_host()) && run.k + 1 < run.params.stages {
-            let pool = self.run_pool(run);
-            let cards = run.roll_draft(&pool);
-            self.lobby_do(|l| l.send_draft(stage, cards));
-        }
-        after
+        self.settled(run)
     }
 }

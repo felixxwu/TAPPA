@@ -13,7 +13,7 @@ use game::hud::arrival::Arrival;
 use game::hud::map_page::MapInput;
 use game::hud::hud::Hud;
 use game::pages::loading::{self, Loading, LoadingPage};
-use game::pages::menu_sound::{Gate, MenuSound};
+use game::pages::menu_sound::Gate;
 use game::pages::menus::{caret_visible, Menus};
 use game::pages::ready::Leaving;
 use game::pages::settings::TextKey;
@@ -156,6 +156,16 @@ impl Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
         Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, menu_gate: Gate::default(), shown_bindings: None, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], command: false, alt: false, banner: Banner::default(), wrong_way: None, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, painted: String::new(), painted_t: 0.0, ticked_t: 0.0, count_tick: false, ready_quads: None, leaving: None, arrivals: Arrivals::default(), map_touch: Default::default() }
+    }
+
+    pub fn show_photos(&mut self, gpu: &Gpu, taken: &[bool], sheet: Option<&wgpu::TextureView>) {
+        if self.list.photos == taken {
+            return;
+        }
+        self.list.photos = taken.to_vec();
+        if let Some(sheet) = sheet {
+            self.pass.set_photos(&gpu.device, sheet);
+        }
     }
 
     pub fn missing_previews(&self) -> Vec<String> {
@@ -564,10 +574,7 @@ impl Shell {
         }
         let level_db = game.config.f64("sfx_gearbox_volume_db");
         for sound in self.menu_gate.pass(self.menus.take_sounds(), platform::now_ms() / 1000.0) {
-            if let MenuSound::Reel(cue) = sound {
-                let (hz, sec, db) = cue.beep();
-                game.audio.play_beep(hz, sec, db);
-            } else if let Some(row) = sound.row() {
+            if let Some(row) = sound.row() {
                 game.audio.play(row, level_db, 0.0);
             }
         }
@@ -590,7 +597,7 @@ impl Shell {
                 if page.replay || game.flyover_wanted() {
                     self.intro_cam = None;
                 } else {
-                    let radius_key = if page.damage.is_some() || page.ready.is_some() { "level_damage_orbit_m" } else { "level_shop_orbit_m" };
+                    let radius_key = if page.ready.is_some() { "level_damage_orbit_m" } else { "level_shop_orbit_m" };
                     self.start_car_orbit(game, radius_key);
                 }
                 self.offer_dev(game);
@@ -816,7 +823,6 @@ impl Shell {
             paint(&self.tree, root, &self.font, &mut self.list);
         } else {
             self.menus.glide_tick(dt);
-            self.menus.spin_tick(dt);
             if let (Some(g), None, false) = (game, &self.photo, self.menus.replay_up()) {
                 let from = self.list.quads.len();
                 self.paint_hud(g, safe, dt, seconds);
@@ -1082,7 +1088,7 @@ mod tests {
         shell.loading = None;
         let page = |id: &str| game::pages::run::RunPage {
             id: id.into(),
-            results: Some(game::pages::results::Results { stage: 1, stages: 3, time_s: Some(50.0), penalty_s: 0.0, target_s: 55.0, lines: vec![("a", 1000), ("b", 500)], purse: 4000, graph: Default::default() }),
+            results: Some(game::pages::results::Results { stage: 1, stages: 3, time_s: Some(50.0), penalty_s: 0.0, target_s: 55.0, lines: vec![("a", 1000), ("b", 500)], purse: 4000, graph: Default::default(), tickets: None }),
             entries: vec![game::pages::common::Entry::new("continue", "Continue")],
             ..Default::default()
         };

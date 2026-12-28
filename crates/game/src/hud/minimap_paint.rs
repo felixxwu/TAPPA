@@ -6,6 +6,7 @@ use assets::bake::LevelBake;
 use serde_json::Value;
 use std::sync::Arc;
 use terrain::cover::tints;
+use ui::theme::{self, Color};
 
 const GROUND: [f32; 3] = [0.02, 0.03, 0.02];
 const TREE: [f32; 3] = [0.1, 0.29, 0.12];
@@ -352,9 +353,11 @@ pub fn paint_picture(data: &MapData, cfg: &MinimapCfg, frame: &Frame, at: V, siz
     p.pix
 }
 
-pub const PLAYER: ui::theme::Color = ui::theme::GREEN;
-const OPPONENT: ui::theme::Color = ui::theme::RED;
+pub const PLAYER: Color = theme::GREEN;
+const OPPONENT: Color = theme::RED;
 const ARROW_RIM: f32 = 0.45;
+const TRAP_R: f32 = 0.026;
+const TRAP_FACE_R: f32 = 0.013;
 
 struct Pixel {
     at: usize,
@@ -397,7 +400,7 @@ impl Lens {
         self.side
     }
 
-    pub fn warp(&self, pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, arrow: V, opponents: &[(V, V)]) -> Vec<u8> {
+    pub fn warp(&self, pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, arrow: V, traps: &[(V, Color)], opponents: &[(V, V)]) -> Vec<u8> {
         let px = cfg.texture_px as usize;
         let (c, s) = (frame.turn.cos(), frame.turn.sin());
         let mut out = self.blank.clone();
@@ -421,6 +424,14 @@ impl Lens {
             }
         }
         let (d, df) = (self.side, self.side as f32);
+        for &(offset, color) in traps {
+            let uv = map_uv(cfg, frame, offset);
+            if (uv[0] - 0.5).hypot(uv[1] - 0.5) < ARROW_RIM {
+                let c = uv.map(|v| v * df);
+                fill_disc(&mut out, d, c, df * TRAP_R, rgba(color));
+                fill_disc(&mut out, d, c, df * TRAP_FACE_R, rgba(theme::INK));
+            }
+        }
         for &(offset, dir) in opponents {
             rim_arrow(&mut out, cfg, frame, d, offset, dir, rgba(OPPONENT));
         }
@@ -429,7 +440,7 @@ impl Lens {
     }
 }
 
-fn rgba(color: ui::theme::Color) -> [u8; 4] {
+fn rgba(color: Color) -> [u8; 4] {
     color.map(|c| (c * 255.0 + 0.5) as u8)
 }
 
@@ -450,6 +461,16 @@ fn map_uv(cfg: &MinimapCfg, frame: &Frame, offset: V) -> V {
     let gy = behind * cut + frame.car_depth;
     let y = gy * near / (1.0 - (1.0 - near) * gy);
     [0.5 + local[0] * cut / cfg.view_m * (near + (1.0 - near) * y) / WIDEN, y]
+}
+
+fn fill_disc(out: &mut [u8], d: usize, c: V, r: f32, color: [u8; 4]) {
+    let span = |v: f32| (v - r).floor().max(0.0) as usize..((v + r).ceil().max(0.0) as usize).min(d);
+    for y in span(c[1]) {
+        for x in span(c[0]).filter(|&x| (x as f32 + 0.5 - c[0]).hypot(y as f32 + 0.5 - c[1]) <= r) {
+            let o = (y * d + x) * 4;
+            out[o..o + 4].copy_from_slice(&color);
+        }
+    }
 }
 
 fn fill_triangle(out: &mut [u8], d: usize, tri: [V; 3], color: [u8; 4]) {
@@ -525,7 +546,7 @@ pub(super) mod tests {
                 pic = paint_picture(&data, &cfg, &frame, at, 216.0, &[]);
             }
             let frame = Frame { car_uv: [0, 1].map(|i| 0.5 + (pos[i] - at[i]) / frame.pic_m), ..frame };
-            let img = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], &[]);
+            let img = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], &[], &[]);
             let first = (-cfg.texture_px as i64 / 2).rem_euclid(DOT_PITCH);
             let dot = |i: i64| ((i * DOT_PITCH + first) as f32 + DOT as f32 / 2.0) / frame.xf[0];
             for (i, j) in (-20..20).flat_map(|i| (-45..8).map(move |j| (i, j))) {
@@ -564,9 +585,9 @@ pub(super) mod tests {
         let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
         let pic = paint_picture(&blank(), &cfg, &frame, [0.0, 0.0], 216.0, &[]);
         let lens = Lens::new(&cfg, 216);
-        let img = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], &[]);
-        let near = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], &[([0.0, -60.0], [0.0, -1.0])]);
-        let far = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], &[([0.0, 5000.0], [0.0, -1.0])]);
+        let img = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], &[], &[]);
+        let near = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], &[], &[([0.0, -60.0], [0.0, -1.0])]);
+        let far = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], &[], &[([0.0, 5000.0], [0.0, -1.0])]);
         let opponent_rows = |i: &[u8]| (0..216 * 216).filter(|p| i[p * 4..p * 4 + 4] == rgba(OPPONENT)).map(|p| p / 216).collect::<Vec<_>>();
         let car_row = (216.0 * cfg.car_y) as usize;
         assert!(opponent_rows(&img).is_empty());
@@ -579,12 +600,26 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_trap_is_drawn_ahead_of_the_car_and_one_off_the_map_is_not() {
+        let cfg = MinimapCfg::default();
+        let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
+        let pic = paint_picture(&blank(), &cfg, &frame, [0.0, 0.0], 216.0, &[]);
+        let rows = |offset: V| {
+            let img = Lens::new(&cfg, 216).warp(&pic, &cfg, &frame, [0.0, -1.0], &[(offset, theme::RED)], &[]);
+            (0..216 * 216).filter(|p| img[p * 4..p * 4 + 4] == rgba(theme::RED)).map(|p| p / 216).collect::<Vec<_>>()
+        };
+        let car_row = (216.0 * cfg.car_y) as usize;
+        assert!(!rows([0.0, -60.0]).is_empty() && rows([0.0, -60.0]).iter().all(|&y| y < car_row));
+        assert!(rows([0.0, 5000.0]).is_empty());
+    }
+
+    #[test]
     fn the_player_is_green_on_top_of_red_opponents() {
         let cfg = MinimapCfg::default();
         let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
         let pic = paint_picture(&blank(), &cfg, &frame, [0.0, 0.0], 216.0, &[]);
         let north = [0.0, -1.0];
-        let img = Lens::new(&cfg, 216).warp(&pic, &cfg, &frame, north, &[([0.0, 0.0], north), ([0.0, -60.0], north), ([5000.0, 0.0], north)]);
+        let img = Lens::new(&cfg, 216).warp(&pic, &cfg, &frame, north, &[], &[([0.0, 0.0], north), ([0.0, -60.0], north), ([5000.0, 0.0], north)]);
         let count = |color| img.chunks(4).filter(|p| *p == rgba(color)).count();
         let arrow = count(ui::theme::GREEN);
         assert!(arrow > 0, "an opponent on the same spot hides the player");

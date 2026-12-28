@@ -189,13 +189,13 @@ together, so "the car is hurt" reads as one state. Each tick `Car` feeds:
    is back above 0). `Game` sees the count change, marks the car wrecked and kills the engine.
    For `wreck_page_delay_s` the car crashes on, still steerable but with a dead engine, watched from outside
    ([camera.md](camera.md)), and nothing else happens (on a stage the clock and ghost run on, and rolling over the finish in time still clears it;
-   a car then upgraded instead of repaired starts the next stage on 1 HP, so its next hit wrecks it). Then:
+   a car that isn't repaired starts the next stage on at least 1 HP, `LIMPING_HP`, so its next hit wrecks it). Then:
    off a stage the Wrecked page offers Respawn (`Game::respawn`: back to the level spawn,
-   repaired, engine cold); on a stage the run's retry/over rules apply
+   repaired, engine cold); on a stage the run's rules apply (a lap race retries or ends, a speed trap stage goes on)
    ([rally-runs.md](rally-runs.md)); in a multiplayer lobby the player spectates.
 5. **`repair()`** restores HP, fixes the cooling, straightens the body and wheels, clears damper wear
    and re-arms `gave_up`; it leaves the temperature for the fixed cooling to bring down. The
-   respawn, the damage report's Repair and a new stage's mend (`respawn_mend`) also zero the
+   respawn, the upgrade page's repair and a new stage's mend (`respawn_mend`) also zero the
    temperature.
 
 In free roam damage lands but never takes HP below `ROAM_MIN_HP` (1, `Damage::min_hp`, set in
@@ -229,34 +229,9 @@ health, losing segments as `hp / max_hp` drops; a warning pulse below `hud_low_h
 and a red impact flash sized to each loss. The rim hides when `hud_hp_enabled` is off.
 Engine temperature and the cooling warning show on the dial. See [hud.md](hud.md).
 
-## Damage report
+## Health and repair between stages
 
-After a cleared stage's pay (and, in a lobby, the leaderboard), `Screen::Damage` (`pages/damage.rs`)
-paints two panels. The top bar and the stage strip are the shared frame's:
-
-- **Car**: the car drawn from above. The engine block is the car's total health: it takes the health's colour, with the same % as the panel beside it, and sits where the car carries it between the axles (`engine_pos` in `cars.json`, read by `config::engine_pos`). The radiator is red once `Damage::cooling_broken` trips, and each wheel turns the way it is bent (`DamageReport::nose_left`), by how far its alignment is off, and takes the colour of its state.
-  Beside each wheel its alignment (`wheel_toe`) and damper wear (`damper_wear`) are words only: Straight / Slightly off /
-  Misaligned / Very misaligned, and OK / Lightly damaged / Damaged / Very damaged. `DamageReport::new` grades the raw values
-  with `Grading`: a value reads light, heavy or severe once it reaches `damage_report_light_frac`,
-  `damage_report_heavy_frac` or `damage_report_severe_frac` of its limit (`damage_wheel_toe_max`,
-  `damage_damper_wear_max`). No angle or wear number is shown. The drawing shrinks to fit a phone held sideways (`car_scale`); below `DRAWN_MIN`, as on an upright phone, it becomes a table of the same words.
-- **Engine health**: the **% health** to the nearest whole number, counting up (`health_percent`, which the cards below use too: only an
-  unhurt car reads 100% and only a wrecked one 0%), and the stage's HP over time as bars. `Run::hp_history` is
-  captured in `Game::pay_stage` from the stage tape's `CarState` keyframes (`stage_replay::Tape::hp_timeline`), ending at
-  the car's final HP and falling back to the current HP when there is no tape.
-
-Under them, in place of a bottom bar, are two equal cards (`common::choice_card`, filled by `run/game/run_pages.rs` `damage_choices`):
-**Repair to 100%** on the left and **Upgrade car** on the right, which is focused on open. Each has one gold line saying what it costs. A wreck that rolled over the line reads the 1 HP it starts the next stage on (`LIMPING_HP`).
-
-**Repair** (`Damage::repair`, engine cooled) advances straight to the next stage, skipping the draft;
-when the car is above 50% HP a confirm modal reminds the player that repairing means no upgrade this
-stage (`Popup::Repair` in `WorldSystems::popup`, Cancel / Repair, opening on Repair; back cancels);
-**Upgrade car** opens the draft with Back returning to the report, so the damage carries into the next
-stage unless repaired. The last stage goes straight to Victory. Tests: `crates/game/tests/run.rs`
-(damage report flow, timeline, final percentage and per-corner grades), `crates/game/tests/damage_report.rs`
-(the panels fit the frame and every word fits its place), `crates/game/tests/shell.rs` (the orbit
-keeps its radius), `run_level.rs`, `run_lobby.rs`, `pages.rs` (layout) and `pages_mp.rs` (keyboard/pad
-navigation).
+Damage carries into the next stage unless repaired on the upgrade page, where Health is a stat in the "Your car" sheet (`compare::health_percent`: only an unhurt car reads 100%). Repair costs tickets and is applied on Continue; a wreck on a speed trap stage repairs automatically for what tickets there are, up to the price ([rally-runs.md](rally-runs.md), "Tickets and upgrades").
 
 ## Config knobs (`config/game.toml`, read by `damage_config_from_json`)
 

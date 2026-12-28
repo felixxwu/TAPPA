@@ -22,6 +22,7 @@ const COVER: u64 = 2 << 60;
 const TREE: u64 = 3 << 60;
 const BUILDING: u64 = 4 << 60;
 pub(super) const LINE: u64 = 5 << 60;
+pub(super) const TRAPS: u64 = 6 << 60;
 const KIND_MASK: u64 = 0xF << 60;
 const GAME_COVER: u64 = COVER | 1 << 59;
 pub(super) const ALL_BUT_COVER: u64 = 0;
@@ -248,6 +249,10 @@ impl<'a> Wanted<'a> {
             LINE => {
                 let (m, rows) = layout.active[(at & 0xFFFF) as usize];
                 Want { instance: inst(rows, mesh(m), TUNED.tree_draw_m, 0.0), terrain: None }
+            }
+            TRAPS => {
+                let (rows, reach) = layout.traps.unwrap_or_default();
+                Want { instance: Instance { rows, mesh_id: mesh(layout.trap_slot.0), draw_distance: 1.0e6, lod_range: reach, custom: 0.0 }, terrain: None }
             }
             _ => {
                 let (m, rows) = layout.buildings[at as usize];

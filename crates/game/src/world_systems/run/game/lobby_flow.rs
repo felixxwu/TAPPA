@@ -49,7 +49,10 @@ impl Game {
             Screen::Leaderboard => {
                 let (Some(run), Some(lobby)) = (self.systems.run(), self.systems.lobby()) else { return None };
                 page.title = format!("Stage {} results", run.k + 1);
-                page.header = vec![format!("Target {}", super::time_text(run.target_s))];
+                let trapped = run.traps.is_some();
+                if !trapped {
+                    page.header = vec![format!("Target {}", super::time_text(run.target_s))];
+                }
                 let standings = lobby.standings();
                 let winner = standings.first().and_then(|s| s.time);
                 page.entries = standings
@@ -61,6 +64,10 @@ impl Game {
                             n => format!("Player {n}"),
                         };
                         let e = Entry::new("", &format!("{}. {who}", i + 1)).kind(Row::Info);
+                        if trapped {
+                            let how = s.time.map_or_else(|| s.out.map_or("DNF", dnf_text).to_string(), super::time_text);
+                            return e.value(&crate::pages::tickets::count_text(s.tickets), if i == 0 { Role::Gold } else { Role::Ink }).desc(&how);
+                        }
                         match (s.time, winner) {
                             (Some(t), _) if i == 0 => e.value(&super::time_text(t), Role::Gold),
                             (Some(t), Some(w)) => e.value(&format!("+{:.2}s", (t - w).max(0.0)), Role::Ink),
@@ -76,7 +83,7 @@ impl Game {
     }
 
     pub(crate) fn lobby_dress(&self, page: &mut RunPage) {
-        let held = |lobby: &Lobby, run: &Run| run.rival_waits || lobby.pressed_ready(run.k);
+        let held = |lobby: &Lobby, run: &Run| lobby.pressed_ready(run.k);
         if self.systems.run_screen == Screen::Ready && self.systems.lobby().zip(self.systems.run()).is_some_and(|(l, r)| held(l, r)) {
             if let Some(start) = page.entries.iter_mut().find(|e| e.key == "go") {
                 start.title = "Waiting for others".into();
@@ -119,9 +126,6 @@ impl Game {
             }
             (Screen::Ready, "go") => {
                 let Some(k) = self.systems.run().map(|r| r.k) else { return false };
-                if self.systems.run().is_some_and(|r| r.rival_waits) {
-                    return true;
-                }
                 self.lobby_do(|l| l.ready(k));
                 self.run_bump();
             }
@@ -264,20 +268,6 @@ impl Game {
                 }
             }
             Event::Result { stage, cleared } => self.end_stage(StageEnd::Group { stage, cleared }),
-            Event::Draft { stage } => {
-                if self.systems.run().is_some_and(|r| r.k == stage && r.phase == Phase::Cleared) {
-                    self.run_continue();
-                }
-            }
-            Event::AveragePi { stage, pi } => {
-                self.with_run(|game, run| {
-                    if run.k == stage && run.rival_waits {
-                        game.rival_catches_up(run, pi);
-                        game.run_repace(run);
-                    }
-                });
-                self.run_bump();
-            }
             Event::Retry if stage_failed => {
                 self.run_retry();
                 if self.systems.run_screen == Screen::Stage {

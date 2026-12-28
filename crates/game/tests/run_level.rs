@@ -12,6 +12,12 @@ fn load() -> Option<Game> {
     load_with_car(0)
 }
 
+fn load_races() -> Option<Game> {
+    let mut game = load()?;
+    let _ = game.config.set("run_boss_every", config::Value::Int(1));
+    Some(game)
+}
+
 fn load_with_car(index: usize) -> Option<Game> {
     load_car(index, true)
 }
@@ -105,14 +111,8 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     game.car.damage.damper_wear = [0.2; 4];
     game.car.damage.engine_temp = 100.0;
     game.run_key("continue");
-    assert_eq!(game.systems.run_screen, Screen::Damage);
-    let report = game.run_page().unwrap().damage.expect("the cleared stage has a damage report");
-    assert!(report.timeline.len() >= 2, "the tape keyframes give the timeline: {:?}", report.timeline);
-    game.run_key("damage:upgrade");
-    assert_eq!(game.systems.run_screen, Screen::Draft);
-    let card = game.run_page().unwrap().entries.iter().map(|e| e.key.clone()).find(|k| k != "repair").unwrap();
-    game.run_key(&card);
-    game.run_key("run:take");
+    assert_eq!(game.systems.run_screen, Screen::Upgrades);
+    game.run_key("continue");
     assert_eq!(game.systems.run().unwrap().phase, Phase::Countdown, "the next stage is on");
     assert_eq!(boards(&game), ["SS2", "SS2"]);
     assert_eq!((game.car.damage.damper_wear, game.car.damage.engine_temp), ([0.0; 4], 0.0), "a new stage starts with fresh dampers and a cool engine");
@@ -243,7 +243,7 @@ fn a_stages_target_time_is_for_its_own_weather_not_the_one_before_it() {
 
 #[test]
 fn on_an_icy_stage_the_ghost_slides_no_wider_than_a_tyre_on_that_ground_grips() {
-    let Some(mut game) = load() else { return };
+    let Some(mut game) = load_races() else { return };
     let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     game.profile.cars = vec![json!(car)];
     game.run_menu_boot();
@@ -654,7 +654,7 @@ fn tuning_the_car_before_or_during_a_stage_moves_the_lines_braking_points() {
 #[test]
 fn each_racing_line_choice_draws_its_own_chevrons() {
     use game::world_systems::run::game::{racing_line, racing_line_chevrons, RacingLine, RACING_LINE_KEY};
-    let Some(mut game) = load() else { return };
+    let Some(mut game) = load_races() else { return };
     let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     game.profile.cars = vec![json!(car)];
     game.run_menu_boot();
@@ -713,7 +713,7 @@ fn the_racing_line_warns_by_brake_bias_and_by_where_the_car_really_is() {
 
 #[test]
 fn people_knocked_down_near_the_start_stand_again_when_the_stage_is_restarted() {
-    let Some(mut game) = load() else { return };
+    let Some(mut game) = load_races() else { return };
     let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     game.profile.cars = vec![json!(car)];
     game.run_menu_boot();
@@ -746,9 +746,10 @@ fn people_knocked_down_near_the_start_stand_again_when_the_stage_is_restarted() 
 
 #[test]
 fn a_tree_felled_on_a_stage_stands_again_when_the_stage_is_restarted() {
-    let Some(mut game) = load() else { return };
+    let Some(mut game) = load_races() else { return };
     let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     game.profile.cars = vec![json!(car)];
+    game.systems.run_seed = Some(7);
     game.run_menu_boot();
     let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
     assert!(game.run_start(&car, &opponent));
@@ -835,7 +836,7 @@ fn the_replay_starts_with_the_trees_and_people_of_the_stage_standing() {
 
 #[test]
 fn a_restarted_stage_drives_exactly_like_its_first_try() {
-    let Some(mut game) = load() else { return };
+    let Some(mut game) = load_races() else { return };
     let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     game.profile.cars = vec![json!(car)];
     game.systems.run_seed = Some(7);
@@ -892,7 +893,7 @@ fn a_restarted_stage_drives_exactly_like_its_first_try() {
 
 #[test]
 fn stunt_money_from_a_try_that_did_not_clear_the_stage_is_in_what_the_run_earned() {
-    let Some(mut game) = load() else { return };
+    let Some(mut game) = load_races() else { return };
     let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     game.profile.cars = vec![json!(car)];
     game.run_menu_boot();
@@ -985,50 +986,6 @@ fn the_crowds_beside_a_watched_player_react_to_that_players_car() {
     assert!(game.spectators.as_ref().unwrap().group(crowd).is_none(), "back at the player's own car");
 }
 
-fn ask_for_the_next_stage(game: &mut Game, repair: bool) {
-    game.systems.run_mut().unwrap().phase = Phase::Cleared;
-    game.systems.run_screen = Screen::Cleared;
-    game.run_key("continue");
-    if repair {
-        game.run_key("damage:repair");
-        game.run_key("damage:repair");
-    } else {
-        game.run_key("damage:upgrade");
-        let card = game.systems.run().unwrap().offer.iter().find(|k| *k != game::world_systems::run::REPAIR).unwrap().clone();
-        game.run_key(&card);
-        game.run_key("run:take");
-    }
-    assert_eq!(game.systems.run_screen, Screen::Roadmap);
-}
-
-fn rally_started() -> Option<Game> {
-    let mut game = load()?;
-    let car = game.catalogue_ids()[0].clone();
-    game.profile.cars = vec![json!(car)];
-    game.run_menu_boot();
-    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
-    assert!(game.run_start(&car, &opponent));
-    Some(game)
-}
-
-#[test]
-fn the_rival_closes_on_the_player_after_an_upgrade_or_a_repair() {
-    for repair in [false, true] {
-        let Some(mut game) = rally_started() else { return };
-        let before = game.rival_pi(game.systems.run().unwrap()).unwrap();
-        ask_for_the_next_stage(&mut game, repair);
-        let run = game.systems.run().unwrap();
-        let player = game.raw_perf_of(&game.profile.owned).unwrap();
-        assert!(player > before);
-        assert_eq!(run.rival_pi, Some(run.params.catch_up(before, player)));
-        let weather = run.params.weather_for(run.k);
-        let mut slower = game::world_systems::run::game::stock_car(&game.catalogue, &game.authored, &game.config, &run.opponent, weather).unwrap();
-        slower.ease(run.params.effort_start);
-        slower.grip *= game.config.f64("run_ghost_grip");
-        assert!(run.ghost_grip > slower.grip, "the ghost that is driven against got faster too");
-    }
-}
-
 #[test]
 fn a_ghost_leaving_grip_unused_drives_with_less_of_it_but_keeps_its_pi() {
     let Some(mut game) = load() else { return };
@@ -1040,7 +997,7 @@ fn a_ghost_leaving_grip_unused_drives_with_less_of_it_but_keeps_its_pi() {
         game.config.set_num("run_ghost_grip", share).unwrap();
         assert!(game.run_start(&car, &opponent));
         let run = game.systems.run().unwrap();
-        (run.ghost_grip, game.rival_pi(run).unwrap())
+        (run.ghost_grip, game.boss_pi(run).unwrap())
     };
     let (full, full_pi) = started_with(1.0);
     let (part, part_pi) = started_with(0.8);
@@ -1049,61 +1006,116 @@ fn a_ghost_leaving_grip_unused_drives_with_less_of_it_but_keeps_its_pi() {
 }
 
 #[test]
-fn a_rival_ahead_of_the_player_keeps_its_pace_and_says_nothing() {
-    let Some(mut game) = rally_started() else { return };
-    let ahead = game.raw_perf_of(&game.profile.owned).unwrap() + 400.0;
-    game.systems.run_mut().unwrap().rival_pi = Some(ahead);
-    ask_for_the_next_stage(&mut game, true);
-    assert_eq!(game.systems.run().unwrap().rival_pi, Some(ahead));
-    assert_eq!(game.run_page().unwrap().roadmap.unwrap().opponent.gain, "");
+fn a_driven_stage_is_added_to_the_speed_log_with_the_players_and_the_simulated_speeds() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let path = std::env::temp_dir().join(format!("tappa-driven-log-{}.jsonl", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    game.systems.speed_log = Some(path.clone());
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    game.run_key("go");
+    game.run_key("go");
+    for _ in 0..300 {
+        game.tick(&TickInput::default());
+    }
+    let line = game.systems.run().unwrap().stage.as_ref().unwrap().line.clone();
+    for p in &line {
+        if game.systems.run().unwrap().phase != Phase::Driving {
+            break;
+        }
+        game.place_car_on([p[0] as f64, p[1] as f64]);
+        let (id, pose) = (game.car.id, game.car.vehicle.transform);
+        game.world.world.set_body_state(id, physics::vehicle::arr(pose.origin), physics::vehicle::quat_from_basis(&pose.basis), [12.0, 0.0, 0.0], [0.0; 3]);
+        game.tick(&TickInput::default());
+    }
+    assert_eq!(game.systems.run().unwrap().phase, Phase::Cleared);
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let logs: Vec<game::world_systems::run::speed_traps::StageLog> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!((logs.len(), logs[0].car.as_str(), logs[0].stage), (1, car.as_str(), 1));
+    let log = &logs[0];
+    assert!(log.along_m.len() == line.len() && log.driven_mps.len() == line.len() && log.simulated_mps.iter().all(|v| v.len() == line.len()));
+    let driven: Vec<f32> = log.driven_mps.iter().skip(5).flatten().copied().collect();
+    assert!(driven.len() > line.len() / 2 && driven.iter().all(|v| (v - 12.0).abs() < 3.0), "{driven:?}");
+    assert!(!log.trap_spots(10, 40.0).is_empty(), "a real stage has places for traps");
 }
 
 #[test]
-fn the_draft_tells_the_rivals_pi_and_the_roadmap_what_the_pick_added_to_it() {
-    let Some(mut game) = rally_started() else { return };
-    let started = game.raw_perf_of(&game.profile.owned).unwrap();
-    let run = game.systems.run_mut().unwrap();
-    run.rival_pi = Some(started);
-    run.phase = Phase::Cleared;
-    game.systems.run_screen = Screen::Cleared;
-    game.run_key("continue");
-    game.run_key("damage:upgrade");
-    let page = game.run_page().unwrap();
-    assert!(page.header.contains(&format!("Rival PI {}", game.perf_of(&game.profile.owned).unwrap())));
-    let card = page.entries[0].clone();
-    game.run_key(&card.key);
-    game.run_key("run:take");
-    let gain = game.systems.run().unwrap().rival_gain;
-    let on_roadmap = if gain > 0 { format!("Increased by {gain}") } else { String::new() };
-    assert_eq!(game.run_page().unwrap().roadmap.unwrap().opponent.gain, on_roadmap);
-}
-
-#[test]
-fn the_repair_popup_tells_the_rivals_pi_but_not_what_repairing_adds_to_it() {
-    let Some(mut game) = rally_started() else { return };
-    let run = game.systems.run_mut().unwrap();
-    run.rival_pi = Some(412.0);
-    run.phase = Phase::Cleared;
-    game.systems.run_screen = Screen::Cleared;
-    game.run_key("continue");
-    game.run_key("damage:repair");
-    let popup = game.run_page().unwrap().confirm.unwrap();
-    assert_eq!(popup.body.lines().last(), Some("Rival PI 412"));
-}
-
-#[test]
-fn a_run_put_away_keeps_the_rivals_pi_and_a_save_from_the_old_pi_scale_starts_it_afresh() {
-    let Some(mut game) = rally_started() else { return };
-    let start = game.rival_pi(game.systems.run().unwrap());
-    ask_for_the_next_stage(&mut game, true);
-    let caught_up = game.systems.run().unwrap().rival_pi;
-    assert_ne!(caught_up, start);
+fn a_trap_stage_pays_a_ticket_for_each_trap_passed_fast_enough_and_shows_no_time_to_beat() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    let traps = game.systems.run().unwrap().traps.clone().expect("the first stage has traps").traps;
+    assert_eq!(traps.len(), game.config.f64("run_traps") as usize);
+    assert!(traps.iter().all(|t| t.target_mph > 15), "{traps:?}");
+    let m = game.run_page().unwrap().roadmap.unwrap();
+    assert_eq!(m.traps.iter().map(|t| t.mph).collect::<Vec<_>>(), traps.iter().map(|t| t.target_mph).collect::<Vec<_>>());
+    assert!(m.traps.windows(2).all(|w| w[0].along < w[1].along) && m.traps[9].along == 1.0, "{:?}", m.traps);
+    game.run_key("go");
+    game.run_key("go");
+    for _ in 0..300 {
+        game.tick(&TickInput::default());
+    }
+    assert!(game.trap_hud().is_some() && game.pause_model().retries == 0);
+    let line = game.systems.run().unwrap().stage.as_ref().unwrap().line.clone();
+    let lost = traps[3].sample;
+    for (i, p) in line.iter().enumerate() {
+        if game.systems.run().unwrap().phase != Phase::Driving {
+            break;
+        }
+        game.place_car_on([p[0] as f64, p[1] as f64]);
+        let (id, pose) = (game.car.id, game.car.vehicle.transform);
+        let fast = if i.abs_diff(lost) < 6 { 2.0 } else { 90.0 };
+        game.world.world.set_body_state(id, physics::vehicle::arr(pose.origin), physics::vehicle::quat_from_basis(&pose.basis), [fast, 0.0, 0.0], [0.0; 3]);
+        game.tick(&TickInput::default());
+    }
     let run = game.systems.run().unwrap();
-    let saved = game::world_systems::run::game::saved::SavedRun::of(run, &game.profile.owned, &game.car.damage);
-    let mut json = serde_json::to_value(saved).unwrap();
-    let read = |json: &serde_json::Value| serde_json::from_value::<game::world_systems::run::game::saved::SavedRun>(json.clone()).unwrap().into_run(run.params.clone());
-    assert_eq!(read(&json).rival_pi, caught_up);
-    let score = json.as_object_mut().unwrap().remove("rival_score").unwrap();
-    json["rival_pi"] = score;
-    assert_eq!(game.rival_pi(&read(&json)), start);
+    assert_eq!((run.phase, run.tickets), (Phase::Cleared, traps.len() as i64 - 1), "{:?}", run.traps);
+    assert_eq!(game.run_page().unwrap().finish.unwrap().tickets, Some([traps.len() as i64 - 1, traps.len() as i64]));
+}
+
+#[test]
+fn a_boss_stage_races_laps_of_a_loop_at_a_pace_set_by_the_stock_car_whatever_upgrades_it_has() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    let mut raced = vec![];
+    let mut paces = vec![];
+    for k in [2, 5] {
+        {
+            let run = game.systems.run_mut().unwrap();
+            (run.k, run.phase) = (k - 1, Phase::Cleared);
+        }
+        game.systems.run_screen = Screen::Cleared;
+        game.run_key("continue");
+        game.run_key("continue");
+        let run = game.systems.run().unwrap();
+        let stage = run.stage.as_ref().unwrap();
+        assert_eq!(run.k, k);
+        let (race_s, lap_s) = (run.target_s, run.target_s / run.laps as f64);
+        let wanted_s = 60.0 * if k == 2 { 5.0 } else { 8.0 };
+        assert!((race_s - wanted_s).abs() < 0.6 * lap_s, "{} laps in {race_s:.0} s, wanted {wanted_s} s", run.laps);
+        let lap = (stage.line.len() - 1) / run.laps;
+        assert_eq!(stage.line[0], stage.line[lap], "a lap ends where it starts");
+        assert!((1000.0..=3000.0).contains(&(stage.length_m / run.laps as f32)));
+        assert!(run.traps.is_none() && run.target_s > 0.0);
+        assert_eq!(boards(&game).len(), 1, "one arch marks the start and the finish");
+        raced.push(stage.ids[..lap].to_vec());
+        paces.push(game.boss_pi(run).unwrap());
+        let bare = game.profile.owned.clone();
+        game.profile.owned = game::fitting::with_part(&bare, "engine", 3);
+        assert_eq!(game.boss_pi(game.systems.run().unwrap()), paces.last().copied(), "upgrades only ever make it easier");
+        game.profile.owned = bare;
+    }
+    assert_ne!(raced[0], raced[1], "each boss has a loop of its own");
+    assert!(paces[1] > paces[0], "the second boss is faster");
 }

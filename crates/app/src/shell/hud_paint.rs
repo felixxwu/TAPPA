@@ -14,17 +14,17 @@ const TYRE_PLOT_FULL_SCALE_N_PER_KG: f64 = 7.5;
 
 impl Shell {
     pub(super) fn paint_hud(&mut self, game: &Game, screen: [f32; 2], dt: f32, seconds: f32) {
-        let e = &game.car.drivetrain.engine;
         self.hud.update_health(game, dt);
         self.hud.update_gauges(game);
         let covered = self.menus.is_open() || self.photo.is_some() || self.live.as_ref().is_some_and(|l| l.page.open);
-        self.touch.configure(game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY)), screen, e.config.has_nitrous(), game::touch::Params::from_config(&game.config));
+        self.touch.configure(game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY)), screen, game.nitrous_allowed(), game::touch::Params::from_config(&game.config));
         if covered {
             self.touch.clear();
         }
         let lift = if self.touch.active && !covered { game::touch::bottom_band_lift(&self.touch.layout().button_rects(), screen, HUD_GAP) } else { 0.0 };
         let mut r = dial::home_rect(screen, HUD_GAP);
         r[1] += lift;
+        self.hud.camera_flash = game.trap_flash();
         self.hud.paint_flash(screen, &mut self.list);
         if game.debug_overlay != DebugOverlay::Off {
             self.paint_debug(game);

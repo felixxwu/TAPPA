@@ -97,15 +97,6 @@ pub struct Playback {
     pub camera: Director,
 }
 
-impl Tape {
-    pub fn hp_timeline(&self) -> Vec<f32> {
-        self.keys
-            .iter()
-            .map(|k| k.damage.health_fraction() as f32)
-            .collect()
-    }
-}
-
 impl Game {
     pub(crate) fn record_stage_tick(&mut self, input: &TickInput) {
         if !self.run_driving() {

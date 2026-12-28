@@ -83,6 +83,9 @@ pub struct Renderer {
     mirror_cfg: crate::mirror::Config,
     mirror_pass: crate::mirror::Pass,
     mirror_drawn: bool,
+    photos: Option<crate::photos::Sheet>,
+    photo: Option<(usize, Camera)>,
+    photo_drawn: bool,
 }
 
 pub(crate) fn layout_entry(binding: u32, visibility: wgpu::ShaderStages, ty: wgpu::BufferBindingType, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
@@ -347,6 +350,9 @@ impl Renderer {
             mirror_cfg: crate::mirror::Config::from_config(&config::Config::defaults()),
             mirror_pass: crate::mirror::Pass::new(device),
             mirror_drawn: false,
+            photos: None,
+            photo: None,
+            photo_drawn: false,
             gpu_timer: None,
         };
         renderer.warm_level();
@@ -719,6 +725,30 @@ impl Renderer {
         self.mirror_cfg = cfg;
     }
 
+    pub fn take_photo(&mut self, cell: usize, camera: Camera) {
+        self.photo = Some((cell, camera));
+    }
+
+    pub fn photos(&self) -> Option<&wgpu::TextureView> {
+        self.photos.as_ref().map(|s| s.view())
+    }
+
+    fn draw_photo(&mut self) {
+        self.photo_drawn = false;
+        let Some((cell, camera)) = self.photo.take() else { return };
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        self.upload_scene(&camera, ui::PHOTO_PX[1] as u32, &mut enc);
+        self.photo_drawn = true;
+        let hidden = self.car.as_mut().map(|c| (std::mem::take(&mut c.body_hidden), std::mem::take(&mut c.wheels_hidden)));
+        let sheet = self.photos.take().unwrap_or_else(|| crate::photos::Sheet::new(&self.device));
+        self.draw_scene(&mut sheet.pass(&mut enc, cell), &camera.view_proj, false);
+        self.photos = Some(sheet);
+        if let (Some(car), Some((body, wheels))) = (self.car.as_mut(), hidden) {
+            (car.body_hidden, car.wheels_hidden) = (body, wheels);
+        }
+        self.queue.submit([enc.finish()]);
+    }
+
     fn upload_scene(&mut self, camera: &Camera, target_height: u32, enc: &mut wgpu::CommandEncoder) {
         let cam = self.with_info(camera, target_height);
         self.queue.write_buffer(&self.buffers.camera, 0, cast_slice(&[cam]));
@@ -733,7 +763,7 @@ impl Renderer {
             self.queue.write_buffer(&self.buffers.args, 0, cast_slice(&args));
         }
         if let (Some(pipeline), Some(bg), true) = (&self.cull_pipeline, &self.cull_bg, self.high_water > 0) {
-            let starts_frame = self.gpu_timer.as_ref().filter(|_| !self.mirror_drawn).map(|t| t.frame_start(enc));
+            let starts_frame = self.gpu_timer.as_ref().filter(|_| !self.mirror_drawn && !self.photo_drawn).map(|t| t.frame_start(enc));
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: starts_frame });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, bg, &[]);
@@ -876,6 +906,7 @@ impl Renderer {
         let taken = self.stream.take();
         self.apply_all(taken);
         self.mirror_drawn = false;
+        self.draw_photo();
         if let Some(mcam) = self.mirror_cam {
             let rect = self.mirror_cfg.rect([self.color.width(), self.color.height()]);
             self.mirror_pass.prepare(&self.device, rect);
@@ -961,7 +992,7 @@ impl Renderer {
         if let Some(f) = &self.effects {
             f.stats(&mut rows);
         }
-        let mirror = self.mirror_drawn.then(|| (rows.iter().map(|r| r.tris).sum::<u64>() + 2, rows.iter().map(|r| r.draws).sum::<u32>() + 1));
+        let (tris, draws) = (rows.iter().map(|r| r.tris).sum::<u64>(), rows.iter().map(|r| r.draws).sum::<u32>());
         if let Some(c) = self.cockpit.as_ref().filter(|c| c.visible) {
             c.stats(&mut rows);
         }
@@ -972,8 +1003,11 @@ impl Renderer {
             add(&mut rows, "post process", (0, 0), 1, 1, 1);
             add(&mut rows, "headlight glare", (0, 0), self.glares as u64, 0, 0);
         }
-        if let Some((tris, draws)) = mirror {
-            add(&mut rows, "mirror", (0, 0), 1, tris, draws);
+        if self.mirror_drawn {
+            add(&mut rows, "mirror", (0, 0), 1, tris + 2, draws + 1);
+        }
+        if self.photo_drawn {
+            add(&mut rows, "ticket photo", (0, 0), 1, tris, draws);
         }
         Some(tally(&self.batches.list, &words, rows))
     }
@@ -1012,6 +1046,10 @@ impl Renderer {
                 (Kind::Terrain(l), _) => add(&mut rows, "terrain", (l as usize, TERRAIN), count, tris, 1),
                 (_, Pipe::Tree) => add(&mut rows, "trees", (0, 0), count, tris, 1),
                 (_, Pipe::Cover) => add(&mut rows, "ground cover", (0, 0), count, tris, 1),
+                _ if self.batches.row_names.iter().any(|n| n.0 == b) => {
+                    let name = self.batches.row_names.iter().find(|n| n.0 == b).map_or("", |n| n.1);
+                    add(&mut rows, name, (0, 0), count, tris, count as u32);
+                }
                 _ => {
                     let coarse = self.batches.coarse.iter().find(|c| c.batch == b);
                     let level = coarse.and_then(|c| c.levels.iter().position(|l| (l.1, l.2) == (first, indices))).unwrap_or(0);

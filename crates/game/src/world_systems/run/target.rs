@@ -335,7 +335,7 @@ fn radii(line: &[V]) -> Vec<f64> {
     (0..n).map(|i| radius(line[i.saturating_sub(BEND_SPAN)], line[i], line[(i + BEND_SPAN).min(n - 1)])).collect()
 }
 
-pub fn times(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
+pub fn speeds(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
     let n = line.len();
     if n < 2 {
         return vec![0.0; n];
@@ -358,8 +358,14 @@ pub fn times(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
             shifting = car.shift_s;
         }
     }
-    let mut t = vec![0.0];
-    for i in 0..n - 1 {
+    v
+}
+
+pub fn times(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
+    let v = speeds(line, h, local, car);
+    let ds = segment_lengths(line);
+    let mut t = vec![0.0; line.len().min(1)];
+    for i in 0..ds.len() {
         let avg = ((v[i] + v[i + 1]) * 0.5).max(MIN_SPEED);
         t.push(t[i] + ds[i] / avg);
     }

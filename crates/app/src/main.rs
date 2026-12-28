@@ -54,7 +54,7 @@ mod native {
             return pollster::block_on(state_shot(&args, &path));
         }
         if !args.flag("replay") && args.value("game-shot").is_none() {
-            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--wheel-script] [--inputs=file] [--spikes] [--fullscreen] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] | --game-shot=<tick>,... [--rec=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--look=<degrees left>] [--drive=lock_brake] [--blur] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped|lights|crash-front|crash-corner|crash-side|crash-rear] [--label=name] [--software] [--ui=hud|pause|loading|damage|ready] | --ui-shot=<name|all> [--out=dir] [--size=WxH] | --state=state.json [--out=dir] [--size=WxH]".into());
+            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--wheel-script] [--inputs=file] [--spikes] [--fullscreen] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] | --game-shot=<tick>,... [--rec=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--look=<degrees left>] [--drive=lock_brake] [--trap=<number>[,back,right,height,fov,target height] [--flash]] [--blur] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped|lights|crash-front|crash-corner|crash-side|crash-rear] [--label=name] [--software] [--ui=hud|pause|loading|damage|ready] | --ui-shot=<name|all> [--out=dir] [--size=WxH] | --state=state.json [--out=dir] [--size=WxH]".into());
         }
         pollster::block_on(drive(&args))
     }
@@ -108,6 +108,9 @@ mod native {
             if let Some(spec) = args.value("eye") {
                 world.aim_at_crowd(&mut game, &spec)?;
             }
+            if let Some(spec) = args.value("trap") {
+                world.aim_at_trap(&mut game, &spec, args.flag("flash"))?;
+            }
             if let Some(scene) = args.value("wheel-scene") {
                 wheel_scene(&gpu, &mut world, &mut game, &scene, &out).await?;
                 return Ok(());
@@ -138,8 +141,12 @@ mod native {
                     match ui.as_deref() {
                         Some("pause") => shell.open_pause(&mut game),
                         Some("loading") => shell.begin_loading(),
-                        Some("damage") => shell.preview_run_page(app::ui_shot::damage_page()),
                         Some("ready") => shell.preview_run_page(app::ui_shot::ready_page()),
+                        Some("tickets") => {
+                            let tickets = world.photograph_traps(&gpu, &mut game)?;
+                            shell.show_photos(&gpu, world.photos.taken(), world.renderer.photos());
+                            shell.preview_run_page(app::ui_shot::tickets_page(tickets));
+                        }
                         Some("hud") | None => {}
                         Some(other) => return Err(format!("--ui: unknown page {other}")),
                     }

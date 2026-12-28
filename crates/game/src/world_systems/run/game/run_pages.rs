@@ -1,12 +1,11 @@
 //! What each screen of a run shows: the title, rows and cards the menus draw.
 
-use super::{points, stage_pay_text, time_text, Entry, Popup, RunPage, Screen, FIT_PARTS, LEVEL_STALE_NOTICE, LIMPING_HP, REROLL};
+use super::{points, stage_pay_text, time_text, Entry, RunPage, Screen, FIT_PARTS, LEVEL_STALE_NOTICE};
 use crate::fitting;
 use crate::pages::common::{Row, Strip};
-use crate::pages::confirm::{Action, ConfirmSpec};
 use crate::pages::ready::{self, Ready};
-use crate::pages::roadmap::{Roadmap, Side};
-use crate::world_systems::run::{compare, lobby, perf, Params, Phase, Reason, Run, REPAIR};
+use crate::pages::roadmap::{Opponent, Roadmap, TrapMark};
+use crate::world_systems::run::{compare, lobby, perf, speed_traps, Params, Phase, Reason, Run};
 use crate::Game;
 use ui::number::money;
 use ui::theme::Role;
@@ -36,9 +35,8 @@ impl Game {
                 page.replay = true;
                 page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
             }
-            Screen::Damage => self.damage_page(self.systems.run()?, &mut page),
             Screen::Cleared => self.cleared_page(self.systems.run()?, &mut page),
-            Screen::Draft => self.draft_page(self.systems.run()?, &mut page),
+            Screen::Upgrades => self.upgrades_page(self.systems.run()?, &mut page),
             Screen::Failed => self.failed_page(self.systems.run()?, &mut page),
             Screen::Over | Screen::Victory => self.over_page(self.systems.run()?, &mut page),
         }
@@ -188,31 +186,26 @@ impl Game {
         page.back_key = Some("back".into());
     }
 
-    fn rival_side(&self, run: &Run) -> Side {
-        let (perf, gain) = match self.rival_pi(run) {
-            _ if run.rival_waits => ("Waiting for others".into(), String::new()),
-            Some(pi) => (format!("PI {}", perf::shown(pi)), if run.rival_gain > 0 { format!("Increased by {}", run.rival_gain) } else { String::new() }),
-            None => Default::default(),
-        };
-        Side { car: run.opponent.clone(), name: self.car_name(&run.opponent), perf, gain }
-    }
-
-    fn rival_now(&self, run: &Run) -> Option<String> {
-        self.rival_pi(run).map(|pi| format!("Rival PI {}", perf::shown(pi)))
-    }
-
     fn roadmap_page(&self, run: &Run, page: &mut RunPage) {
+        let theirs = self.boss_pi(run).unwrap_or(0.0);
+        let traps = run.stage.as_ref().zip(run.traps.as_ref()).map_or(vec![], |(stage, course)| {
+            let along_m = speed_traps::along(&stage.line);
+            let whole = along_m.last().copied().unwrap_or(0.0).max(1e-6);
+            course.traps.iter().map(|t| TrapMark { along: (along_m[t.sample] / whole) as f32, mph: t.target_mph }).collect()
+        });
         page.roadmap = Some(Roadmap {
             stages: run.params.stages,
             done: run.k,
+            races: (0..run.params.stages).filter(|&k| run.params.is_boss(k)).collect(),
             retries: run.retries_left,
-            you: Side { car: fitting::drawn_car(self), name: self.car_name(&run.car), perf: self.perf_of(&self.profile.owned).map_or(String::new(), |p| format!("PI {p}")), gain: String::new() },
-            opponent: self.rival_side(run),
-            target: if run.rival_waits { "-".into() } else { time_text(run.target_s) },
+            opponent: Opponent { car: run.opponent.clone(), name: self.car_name(&run.opponent), pi: perf::shown(theirs) },
+            duel: if traps.is_empty() { compare::duel(self, run) } else { vec![] },
             length_m: run.stage.as_ref().map_or(0.0, |s| s.length_m),
+            laps: run.laps,
             weather: run.params.weather_for(run.k).into(),
             pay: run.params.stage_pay(run.pay_mult, run.k),
-            route: run.stage.as_ref().map_or(vec![], |s| s.line.iter().map(|p| [p[0] as f32, p[1] as f32]).collect()),
+            route: run.stage.as_ref().map_or(vec![], |s| s.line[..=(s.line.len() - 1) / run.laps].to_vec()),
+            traps,
         });
         page.entries = vec![Entry::new("go", "Continue").icon("resume_run")];
         if self.can_quit_run() {
@@ -226,21 +219,11 @@ impl Game {
     }
 
     fn finish_page(&self, run: &Run, page: &mut RunPage) {
-        page.finish = Some(crate::pages::finish::Finish { stage: run.k + 1, time_s: run.finish_s(), opponent: self.car_name(&run.opponent), target_s: run.target_s, penalty_s: run.penalty_s, stopped: run.stopped_by.map(|why| why.text().to_string()) });
+        page.finish = Some(crate::pages::finish::Finish { stage: run.k + 1, time_s: run.finish_s(), opponent: self.car_name(&run.opponent), target_s: run.target_s, penalty_s: run.penalty_s, stopped: run.stopped_by.map(|why| why.text().to_string()), tickets: run.traps.as_ref().map(|c| [c.beaten(), c.traps.len() as i64]), flash: self.finish_flash(run) });
         page.replay = true;
-        page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
-    }
-
-    fn damage_page(&self, run: &Run, page: &mut RunPage) {
-        let grading = crate::pages::damage::Grading::from_config(&self.config);
-        let engine_pos = config::Catalogue::by_id(&self.catalogue.cars, &run.car).map_or(0.5, config::engine_pos);
-        page.damage = Some(crate::pages::damage::DamageReport::new(run.k + 1, run.hp_history.clone(), &self.car.damage, engine_pos, &grading));
-        page.strip = Some(strip(run, run.k + 1, None));
-        page.next_weather = run.params.weather_for(run.k + 1).into();
-        page.entries = damage_choices(run, &self.car.damage);
-        page.selected = 1;
-        if self.systems.popup == Some(Popup::Repair) {
-            page.confirm = Some(ConfirmSpec { title: "Repair?".into(), body: [Some("Repairing skips your upgrade for this stage.".to_string()), self.rival_now(run)].into_iter().flatten().collect::<Vec<_>>().join("\n"), stats: Vec::new(), actions: vec![Action::new("Cancel", "run:cancel"), Action::new("Repair", "damage:repair")], default_index: 1, back_index: 0 });
+        page.entries = vec![Entry::new("continue", if run.wrecked() { "Repair & continue" } else { "Continue" }).icon("resume_run")];
+        if run.can_retry() && self.systems.lobby().is_none() {
+            page.entries.push(Entry::new("retry", "Restart stage"));
         }
     }
 
@@ -254,55 +237,9 @@ impl Game {
             lines: vec![("Stage pay", run.pay.stage), ("Speed bonus", run.pay.fast), ("Coins", run.pay.coins), ("Stunts", run.pay.stunts)],
             purse: self.profile.money,
             graph: crate::pages::stage_graph::StageGraph::of(run, self.systems.lobby()),
+            tickets: run.traps.as_ref().map(|c| crate::pages::tickets::Tickets { traps: c.traps.clone(), to_spend: run.tickets }),
         });
         page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
-    }
-
-    fn upgrade_card(&self, run: &Run, k: &str) -> Entry {
-        let (label, _) = fitting::part_label(&self.catalogue, k);
-        let (at, owned) = (run.level(k), &self.profile.owned);
-        let after = fitting::with_part(owned, k, at + 1);
-        let delta = match (self.perf_of(owned), self.perf_of(&after)) {
-            (Some(a), Some(b)) => format!(" ({:+} PI)", b - a),
-            _ => String::new(),
-        };
-        let mut e = Entry::new(k, &label).icon(&fitting::part_icon(&self.catalogue, k)).desc(&format!("{}{delta}", self.part_change(k, owned, &after)));
-        let top = fitting::max_level(&self.catalogue, k, run.params.level_max);
-        e.extra = format!("Level {} -> {}", at - 1, if at + 1 >= top { "Max".to_string() } else { at.to_string() });
-        e.role = Some(Role::Accent);
-        let too: Vec<String> = self.fitted_parts(&run.car).iter().filter(|p| fitting::follows(&self.catalogue, p) == Some(k)).map(|p| fitting::part_label(&self.catalogue, p).0).collect();
-        if !too.is_empty() {
-            e.subtitle = format!("{} too", too.join(", "));
-        }
-        e
-    }
-
-    fn draft_page(&self, run: &Run, page: &mut RunPage) {
-        page.title = "Pick one".into();
-        page.next_weather = run.params.weather_for(run.k + 1).into();
-        page.strip = Some(strip(run, run.k + 1, None));
-        page.header = std::iter::once("Levels last for this run".to_string()).chain(self.rival_now(run)).collect();
-        page.back_key = Some("back".into());
-        page.entries = run.offer.iter().filter(|k| *k != REPAIR).map(|k| self.upgrade_card(run, k)).collect();
-        page.deal = self.systems.run_deal;
-        let pool = self.run_pool(run);
-        page.reel = pool.iter().map(|k| self.upgrade_card(run, k)).collect();
-        page.reroll = Some(reroll_button(run, &pool));
-        if self.systems.lobby().is_none() {
-            page.actions = vec![Entry::new("save_quit", "Save & quit")];
-        }
-        if let Some(Popup::TakeCard(k)) = &self.systems.popup {
-            let (label, _) = fitting::part_label(&self.catalogue, k);
-            let owned = &self.profile.owned;
-            let stats = compare::sheet(self, owned, &fitting::with_part(owned, k, run.level(k) + 1));
-            let mut actions = vec![Action::new("Cancel", "run:cancel"), Action::new(&format!("Take {label}"), "run:take")];
-            let mut body = String::new();
-            if self.car.damage.cooling_broken {
-                actions.insert(1, Action::new("Repair", "run:repair"));
-                body = "Radiator damaged: without a repair the engine may overheat before the end of the next stage.".into();
-            }
-            page.confirm = Some(ConfirmSpec { title: format!("Take {}?", fitting::mid_sentence(&label)), body, stats, actions, default_index: 1, back_index: 0 });
-        }
     }
 
     fn failed_page(&self, run: &Run, page: &mut RunPage) {
@@ -349,45 +286,14 @@ impl Game {
     }
 
     fn ready_sheet(&self, run: &Run) -> Ready {
-        let (cat, owned, start) = (&self.catalogue, &self.profile.owned, self.run_record(&run.car));
+        let cat = &self.catalogue;
         let fitted = self.fitted_parts(&run.car);
         let slots = (0..self.part_slots()).map(|i| fitted.get(i).map(|p| ready::Part { icon: fitting::part_icon(cat, p), name: fitting::shop_label(cat, p).0, gain: points(self.part_gain(&run.car, p)) })).collect();
-        let upgrades = run
-            .taken
-            .iter()
-            .map(|(id, _)| (id, run.level(id)))
-            .filter(|(id, level)| *level > fitting::level_on(&start, id).unwrap_or(1))
-            .map(|(id, level)| {
-                let before = fitting::with_part_from(owned, &start, id);
-                ready::Upgrade { icon: fitting::part_icon(cat, id), name: fitting::part_label(cat, id).0, level, top: fitting::max_level(cat, id, run.params.level_max), change: self.part_change(id, &before, owned) }
-            })
-            .collect();
+        let upgrades = self.bought_upgrades(run);
         Ready { stage: run.k + 1, stages: run.params.stages, slots, total: points(self.fitted_gain(&run.car)), upgrades }
     }
 }
 
 fn strip(run: &Run, done: usize, current: Option<usize>) -> Strip {
     Strip { stages: run.params.stages, done, current }
-}
-
-fn damage_choices(run: &Run, damage: &physics::damage::Damage) -> Vec<Entry> {
-    let percent = |hp: f64| crate::pages::damage::health_percent((hp / damage.max_hp.max(1e-9)) as f32);
-    let mut repair = Entry::new("damage:repair", "Repair to 100%").icon("repair");
-    repair.note = "No upgrade this stage".into();
-    let mut upgrade = Entry::new("damage:upgrade", "Upgrade car").icon("engine_swap");
-    upgrade.note = format!("Start stage {} on {}% health", run.k + 2, percent(damage.hp.max(LIMPING_HP)));
-    vec![repair, upgrade]
-}
-
-fn reroll_button(run: &Run, pool: &[String]) -> Entry {
-    let left = run.rerolls_left;
-    if left <= 0 {
-        return Entry::new(REROLL, "Reroll used").icon("dice").greyed();
-    }
-    let button = Entry::new(REROLL, "Reroll").icon("dice");
-    if run.can_reroll(pool) {
-        button.value(&format!("{left} left this rally"), Role::Gold)
-    } else {
-        button.value("No other upgrades", Role::Muted).greyed()
-    }
 }

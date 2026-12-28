@@ -77,6 +77,7 @@ impl Shell {
                 Effect::Fullscreen(on) => self.fullscreen_request = Some(on),
                 Effect::RacingLine(v) => save(game, game::world_systems::run::game::RACING_LINE_KEY, v.into()),
                 Effect::Mirror(on) => save(game, game::hud::live::MIRROR_KEY, on.into()),
+                Effect::TrapFlash(on) => save(game, game::trap_scene::FLASH_KEY, on.into()),
                 Effect::SteerAssist(on) => save(game, game::tick::STEER_ASSIST_KEY, on.into()),
                 Effect::ManualGearbox(on) => save(game, game::tick::MANUAL_GEARBOX_KEY, on.into()),
                 Effect::WipeProgress => {}
@@ -89,6 +90,7 @@ impl Shell {
         let m = &mut self.menus.model;
         m.racing_line = game::world_systems::run::game::racing_line(game) as i64;
         m.mirror = game::hud::live::mirror_on(game);
+        m.trap_flash = game::trap_scene::flash_on(game);
         m.steer_assist = game::tick::steer_assist_on(game);
         m.manual_gearbox = game::tick::manual_gearbox_on(game);
         let (master, music, effects, engine) = game::persist::saved_volumes(game);
@@ -140,9 +142,10 @@ mod tests {
             (Effect::PedalDeadzone, |s| s.menus.model.pedal_deadzone),
             (Effect::WheelLinearity, |s| s.menus.model.wheel_linearity),
         ];
-        let switches: [Switch; 4] = [
+        let switches: [Switch; 5] = [
             (Effect::FfbInvert, |s| s.menus.model.ffb_invert),
             (Effect::Mirror, |s| s.menus.model.mirror),
+            (Effect::TrapFlash, |s| s.menus.model.trap_flash),
             (Effect::SteerAssist, |s| s.menus.model.steer_assist),
             (Effect::ManualGearbox, |s| s.menus.model.manual_gearbox),
         ];
@@ -157,7 +160,7 @@ mod tests {
             shell.apply(fx, &mut game);
             shell.prepare(&gpu, Some(&game), (640, 360), 0.0, 0.0);
             assert_eq!(sliders.map(|(_, shown)| shown(&shell)).to_vec(), values);
-            assert_eq!(switches.map(|(_, shown)| shown(&shell)), [on; 4]);
+            assert_eq!(switches.map(|(_, shown)| shown(&shell)), [on; 5]);
         }
     }
 

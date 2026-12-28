@@ -1,7 +1,7 @@
 //! The rally-run screens and money flow on a game with no level: what each screen offers and what its cards do.
 
 use game::world_systems::run::game::Screen;
-use game::world_systems::run::{stage::Stage, Params, Phase, Run, WrongWay, REPAIR};
+use game::world_systems::run::{stage::Stage, Params, Phase, Run, WrongWay};
 use game::{Game, TickInput};
 use physics::car::Car;
 use physics::testing::{baseline_car, synthetic_setup};
@@ -15,7 +15,9 @@ fn game() -> Option<Game> {
     let mut gw = GameWorld::new();
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
     let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
-    Some(Game::new(gw, car))
+    let mut g = Game::new(gw, car);
+    let _ = g.config.set("run_boss_every", config::Value::Int(1));
+    Some(g)
 }
 
 fn keys(g: &Game) -> Vec<String> {
@@ -501,29 +503,13 @@ fn the_pay_multiplier_doubles_over_its_doubling_distance_and_never_drops_below_o
 fn a_resumed_run_pays_what_its_rally_card_says() {
     let Some(mut g) = game() else { return };
     pay_curve(&mut g, 0.0, 100.0);
-    drafting(&mut g);
+    upgrading(&mut g);
     let opponent = g.systems.run().unwrap().opponent.clone();
     g.run_key("save_quit");
     g.run_key("start");
     g.run_key("continue");
     assert!(g.opponent_pay_mult(&opponent) > 1.0);
     assert_eq!(g.systems.run().unwrap().pay_mult, g.opponent_pay_mult(&opponent));
-}
-
-#[test]
-fn a_draft_offers_only_upgrades_below_the_top_level_whatever_is_fitted() {
-    let Some(mut g) = game() else { return };
-    let car = first_car(&g);
-    g.profile.cars = vec![json!(car)];
-    g.profile.money = i64::MAX / 4;
-    cleared_run(&mut g, &car);
-    let stock = g.run_pool(g.systems.run().unwrap());
-    assert!(g.buy_part(&car, "turbo") && g.buy_part(&car, "aero"));
-    assert_eq!(g.run_pool(g.systems.run().unwrap()), stock, "parts never crowd the draft");
-    assert!(game::fitting::systems(&g.catalogue).iter().all(|s| stock.contains(s)));
-    let max = g.systems.run().unwrap().params.level_max;
-    g.systems.run_mut().unwrap().taken = vec![("engine".into(), max - 1)];
-    assert!(!g.run_pool(g.systems.run().unwrap()).contains(&"engine".to_string()));
 }
 
 #[test]
@@ -552,7 +538,7 @@ fn a_level_never_makes_the_car_worse() {
 }
 
 #[test]
-fn a_part_levels_up_with_its_system_and_the_card_says_so() {
+fn a_part_levels_up_with_its_system() {
     let Some(mut g) = game() else { return };
     let car = first_car(&g);
     g.profile.cars = vec![json!(car)];
@@ -565,13 +551,6 @@ fn a_part_levels_up_with_its_system_and_the_card_says_so() {
         let gain = |l| ["turbo_boost_gain", "supercharger_boost_gain", "nitrous_boost_gain", "downforce_rear", "mass"].map(|f| (field(l).f64(f) - alone(l).f64(f)).abs()).iter().sum::<f64>();
         assert!(gain(2) > gain(1), "{part} grows with {system}");
     }
-    assert!(g.buy_part(&car, "turbo"));
-    game::fitting::switch_to(&mut g, &car);
-    cleared_run(&mut g, &car);
-    g.run_key("continue");
-    g.run_key("damage:upgrade");
-    g.systems.run_mut().unwrap().offer = vec!["engine".into()];
-    assert!(g.run_page().unwrap().entries[0].subtitle.ends_with(" too"));
 }
 
 #[test]
@@ -585,162 +564,43 @@ fn a_run_starts_with_the_fitted_parts_at_level_1() {
 }
 
 #[test]
-fn a_cleared_stage_opens_the_damage_report_and_repair_skips_the_draft() {
-    let Some(mut g) = game() else { return };
-    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
-    game::fitting::switch_to(&mut g, &car);
-    cleared_run(&mut g, &car);
-    g.run_key("continue");
-    assert_eq!(g.systems.run_screen, Screen::Damage);
-    assert_eq!(keys(&g), ["damage:repair", "damage:upgrade"]);
-    let page = g.run_page().unwrap();
-    assert!(page.damage.is_some(), "the report carries the health timeline");
-    assert_eq!(page.entries[0].title, "Repair to 100%");
-    assert!(page.entries.iter().all(|e| e.desc.is_empty() && !e.note.is_empty()), "each card has one line under its title");
-    g.car.damage.hp = g.car.damage.max_hp * 0.5;
-    g.car.damage.engine_temp = 100.0;
-    let k = g.systems.run().unwrap().k;
-    g.run_key("damage:repair");
-    assert_eq!(g.car.damage.hp, g.car.damage.max_hp, "Repair mends the car fully");
-    assert_eq!(g.car.damage.engine_temp, 0.0, "and cools the engine");
-    assert_eq!(g.systems.run().unwrap().k, k + 1, "and goes straight to the next stage");
-    assert_ne!(g.systems.run_screen, Screen::Draft, "Repair skips the upgrade screen");
-}
-
-#[test]
-fn repairing_with_health_above_half_asks_before_skipping_the_upgrade() {
-    let Some(mut g) = game() else { return };
-    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
-    game::fitting::switch_to(&mut g, &car);
-    cleared_run(&mut g, &car);
-    g.run_key("continue");
-    g.car.damage.hp = g.car.damage.max_hp * 0.75;
-    let k = g.systems.run().unwrap().k;
-    g.run_key("damage:repair");
-    assert_eq!(g.systems.run_screen, Screen::Damage, "the reminder holds the player on the report");
-    let popup = g.run_page().unwrap().confirm.expect("a modal reminds them repairing skips the upgrade");
-    assert_eq!(popup.actions[popup.default_index].key, "damage:repair", "it opens on Repair");
-    assert_eq!(popup.actions[popup.back_index as usize].key, "run:cancel", "and back cancels");
-    g.run_key("run:cancel");
-    assert!(g.run_page().map_or(true, |p| p.confirm.is_none()), "Cancel dismisses the reminder");
-    assert_eq!(g.systems.run_screen, Screen::Damage);
-    assert!(g.car.damage.hp < g.car.damage.max_hp, "Cancel leaves the car damaged");
-    g.run_key("damage:repair");
-    assert!(g.run_page().unwrap().confirm.is_some(), "it asks again");
-    g.run_key("damage:repair");
-    assert_eq!(g.car.damage.hp, g.car.damage.max_hp, "confirming repairs the car");
-    assert_eq!(g.systems.run().unwrap().k, k + 1, "and skips the upgrade");
-    assert_ne!(g.systems.run_screen, Screen::Draft);
-}
-
-#[test]
-fn repairing_at_or_below_half_health_does_not_ask() {
-    let Some(mut g) = game() else { return };
-    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
-    game::fitting::switch_to(&mut g, &car);
-    cleared_run(&mut g, &car);
-    g.run_key("continue");
-    g.car.damage.hp = g.car.damage.max_hp * 0.5;
-    let k = g.systems.run().unwrap().k;
-    g.run_key("damage:repair");
-    assert_eq!(g.car.damage.hp, g.car.damage.max_hp);
-    assert_eq!(g.systems.run().unwrap().k, k + 1);
-}
-
-#[test]
-fn the_damage_report_shows_the_stage_health_timeline_and_final_percentage() {
-    let Some(mut g) = game() else { return };
-    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
-    game::fitting::switch_to(&mut g, &car);
-    cleared_run(&mut g, &car);
-    g.systems.run_mut().unwrap().hp_history = vec![1.0, 0.75, 0.5];
-    g.car.damage.hp = g.car.damage.max_hp * 0.5;
-    g.systems.run_screen = Screen::Damage;
-    let report = g.run_page().unwrap().damage.expect("a damage report");
-    assert_eq!(report.stage, 1);
-    assert_eq!(report.timeline, vec![1.0, 0.75, 0.5]);
-    assert_eq!(report.percent(), 50);
-    assert_eq!(report.scanned(0.0), 1);
-    assert_eq!(report.scanned(1e6), game::pages::damage::BLOCKS);
-}
-
-#[test]
-fn the_damage_report_never_calls_a_scratched_car_perfect_or_a_running_one_dead() {
-    let Some(mut g) = game() else { return };
-    let car = first_car(&g);
-    game::fitting::switch_to(&mut g, &car);
-    cleared_run(&mut g, &car);
-    g.systems.run_screen = Screen::Damage;
-    for (health, shown, next) in [(1.0, 100, 100), (0.998, 99, 99), (0.5, 50, 50), (0.001, 1, 1), (0.0, 0, 1)] {
-        g.car.damage.hp = g.car.damage.max_hp * health;
-        let page = g.run_page().unwrap();
-        assert_eq!(page.damage.unwrap().percent(), shown);
-        assert_eq!(page.entries[1].note, format!("Start stage 2 on {next}% health"), "a wreck that rolled over the line limps into the next stage");
-    }
-}
-
-#[test]
-fn the_damage_report_grades_the_corner_and_radiator_the_car_has_lost() {
-    let Some(mut g) = game() else { return };
-    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
-    game::fitting::switch_to(&mut g, &car);
-    cleared_run(&mut g, &car);
-    g.car.damage.wheel_toe[3] = g.config.f64("damage_wheel_toe_max");
-    g.car.damage.cooling_broken = true;
-    g.systems.run_screen = Screen::Damage;
-    let report = g.run_page().unwrap().damage.expect("a damage report");
-    assert_eq!(report.engine_pos, config::engine_pos(&g.catalogue.cars[0]) as f32);
-    assert_eq!(report.tyres[3], game::pages::damage::Grade::Severe);
-    assert_eq!(report.radiator, game::pages::damage::Grade::Severe);
-}
-
-#[test]
-fn moving_to_the_next_stage_after_a_repair_or_pick_without_a_repair_report_captures_the_tape() {
-    let Some(mut g) = game() else { return };
-    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
-    game::fitting::switch_to(&mut g, &car);
-    let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
-    run.begin_stage(straight(), (0..12).map(|i| i as f64 * 100.0).collect());
-    run.phase = Phase::Driving;
-    g.systems.start_run(run);
-    g.systems.run_screen = Screen::Stage;
-    g.tick(&TickInput::default());
-    g.car.damage.hp = g.car.damage.max_hp * 0.5;
-    for _ in 0..30 {
-        g.tick(&TickInput::default());
-    }
-    g.dev_finish_stage();
-    for _ in 0..3 {
-        g.tick(&TickInput::default());
-    }
-    assert_eq!(g.systems.run_screen, Screen::Finish);
-    let history = g.systems.run().unwrap().hp_history.clone();
-    assert!(history.len() >= 2 && history[0] > 0.9, "the tape's keyframes drive the timeline: {history:?}");
-    assert!((history.last().copied().unwrap_or(1.0) - 0.5).abs() < 0.01, "it ends at the stage's final HP: {history:?}");
-    g.run_key("continue");
-    g.run_key("continue");
-    assert_eq!(g.systems.run_screen, Screen::Cleared);
-    g.run_key("continue");
-    assert_eq!(g.systems.run_screen, Screen::Damage);
-    assert_eq!(g.run_page().unwrap().damage.unwrap().percent(), 50);
-}
-
-#[test]
-fn a_pick_raises_exactly_that_item_one_level_without_mending() {
+fn a_cleared_stage_leads_straight_to_the_upgrades_which_show_the_cars_health() {
     let Some(mut g) = game() else { return };
     let car = first_car(&g);
     game::fitting::switch_to(&mut g, &car);
     cleared_run(&mut g, &car);
     g.run_key("continue");
-    g.run_key("damage:upgrade");
-    assert_eq!(g.systems.run_screen, Screen::Draft);
-    g.systems.run_mut().unwrap().offer = vec!["engine".into()];
-    let lost = g.car.damage.max_hp * 0.5;
-    g.car.damage.hp = g.car.damage.max_hp - lost;
-    g.run_key("engine");
-    g.run_key("run:take");
-    assert!((g.car.damage.max_hp - g.car.damage.hp - lost).abs() < 1e-6, "an upgrade doesn't mend the car");
-    assert_eq!(g.profile.owned["parts"], json!([{"id": "engine", "level": 2}]));
+    assert_eq!(g.systems.run_screen, Screen::Upgrades);
+    let health = |g: &Game| {
+        let s = g.run_page().unwrap().stats.into_iter().find(|s| s.name == "Health").expect("health is one of the figures");
+        (s.before, s.after)
+    };
+    for (left, shown) in [(1.0, "100%"), (0.998, "99%"), (0.5, "50%"), (0.0, "1%")] {
+        g.car.damage.hp = g.car.damage.max_hp * left;
+        assert_eq!(health(&g), (shown.to_string(), shown.to_string()), "never perfect when scratched, and a wreck that rolled over the line limps on");
+    }
+    g.systems.run_mut().unwrap().tickets = 100;
+    g.run_key("buy:repair:+");
+    assert_eq!(health(&g), ("1%".to_string(), "100%".to_string()));
+}
+
+#[test]
+fn a_wreck_takes_what_tickets_there_are_for_the_repair_and_a_saved_run_keeps_it() {
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    g.profile.cars = vec![json!(car)];
+    game::fitting::switch_to(&mut g, &car);
+    cleared_run(&mut g, &car);
+    let run = g.systems.run_mut().unwrap();
+    (run.tickets, run.stopped_by) = (1, Some(game::world_systems::run::Reason::Wrecked));
+    g.car.damage.hp = 0.0;
+    g.run_key("continue");
+    assert_eq!((g.systems.run_screen, g.systems.run().unwrap().tickets), (Screen::Upgrades, 0), "too few tickets never ends the rally");
+    g.run_key("save_quit");
+    g.run_key("start");
+    g.run_key("continue");
+    let run = g.systems.run().unwrap();
+    assert!(run.repair && run.wrecked());
 }
 
 #[test]
@@ -966,7 +826,7 @@ fn durability_rises_with_health_and_stays_between_one_and_ten() {
 }
 
 #[test]
-fn the_damage_and_draft_pages_name_the_next_stages_weather_and_every_run_page_has_the_settings_gear() {
+fn the_upgrade_page_names_the_next_stages_weather_and_every_run_page_has_the_settings_gear() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     let mut run = Run::new(&car, &car, 1.0, 3, Params::from_config(&g.config));
@@ -977,11 +837,11 @@ fn the_damage_and_draft_pages_name_the_next_stages_weather_and_every_run_page_ha
         g.systems.run_screen = screen;
         g.run_page().unwrap()
     };
-    for screen in [Screen::Damage, Screen::Draft] {
+    for screen in [Screen::Upgrades] {
         assert_eq!(page(screen).next_weather, "snow", "{screen:?}");
     }
     assert_eq!(page(Screen::Ready).next_weather, "");
-    for screen in [Screen::Roadmap, Screen::Ready, Screen::Finish, Screen::Replay, Screen::Cleared, Screen::Damage, Screen::Draft, Screen::Failed, Screen::Over, Screen::Victory] {
+    for screen in [Screen::Roadmap, Screen::Ready, Screen::Finish, Screen::Replay, Screen::Cleared, Screen::Upgrades, Screen::Failed, Screen::Over, Screen::Victory] {
         assert!(page(screen).gear, "{screen:?}");
     }
     for screen in [Screen::Main, Screen::Garage, Screen::Cars, Screen::Opponents] {
@@ -1248,21 +1108,6 @@ fn free_roam_mends_the_car_steadily() {
 }
 
 #[test]
-fn every_card_on_offer_says_what_it_changes_on_the_car() {
-    let Some(mut g) = game() else { return };
-    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
-    game::fitting::switch_to(&mut g, &car);
-    let pool = game::fitting::systems(&g.catalogue);
-    cleared_run(&mut g, &car);
-    g.run_key("continue");
-    g.run_key("damage:upgrade");
-    g.systems.run_mut().unwrap().offer = pool.clone();
-    for e in g.run_page().unwrap().entries {
-        assert!(!e.desc.is_empty(), "{} has no line", e.key);
-    }
-}
-
-#[test]
 fn a_car_over_a_tonne_has_its_weight_written_with_a_comma() {
     let Some(mut g) = game() else { return };
     let car = new_player(&mut g);
@@ -1350,8 +1195,8 @@ fn the_roadmap_holds_the_countdown_until_the_stage_is_started() {
     let m = g.run_page().unwrap().roadmap.expect("the roadmap is painted");
     let run = g.systems.run().unwrap();
     assert_eq!((m.done, m.stages), (2, run.params.stages));
-    assert_eq!((m.target.as_str(), m.length_m), ("0:11.0", run.stage.as_ref().unwrap().length_m));
-    assert_eq!(m.you.car, game::fitting::drawn_car(&g), "your car as it looks in the world");
+    assert_eq!(m.length_m, run.stage.as_ref().unwrap().length_m);
+    assert_eq!(m.races, (0..m.stages).filter(|&k| run.params.is_boss(k)).collect::<Vec<_>>());
     assert_eq!((m.opponent.car.as_str(), m.weather.as_str(), m.pay), ("o", run.params.weather_for(2), run.params.stage_pay(1.0, 2)));
     assert_eq!(keys(&g), ["go", "quit"]);
     let left = g.systems.run().unwrap().countdown_s;
@@ -1397,11 +1242,10 @@ fn the_ready_screen_lists_the_garage_slots_and_only_what_this_run_added() {
     let Some(mut g) = game() else { return };
     let car = first_car(&g);
     let systems = game::fitting::systems(&g.catalogue);
-    let (bought, drafted) = (systems[0].clone(), systems[1].clone());
+    let (bought, added) = (systems[0].clone(), systems[1].clone());
     g.profile.set_setting("garage", json!({ car.as_str(): { "bought": [bought], "fitted": [bought] } }), 0.0);
     g.profile.owned = g.run_record(&car);
-    let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
-    run.taken = game::fitting::starting_taken(&g.catalogue, &g.profile.owned);
+    let run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
     g.systems.start_run(run);
     g.systems.run_screen = Screen::Ready;
     let sheet = |g: &Game| g.run_page().unwrap().ready.expect("the ready screen is painted");
@@ -1411,11 +1255,13 @@ fn the_ready_screen_lists_the_garage_slots_and_only_what_this_run_added() {
     assert!(m.upgrades.is_empty(), "a garage part is not an upgrade of this run");
     let gain = format!("{:+} PI", g.fitted_gain(&car).unwrap());
     assert_eq!((&m.slots[0].as_ref().unwrap().gain, &m.total), (&gain, &gain), "the only part fitted is the whole gain");
-    g.systems.run_mut().unwrap().taken.push((drafted.clone(), 1));
-    g.profile.owned = game::fitting::with_part(&g.profile.owned, &drafted, 2);
+    let offers = g.ticket_offers(&car);
+    let offer = offers.iter().find(|o| o.id == added).expect("a system for tickets").clone();
+    let run = g.systems.run_mut().unwrap();
+    (run.offers, run.bought) = (offers, vec![(added.clone(), 2)]);
     let m = sheet(&g);
     assert_eq!(m.upgrades.len(), 1);
-    assert_eq!((m.upgrades[0].name.clone(), m.upgrades[0].level), (game::fitting::part_label(&g.catalogue, &drafted).0, 2));
+    assert_eq!(m.upgrades[0].name, game::fitting::part_label(&g.catalogue, &offer.id).0);
     assert!(!m.upgrades[0].change.is_empty());
 }
 
@@ -1459,34 +1305,6 @@ fn the_start_clock_counts_down_and_says_go_at_zero() {
     let left = run.countdown_s;
     run.tick(left, [0.0; 2], false, || 0);
     assert_eq!(g.start_clock_text().as_deref(), Some("GO"));
-}
-
-#[test]
-fn a_card_over_repair_with_the_radiator_broken_asks_first() {
-    let Some(mut g) = game() else { return };
-    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
-    game::fitting::switch_to(&mut g, &car);
-    cleared_run(&mut g, &car);
-    g.run_key("continue");
-    g.run_key("damage:upgrade");
-    let card = keys(&g).into_iter().find(|k| k != REPAIR).expect("a card on offer");
-    g.run_key(&card);
-    assert_eq!(g.systems.run_screen, Screen::Draft, "nothing is taken yet");
-    let spec = g.run_page().unwrap().confirm.expect("the figures are up");
-    assert!(spec.stats.iter().any(|s| s.better.is_some()), "the card changes something");
-    assert!(spec.actions.iter().all(|a| a.key != "run:repair"));
-    g.run_key("run:cancel");
-    g.car.damage.cooling_broken = true;
-    g.run_key(&card);
-    assert_eq!(g.systems.run_screen, Screen::Draft, "nothing is taken yet");
-    let spec = g.run_page().unwrap().confirm.expect("the warning is up");
-    assert!(spec.actions.iter().any(|a| a.key == "run:repair"));
-    g.run_key("run:cancel");
-    assert!(g.run_page().unwrap().confirm.is_none(), "back to the draft");
-    g.run_key(&card);
-    g.run_key("run:take");
-    assert_ne!(g.systems.run_screen, Screen::Draft, "the card was taken");
-    assert!(g.run_page().map_or(true, |p| p.confirm.is_none()));
 }
 
 #[test]
@@ -1869,17 +1687,6 @@ fn the_opponent_screen_says_what_a_stage_pays() {
 }
 
 #[test]
-fn a_cleared_stage_goes_to_the_damage_report_before_the_draft() {
-    let Some(mut g) = game() else { return };
-    let car = new_player(&mut g);
-    cleared_run(&mut g, &car);
-    g.run_key("continue");
-    assert_eq!(g.systems.run_screen, Screen::Damage);
-    g.run_key("damage:upgrade");
-    assert_eq!(g.systems.run_screen, Screen::Draft);
-}
-
-#[test]
 fn every_car_is_geared_to_reach_the_redline_at_its_top_speed_however_it_is_upgraded() {
     let Some(g) = game() else { return };
     for car in g.catalogue_ids() {
@@ -1909,24 +1716,6 @@ fn a_part_that_leaves_the_gearing_alone_does_not_promise_a_speed_past_the_rev_li
         let sheet = game::world_systems::run::compare::sheet(&g, &stock, &game::fitting::with_part(&stock, part, 2));
         let top = sheet.iter().find(|s| s.name == "Top speed").unwrap();
         assert_eq!((&top.after, top.better), (&top.before, None), "{part}");
-    }
-}
-
-#[test]
-fn a_one_step_upgrade_goes_straight_to_max_and_is_never_offered_again() {
-    let Some(mut g) = game() else { return };
-    let car = first_car(&g);
-    game::fitting::switch_to(&mut g, &car);
-    let usual = g.config.f64("run_level_max") as i64;
-    let single: Vec<String> = game::fitting::systems(&g.catalogue).into_iter().filter(|s| game::fitting::max_level(&g.catalogue, s, usual) == 2).collect();
-    for id in single {
-        cleared_run(&mut g, &car);
-        g.run_key("continue");
-        g.run_key("damage:upgrade");
-        g.systems.run_mut().unwrap().offer = vec![id.clone()];
-        assert_eq!(g.run_page().unwrap().entries[0].extra, "Level 0 -> Max", "{id}");
-        g.systems.run_mut().unwrap().taken = vec![(id.clone(), 1)];
-        assert!(!g.run_pool(g.systems.run().unwrap()).contains(&id), "{id}");
     }
 }
 
@@ -2027,20 +1816,6 @@ fn the_pickers_open_on_the_next_rally_and_the_best_car() {
 }
 
 #[test]
-fn a_draft_offers_awd_only_to_a_car_without_it_and_only_once() {
-    let Some(mut g) = game() else { return };
-    let kit = game::fitting::AWD_KIT.to_string();
-    for car in g.catalogue_ids() {
-        g.profile.cars = vec![json!(car)];
-        cleared_run(&mut g, &car);
-        let offered = g.run_pool(g.systems.run().unwrap()).contains(&kit);
-        assert_eq!(offered, game::fitting::kit_mode(&kit) != Some(game::fitting::stock_mode(&g.catalogue, &car)), "{car}");
-        g.systems.run_mut().unwrap().taken = vec![(kit.clone(), 1)];
-        assert!(!g.run_pool(g.systems.run().unwrap()).contains(&kit), "{car}");
-    }
-}
-
-#[test]
 fn a_drivetrain_conversion_changes_the_drawn_car_so_its_driveshafts_follow_the_driven_wheels() {
     let Some(mut g) = game() else { return };
     let car = new_player(&mut g);
@@ -2072,22 +1847,21 @@ fn the_aero_kit_shows_on_a_car_that_has_an_aero_upgrade_and_never_on_an_opponent
     assert!(g.run_page().unwrap().entries.iter().any(|e| e.car == kitted), "the owned car's card");
 }
 
-fn drafting(g: &mut Game) -> String {
+fn upgrading(g: &mut Game) -> String {
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     g.profile.cars = vec![json!(car)];
     game::fitting::switch_to(g, &car);
     cleared_run(g, &car);
     g.run_key("continue");
-    g.run_key("damage:upgrade");
-    assert_eq!(g.systems.run_screen, Screen::Draft);
+    assert_eq!(g.systems.run_screen, Screen::Upgrades);
     car
 }
 
 #[test]
-fn the_draft_offers_save_and_quit_which_returns_to_the_main_menu_with_the_run_kept() {
+fn the_upgrades_offer_save_and_quit_which_returns_to_the_main_menu_with_the_run_kept() {
     let Some(mut g) = game() else { return };
-    drafting(&mut g);
-    assert!(g.run_page().unwrap().actions.iter().any(|a| a.key == "save_quit"));
+    upgrading(&mut g);
+    assert!(keys(&g).contains(&"save_quit".to_string()));
     g.run_key("save_quit");
     assert_eq!(g.systems.run_screen, Screen::Main);
     assert!(g.systems.run().is_none());
@@ -2097,7 +1871,7 @@ fn the_draft_offers_save_and_quit_which_returns_to_the_main_menu_with_the_run_ke
 #[test]
 fn race_with_a_saved_run_asks_to_continue_or_start_new() {
     let Some(mut g) = game() else { return };
-    drafting(&mut g);
+    upgrading(&mut g);
     g.run_key("save_quit");
     g.run_key("start");
     assert_eq!(g.systems.run_screen, Screen::Resume);
@@ -2116,7 +1890,7 @@ fn race_with_a_saved_run_asks_to_continue_or_start_new() {
 #[test]
 fn a_saved_run_dropped_for_a_new_one_still_counts_in_the_stats() {
     let Some(mut g) = game() else { return };
-    drafting(&mut g);
+    upgrading(&mut g);
     let run = g.systems.run_mut().unwrap();
     run.k = 2;
     run.earned = 1234;
@@ -2132,19 +1906,19 @@ fn a_saved_run_dropped_for_a_new_one_still_counts_in_the_stats() {
 #[test]
 fn the_continue_row_counts_the_stages_already_cleared() {
     let Some(mut g) = game() else { return };
-    drafting(&mut g);
+    upgrading(&mut g);
     g.systems.run_mut().unwrap().k = 2;
     g.run_key("save_quit");
     g.run_key("start");
     let page = g.run_page().unwrap();
     let cont = page.entries.iter().find(|e| e.key == "continue").expect("a continue row");
-    assert!(cont.desc.starts_with("3 stages cleared of "), "a run saved on the draft has cleared stage k too: {}", cont.desc);
+    assert!(cont.desc.starts_with("3 stages cleared of "), "a run saved at the upgrades has cleared stage k too: {}", cont.desc);
 }
 
 #[test]
 fn the_continue_row_uses_the_singular_after_one_stage() {
     let Some(mut g) = game() else { return };
-    drafting(&mut g);
+    upgrading(&mut g);
     g.systems.run_mut().unwrap().k = 0;
     g.run_key("save_quit");
     g.run_key("start");
@@ -2154,17 +1928,15 @@ fn the_continue_row_uses_the_singular_after_one_stage() {
 }
 
 #[test]
-fn continuing_a_saved_run_puts_the_same_draft_back_up() {
+fn continuing_a_saved_run_puts_the_same_upgrades_back_up() {
     let Some(mut g) = game() else { return };
-    let car = drafting(&mut g);
-    let card = keys(&g).into_iter().find(|k| k != REPAIR).expect("a card on offer");
+    let car = upgrading(&mut g);
     {
         let r = g.systems.run_mut().unwrap();
         r.k = 2;
         r.earned = 1234;
         r.retries_left = 1;
-        r.taken = vec![("engine".into(), 2)];
-        r.offer = vec![card.clone()];
+        r.tickets = 7;
         r.spent = [4usize, 9].into_iter().collect();
     }
     g.car.damage.hp = g.car.damage.max_hp * 0.5;
@@ -2172,58 +1944,34 @@ fn continuing_a_saved_run_puts_the_same_draft_back_up() {
     g.run_key("save_quit");
     g.run_key("start");
     g.run_key("continue");
-    assert_eq!(g.systems.run_screen, Screen::Draft);
+    assert_eq!(g.systems.run_screen, Screen::Upgrades);
     assert!(g.saved_run().is_none(), "a resumed run is no longer saved");
     let r = g.systems.run().unwrap();
-    assert_eq!((r.car.as_str(), r.k, r.earned, r.retries_left, r.phase), (car.as_str(), 2, 1234, 1, Phase::Draft));
-    assert_eq!(r.taken, vec![("engine".to_string(), 2)]);
-    assert_eq!(r.offer, vec![card]);
+    assert_eq!((r.car.as_str(), r.k, r.earned, r.retries_left, r.phase), (car.as_str(), 2, 1234, 1, Phase::Upgrades));
+    assert_eq!(r.tickets, 7);
     assert_eq!(r.spent, [4usize, 9].into_iter().collect());
     assert_eq!(g.car.damage.hp, hp);
 }
 
 #[test]
-fn a_continued_run_shows_the_same_damage_report_as_before_it_was_saved() {
-    let Some(mut g) = game() else { return };
-    drafting(&mut g);
-    g.systems.run_mut().unwrap().hp_history = vec![1.0, 0.75, 0.5];
-    let d = &mut g.car.damage;
-    d.hp = d.max_hp * 0.5;
-    d.cooling_broken = true;
-    d.wheel_toe = [0.0, 0.0, 0.0, -g.config.f64("damage_wheel_toe_max")];
-    d.damper_wear = [0.0, g.config.f64("damage_damper_wear_max"), 0.0, 0.0];
-    let report = |g: &mut Game| {
-        g.run_key("back");
-        assert_eq!(g.systems.run_screen, Screen::Damage);
-        g.run_page().unwrap().damage.expect("a damage report")
-    };
-    let before = report(&mut g);
-    g.run_key("damage:upgrade");
-    g.run_key("save_quit");
-    g.run_key("start");
-    g.run_key("continue");
-    assert_eq!(report(&mut g), before);
-}
-
-#[test]
 fn a_run_saved_before_its_corners_were_kept_can_still_be_continued() {
     let Some(mut g) = game() else { return };
-    drafting(&mut g);
+    upgrading(&mut g);
     g.run_key("save_quit");
     let mut old = g.profile.get_setting("run_saved").unwrap().clone();
-    for key in ["wheel_toe", "damper_wear", "hp_history"] {
+    for key in ["wheel_toe", "damper_wear"] {
         old.as_object_mut().unwrap().remove(key);
     }
     g.profile.set_setting("run_saved", old, 0.0);
     g.run_key("start");
     g.run_key("continue");
-    assert_eq!(g.systems.run_screen, Screen::Draft);
+    assert_eq!(g.systems.run_screen, Screen::Upgrades);
 }
 
 #[test]
 fn a_saved_run_survives_a_profile_round_trip() {
     let Some(mut g) = game() else { return };
-    drafting(&mut g);
+    upgrading(&mut g);
     g.run_key("save_quit");
     let doc = g.profile.progress_settings();
     assert!(doc.contains_key("run_saved"), "it counts as progress so it syncs");
@@ -2308,7 +2056,7 @@ fn driving_a_road_off_the_stage_route_is_wrong_way() {
 #[test]
 fn a_saved_run_comes_back_with_the_same_dents_and_bent_wheels() {
     let Some(mut g) = game() else { return };
-    drafting(&mut g);
+    upgrading(&mut g);
     let struck = physics::dents::Hit { at: gdcompat::Vec3::new(-0.9, 0.0, -1.6), push: gdcompat::Vec3::new(1.0, 0.0, 0.0) };
     let dcfg = g.car.dcfg.clone();
     g.car.damage.dent(struck, dcfg.impact_max_loss, &dcfg);
@@ -2325,7 +2073,7 @@ fn a_saved_run_comes_back_with_the_same_dents_and_bent_wheels() {
 #[test]
 fn a_continued_run_keeps_its_damage_when_its_car_model_loads_later() {
     let Some(mut g) = game() else { return };
-    drafting(&mut g);
+    upgrading(&mut g);
     let struck = physics::dents::Hit { at: gdcompat::Vec3::new(-0.9, 0.0, -1.6), push: gdcompat::Vec3::new(1.0, 0.0, 0.0) };
     let dcfg = g.car.dcfg.clone();
     g.car.damage.dent(struck, dcfg.impact_max_loss, &dcfg);
@@ -2373,7 +2121,7 @@ fn a_cars_tuning_is_kept_through_runs_free_roam_and_other_cars() {
     g.run_key("roam");
     assert_eq!(brakes(&g), -0.5, "free roam's saved car has the newest tuning");
     g.run_key(LEAVE);
-    drafting(&mut g);
+    upgrading(&mut g);
     g.run_key("save_quit");
     assert_eq!(brakes(&g), -0.5, "after a run");
     set_tuning(&mut g, "brake_bias", 0.25);
@@ -2382,68 +2130,115 @@ fn a_cars_tuning_is_kept_through_runs_free_roam_and_other_cars() {
     assert_eq!(brakes(&g), 0.25, "a continued run has the newest tuning");
 }
 
-#[test]
-fn only_a_newly_rolled_draft_counts_as_a_new_deal_and_its_reel_holds_the_offerable_upgrades() {
-    let Some(mut g) = game() else { return };
-    drafting(&mut g);
+fn at_the_upgrades(g: &mut Game, tickets: i64) -> String {
+    let _ = g.config.set("run_boss_every", config::Value::Int(3));
+    let car = first_car(g);
+    game::fitting::switch_to(g, &car);
+    cleared_run(g, &car);
+    g.systems.run_mut().unwrap().tickets = tickets;
+    g.run_key("continue");
+    assert_eq!(g.systems.run_screen, Screen::Upgrades);
+    car
+}
+
+fn affordable(g: &Game) -> String {
     let page = g.run_page().unwrap();
-    assert!(page.deal > 0);
-    let pool = g.run_pool(g.systems.run().unwrap());
-    assert_eq!(page.reel.iter().map(|e| e.key.clone()).collect::<Vec<_>>(), pool);
-    assert!(page.entries.iter().all(|e| page.reel.iter().any(|r| r.key == e.key && r.desc == e.desc)));
-    g.run_key("back");
-    g.run_key("damage:upgrade");
-    assert_eq!(g.run_page().unwrap().deal, page.deal);
-    g.run_key("save_quit");
-    g.run_key("start");
-    g.run_key("continue");
-    assert_eq!(g.run_page().unwrap().deal, page.deal);
+    page.entries.iter().find(|e| !e.greyed && !e.key.contains("repair")).expect("something to buy").key.clone()
 }
 
 #[test]
-fn a_popup_closes_when_the_page_under_it_changes() {
+fn speeding_tickets_buy_steps_that_can_be_taken_back_until_continue() {
     let Some(mut g) = game() else { return };
-    drafting(&mut g);
-    let card = keys(&g).into_iter().find(|k| k != REPAIR).expect("a card on offer");
-    g.run_key(&card);
-    assert!(g.run_page().unwrap().confirm.is_some() && g.systems.popup.is_some());
-    g.run_quit();
-    assert_eq!(g.systems.popup, None, "the card's popup outlived its draft");
+    at_the_upgrades(&mut g, 10);
+    let before = g.profile.owned.clone();
+    let row = affordable(&g);
+    g.run_key(&format!("{row}:+"));
+    let left = g.systems.run().unwrap().tickets;
+    assert!(left < 10);
+    assert_ne!(g.profile.owned, before, "the step is on the car at once");
+    g.run_key(&format!("{row}:-"));
+    assert_eq!(g.systems.run().unwrap().tickets, 10);
+    assert_eq!(g.perf_of(&g.profile.owned), g.perf_of(&before));
+    g.run_key(&format!("{row}:-"));
+    assert_eq!(g.systems.run().unwrap().tickets, 10, "nothing more to take back");
+    g.run_key(&format!("{row}:+"));
+    let k = g.systems.run().unwrap().k;
+    g.run_key("continue");
+    let run = g.systems.run().unwrap();
+    assert_eq!((run.k, run.tickets), (k + 1, left), "unspent tickets carry over");
+    assert_eq!(run.bought, run.bought_before, "and what was bought stays");
 }
 
 #[test]
-fn a_reroll_deals_a_new_hand_once_per_rally_and_survives_save_and_quit() {
+fn the_upgrade_page_shows_what_the_steps_bought_here_do_to_the_car() {
     let Some(mut g) = game() else { return };
-    drafting(&mut g);
-    let before = g.run_page().unwrap();
-    let reroll = before.reroll.clone().expect("a reroll button");
-    assert!(!reroll.greyed);
-    g.run_key(&reroll.key);
-    let after = g.run_page().unwrap();
-    assert_eq!(g.systems.run_screen, Screen::Draft);
-    assert!(after.deal > before.deal, "the new hand spins in");
-    assert!(after.entries.iter().all(|e| before.entries.iter().all(|b| b.key != e.key)));
-    assert!(after.reroll.as_ref().unwrap().greyed);
-    let hand = keys(&g);
-    g.run_key(&reroll.key);
-    assert_eq!((keys(&g), g.run_page().unwrap().deal), (hand.clone(), after.deal), "a spent reroll does nothing");
-    g.run_key("save_quit");
-    g.run_key("start");
-    g.run_key("continue");
-    assert_eq!(keys(&g), hand);
-    assert!(g.run_page().unwrap().reroll.unwrap().greyed, "saving does not hand the reroll back");
+    at_the_upgrades(&mut g, 10);
+    let changed = |g: &Game| g.run_page().unwrap().stats.iter().filter(|s| s.before != s.after).count();
+    assert!(!g.run_page().unwrap().stats.is_empty());
+    assert_eq!(changed(&g), 0, "nothing is bought yet");
+    let row = affordable(&g);
+    g.run_key(&format!("{row}:+"));
+    assert!(changed(&g) > 0);
+    g.run_key(&format!("{row}:-"));
+    assert_eq!(changed(&g), 0);
 }
 
 #[test]
-fn a_run_saved_before_rerolls_existed_still_has_its_reroll() {
+fn nothing_is_sold_beyond_the_tickets_in_hand() {
     let Some(mut g) = game() else { return };
-    drafting(&mut g);
+    at_the_upgrades(&mut g, 0);
+    let page = g.run_page().unwrap();
+    assert!(page.entries.iter().all(|e| e.greyed));
+    g.run_key(&format!("{}:+", page.entries[0].key));
+    assert_eq!(g.systems.run().unwrap().tickets, 0);
+    assert!(g.systems.run().unwrap().bought.is_empty());
+}
+
+#[test]
+fn a_repair_costs_tickets_and_mends_the_car_on_continue() {
+    let Some(mut g) = game() else { return };
+    at_the_upgrades(&mut g, 10);
+    let price = g.config.f64("run_ticket_repair") as i64;
+    g.run_key("buy:repair:+");
+    assert_eq!(g.systems.run().unwrap().tickets, 10, "a car in one piece needs no repair");
+    g.car.damage.hp = g.car.damage.max_hp * 0.5;
+    g.run_key("buy:repair:+");
+    g.run_key("buy:repair:+");
+    assert_eq!(g.systems.run().unwrap().tickets, 10 - price, "it is bought once");
+    g.run_key("buy:repair:-");
+    assert_eq!(g.systems.run().unwrap().tickets, 10, "and can be taken back");
+    g.run_key("buy:repair:+");
+    g.run_key("continue");
+    assert_eq!(g.car.damage.hp, g.car.damage.max_hp);
+}
+
+#[test]
+fn a_run_saved_at_the_upgrades_comes_back_with_its_tickets_and_steps() {
+    let Some(mut g) = game() else { return };
+    at_the_upgrades(&mut g, 10);
+    let row = affordable(&g);
+    g.run_key(&format!("{row}:+"));
+    let (tickets, bought, owned) = (g.systems.run().unwrap().tickets, g.systems.run().unwrap().bought.clone(), g.profile.owned.clone());
     g.run_key("save_quit");
-    let key = game::world_systems::run::game::saved::SAVED_KEY;
-    let mut saved = g.profile.get_setting(key).unwrap().clone();
-    saved.as_object_mut().unwrap().remove("rerolls_left").expect("the reroll is saved");
-    g.profile.set_setting(key, saved, 0.0);
     g.run_key("start");
     g.run_key("continue");
-    assert!(!g.run_page().unwrap().reroll.unwrap().greyed);
+    assert_eq!(g.systems.run_screen, Screen::Upgrades);
+    let run = g.systems.run().unwrap();
+    assert_eq!((run.tickets, &run.bought, &g.profile.owned), (tickets, &bought, &owned));
+    g.run_key(&format!("{row}:-"));
+    assert_eq!(g.systems.run().unwrap().tickets, 10, "a step bought before the save can still be taken back");
+}
+
+#[test]
+fn a_run_saved_before_speeding_tickets_is_ended_as_quit() {
+    let Some(mut g) = game() else { return };
+    upgrading(&mut g);
+    g.run_key("save_quit");
+    let mut old = g.profile.get_setting("run_saved").unwrap().clone();
+    old.as_object_mut().unwrap().remove("tickets").expect("the tickets are saved");
+    g.profile.set_setting("run_saved", old, 0.0);
+    assert!(g.saved_run().is_none());
+    g.run_key("start");
+    assert_eq!(g.systems.run_screen, Screen::Opponents);
+    assert!(g.profile.get_setting("run_saved").is_none());
 }

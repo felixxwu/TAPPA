@@ -55,6 +55,7 @@ pub struct Assets {
     pub textures: Vec<assets::texture::Texture>,
     pub material: Material,
     pub instance_limits: Vec<(usize, u32)>,
+    pub row_names: Vec<(usize, &'static str)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -81,6 +82,7 @@ pub struct Batches {
     terrain_vertices: Vec<u32>,
     pub coarse: Vec<Coarse>,
     limits: Vec<u32>,
+    pub row_names: Vec<(usize, &'static str)>,
 }
 
 pub struct Coarse {
@@ -104,6 +106,7 @@ impl Batches {
                 return Err(format!("mesh {i}: an index points past its {vertex_count} vertices"));
             }
             out.mesh_first.push(out.list.len() as u32);
+            out.row_names.extend(assets.row_names.iter().filter(|n| n.0 == i).map(|n| (out.list.len(), n.1)));
             out.mesh_lods.push(m.lods.len() as u32);
             let limit = assets.instance_limits.iter().find(|l| l.0 == i).map_or(u32::MAX, |l| l.1);
             out.limits.resize(out.list.len() + m.lods.len(), limit);

@@ -5,7 +5,7 @@ use super::map_page::{MapInput, MapPage};
 use super::minimap::{self, Frame, Minimap, MinimapCfg};
 use super::minimap_paint::{self, Lens, MapData};
 use super::nav::Nav;
-use super::{chrome, gap};
+use super::{chrome, gap, trap};
 use crate::Game;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
@@ -56,6 +56,7 @@ pub fn top_label_start(mirror_bottom: Option<f32>) -> f32 {
 
 pub enum TopItem {
     Gap(f64),
+    Trap(trap::TrapPanel),
     Note(String),
     Warning(String),
 }
@@ -67,9 +68,12 @@ fn top_items(game: &Game) -> Vec<TopItem> {
         items.extend(game.spectate_delta().map(TopItem::Gap));
         items.extend(wait.map(TopItem::Note));
     }
-    if let Some((delta, _, penalty)) = game.run_hud() {
+    if let Some(panel) = game.trap_hud() {
+        items.push(TopItem::Trap(panel));
+    } else if let Some((delta, _, penalty)) = game.run_hud() {
         items.push(TopItem::Gap(delta));
         items.extend(penalty.map(TopItem::Warning));
+        items.extend(game.systems.run().and_then(|r| r.lap()).map(|[lap, laps]| TopItem::Note(format!("Lap {lap}/{laps}"))));
     }
     items.extend(game.off_road_hud().map(TopItem::Note));
     items.extend(game.lobby_wreck_hud().map(TopItem::Warning));
@@ -82,6 +86,7 @@ pub fn paint_top_stack(screen: V, start: f32, items: &[TopItem], font: &FontMetr
         TOP_LABEL_GAP
             + match item {
                 TopItem::Gap(delta) => gap::paint(screen, y, *delta, font, out),
+                TopItem::Trap(panel) => trap::paint(screen, y, panel, font, out),
                 TopItem::Note(text) => chrome::paint_top_label_in(screen, y, text, theme::INK, font, out),
                 TopItem::Warning(text) => chrome::paint_top_label_in(screen, y, text, theme::RED, font, out),
             }
@@ -246,8 +251,9 @@ impl LiveHud {
             ([p.pos[0] - pos[0], p.pos[2] - pos[1]], minimap::on_map(car_arrow_dir([-z.x, -z.z]), frame.turn))
         });
         let opponents: Vec<(V, V)> = ghost.into_iter().chain(players).collect();
+        let traps: Vec<(V, theme::Color)> = game.systems.run().and_then(|r| r.traps.as_ref()).map_or(vec![], |c| c.traps.iter().map(|t| ([t.at[0] - pos[0], t.at[1] - pos[1]], trap::map_color(t))).collect());
         let lens = lens_of(&mut self.lens, &self.cfg, d as usize);
-        let image = lens.warp(pix, &self.cfg, &frame, minimap::on_map(car_arrow_dir(fwd), frame.turn), &opponents);
+        let image = lens.warp(pix, &self.cfg, &frame, minimap::on_map(car_arrow_dir(fwd), frame.turn), &traps, &opponents);
         self.image = Some((image, d as u32));
     }
 

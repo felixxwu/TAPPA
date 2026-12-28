@@ -1,10 +1,12 @@
-//! Ties a `Run` to the game: starting it against an opponent, building each stage on the roads, the per-tick clock, pay, the draft and the screens.
+//! Ties a `Run` to the game: starting it against an opponent, building each stage on the roads, the per-tick clock, pay, the upgrades and the screens.
 
+use super::speed_traps::Course;
 use super::stage::{self, Graph};
-use super::{Params, Phase, Run, WrongWay, REPAIR};
+use super::{Params, Phase, Run, WrongWay};
 use self::stage_end::StageEnd;
 use crate::audio::sounds::countdown_sound;
 use crate::fitting;
+use crate::hud::trap::TrapPanel;
 use crate::pages::common::{Entry, Row};
 use crate::pages::confirm::{Action, ConfirmSpec};
 use crate::pages::run::RunPage;
@@ -24,6 +26,7 @@ pub mod lobby_flow;
 pub mod mp_menu;
 pub mod roam;
 mod run_pages;
+mod upgrades;
 pub mod saved;
 pub mod spectate;
 pub(crate) mod stage_end;
@@ -37,7 +40,6 @@ const HEADING_LOOKAHEAD: usize = 4;
 
 const ENGINE_KEY: &str = "engine:";
 pub const FIT_PARTS: &str = "fit";
-pub const REROLL: &str = "run:reroll";
 const CROWD_SPREAD: f64 = 0.7;
 const COIN_LIFT_M: f32 = 1.0;
 const SEED_MIX: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -60,8 +62,7 @@ pub enum Screen {
     Replay,
     Cleared,
     Leaderboard,
-    Damage,
-    Draft,
+    Upgrades,
     Failed,
     Over,
     Victory,
@@ -77,14 +78,12 @@ pub enum Screen {
 
 impl Screen {
     pub(crate) fn has_gear(self) -> bool {
-        matches!(self, Screen::Roadmap | Screen::Ready | Screen::Finish | Screen::Replay | Screen::Cleared | Screen::Leaderboard | Screen::Damage | Screen::Draft | Screen::Failed | Screen::Over | Screen::Victory)
+        matches!(self, Screen::Roadmap | Screen::Ready | Screen::Finish | Screen::Replay | Screen::Cleared | Screen::Leaderboard | Screen::Upgrades | Screen::Failed | Screen::Over | Screen::Victory)
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Popup {
-    Repair,
-    TakeCard(String),
     BuyPart(String),
 }
 
@@ -337,7 +336,7 @@ pub fn ghost_motion(g: &Game) -> Option<(f64, super::ghost::Motion)> {
         let r = g.systems.run().filter(|r| pose.stage == r.k)?;
         return ghost_motion_at(g, r, pose.t);
     }
-    let r = g.systems.run().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving))?;
+    let r = g.systems.run().filter(|r| r.traps.is_none() && matches!(r.phase, Phase::Countdown | Phase::Driving))?;
     ghost_motion_at(g, r, r.elapsed_s)
 }
 
@@ -551,9 +550,7 @@ impl Game {
         fitting::switch_to(self, id);
         fitting::drive(self, self.run_record(id));
         self.respawn_mend();
-        let mut run = Run::new(id, opponent, pay_mult, self.run_seed(), params);
-        run.taken = fitting::starting_taken(&self.catalogue, &self.profile.owned);
-        self.systems.start_run(run);
+        self.systems.start_run(Run::new(id, opponent, pay_mult, self.run_seed(), params));
         if !self.run_build_stage() {
             self.systems.end_run();
             self.run_restore_car();
@@ -581,14 +578,9 @@ impl Game {
     fn ghost_car_for(&self, run: &Run) -> Option<super::target::Car> {
         let mut car = stock_car(&self.catalogue, &self.authored, &self.config, &run.opponent, run.params.weather_for(run.k))?;
         car.ease(self.rival_effort(run)?);
-        car.grip *= self.config.f64("run_ghost_grip");
+        let races_before = (0..run.k).filter(|&k| run.params.is_boss(k)).count() as f64;
+        car.grip *= (self.config.f64("run_ghost_grip") + races_before * self.config.f64("run_ghost_grip_step")).min(1.0);
         Some(car)
-    }
-
-    pub(super) fn run_repace(&self, run: &mut Run) {
-        let Some(ghost) = self.ghost_car_for(run) else { return };
-        run.set_pace(self.ghost_pace(&ghost, &run.ghost_line, &run.ghost_height));
-        run.ghost_grip = ghost.grip;
     }
 
     fn ghost_pace(&self, ghost: &super::target::Car, line: &[[f32; 2]], height: &[f32]) -> Vec<f64> {
@@ -609,21 +601,44 @@ impl Game {
         let (clear, tail) = (run.params.clear_m, run.params.tail_m);
         let height: Vec<f32> = pos.iter().map(|p| terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
         let g = Graph { pos, adj: &map.adj, height: &height };
-        let (mut found, mut fallback) = (None, None);
         let spent = std::mem::take(&mut run.spent);
         let mut rng = run.stage_rng();
-        for _ in 0..START_TRIES {
-            let from = rng.below(pos.len());
-            if let Some(st) = stage::build(&g, from, None, target + models::start_lines::LEN as f32, clear, tail, &spent, &mut rng).and_then(|st| stage::start_on_straight(&g, st)) {
-                if run.params.rally != 0 || stage::mostly_downhill(&g, &st.ids) {
-                    found = Some(st);
+        let rally = run.params.rally;
+        let mut find = || {
+            let mut fallback = None;
+            for _ in 0..START_TRIES {
+                let from = rng.below(pos.len());
+                if let Some(st) = stage::build(&g, from, None, target + models::start_lines::LEN as f32, clear, tail, &spent, &mut rng).and_then(|st| stage::start_on_straight(&g, st)) {
+                    if rally != 0 || stage::mostly_downhill(&g, &st.ids) {
+                        return Some(st);
+                    }
+                    fallback.get_or_insert(st);
+                }
+            }
+            fallback
+        };
+        (run.traps, run.laps) = (None, 1);
+        let found = if run.params.has_traps(run.k) {
+            let (most, tries) = (self.config.f64("run_traps") as usize, self.config.f64("run_trap_route_tries") as usize);
+            let mut best: Option<(stage::Stage, Course)> = None;
+            for st in std::iter::from_fn(&mut find).take(tries.max(1)) {
+                let h: Vec<f32> = st.ids.iter().map(|&i| height[i]).collect();
+                let line = super::target::racing_line(&st.line, &stage::widths(&roads.sw, &st.ids), self.shown_line());
+                let course = self.trap_course(run, &line, &h);
+                if best.as_ref().is_none_or(|b| course.traps.len() > b.1.traps.len()) {
+                    best = Some((st, course));
+                }
+                if best.as_ref().is_some_and(|b| b.1.traps.len() >= most) {
                     break;
                 }
-                fallback.get_or_insert(st);
             }
-        }
+            best.map(|(st, course)| (st, Some(course)))
+        } else {
+            let raced = if run.params.is_boss(run.k) { self.boss_race(run, &g) } else { None };
+            raced.or_else(&mut find).map(|st| (st, None))
+        };
         run.spent = spent;
-        let Some(stage) = found.or(fallback) else {
+        let Some((stage, traps)) = found else {
             crate::log::warn(&format!("rally run: no {target} m stage found in {START_TRIES} tries"));
             return false;
         };
@@ -636,38 +651,115 @@ impl Game {
         let h: Vec<f32> = stage.ids.iter().map(|&i| height[i]).collect();
         let weather = run.params.weather_for(run.k);
         let c = &self.config;
-        let line = super::target::Line { margin_m: c.f64("run_line_margin_m") as f32, iters: c.f64("run_line_iters") as usize, shortness: c.f64("run_line_shortness") as f32 };
+        let line = super::target::Line { margin_m: c.f64("run_line_margin_m") as f32, ..self.shown_line() };
         let widths = stage::widths(&roads.sw, &stage.ids);
         let raced: Vec<[f32; 2]> = std::iter::once(start).chain(super::target::racing_line(&stage.line, &widths, line)).collect();
-        run.shown_line = super::target::racing_line(&stage.line, &widths, super::target::Line { margin_m: c.f64("run_draw_line_margin_m") as f32, ..line });
+        run.shown_line = super::target::racing_line(&stage.line, &widths, self.shown_line());
         let raced_h: Vec<f32> = h.first().copied().into_iter().chain(h.iter().copied()).collect();
         let Some(ghost) = self.ghost_car_for(run) else { return false };
         let pace = self.ghost_pace(&ghost, &raced, &raced_h);
-        let cue_car = self.cue_car(weather);
+        let cue_car = self.cue_car(&self.fitted, weather);
         run.brake_limit = self.braking_points(&run.shown_line, &h, &cue_car);
         run.cue_car = Some(cue_car);
         run.ghost_line = raced;
         run.ghost_height = raced_h;
         run.ghost_grip = ghost.grip;
         self.set_tapes(&stage, run.k + 1, &widths);
+        if let Some(course) = &traps {
+            self.show_traps(&stage, course, &widths);
+        }
         self.stand_at_start(run, start, dir);
         self.car.damage.hp = self.car.damage.hp.max(LIMPING_HP);
         self.systems.forced_weather = run.params.weather_for(run.k).to_string();
-        let coins = super::target::bend_coins(&stage.line, &widths, &run.ghost_line[1..], self.config.f64("run_coin_bend_radius_m"), run.params.coin_gap_m as f32, self.config.f64("run_coin_edge_m") as f32, self.config.f64("run_coin_line_clear_m") as f32);
+        let once = (stage.line.len() - 1) / run.laps + 1;
+        let coins = super::target::bend_coins(&stage.line[..once], &widths[..once], &run.ghost_line[1..=once], self.config.f64("run_coin_bend_radius_m"), run.params.coin_gap_m as f32, self.config.f64("run_coin_edge_m") as f32, self.config.f64("run_coin_line_clear_m") as f32);
+        run.traps = traps;
         run.begin_stage(stage, pace);
         run.set_coins(coins);
         true
     }
 
-    fn cue_car(&self, weather: &str) -> super::target::Car {
-        let mut own = sim_fielded(&self.config, &self.fitted);
-        own.balance = Some(self.balance(&own));
+    fn boss_race(&self, run: &mut Run, g: &Graph) -> Option<stage::Stage> {
+        use super::loops;
+        let c = &self.config;
+        let nth = run.k / run.params.boss_every;
+        let lap = loops::pick(&loops::find(g, &loops::Params::from_config(c)), &mut super::rng::Rng::new(run.seed), nth)?;
+        run.laps = loops::laps(self.boss_lap_s(run, g, &lap)?, 60.0 * (c.f64("run_boss_race_min") + nth as f64 * c.f64("run_boss_race_step_min")));
+        Some(loops::race(g, &lap, run.laps))
+    }
+
+    fn boss_lap_s(&self, run: &Run, g: &Graph, lap: &super::loops::Loop) -> Option<f64> {
+        let two = super::loops::race(g, lap, 2);
+        let line = super::target::Line { margin_m: self.config.f64("run_line_margin_m") as f32, ..self.shown_line() };
+        let widths = stage::widths(&self.streamer.as_ref()?.terrain.bake.roads.sw, &two.ids);
+        let height: Vec<f32> = two.ids.iter().map(|&i| g.height[i]).collect();
+        let pace = self.ghost_pace(&self.ghost_car_for(run)?, &super::target::racing_line(&two.line, &widths, line), &height);
+        Some(pace.last()? - pace[lap.ids.len()])
+    }
+
+    fn cue_car(&self, fitted: &config::Config, weather: &str) -> super::target::Car {
+        let mut own = sim_fielded(&self.config, fitted);
+        own.balance = Some(self.balance(fitted, &own));
         own.grip *= weather_mult(&self.catalogue, &self.config, weather) * self.config.f64("run_draw_brake_grip");
         own
     }
 
-    fn balance(&self, own: &super::target::Car) -> super::target::Balance {
-        let cfg = &self.fitted;
+    fn shown_line(&self) -> super::target::Line {
+        let c = &self.config;
+        super::target::Line { margin_m: c.f64("run_draw_line_margin_m") as f32, iters: c.f64("run_line_iters") as usize, shortness: c.f64("run_line_shortness") as f32 }
+    }
+
+    fn trap_car(&self, weather: &str) -> super::target::Car {
+        let mut owned = self.profile.owned.clone();
+        owned["tuning"] = json!({});
+        let mut untuned = fitting::field(&self.catalogue, &self.authored, &self.config, &owned).map_or_else(|| self.fitted.clone(), |f| f.cfg);
+        let _ = untuned.set_num("nitrous_boost_gain", 0.0);
+        self.cue_car(&untuned, weather)
+    }
+
+    fn trap_course(&self, run: &Run, line: &[[f32; 2]], height: &[f32]) -> Course {
+        use super::speed_traps::{along, at_skill, rising, spots, PERFECT, SLOPPY};
+        let weather = run.params.weather_for(run.k);
+        let grip: Vec<f32> = line.iter().map(|&p| road_grip(self, p)).collect();
+        let c = &self.config;
+        let own = self.trap_car(weather);
+        let same_for_all = self.systems.lobby().and_then(|_| stock_car(&self.catalogue, &self.authored, c, &run.opponent, weather));
+        let speeds = |car: &super::target::Car, skill: f64| at_skill(line, height, &grip, car, skill);
+        let placing = same_for_all.as_ref().unwrap_or(&own);
+        let spots = spots(&along(line), &speeds(placing, PERFECT), &speeds(placing, SLOPPY), c.f64("run_traps") as usize, c.f64("run_trap_apart_m"));
+        let targets = rising(&spots, &speeds(&own, c.f64("run_trap_skill")), &speeds(&own, c.f64("run_trap_skill_last")));
+        Course::new(line, &spots, &targets)
+    }
+
+    fn speed_log(&self, run: &Run) -> Option<super::speed_traps::StageLog> {
+        let (stage, s) = (run.stage.as_ref()?, self.streamer.as_ref()?);
+        let weather = run.params.weather_for(run.k);
+        let height: Vec<f32> = stage.line.iter().map(|p| s.terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
+        let grip: Vec<f32> = run.shown_line.iter().map(|&p| road_grip(self, p)).collect();
+        Some(super::speed_traps::StageLog {
+            car: run.car.clone(),
+            pi: self.perf_of(&self.profile.owned)?,
+            weather: weather.to_string(),
+            stage: run.k + 1,
+            clock_s: run.elapsed_s,
+            penalty_s: run.penalty_s,
+            hp: self.hp_fraction() as f64,
+            nitrous: self.fitted.f64("nitrous_boost_gain") > 0.0,
+            along_m: super::speed_traps::along(&run.shown_line),
+            driven_mps: run.first_pass.speeds(stage.line.len()),
+            simulated_mps: super::speed_traps::simulate(&run.shown_line, &height, &grip, &self.trap_car(weather)),
+        })
+    }
+
+    pub(super) fn write_speed_log(&self, run: &Run) {
+        let Some(path) = &self.systems.speed_log else { return };
+        let Some(log) = self.speed_log(run) else { return };
+        if let Err(e) = log.append(path) {
+            crate::log::warn(&format!("speed log {}: {e}", path.display()));
+        }
+    }
+
+    fn balance(&self, cfg: &config::Config, own: &super::target::Car) -> super::target::Balance {
         let axle = |end: &str, weight: f64, brakes: f64| {
             let of = |field: &str| cfg.f64(&format!("{field}_{end}"));
             let load = engine_sim::tire::load_factor(cfg.f64("tire_ref_pressure"), own.load_sens, own.mass_kg * 9.81 * weight / 2.0, of("wheel_width"));
@@ -690,7 +782,7 @@ impl Game {
         let (Some(run), Some(s)) = (self.systems.run(), &self.streamer) else { return };
         let Some(stage) = &run.stage else { return };
         let height: Vec<f32> = stage.line.iter().map(|p| s.terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
-        let cue_car = self.cue_car(run.params.weather_for(run.k));
+        let cue_car = self.cue_car(&self.fitted, run.params.weather_for(run.k));
         let limit = self.braking_points(&run.shown_line, &height, &cue_car);
         if let Some(run) = self.systems.run_mut() {
             run.brake_limit = limit;
@@ -715,6 +807,8 @@ impl Game {
         self.place_car_facing([mine[0] as f64, mine[1] as f64], dir);
         self.end_wreck();
         self.car.damage.damper_wear = [0.0; 4];
+        self.car.damage.restart_wear_luck();
+        self.car.drivetrain.engine.rng.seed(0);
         self.car.damage.engine_temp = 0.0;
         self.course_afresh();
         self.systems.attempt = Attempt::after_earning(self.systems.stunts.earned);
@@ -732,18 +826,15 @@ impl Game {
             return Vec::new();
         }
         let far = |mut ids: Box<dyn Iterator<Item = usize> + '_>, from: usize| ids.find(|&i| (stage.line[i][0] - stage.line[from][0]).hypot(stage.line[i][1] - stage.line[from][1]) >= models::start_lines::LEN as f32 / 2.0);
-        [at(0, far(Box::new(0..n), 0).unwrap_or(n - 1), "start"), at(n - 1, far(Box::new((0..n).rev()), n - 1).unwrap_or(0), "finish")].into_iter().flatten().collect()
+        let start = at(0, far(Box::new(0..n), 0).unwrap_or(n - 1), "start");
+        let laps = stage.ids[0] == stage.ids[n - 1];
+        let finish = if laps { None } else { at(n - 1, far(Box::new((0..n).rev()), n - 1).unwrap_or(0), "finish") };
+        [start, finish].into_iter().flatten().collect()
     }
 
     fn clear_tapes(&mut self) {
         self.systems.run_tapes.clear();
         self.show_rally();
-    }
-
-    pub fn run_pool(&self, run: &Run) -> Vec<String> {
-        let awd = fitting::kit_mode(fitting::AWD_KIT) == Some(fitting::stock_mode(&self.catalogue, &run.car)) || self.fitted_parts(&run.car).iter().any(|p| p == fitting::AWD_KIT);
-        let kit = (!awd).then(|| fitting::AWD_KIT.to_string());
-        fitting::systems(&self.catalogue).into_iter().chain(kit).filter(|k| run.level(k) < fitting::max_level(&self.catalogue, k, run.params.level_max)).collect()
     }
 
     pub(crate) fn tick_run(&mut self) {
@@ -756,12 +847,23 @@ impl Game {
             let had = run.coins_got;
             let penalty_s = run.penalty_s;
             let counting = (run.phase == Phase::Countdown).then_some(run.countdown_s);
+            let beaten = run.traps.as_ref().map_or(0, Course::beaten);
+            run.speed_mps = game.car.vehicle.linear_velocity.length() as f64;
             let changed = run.tick(DT, [t.x, t.z], wrecked, || game.settle_stunts());
+            if !changed && run.phase == Phase::Driving && !run.off_route() {
+                let v = game.car.vehicle.linear_velocity;
+                run.first_pass.reach(run.progress, v.x.hypot(v.z));
+            }
             if let Some(id) = counting.and_then(|before| countdown_sound(before, run.countdown_s, run.params.countdown_s)) {
                 game.audio.play_shared(id);
             }
             if run.penalty_s > penalty_s {
                 game.hear_driving("penalty");
+            }
+            let now_beaten = run.traps.as_ref().map_or(0, Course::beaten);
+            if now_beaten > beaten {
+                game.lobby_do(|l| l.tickets(run.k, now_beaten));
+                game.audio.play_beep(game.config.f64("trap_sfx_freq_hz"), game.config.f64("stunt_sfx_duration_s"), 0.0);
             }
             if run.coins_got > had {
                 let n = run.coins_got - had;
@@ -804,6 +906,9 @@ impl Game {
             (Screen::Main, "roam") => self.roam_start(),
             (Screen::Main, "start") if self.systems.lobby().is_none() && self.saved_run().is_some() => self.run_goto(Screen::Resume),
             (Screen::Main, "start") => {
+                if self.systems.lobby().is_none() {
+                    self.discard_saved_run();
+                }
                 self.systems.run_opponent.clear();
                 self.run_goto(Screen::Opponents);
             }
@@ -814,8 +919,6 @@ impl Game {
                 self.run_goto(Screen::Opponents);
             }
             (Screen::Resume, "back") => self.run_goto(Screen::Main),
-            (Screen::Draft, "save_quit") => self.run_save_quit(),
-            (Screen::Draft, REROLL) => self.run_reroll(),
             (Screen::Main, "garage") => {
                 self.systems.parts_car.clear();
                 self.run_goto(Screen::Garage);
@@ -875,34 +978,8 @@ impl Game {
             (Screen::Cleared, "continue") if self.systems.lobby().is_some() => self.run_goto(Screen::Leaderboard),
             (Screen::Cleared, "continue") => self.run_after_stage(),
             (Screen::Leaderboard, "continue") => self.leaderboard_continue(),
-            (Screen::Damage, "damage:upgrade") => self.run_continue(),
-            (Screen::Damage, "damage:repair") => {
-                if self.systems.popup.is_none() && self.hp_fraction() > 0.5 {
-                    self.open_popup(Popup::Repair);
-                } else {
-                    self.systems.popup = None;
-                    self.run_damage_repair();
-                }
-            }
-            (Screen::Damage | Screen::Draft, "run:cancel") => {
-                self.systems.popup = None;
-                self.run_bump();
-            }
-            (Screen::Draft, "back") if self.systems.popup.is_none() => self.run_goto(Screen::Damage),
-            (Screen::Draft, "run:repair") => {
-                self.systems.popup = None;
-                self.run_damage_repair();
-            }
-            (Screen::Draft, "run:take") => {
-                if let Some(Popup::TakeCard(k)) = self.systems.popup.take() {
-                    self.run_pick(&k);
-                }
-            }
-            (Screen::Draft, k) if k != REPAIR && self.systems.run().is_some_and(|r| r.offer.iter().any(|o| o == k)) => {
-                self.open_popup(Popup::TakeCard(k.to_string()));
-            }
-            (Screen::Draft, k) => self.run_pick(k),
-            (Screen::Failed, "retry") => self.run_retry(),
+            (Screen::Upgrades, k) => self.upgrades_key(&k.to_string()),
+            (Screen::Failed | Screen::Finish, "retry") if self.systems.lobby().is_none() => self.run_retry(),
             (Screen::Stage, RESTART_STAGE) if self.systems.lobby().is_none() => self.end_stage(StageEnd::Restart),
             (Screen::Failed, "give_up") => self.end_stage(StageEnd::GiveUp),
             (Screen::Over | Screen::Victory, "menu") => self.run_leave(),
@@ -1095,61 +1172,6 @@ impl Game {
         self.systems.run_screen = s;
     }
 
-    fn open_popup(&mut self, popup: Popup) {
-        self.systems.popup = Some(popup);
-        self.run_bump();
-    }
-
-    fn run_continue(&mut self) {
-        let lobby = self.systems.run().and_then(|run| self.systems.lobby().map(|l| (l.is_host(), l.draft_cards(run.k))));
-        let screen = self.with_run(|game, run| {
-            let rolls = run.phase == Phase::Cleared;
-            match lobby {
-                None => {
-                    let pool = game.run_pool(run);
-                    run.advance(&pool);
-                }
-                Some((host, cards)) if run.k + 1 < run.params.stages => {
-                    let pool = game.run_pool(run);
-                    let cards = match cards {
-                        Some(c) if host => c,
-                        Some(c) => run.shared_draft(&c, &pool),
-                        None if host => {
-                            let c = run.roll_draft(&pool);
-                            game.lobby_do(|l| l.send_draft(run.k, c.clone()));
-                            c
-                        }
-                        None => {
-                            game.lobby_do(|l| l.await_draft(run.k));
-                            return None;
-                        }
-                    };
-                    run.advance_with(&cards);
-                }
-                Some(_) => run.advance_with(&[]),
-            }
-            if run.phase == Phase::Victory {
-                return Some(game.run_won(run));
-            }
-            game.systems.run_deal += u64::from(rolls);
-            Some(Screen::Draft)
-        });
-        if let Some(screen) = screen.flatten() {
-            self.run_goto(screen);
-        }
-    }
-
-    fn run_reroll(&mut self) {
-        let dealt = self.with_run(|game, run| {
-            let pool = game.run_pool(run);
-            run.reroll(&pool)
-        });
-        if dealt == Some(true) {
-            self.systems.run_deal += 1;
-            self.run_goto(Screen::Draft);
-        }
-    }
-
     fn run_won(&mut self, run: &mut Run) -> Screen {
         self.profile.money += run.victory_bonus;
         self.run_finish_stats(run, true);
@@ -1171,24 +1193,20 @@ impl Game {
     fn run_after_stage(&mut self) {
         let last = self.systems.run().is_some_and(|r| r.k + 1 >= r.params.stages);
         if last {
-            self.run_continue();
+            let won = self.with_run(|game, run| {
+                run.advance();
+                game.run_won(run)
+            });
+            if let Some(screen) = won {
+                self.run_goto(screen);
+            }
         } else {
-            self.run_goto(Screen::Damage);
+            self.open_upgrades();
         }
     }
 
     fn hp_fraction(&self) -> f32 {
         self.car.damage.health_fraction() as f32
-    }
-
-    fn run_damage_repair(&mut self) {
-        if !self.systems.run_mut().is_some_and(Run::repair_advance) {
-            return;
-        }
-        self.car.damage.repair();
-        self.car.damage.engine_temp = 0.0;
-        self.hear_fit();
-        self.run_next_stage();
     }
 
     fn leaderboard_continue(&mut self) {
@@ -1199,39 +1217,11 @@ impl Game {
         }
     }
 
-    fn run_pick(&mut self, key: &str) {
-        let Some(held) = self.systems.run_mut().and_then(|r| r.pick(key)) else { return };
-        if key == REPAIR {
-            self.car.damage.repair();
-            self.car.damage.engine_temp = 0.0;
-        } else {
-            let lost = self.car.damage.max_hp - self.car.damage.hp;
-            self.profile.owned = fitting::with_part(&self.profile.owned, key, 1 + held);
-            fitting::apply(self);
-            let d = &mut self.car.damage;
-            d.carry_hp(d.max_hp - lost);
-        }
-        self.hear_fit();
-        self.run_next_stage();
-    }
-
     fn run_next_stage(&mut self) {
-        let player = self.raw_perf_of(&self.profile.owned).unwrap_or(f64::MIN);
-        let shared = self.systems.lobby().is_some();
-        self.with_run(|game, run| {
-            if shared {
-                run.rival_waits = true;
-            } else {
-                game.rival_catches_up(run, player);
-            }
-        });
         if !self.run_build_stage() {
             return self.end_stage(StageEnd::NoStage);
         }
         self.run_goto(Screen::Roadmap);
-        if let Some(k) = self.systems.run().map(|r| r.k) {
-            self.lobby_do(|l| l.picked(k, player));
-        }
     }
 
     fn run_car_half_length(&self, car: &str) -> f32 {
@@ -1276,6 +1266,15 @@ impl Game {
     pub fn run_hud(&self) -> Option<(f64, f64, Option<String>)> {
         let r = self.systems.run()?;
         (r.phase == Phase::Driving && self.systems.spectating().is_none()).then(|| (r.delta_s(), r.left_m(), (r.penalty_s > 0.0).then(|| penalty_text(r.penalty_s))))
+    }
+
+    pub fn trap_hud(&self) -> Option<TrapPanel> {
+        let r = self.systems.run().filter(|r| r.phase == Phase::Driving && self.systems.spectating().is_none())?;
+        TrapPanel::of(r, self.config.f64("run_trap_result_s"))
+    }
+
+    pub fn nitrous_allowed(&self) -> bool {
+        self.car.drivetrain.engine.config.has_nitrous() && self.systems.run().is_none_or(|r| r.traps.is_none())
     }
 
     pub fn dev_win_rally(&mut self, card: &str) {

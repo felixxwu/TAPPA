@@ -172,6 +172,7 @@ impl crate::Game {
     pub fn show_lines(&mut self, lines: &[(i64, f64, f64, f64)], stage: Option<usize>) -> Vec<crate::spectators::GroupDef> {
         let Some(level) = self.level.as_mut() else { return Vec::new() };
         level.active.clear();
+        level.traps.clear();
         let terrain = self.streamer.as_ref().map(|s| s.terrain.clone());
         let mut crowd = Vec::new();
         for &(seed, x, z, yaw) in lines {

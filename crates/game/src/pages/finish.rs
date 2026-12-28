@@ -6,6 +6,12 @@ use crate::world_systems::run::game::time_text;
 use ui::theme::{self, Color};
 use ui::{DrawList, FontMetrics, Rect};
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flash {
+    pub peak: f32,
+    pub lasts_s: f32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Finish {
     pub stage: usize,
@@ -14,6 +20,8 @@ pub struct Finish {
     pub target_s: f64,
     pub penalty_s: f64,
     pub stopped: Option<String>,
+    pub tickets: Option<[i64; 2]>,
+    pub flash: Option<Flash>,
 }
 
 const W: f32 = 444.0;
@@ -28,17 +36,21 @@ const CONTENT_FOOT: f32 = 20.0;
 
 impl Finish {
     pub fn ahead_s(&self) -> Option<f64> {
-        self.time_s.map(|t| self.target_s - t)
+        self.time_s.filter(|_| self.tickets.is_none()).map(|t| self.target_s - t)
     }
 
-    pub fn rows(&self) -> [(String, String, bool); 2] {
+    pub fn rows(&self) -> Vec<(String, String, bool)> {
+        if let Some([won, traps]) = self.tickets {
+            return vec![("Speeding tickets".into(), format!("{won} of {traps}"), true)];
+        }
         let you = ("You".to_string(), self.time_s.map_or("DNF".into(), time_text), true);
         let rival = (self.opponent.clone(), time_text(self.target_s), false);
-        if self.ahead_s().is_some_and(|s| s >= 0.0) { [you, rival] } else { [rival, you] }
+        if self.ahead_s().is_some_and(|s| s >= 0.0) { vec![you, rival] } else { vec![rival, you] }
     }
 
     pub fn warning(&self) -> Option<String> {
         match &self.stopped {
+            Some(why) if self.tickets.is_some() => Some(format!("{why}. No stage pay")),
             Some(why) => Some(format!("{why}. Cleared by another player")),
             None => (self.penalty_s > 0.0).then(|| format!("Includes a {:.2} s time penalty", self.penalty_s)),
         }
@@ -52,13 +64,17 @@ fn warning_lines(m: &Finish, w: f32, font: &FontMetrics) -> Vec<String> {
 pub fn layout(m: &Finish, area: Rect, font: &FontMetrics) -> Rect {
     let w = W.min(area.w);
     let warned = warning_lines(m, w - 4.0 * PAD, font).len() as f32 * (font.height(theme::BODY) + theme::LINE_SPACING);
-    let gap = if m.time_s.is_some() { GAP_H } else { PAD };
-    let h = TOP + 2.0 * ROW_H + ROW_GAP + if warned > 0.0 { warned + ROW_GAP } else { 0.0 } + gap;
+    let gap = if m.ahead_s().is_some() { GAP_H } else { PAD };
+    let h = TOP + m.rows().len() as f32 * (ROW_H + ROW_GAP) - ROW_GAP + if warned > 0.0 { warned + ROW_GAP } else { 0.0 } + gap;
     let bottom = area.bottom() + if area.w >= BESIDE_BUTTON_MIN_W { CONTENT_FOOT + BOTTOM_BAR_H - BUTTON_FOOT } else { 0.0 };
     Rect::new(area.x, (bottom - h).round(), w, h)
 }
 
 pub fn paint(m: &Finish, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
+    if let Some(f) = m.flash.filter(|f| t < f.lasts_s) {
+        let white = crate::trap_scene::flash_at(t as f64, f.lasts_s as f64, f.peak as f64) as f32;
+        out.solid(crate::hud::chrome::past_edges([area.right() + area.x, area.bottom() * 2.0]), [1.0, 1.0, 1.0, white]);
+    }
     let home = layout(m, area, font);
     let r = Rect { x: (home.x - (1.0 - ease(t, 0.2, 0.4)) * (home.right() + 20.0)).round(), ..home };
     out.style_box(r, &theme::panel_box(1.0, 0));
@@ -75,8 +91,8 @@ pub fn paint(m: &Finish, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawL
         let row = Rect::new(r.x + PAD, y, r.w - 2.0 * PAD, ROW_H);
         out.faded(k, |out| {
             out.style_box(row, &theme::row_box(you, [0.0; 4]));
-            text(out, &format!("{}  {name}", i + 1), y, ROW_H, theme::BODY, false, theme::INK);
-            let c = if !you { theme::MUTED } else if m.time_s.is_some() { theme::INK } else { theme::RED };
+            text(out, &if m.tickets.is_some() { name } else { format!("{}  {name}", i + 1) }, y, ROW_H, theme::BODY, false, theme::INK);
+            let c = if !you { theme::MUTED } else if m.time_s.is_some() || m.tickets.is_some() { theme::INK } else { theme::RED };
             text(out, &time, y, ROW_H, theme::BODY, true, c);
         });
         y += ROW_H + ROW_GAP;
@@ -104,7 +120,7 @@ mod tests {
     use super::*;
 
     fn board(time_s: Option<f64>) -> Finish {
-        Finish { stage: 3, time_s, opponent: "Rival".into(), target_s: 60.0, penalty_s: 0.0, stopped: None }
+        Finish { stage: 3, time_s, opponent: "Rival".into(), target_s: 60.0, penalty_s: 0.0, stopped: None, tickets: None, flash: None }
     }
 
     #[test]

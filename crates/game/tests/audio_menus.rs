@@ -31,6 +31,7 @@ fn listening() -> Game {
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
     let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
     let mut g = Game::new(gw, car);
+    let _ = g.config.set("run_boss_every", config::Value::Int(1));
     g.audio = Audio::new(&g.config, 0, false, false);
     g
 }
@@ -69,7 +70,7 @@ fn straight() -> Stage {
     Stage { ids: (0..11).collect(), length_m: 100.0, line, exits: vec![] }
 }
 
-fn damage_report() -> Game {
+fn upgrading() -> Game {
     let mut g = listening();
     let car = g.catalogue_ids()[0].clone();
     g.profile.cars = vec![json!(car)];
@@ -80,35 +81,21 @@ fn damage_report() -> Game {
     g.systems.start_run(run);
     g.systems.run_screen = Screen::Cleared;
     g.run_key("continue");
-    assert_eq!(g.systems.run_screen, Screen::Damage);
+    assert_eq!(g.systems.run_screen, Screen::Upgrades);
     g.audio.take_commands();
     g
 }
 
 #[test]
-fn a_draft_pick_sounds_once_when_it_is_taken() {
-    let mut g = damage_report();
-    g.run_key("damage:upgrade");
-    g.systems.run_mut().unwrap().offer = vec!["engine".into()];
-    g.run_key("run:take");
-    g.run_key("tyres");
-    g.run_key("engine");
-    assert_eq!(heard(&mut g), [""; 0], "asking to take it, or for one not offered, fits nothing");
-    g.run_key("run:take");
+fn an_upgrade_sounds_once_when_a_ticket_buys_it() {
+    let mut g = upgrading();
+    g.systems.run_mut().unwrap().tickets = 1;
+    g.run_key("buy:nothing:+");
+    assert_eq!(heard(&mut g), [""; 0], "nothing is fitted for a system not offered");
+    g.run_key("buy:engine:+");
     assert_eq!(heard(&mut g), ["fit_part"]);
-    g.run_key("run:take");
-    assert_eq!(heard(&mut g), [""; 0]);
-}
-
-#[test]
-fn a_repair_sounds_once_when_it_is_done() {
-    let mut g = damage_report();
-    g.run_key("damage:repair");
-    assert_eq!(heard(&mut g), [""; 0], "a healthy car is asked about first");
-    g.run_key("damage:repair");
-    assert_eq!(heard(&mut g), ["fit_part"]);
-    g.run_key("damage:repair");
-    assert_eq!(heard(&mut g), [""; 0]);
+    g.run_key("buy:engine:+");
+    assert_eq!(heard(&mut g), [""; 0], "out of tickets");
 }
 
 fn hello() -> Msg {
@@ -223,7 +210,7 @@ fn your_own_ready_is_silent_and_so_is_a_split_screen_seats_copy_of_the_lobby() {
 }
 
 fn pay() -> Results {
-    Results { stage: 1, stages: 3, time_s: Some(50.0), penalty_s: 0.0, target_s: 55.0, lines: vec![("a", 1000), ("b", 0)], purse: 4000, graph: Default::default() }
+    Results { stage: 1, stages: 3, time_s: Some(50.0), penalty_s: 0.0, target_s: 55.0, lines: vec![("a", 1000), ("b", 0)], purse: 4000, graph: Default::default(), tickets: None }
 }
 
 #[test]

@@ -505,6 +505,53 @@ fn a_tyre_mark_stays_darker_than_the_ground_in_the_headlight_beam() {
 }
 
 #[test]
+fn a_ticket_photo_is_kept_in_its_own_cell_and_shows_a_car_hidden_from_its_driver() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), Config { width: 64, height: 64, ..Default::default() }).unwrap();
+    let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [1.0; 4], ..Default::default() };
+    let wall = render::car::CarPart {
+        vertices: vec![corner(-50.0, -50.0), corner(50.0, -50.0), corner(50.0, 50.0), corner(-50.0, 50.0)],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        texture: None,
+        color: [0.9, 0.2, 0.2, 1.0],
+        wheel: false,
+        wheel_index: 0,
+    };
+    r.set_car(&render::CarSource { parts: vec![wall], ..Default::default() }).unwrap();
+    let car = r.car_mut().unwrap();
+    car.pose = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+    (car.visible, car.body_hidden) = (true, true);
+    let main = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
+    let frame = |r: &mut Renderer| {
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.frame(&main, &[], &mut enc);
+        gpu.queue.submit([enc.finish()]);
+    };
+    frame(&mut r);
+    assert!(r.photos().is_none(), "no sheet until the first photo");
+    r.take_photo(6, main);
+    frame(&mut r);
+    frame(&mut r);
+    assert!(r.car().unwrap().body_hidden);
+    let sheet = render::TextureTarget::new(&gpu.device, (10, 4));
+    let mut ui = render::UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, 1, 1, &[255]);
+    ui.set_photos(&gpu.device, r.photos().unwrap());
+    let mut list = ui::DrawList::default();
+    list.photos = vec![true; 10];
+    for cell in 0..10 {
+        assert!(list.photo(cell, ui::Rect::new((cell % 5) as f32 * 2.0, (cell / 5) as f32 * 2.0, 2.0, 2.0), [1.0; 4]));
+    }
+    ui.prepare(&gpu.device, &gpu.queue, &list.quads, [10.0, 4.0]);
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    ui.draw(&mut sheet.pass(&mut enc, Some(wgpu::Color::BLACK)));
+    gpu.queue.submit([enc.finish()]);
+    let px = pollster::block_on(sheet.read(&gpu.device, &gpu.queue));
+    let red = |cell: usize| px[((cell / 5) * 2 * 10 + (cell % 5) * 2) * 4];
+    let lit: Vec<usize> = (0..10).filter(|&c| red(c) > 5).collect();
+    assert_eq!(lit, [6]);
+}
+
+#[test]
 fn the_rear_mirror_draws_a_second_view_and_insets_it_top_centre() {
     let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let cfg = Config { width: 64, height: 64, ..Default::default() };
@@ -673,6 +720,20 @@ fn props_that_are_not_placed_cost_no_draw() {
     assert_eq!(empty_draws(&props), 0, "before the first frame");
     props.upload(&gpu.queue, &camera(Vec3::new(0.0, 2.0, 5.0), Vec3::ZERO, 0), Default::default());
     assert_eq!(empty_draws(&props), 0, "after a frame");
+}
+
+#[test]
+fn a_mesh_with_a_row_name_is_counted_on_its_own_in_the_overlay() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let named = Assets { row_names: vec![(0, "speed traps")], ..assets() };
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &named, Config { width: 64, height: 64, gl: true, ..Default::default() }).unwrap();
+    let place = Instance { rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], mesh_id: r.batches.mesh_id(0), draw_distance: 100.0, lod_range: 0.0, custom: 0.0 };
+    let cam = camera(Vec3::new(0.0, 3.0, 4.0), Vec3::ZERO, r.batch_count());
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    r.frame(&cam, &[InstanceChange::Set(0, place)], &mut enc);
+    gpu.queue.submit([enc.finish()]);
+    let rows = r.poll_stats().unwrap().rows;
+    assert_eq!(rows.iter().find(|w| w.name == "speed traps").map(|w| w.draws), Some(1));
 }
 
 #[test]

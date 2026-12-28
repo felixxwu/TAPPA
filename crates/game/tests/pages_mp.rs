@@ -22,6 +22,7 @@ fn game() -> Option<Game> {
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
     let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
     let mut g = Game::new(gw, car);
+    let _ = g.config.set("run_boss_every", config::Value::Int(1));
     g.systems.can_multiplayer = true;
     Some(g)
 }
@@ -201,12 +202,7 @@ fn the_leaderboard_shows_everyone_and_continue_is_reachable_by_keyboard_and_pad(
     let mut m = Menus::default();
     show(&mut m, &g, &font);
     press(&mut m, &mut g, &font, Nav::Accept);
-    assert_eq!(g.systems.run_screen, Screen::Damage, "Continue advances to the damage report");
-    let report = g.run_page().unwrap().damage.expect("the damage report is up");
-    assert_eq!(report.stage, 1);
-    show(&mut m, &g, &font);
-    press(&mut m, &mut g, &font, Nav::Accept);
-    assert_eq!(g.systems.run_screen, Screen::Draft, "Upgrade car is focused and opens the draft");
+    assert_eq!(g.systems.run_screen, Screen::Upgrades, "Continue advances to the upgrades");
 }
 
 #[test]
@@ -232,34 +228,6 @@ fn a_leaderboard_row_for_a_player_who_has_left_says_so_instead_of_a_zero_number(
     g.systems.run_screen = Screen::Leaderboard;
     let page = g.run_page().unwrap();
     assert_eq!(page.entries.iter().map(|e| (e.title.as_str(), e.extra.as_str())).collect::<Vec<_>>(), [("1. Player 1", "0:12.5"), ("2. Player left", "+1.75s")]);
-}
-
-#[test]
-fn the_damage_report_buttons_work_by_keyboard_and_pad_and_repair_skips_the_draft() {
-    let (Some(mut g), Some(font)) = (game(), font()) else { return };
-    let car = g.catalogue_ids()[0].clone();
-    let mut run = Run::new(&car, "rival", 1.0, 6, Params::from_config(&g.config));
-    run.k = 0;
-    run.phase = Phase::Cleared;
-    g.systems.start_run(run);
-    g.systems.run_screen = Screen::Damage;
-    g.car.damage.hp = g.car.damage.max_hp * 0.5;
-    let mut m = Menus::default();
-    show(&mut m, &g, &font);
-    assert_eq!(keys(&g), ["damage:repair", "damage:upgrade"]);
-    let page = g.run_page().unwrap();
-    assert_eq!(page.damage.unwrap().percent(), 50);
-    press(&mut m, &mut g, &font, Nav::Accept);
-    assert_eq!(g.systems.run_screen, Screen::Draft, "Accept on the preselected card opens the upgrade draft");
-    press(&mut m, &mut g, &font, Nav::Back);
-    assert_eq!(g.systems.run_screen, Screen::Draft, "the first press only lands the spinning cards");
-    press(&mut m, &mut g, &font, Nav::Back);
-    assert_eq!(g.systems.run_screen, Screen::Damage, "Back on the draft returns to the damage report");
-    show(&mut m, &g, &font);
-    press(&mut m, &mut g, &font, Nav::Left);
-    press(&mut m, &mut g, &font, Nav::Accept);
-    assert_ne!(g.systems.run_screen, Screen::Draft, "Repair skips the draft");
-    assert_eq!(g.car.damage.hp, g.car.damage.max_hp, "Repair mends the car");
 }
 
 fn tap(m: &mut Menus, g: &mut Game, font: &FontMetrics, key: &str) {

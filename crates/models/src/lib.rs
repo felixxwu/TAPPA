@@ -9,6 +9,7 @@ pub mod farms;
 pub mod prims;
 pub mod shops;
 pub mod spectators;
+pub mod speed_trap;
 pub mod start_lines;
 pub mod suspension;
 pub mod trees;

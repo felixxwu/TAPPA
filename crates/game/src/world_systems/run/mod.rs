@@ -1,4 +1,4 @@
-//! Rally runs: a chain of timed stages against one opponent's car, paid by the clock, with one level picked after each.
+//! Rally runs: a chain of stages against one opponent's car, with speed traps paying tickets for upgrades between the boss races.
 
 pub mod compare;
 pub mod game;
@@ -8,9 +8,12 @@ pub mod lobby;
 pub mod perf;
 pub mod remote;
 pub mod rng;
+pub mod speed_traps;
 pub mod stage;
 pub mod stats;
+pub mod loops;
 pub mod target;
+pub mod tickets;
 pub mod trace;
 
 use config::Config;
@@ -60,7 +63,7 @@ pub enum Phase {
     Countdown,
     Driving,
     Cleared,
-    Draft,
+    Upgrades,
     Over(Reason),
     Victory,
 }
@@ -75,15 +78,11 @@ pub struct Params {
     pub clear_m: f32,
     pub tail_m: f32,
     pub countdown_s: f64,
-    pub effort_start: f64,
-    pub catch_up: f64,
     pub pay_base: f64,
     pub pay_growth: f64,
     pub fast_per_s: f64,
     pub victory_bonus: f64,
     pub window: usize,
-    pub cards: usize,
-    pub level_max: i64,
     pub checkpoint_m: f64,
     pub coin_gap_m: f64,
     pub coin_pay: f64,
@@ -91,9 +90,11 @@ pub struct Params {
     pub weather: Vec<String>,
     pub weather_hard_last: usize,
     pub retries: i64,
-    pub rerolls: i64,
     pub cut_mult: f64,
     pub cut_grace_s: f64,
+    pub boss_every: usize,
+    pub trap_first_m: f64,
+    pub trap_step_m: f64,
 }
 
 impl Params {
@@ -107,34 +108,44 @@ impl Params {
             clear_m: c.f64("run_route_clear_m") as f32,
             tail_m: c.f64("run_route_tail_m") as f32,
             countdown_s: c.f64("run_countdown_s"),
-            effort_start: c.f64("run_effort_start"),
-            catch_up: c.f64("run_catch_up"),
             pay_base: c.f64("run_stage_pay_base"),
             pay_growth: c.f64("run_stage_pay_growth"),
             fast_per_s: c.f64("run_fast_bonus_per_s"),
             victory_bonus: c.f64("run_victory_bonus"),
             window: c.f64("run_progress_window") as usize,
-            cards: c.f64("run_cards") as usize,
-            level_max: c.f64("run_level_max") as i64,
             checkpoint_m: c.f64("run_checkpoint_m"),
             coin_gap_m: c.f64("run_coin_gap_m"),
             coin_pay: c.f64("run_coin_pay"),
             coin_reach_m: c.f64("run_coin_reach_m") as f32,
             retries: c.f64("run_retries") as i64,
-            rerolls: c.f64("run_rerolls") as i64,
             cut_mult: c.f64("run_cut_penalty_mult"),
             cut_grace_s: c.f64("run_cut_penalty_grace_s"),
+            boss_every: c.f64("run_boss_every") as usize,
+            trap_first_m: c.f64("run_trap_stage_m"),
+            trap_step_m: c.f64("run_trap_stage_step_m"),
             weather: c.get("run_stage_weather").and_then(config::Value::as_str).unwrap_or("").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
             weather_hard_last: c.f64("run_weather_hard_last") as usize,
         }
     }
 
-    pub fn stage_m(&self, k: usize) -> f64 {
-        (self.first_m + self.rally_step_m * self.rally as f64) * self.growth.powi(k as i32)
+    pub fn has_traps(&self, k: usize) -> bool {
+        !(k + 1).is_multiple_of(self.boss_every.max(1))
     }
 
-    pub fn catch_up(&self, rival: f64, player: f64) -> f64 {
-        rival + self.catch_up * (player - rival).max(0.0)
+    pub fn is_boss(&self, k: usize) -> bool {
+        !self.has_traps(k)
+    }
+
+    pub fn traps_before_boss(&self, k: usize) -> usize {
+        let every = self.boss_every.max(1);
+        (0..(k / every + 1) * every).filter(|&k| self.has_traps(k)).count()
+    }
+
+    pub fn stage_m(&self, k: usize) -> f64 {
+        if self.has_traps(k) {
+            return self.trap_first_m + self.trap_step_m * k as f64;
+        }
+        (self.first_m + self.rally_step_m * self.rally as f64) * self.growth.powi(k as i32)
     }
 
     pub fn weather_for(&self, k: usize) -> &str {
@@ -195,16 +206,6 @@ impl Payout {
     }
 }
 
-pub const REPAIR: &str = "repair";
-
-fn draft_slot_rng(seed: u64, stage: usize, slot: usize, host_card: &str) -> Rng {
-    let mut h = seed ^ (stage as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (slot as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    for b in host_card.bytes() {
-        h = (h ^ b as u64).wrapping_mul(0x1000_0000_01B3);
-    }
-    Rng::new(h)
-}
-
 const PACE_SPAN: usize = 10;
 
 const SHOWN_MIN_SHARE: f32 = 0.8;
@@ -227,9 +228,6 @@ pub struct Run {
     pub target_s: f64,
     pub pace: Vec<f64>,
     pub ghost_grip: f64,
-    pub rival_pi: Option<f64>,
-    pub rival_gain: i64,
-    pub rival_waits: bool,
     at: [f32; 2],
     pub ghost_line: Vec<[f32; 2]>,
     pub ghost_height: Vec<f32>,
@@ -239,18 +237,23 @@ pub struct Run {
     pub pay: Payout,
     pub earned: i64,
     pub victory_bonus: i64,
-    pub offer: Vec<String>,
-    pub hp_history: Vec<f32>,
-    pub taken: Vec<(String, i64)>,
     pub params: Params,
     pub coins: Vec<[f32; 2]>,
     pub coins_got: i64,
     start_coins: Vec<[f32; 2]>,
     pub retries_left: i64,
-    pub rerolls_left: i64,
     pub spent: std::collections::HashSet<usize>,
     cum: Vec<f32>,
     pub trace: Trace,
+    pub first_pass: speed_traps::FirstPass,
+    pub traps: Option<speed_traps::Course>,
+    pub laps: usize,
+    pub tickets: i64,
+    pub offers: Vec<tickets::Offer>,
+    pub bought: Vec<(String, i64)>,
+    pub bought_before: Vec<(String, i64)>,
+    pub repair: bool,
+    pub speed_mps: f64,
     stats_counted: bool,
     pub(crate) paid: bool,
     rng: Rng,
@@ -260,7 +263,7 @@ pub struct Run {
 impl Run {
     pub fn new(car: &str, opponent: &str, pay_mult: f64, seed: u64, mut params: Params) -> Run {
         params.weather = draw_weather(&params, &mut Rng::new(seed ^ WEATHER_SEED));
-        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, stopped_by: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, rival_pi: None, rival_gain: 0, rival_waits: false, at: [0.0; 2], ghost_line: Vec::new(), ghost_height: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), cue_car: None, pay: Payout::default(), earned: 0, victory_bonus: 0, offer: Vec::new(), hp_history: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), rerolls_left: params.rerolls.max(0), spent: Default::default(), cum: Vec::new(), trace: Trace::default(), stats_counted: false, paid: false, rng: Rng::new(seed), seed, params }
+        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, stopped_by: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), ghost_height: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), cue_car: None, pay: Payout::default(), earned: 0, victory_bonus: 0, coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), trace: Trace::default(), first_pass: Default::default(), traps: None, laps: 1, tickets: 0, offers: Vec::new(), bought: Vec::new(), bought_before: Vec::new(), repair: false, speed_mps: 0.0, stats_counted: false, paid: false, rng: Rng::new(seed), seed, params }
     }
 
     pub fn rng(&mut self) -> &mut Rng {
@@ -284,6 +287,10 @@ impl Run {
 
     pub fn stop(&mut self, final_stunts: impl FnOnce() -> i64) {
         match self.phase {
+            Phase::Countdown | Phase::Driving if self.traps.is_some() => {
+                self.stopped_by = Some(Reason::OutOfTime);
+                self.finish_traps(final_stunts);
+            }
             Phase::Countdown => self.phase = Phase::Over(Reason::OutOfTime),
             Phase::Driving => self.end_driving(Phase::Over(Reason::OutOfTime), final_stunts),
             _ => {}
@@ -336,9 +343,6 @@ impl Run {
             target_s: _,
             pace: _,
             ghost_grip: _,
-            rival_pi: _,
-            rival_gain: _,
-            rival_waits: _,
             at,
             ghost_line,
             ghost_height: _,
@@ -348,18 +352,23 @@ impl Run {
             pay,
             earned: _,
             victory_bonus: _,
-            offer: _,
-            hp_history,
-            taken: _,
             params,
             coins,
             coins_got,
             start_coins,
             retries_left: _,
-            rerolls_left: _,
             spent: _,
             cum: _,
             trace,
+            first_pass,
+            traps,
+            tickets: _,
+            laps: _,
+            offers: _,
+            bought: _,
+            bought_before: _,
+            repair: _,
+            speed_mps: _,
             stats_counted: _,
             paid,
             rng: _,
@@ -374,19 +383,28 @@ impl Run {
         *countdown_s = params.countdown_s;
         *at = ghost_line.first().copied().unwrap_or_default();
         *pay = Payout::default();
-        hp_history.clear();
         coins.clone_from(start_coins);
         *coins_got = 0;
         *trace = Trace::default();
+        *first_pass = Default::default();
+        if let Some(course) = traps {
+            course.restart();
+        }
         *paid = false;
     }
 
     pub fn can_retry(&self) -> bool {
-        matches!(self.phase, Phase::Over(Reason::Wrecked | Reason::TooSlow | Reason::OutOfTime)) && self.retries_left > 0 && self.stage.is_some()
+        let lost_race = matches!(self.phase, Phase::Over(Reason::Wrecked | Reason::TooSlow | Reason::OutOfTime)) && self.traps.is_none();
+        let wrecked_at_traps = self.phase == Phase::Cleared && self.traps.is_some() && self.wrecked();
+        (lost_race || wrecked_at_traps) && self.retries_left > 0 && self.stage.is_some()
+    }
+
+    pub fn wrecked(&self) -> bool {
+        self.stopped_by == Some(Reason::Wrecked)
     }
 
     pub fn can_restart(&self) -> bool {
-        matches!(self.phase, Phase::Countdown | Phase::Driving) && self.retries_left > 0 && self.stage.is_some()
+        matches!(self.phase, Phase::Countdown | Phase::Driving) && self.traps.is_none() && self.retries_left > 0 && self.stage.is_some()
     }
 
     pub fn retry(&mut self) -> bool {
@@ -406,6 +424,9 @@ impl Run {
 
     fn spend_retry(&mut self) -> bool {
         self.retries_left -= 1;
+        if self.phase == Phase::Cleared {
+            self.tickets -= self.traps.as_ref().map_or(0, |c| c.beaten());
+        }
         self.restart();
         true
     }
@@ -450,18 +471,37 @@ impl Run {
     pub fn back_to_checkpoint(&mut self) -> usize {
         self.progress = self.checkpoint();
         self.left_route = None;
+        if self.phase == Phase::Driving {
+            if let Some(course) = &mut self.traps {
+                course.lose_next(self.elapsed_s);
+            }
+        }
         self.progress
+    }
+
+    fn lap_samples(&self, line: usize) -> usize {
+        line.saturating_sub(1) / self.laps.max(1)
+    }
+
+    fn reach(&self, from: usize, line: usize) -> usize {
+        if self.laps < 2 { line } else { (from + self.lap_samples(line) / 2).min(line) }
+    }
+
+    pub fn lap(&self) -> Option<[usize; 2]> {
+        let line = self.stage.as_ref()?.line.len();
+        (self.laps > 1).then(|| [(self.progress / self.lap_samples(line).max(1) + 1).min(self.laps), self.laps])
     }
 
     pub fn shown_here_m(&self) -> f32 {
         let road = self.cum.get(self.progress).copied().unwrap_or(0.0);
         let Some(&p) = self.stage.as_ref().and_then(|s| s.line.get(self.progress)) else { return 0.0 };
+        let half_lap = if self.laps < 2 { f32::MAX } else { self.stage_m() as f32 / self.laps as f32 / 2.0 };
         let (mut s, mut last, mut best) = (0.0, self.shown_line.first().copied().unwrap_or(p), (f32::MAX, 0.0));
         for &q in &self.shown_line {
             s += (q[0] - last[0]).hypot(q[1] - last[1]);
             last = q;
             let off = (q[0] - p[0]).hypot(q[1] - p[1]);
-            if off < best.0 && s >= road * SHOWN_MIN_SHARE - SHOWN_SLACK_M && s <= road + SHOWN_SLACK_M {
+            if off < best.0 && s >= (road * SHOWN_MIN_SHARE - SHOWN_SLACK_M).max(road - half_lap) && s <= road + SHOWN_SLACK_M {
                 best = (off, s);
             }
         }
@@ -503,25 +543,40 @@ impl Run {
                 let before = self.coins.len();
                 self.coins.retain(|c| (c[0] - p[0]).hypot(c[1] - p[1]) > reach);
                 self.coins_got += (before - self.coins.len()) as i64;
+                if wrecked && self.traps.is_some() {
+                    self.stopped_by = Some(Reason::Wrecked);
+                    return self.finish_traps(final_stunts);
+                }
                 if wrecked {
                     self.end_driving(Phase::Over(Reason::Wrecked), final_stunts);
                     return true;
                 }
                 if let Some(s) = &self.stage {
                     let from = self.progress;
-                    self.progress = stage::progress(&s.line, from, self.params.window, p);
+                    self.progress = stage::progress(&s.line[..self.reach(from, s.line.len())], from, self.params.window, p);
                     let on = stage::on_route(&s.line, self.progress, p);
                     let done = on && self.progress + 1 >= s.line.len();
                     match self.left_route {
                         None if !on && from > 0 => self.left_route = Some((from, self.elapsed_s)),
                         Some((left, t)) if on => {
                             self.left_route = None;
-                            self.penalty_s += self.cut_penalty(left, self.elapsed_s - t);
+                            let penalty_s = self.cut_penalty(left, self.elapsed_s - t);
+                            match &mut self.traps {
+                                Some(course) if penalty_s > 0.0 => {
+                                    course.drive(&speed_traps::Moment { at: p, mps: 0.0, progress: self.progress, on_route: false, clock_s: self.elapsed_s });
+                                    course.lose_next(self.elapsed_s);
+                                }
+                                Some(_) => {}
+                                None => self.penalty_s += penalty_s,
+                            }
                         }
                         _ => {}
                     }
+                    if let Some(course) = &mut self.traps {
+                        course.drive(&speed_traps::Moment { at: p, mps: self.speed_mps, progress: self.progress, on_route: on, clock_s: self.elapsed_s });
+                    }
                     self.trace.add(self.elapsed_s, self.along_m());
-                    if done {
+                    if done && self.traps.as_ref().is_none_or(|c| c.over(p)) {
                         return self.finish(final_stunts);
                     }
                 }
@@ -557,7 +612,21 @@ impl Run {
         if p > self.params.cut_grace_s { p } else { 0.0 }
     }
 
+    fn finish_traps(&mut self, final_stunts: impl FnOnce() -> i64) -> bool {
+        let Some(course) = &mut self.traps else { return false };
+        course.close(self.elapsed_s);
+        self.tickets += course.beaten();
+        self.end_driving(Phase::Cleared, final_stunts);
+        let stage = if self.wrecked() { 0 } else { self.params.stage_pay(self.pay_mult, self.k) };
+        self.pay = Payout { stage, fast: 0, coins: self.coins_pay(), stunts: self.pay.stunts };
+        self.earned += self.pay.due();
+        true
+    }
+
     fn finish(&mut self, final_stunts: impl FnOnce() -> i64) -> bool {
+        if self.traps.is_some() {
+            return self.finish_traps(final_stunts);
+        }
         self.trace.finish(self.total_s());
         let mult = self.pay_mult;
         let spare = self.target_s - self.total_s();
@@ -577,129 +646,30 @@ impl Run {
         true
     }
 
-    pub fn roll_draft(&mut self, pool: &[String]) -> Vec<String> {
-        let mut pool = pool.to_vec();
-        self.rng.shuffle(&mut pool);
-        pool.truncate(self.params.cards);
-        pool
-    }
-
-    pub fn can_reroll(&self, pool: &[String]) -> bool {
-        self.phase == Phase::Draft && self.rerolls_left > 0 && pool.iter().any(|c| !self.offer.contains(c))
-    }
-
-    pub fn reroll(&mut self, pool: &[String]) -> bool {
-        if !self.can_reroll(pool) {
-            return false;
-        }
-        let (old, new): (Vec<String>, Vec<String>) = pool.iter().cloned().partition(|c| self.offer.contains(c));
-        let mut cards = self.roll_draft(&new);
-        cards.extend(self.roll_draft(&old));
-        cards.truncate(self.params.cards);
-        self.offer = cards;
-        self.rerolls_left -= 1;
-        true
-    }
-
-    pub fn advance(&mut self, pool: &[String]) {
-        if !self.advanceable() {
-            return;
-        }
-        let cards = self.roll_draft(pool);
-        self.open_draft(&cards);
-    }
-
-    pub fn advance_with(&mut self, cards: &[String]) {
-        if !self.advanceable() {
-            return;
-        }
-        self.open_draft(cards);
-    }
-
-    fn advanceable(&mut self) -> bool {
+    pub fn advance(&mut self) {
         if self.phase != Phase::Cleared {
-            return false;
+            return;
         }
+        self.phase = Phase::Upgrades;
         if self.k + 1 >= self.params.stages {
             self.victory_bonus = self.params.victory_pay(self.pay_mult);
             self.earned += self.victory_bonus;
             self.phase = Phase::Victory;
+        }
+    }
+
+    pub fn move_on(&mut self) -> bool {
+        if self.phase != Phase::Upgrades {
             return false;
         }
-        true
-    }
-
-    fn open_draft(&mut self, cards: &[String]) {
-        self.offer = cards.to_vec();
-        self.phase = Phase::Draft;
-    }
-
-    pub fn repair_advance(&mut self) -> bool {
-        if self.phase == Phase::Cleared {
-            if !self.advanceable() {
-                return false;
-            }
-        } else if self.phase != Phase::Draft {
-            return false;
-        }
-        self.offer.clear();
-        self.move_on();
-        true
-    }
-
-    pub fn shared_draft(&self, host: &[String], own_pool: &[String]) -> Vec<String> {
-        let reserved: Vec<&String> = host.iter().filter(|c| own_pool.contains(c)).collect();
-        let mut used: Vec<String> = Vec::new();
-        let mut cards = Vec::new();
-        for (slot, card) in host.iter().enumerate() {
-            if own_pool.contains(card) && !used.contains(card) {
-                used.push(card.clone());
-                cards.push(card.clone());
-                continue;
-            }
-            let mut cand: Vec<&String> = own_pool.iter().filter(|c| !used.contains(c) && !reserved.contains(c)).collect();
-            if cand.is_empty() {
-                cand = own_pool.iter().filter(|c| !used.contains(c)).collect();
-            }
-            if cand.is_empty() {
-                continue;
-            }
-            let pick = cand[draft_slot_rng(self.seed, self.k, slot, card).below(cand.len())].clone();
-            used.push(pick.clone());
-            cards.push(pick);
-        }
-        cards
-    }
-
-    pub fn pick(&mut self, key: &str) -> Option<i64> {
-        if self.phase != Phase::Draft || !self.offer.iter().any(|o| o == key) {
-            return None;
-        }
-        let held = if key == REPAIR {
-            0
-        } else if let Some(t) = self.taken.iter_mut().find(|t| t.0 == key) {
-            t.1 += 1;
-            t.1
-        } else {
-            self.taken.push((key.to_string(), 1));
-            1
-        };
-        self.offer.clear();
-        self.move_on();
-        Some(held)
-    }
-
-    fn move_on(&mut self) {
         self.k += 1;
         self.retries_left = self.params.retries;
+        true
     }
 
     pub fn quit(&mut self, stunts: i64) {
         match self.phase {
-            Phase::Cleared | Phase::Draft => {
-                self.k += 1;
-                self.offer.clear();
-            }
+            Phase::Cleared | Phase::Upgrades => self.k += 1,
             Phase::Driving => self.end_driving(Phase::Over(Reason::Quit), || stunts),
             _ => {}
         }
@@ -711,14 +681,6 @@ impl Run {
             self.phase = Phase::Over(Reason::Quit);
         }
     }
-
-    pub fn level(&self, key: &str) -> i64 {
-        1 + self.held(key)
-    }
-
-    pub fn held(&self, key: &str) -> i64 {
-        self.taken.iter().find(|t| t.0 == key).map_or(0, |t| t.1)
-    }
 }
 
 #[cfg(test)]
@@ -727,10 +689,118 @@ mod tests {
 
     fn params() -> Params {
         let mut c = Config::defaults();
-        for (k, v) in [("run_stages", "3"), ("run_stage_first_m", "100"), ("run_stage_length_growth", "1.5"), ("run_route_clear_m", "10"), ("run_route_tail_m", "50"), ("run_countdown_s", "1"), ("run_stage_pay_base", "100"), ("run_stage_pay_growth", "2"), ("run_fast_bonus_per_s", "10"), ("run_victory_bonus", "500"), ("run_progress_window", "10"), ("run_cards", "3"), ("run_level_max", "3"), ("run_checkpoint_m", "30"), ("run_coin_gap_m", "25"), ("run_coin_pay", "10"), ("run_coin_reach_m", "3")] {
+        for (k, v) in [("run_stages", "3"), ("run_stage_first_m", "100"), ("run_stage_length_growth", "1.5"), ("run_route_clear_m", "10"), ("run_route_tail_m", "50"), ("run_countdown_s", "1"), ("run_stage_pay_base", "100"), ("run_stage_pay_growth", "2"), ("run_fast_bonus_per_s", "10"), ("run_victory_bonus", "500"), ("run_progress_window", "10"), ("run_checkpoint_m", "30"), ("run_coin_gap_m", "25"), ("run_coin_pay", "10"), ("run_coin_reach_m", "3"), ("run_boss_every", "1")] {
             c.set_num(k, v.parse().unwrap()).unwrap();
         }
         Params::from_config(&c)
+    }
+
+    #[test]
+    fn every_third_stage_is_a_boss_and_the_ones_between_have_traps() {
+        let p = Params { boss_every: 3, trap_first_m: 1000.0, trap_step_m: 50.0, ..params() };
+        assert_eq!((0..6).map(|k| p.has_traps(k)).collect::<Vec<_>>(), [true, true, false, true, true, false]);
+        assert_eq!((p.stage_m(0), p.stage_m(1)), (1000.0, 1050.0));
+        assert!((0..6).all(|k| !params().has_traps(k)));
+    }
+
+    fn trap_run(wreck_retries: i64) -> Run {
+        let mut p = params();
+        (p.retries, p.cut_grace_s) = (wreck_retries, 1.0);
+        let mut run = Run::new("x", "o", 1.0, 7, p);
+        let stage = straight(60);
+        let course = speed_traps::Course::new(&stage.line, &[10, 20, 30], &[20.0; 60]);
+        run.begin_stage(stage, steady(61));
+        run.traps = Some(course);
+        run.phase = Phase::Driving;
+        run.speed_mps = 25.0;
+        run
+    }
+
+    fn drive_to(run: &mut Run, metres: std::ops::Range<usize>, aside: f32) {
+        for x in metres {
+            run.tick(0.02, [x as f32, aside], false, || 0);
+        }
+    }
+
+    #[test]
+    fn a_trap_stage_is_always_cleared_and_pays_a_ticket_for_each_trap_beaten() {
+        let mut run = trap_run(1);
+        drive_to(&mut run, 0..250, 0.0);
+        run.speed_mps = 5.0;
+        run.elapsed_s = 1e4;
+        drive_to(&mut run, 250..592, 0.0);
+        assert_eq!((run.phase, run.tickets), (Phase::Cleared, 2), "however slow");
+        assert_eq!((run.pay.stage, run.pay.fast), (run.params.stage_pay(1.0, 0), 0));
+    }
+
+    #[test]
+    fn a_wreck_on_a_trap_stage_keeps_the_tickets_but_not_the_stage_pay() {
+        let mut run = trap_run(1);
+        assert!(!run.can_restart());
+        drive_to(&mut run, 0..150, 0.0);
+        run.tick(0.02, [150.0, 0.0], true, || 7);
+        assert_eq!((run.phase, run.tickets, run.stopped_by), (Phase::Cleared, 1, Some(Reason::Wrecked)));
+        assert_eq!((run.pay.stage, run.pay.stunts), (0, 7));
+        assert!(run.retry(), "the free retry takes the stage back");
+        assert_eq!((run.phase, run.tickets, run.stopped_by, run.can_retry()), (Phase::Countdown, 0, None, false));
+    }
+
+    #[test]
+    fn a_trap_on_the_finish_line_counts_before_the_stage_ends_and_driving_wide_of_it_still_ends_it() {
+        for (aside, tickets) in [(0.0, 1), (4.0, 1), (60.0, 0)] {
+            let mut run = trap_run(1);
+            run.traps = Some(speed_traps::Course::new(&run.stage.as_ref().unwrap().line, &[59], &[20.0; 60]));
+            drive_to(&mut run, 0..589, 0.0);
+            assert_eq!(run.phase, Phase::Driving, "nearest to the last point, but not over the line");
+            run.tick(0.02, [589.0, aside], false, || 0);
+            run.tick(0.02, [591.0, aside], false, || 0);
+            run.tick(0.02, [591.0, 0.0], false, || 0);
+            assert_eq!((run.phase, run.tickets), (Phase::Cleared, tickets), "{aside} m aside");
+        }
+    }
+
+    #[test]
+    fn a_reset_loses_the_next_trap_and_a_cut_the_skipped_ones_and_the_next() {
+        let mut run = trap_run(1);
+        drive_to(&mut run, 0..50, 0.0);
+        run.back_to_checkpoint();
+        drive_to(&mut run, 50..592, 0.0);
+        assert_eq!(run.tickets, 2, "a reset");
+
+        let mut run = trap_run(1);
+        drive_to(&mut run, 0..50, 0.0);
+        run.tick(0.02, [50.0, 60.0], false, || 0);
+        run.tick(0.02, [140.0, 60.0], false, || 0);
+        drive_to(&mut run, 150..592, 0.0);
+        assert_eq!((run.tickets, run.penalty_s), (1, 0.0), "a cut past the first trap");
+    }
+
+    #[test]
+    fn a_boss_race_counts_its_laps_and_none_can_be_skipped() {
+        const LAP: usize = 40;
+        let at = |i: usize| (i as f32 / LAP as f32 * std::f32::consts::TAU).sin_cos();
+        let line: Vec<[f32; 2]> = (0..=LAP * 3).map(|i| at(i % LAP)).map(|(x, z)| [x * 60.0, z * 60.0]).collect();
+        let mut r = Run::new("x", "o", 1.0, 7, params());
+        r.laps = 3;
+        r.begin_stage(Stage { ids: (0..=LAP * 3).map(|i| i % LAP).collect(), length_m: 1131.0, line: line.clone(), exits: vec![] }, vec![0.0; LAP * 3 + 2]);
+        r.tick(5.0, line[0], false, || 0);
+        r.tick(0.1, [line[0][0], line[0][1] + 20.0], false, || 0);
+        r.tick(0.1, line[0], false, || 0);
+        assert_eq!((r.progress, r.lap()), (0, Some([1, 3])), "leaving the start line and coming back is still the first lap");
+        for i in 1..=LAP * 3 {
+            assert_eq!(r.phase, Phase::Driving, "sample {i}");
+            r.tick(0.1, line[i], false, || 0);
+            assert_eq!(r.progress, i);
+            assert_eq!(r.lap(), Some([(i / LAP + 1).min(3), 3]));
+        }
+        assert_ne!(r.phase, Phase::Driving);
+    }
+
+    #[test]
+    fn a_boss_expects_the_tickets_of_every_trap_stage_before_it() {
+        let p = Params { boss_every: 3, ..params() };
+        assert_eq!([0, 2, 3, 5].map(|k| p.traps_before_boss(k)), [2, 2, 4, 4]);
+        assert_eq!([0, 1, 2, 3, 4, 5].map(|k| p.is_boss(k)), [false, false, true, false, false, true]);
     }
 
     #[test]
@@ -763,20 +833,17 @@ mod tests {
     }
 
     #[test]
-    fn fast_clear_pays_then_drafts_then_next_stage() {
+    fn a_fast_clear_pays_then_opens_the_upgrades_then_the_next_stage() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
         r.begin_stage(straight(11), steady(12));
         drive(&mut r, 30.0);
         assert_eq!(r.phase, Phase::Cleared);
         assert!(r.pay.total() > 0);
-        r.advance(&["a".into(), "b".into(), "c".into(), "d".into()]);
-        assert_eq!(r.phase, Phase::Draft);
-        assert_eq!(r.offer.len(), r.params.cards);
-        assert!(!r.offer.contains(&REPAIR.to_string()), "repair is chosen on the damage report, not in the draft");
-        assert!(r.pick("nope").is_none());
-        let k = r.offer[0].clone();
-        assert_eq!(r.pick(&k), Some(1));
-        assert_eq!(r.level(&k), 2, "that item, one level up");
+        r.advance();
+        assert_eq!(r.phase, Phase::Upgrades);
+        r.advance();
+        assert_eq!((r.phase, r.k), (Phase::Upgrades, 0), "opening them again changes nothing");
+        assert!(r.move_on());
         assert_eq!(r.k, 1);
     }
 
@@ -840,93 +907,14 @@ mod tests {
     }
 
     #[test]
-    fn repair_advance_skips_the_draft_and_clears_an_open_offer() {
-        let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(12));
-        drive(&mut r, 30.0);
-        assert_eq!(r.phase, Phase::Cleared);
-        assert!(r.repair_advance(), "from cleared it goes straight to the next stage");
-        assert_eq!((r.k, r.phase), (1, Phase::Cleared));
-        r.advance_with(&["a".into(), "b".into()]);
-        assert_eq!(r.phase, Phase::Draft);
-        assert!(r.repair_advance(), "after opening the draft it still skips it");
-        assert_eq!(r.k, 2);
-        assert!(r.offer.is_empty());
+    fn clearing_the_last_stage_wins_the_run_instead_of_opening_the_upgrades() {
         let mut last = Run::new("x", "o", 1.0, 1, params());
         last.k = last.params.stages - 1;
         last.begin_stage(straight(11), steady(12));
         drive(&mut last, 30.0);
-        assert!(!last.repair_advance(), "the last stage finishes the run instead");
+        last.advance();
         assert_eq!(last.phase, Phase::Victory);
-    }
-
-    fn drafting(pool: &[String], rerolls: i64) -> Run {
-        let mut r = Run::new("x", "o", 1.0, 1, Params { rerolls, retries: 1, ..params() });
-        r.begin_stage(straight(11), steady(12));
-        drive(&mut r, 30.0);
-        r.advance(pool);
-        assert_eq!(r.phase, Phase::Draft);
-        r
-    }
-
-    #[test]
-    fn a_reroll_deals_cards_that_were_not_on_offer_and_is_spent_for_the_whole_run() {
-        let pool: Vec<String> = ["a", "b", "c", "d", "e", "f", "g"].map(String::from).to_vec();
-        let mut r = drafting(&pool, 1);
-        let old = r.offer.clone();
-        assert!(r.reroll(&pool));
-        assert_eq!((r.offer.len(), r.rerolls_left, r.phase, r.k), (old.len(), 0, Phase::Draft, 0));
-        assert!(r.offer.iter().all(|c| pool.contains(c) && !old.contains(c)), "{old:?} became {:?}", r.offer);
-        let new = r.offer.clone();
-        assert!(!r.reroll(&pool), "only the one");
-        assert_eq!(r.offer, new);
-        r.pick(&new[0]);
-        r.begin_stage(straight(11), steady(12));
-        assert!(r.restart_stage(0));
-        drive(&mut r, 30.0);
-        r.advance(&pool);
-        assert_eq!(r.phase, Phase::Draft);
-        assert!(!r.can_reroll(&pool), "a later draft does not bring it back");
-    }
-
-    #[test]
-    fn a_reroll_from_a_small_pool_fills_up_with_old_cards_and_is_refused_when_nothing_is_new() {
-        let pool: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();
-        let mut r = drafting(&pool, 1);
-        let old = r.offer.clone();
-        let new = pool.iter().find(|c| !old.contains(c)).unwrap();
-        assert!(!r.reroll(&old), "no other card to deal");
-        assert_eq!((r.rerolls_left, &r.offer), (1, &old), "a refused reroll is not spent");
-        assert!(r.reroll(&pool));
-        assert!(r.offer.contains(new));
-        assert_eq!(r.offer.iter().collect::<std::collections::HashSet<_>>().len(), old.len(), "still a full hand with no card twice");
-    }
-
-    #[test]
-    fn shared_draft_keeps_takeable_cards_and_substitutes_the_rest_deterministically() {
-        let r = Run::new("x", "o", 1.0, 7, params());
-        let host: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
-        let own: Vec<String> = ["a", "x", "y", "z"].map(String::from).to_vec();
-        let got = r.shared_draft(&host, &own);
-        assert_eq!(got.len(), 3, "still three cards");
-        assert_eq!(got[0], "a", "a card the guest has is kept in its slot");
-        assert!(got.iter().all(|c| own.contains(c)), "every card comes from the guest's own pool");
-        assert_eq!(got, r.shared_draft(&host, &own), "the substitution is deterministic");
-        let all_shared = r.shared_draft(&host, &host);
-        assert_eq!(all_shared, host, "with the same pool the host's cards are unchanged");
-    }
-
-    #[test]
-    fn a_shared_offer_opens_the_draft_with_the_hosts_cards() {
-        let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(12));
-        drive(&mut r, 30.0);
-        assert_eq!(r.phase, Phase::Cleared);
-        r.advance_with(&["b".into(), "a".into()]);
-        assert_eq!(r.phase, Phase::Draft);
-        assert_eq!(r.offer, vec!["b".to_string(), "a".to_string()]);
-        assert_eq!(r.pick("a"), Some(1));
-        assert_eq!(r.k, 1);
+        assert!(!last.move_on());
     }
 
     #[test]
@@ -1155,18 +1143,12 @@ mod tests {
     #[test]
     fn every_new_stage_starts_with_its_own_retry_and_an_unused_one_is_lost() {
         for spent in [0, 1] {
-            for repaired in [false, true] {
-                let mut r = Run::new("x", "o", 1.0, 1, Params { retries: 1, ..params() });
-                r.retries_left -= spent;
-                r.phase = Phase::Cleared;
-                if repaired {
-                    assert!(r.repair_advance());
-                } else {
-                    r.advance_with(&["a".to_string()]);
-                    assert!(r.pick("a").is_some());
-                }
-                assert_eq!((r.k, r.retries_left), (1, 1), "{spent} spent, repaired: {repaired}");
-            }
+            let mut r = Run::new("x", "o", 1.0, 1, Params { retries: 1, ..params() });
+            r.retries_left -= spent;
+            r.phase = Phase::Cleared;
+            r.advance();
+            assert!(r.move_on());
+            assert_eq!((r.k, r.retries_left), (1, 1), "{spent} spent");
         }
     }
 
@@ -1188,7 +1170,6 @@ mod tests {
         r.tick(0.1, [50.0, 90.0], true, || 300);
         assert_eq!((r.phase, r.coins_got, r.off_route(), r.left_route.is_some()), (Phase::Over(Reason::Wrecked), 1, false, true));
         (r.paid, r.stats_counted) = (true, true);
-        r.hp_history.push(0.5);
         assert!(r.retry());
         assert_eq!((r.retries_left, r.earned, r.stats_counted), (0, 300, true), "a spent retry, stunt money and the counted run stay");
         (r.retries_left, r.earned, r.stats_counted) = (fresh.retries_left, fresh.earned, fresh.stats_counted);
@@ -1238,8 +1219,8 @@ mod tests {
             drive(&mut r, 30.0);
             assert_eq!(r.phase, Phase::Cleared);
             if advanced {
-                r.advance(&[]);
-                assert_eq!(r.phase, Phase::Draft);
+                r.advance();
+                assert_eq!(r.phase, Phase::Upgrades);
             }
             r.quit(0);
             assert_eq!((r.k, r.phase), (1, Phase::Over(Reason::Quit)), "advanced: {advanced}");
@@ -1263,8 +1244,8 @@ mod tests {
                 r.k = k;
                 r.begin_stage(straight(11), steady(12));
                 drive(r, 30.0);
-                r.advance(&[]);
-                if k + 1 < r.params.stages { r.repair_advance(); }
+                r.advance();
+                assert_eq!(r.move_on(), k + 1 < r.params.stages);
             }
             assert_eq!(r.phase, Phase::Victory);
         }
@@ -1289,14 +1270,6 @@ mod tests {
         r.countdown_s = 0.0;
         r.tick(0.1, [-10.0, 0.0], false, || 0);
         assert_eq!((r.phase, r.delta_s()), (Phase::Driving, 0.0));
-    }
-
-    #[test]
-    fn the_rival_closes_its_share_of_the_gap_and_holds_when_it_is_ahead() {
-        let p = Params { catch_up: 0.65, ..params() };
-        assert_eq!(p.catch_up(200.0, 300.0), 265.0);
-        assert_eq!(p.catch_up(-100.0, 100.0), 30.0);
-        assert_eq!((p.catch_up(300.0, 300.0), p.catch_up(300.0, 200.0)), (300.0, 300.0));
     }
 
     #[test]

@@ -27,11 +27,19 @@ pub const PREVIEW_PX: f32 = 240.0;
 pub const PREVIEW_CELLS: usize = 16;
 pub const PREVIEW_SHEET: [f32; 2] = [1920.0, 600.0];
 
+pub const PHOTO_PX: [f32; 2] = [256.0, 128.0];
+pub const PHOTOS: [usize; 2] = [5, 2];
+
+pub fn photo_spot(cell: usize) -> [f32; 2] {
+    [(cell % PHOTOS[0]) as f32 * PHOTO_PX[0], (cell / PHOTOS[0]) as f32 * PHOTO_PX[1]]
+}
+
 pub struct DrawList {
     pub quads: Vec<Quad>,
     pub preview_cells: Vec<String>,
     pub preview_ready: Vec<String>,
     pub preview_px: f32,
+    pub photos: Vec<bool>,
     pub time: f32,
     lit: bool,
     clip: Vec<Rect>,
@@ -40,7 +48,7 @@ pub struct DrawList {
 
 impl Default for DrawList {
     fn default() -> DrawList {
-        DrawList { quads: vec![], preview_cells: vec![], preview_ready: vec![], preview_px: PREVIEW_PX, time: 0.0, lit: false, clip: vec![], alpha: 1.0 }
+        DrawList { quads: vec![], preview_cells: vec![], preview_ready: vec![], preview_px: PREVIEW_PX, photos: vec![], time: 0.0, lit: false, clip: vec![], alpha: 1.0 }
     }
 }
 
@@ -86,6 +94,10 @@ impl DrawList {
     }
 
     pub fn strip(&mut self, font: &FontMetrics, r: Rect, filled: impl Fn(usize) -> f32, stages: usize, current: Option<usize>) {
+        self.strip_with_races(font, r, filled, stages, current, &[]);
+    }
+
+    pub fn strip_with_races(&mut self, font: &FontMetrics, r: Rect, filled: impl Fn(usize) -> f32, stages: usize, current: Option<usize>, races: &[usize]) {
         let step = (r.w + STRIP_GAP) / stages.max(1) as f32;
         for i in 0..stages {
             let x = (r.x + i as f32 * step).round();
@@ -98,7 +110,8 @@ impl DrawList {
                 }
             }
             self.solid(b, theme::BLACK);
-            self.outline(b, theme::LINE_W, theme::LINE);
+            let race = races.contains(&i);
+            self.outline(b, theme::LINE_W, if race { theme::RED } else { theme::LINE });
             if fill > 0.0 {
                 let f = Rect::new(b.x, b.y, (b.w * fill).round(), b.h);
                 self.solid(f, [theme::GREEN[0], theme::GREEN[1], theme::GREEN[2], 0.35]);
@@ -116,7 +129,9 @@ impl DrawList {
                 self.solid(Rect::new(b.x, b.bottom() - theme::HIGHLIGHT_LINE, b.w, theme::HIGHLIGHT_LINE), theme::GREEN);
             }
             let ink = if fill > 0.5 { theme::GREEN } else if now { theme::INK } else { theme::MUTED };
-            self.text_in(font, &(i + 1).to_string(), b, theme::BODY, ink);
+            let named = format!("{} RACE", i + 1);
+            let label = if race && fill <= 0.0 && font.width(&named, theme::BODY) + 8.0 <= b.w { named } else { (i + 1).to_string() };
+            self.text_in(font, &label, b, theme::BODY, ink);
         }
     }
 
@@ -232,6 +247,17 @@ impl DrawList {
 
     pub fn image_view(&mut self, r: Rect, scale: f32, from: [f32; 2]) {
         self.push(r, [-2.0, scale, from[0], from[1]], [1.0; 4]);
+    }
+
+    pub fn photo(&mut self, cell: usize, r: Rect, color: Color) -> bool {
+        if !self.photos.get(cell).is_some_and(|taken| *taken) {
+            return false;
+        }
+        let texels = (PHOTO_PX[0] / r.w).min(PHOTO_PX[1] / r.h).min(1.0);
+        let [x, y] = photo_spot(cell);
+        let middle = |cell: f32, shown: f32| ((cell - shown * texels) / 2.0).round();
+        self.push(r, [-3.0, x + middle(PHOTO_PX[0], r.w), texels, y + middle(PHOTO_PX[1], r.h)], color);
+        true
     }
 
     pub fn preview_spots(&self) -> Vec<[f32; 2]> {
@@ -396,8 +422,6 @@ fn v_mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-const REEL_SHADE: f32 = 0.18;
-const REEL_SHADE_STEPS: usize = 6;
 
 pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) {
     let n = tree.n(root);
@@ -427,18 +451,18 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
             });
             clipped = true;
         }
-        &Kind::Reel { bleed, .. } => {
-            let window = Rect::new((r.x - bleed).round(), (r.y - bleed).round(), (r.w + 2.0 * bleed).round(), (r.h + 2.0 * bleed).round());
-            out.clip.push(out.clip.last().map_or(window, |c| window.intersect(c)));
-            clipped = true;
-        }
         Kind::Label { text, mult, wrap, center } => {
             let lines = if *wrap { font.wrap(text, *mult, r.w) } else { vec![text.clone()] };
             for (i, l) in lines.iter().enumerate() {
                 let h = font.height(*mult);
                 let line = Rect::new(r.x, r.y + i as f32 * (h + theme::LINE_SPACING), r.w, h);
                 let x = if *center { r.x + ((r.w - font.width(l, *mult)) / 2.0).floor() } else { r.x };
-                out.shadowed_text(font, l, x, font.centred_y(line, *mult), *mult, n.color);
+                let y = font.centred_y(line, *mult);
+                if n.color == theme::BLACK {
+                    out.text(font, l, x, y, *mult, n.color);
+                } else {
+                    out.shadowed_text(font, l, x, y, *mult, n.color);
+                }
             }
         }
         Kind::Button { text, disabled, mult } => {
@@ -489,16 +513,6 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
     }
     for &c in &n.children {
         paint(tree, c, font, out);
-    }
-    if let Kind::Reel { bleed, fade, .. } = n.kind {
-        let band = ((r.h + 2.0 * bleed) * REEL_SHADE / REEL_SHADE_STEPS as f32).round();
-        for i in 0..REEL_SHADE_STEPS {
-            let a = fade * (1.0 - i as f32 / REEL_SHADE_STEPS as f32);
-            let color = [theme::BLACK[0], theme::BLACK[1], theme::BLACK[2], a];
-            for y in [r.y - bleed + i as f32 * band, r.bottom() + bleed - (i + 1) as f32 * band] {
-                out.solid(Rect::new(r.x - bleed, y.round(), r.w + 2.0 * bleed, band), color);
-            }
-        }
     }
     if clipped {
         out.clip.pop();

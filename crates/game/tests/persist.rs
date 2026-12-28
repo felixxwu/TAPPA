@@ -25,7 +25,9 @@ fn game() -> Option<Game> {
     let mut gw = GameWorld::new();
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
     let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
-    Some(Game::new(gw, car))
+    let mut g = Game::new(gw, car);
+    let _ = g.config.set("run_boss_every", config::Value::Int(1));
+    Some(g)
 }
 
 fn level_game() -> Option<Game> {
@@ -853,10 +855,9 @@ fn a_saved_run_can_be_continued_after_a_cloud_save_without_its_car_arrives() {
     let fitted = game::fitting::with_part(&g.profile.owned, "turbo", 1);
     game::fitting::drive(&mut g, fitted.clone());
     let mut run = Run::new(&ids[0], &ids[1], 1.0, 1, Params::from_config(&g.config));
-    run.phase = Phase::Draft;
-    run.offer = vec!["turbo".into()];
+    run.phase = Phase::Upgrades;
     g.systems.start_run(run);
-    g.systems.run_screen = Screen::Draft;
+    g.systems.run_screen = Screen::Upgrades;
 
     g.run_key("save_quit");
     cloud_save_arrives(&mut p, &mut g, &ids[1], 10.0);
@@ -876,15 +877,14 @@ fn a_run_saved_on_two_devices_is_the_one_from_the_side_the_player_keeps() {
         let cloud = SharedCloud::default();
         let [_, (mut g, mut p)] = two_devices_with_progress(&cloud);
         let (car, rival) = (game::fitting::car_id(&g), another_car(&g));
-        let drafting = |seed: u64| {
+        let upgrading = |seed: u64| {
             let mut run = Run::new(&car, &rival, 1.0, seed, Params::from_config(&g.config));
-            run.phase = Phase::Draft;
-            run.offer = vec!["turbo".into()];
+            run.phase = Phase::Upgrades;
             run
         };
-        let other = serde_json::to_value(SavedRun::of(&drafting(2), &g.profile.owned, &g.car.damage)).unwrap();
-        g.systems.start_run(drafting(1));
-        g.systems.run_screen = Screen::Draft;
+        let other = serde_json::to_value(SavedRun::of(&upgrading(2), &g.profile.owned, &g.car.damage)).unwrap();
+        g.systems.start_run(upgrading(1));
+        g.systems.run_screen = Screen::Upgrades;
         another_device_saves(&cloud, &[("run_saved", other)]);
         sync(&mut g, &mut p, 400.0);
         let before = g.run_stats();

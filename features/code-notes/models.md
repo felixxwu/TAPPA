@@ -195,6 +195,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `POSE_NAMES`: The poses a person can be given. Only `camera` (a phone at chest height) and `umbrella` (a rain umbrella) change the limbless figure, since it has no arms; the others stand as `stand` does.
 - `scale_root`: `scale` uniformly (the baked people are modelled at 1.75 m and scaled to their height).
 
+## `crates/models/src/speed_trap.rs`
+
+- `gatso`, `limit_sign`: Stand at the origin facing +z, the camera's box reaching out toward -x, over the road.
+- `road_ticks`: In world space, lifted a little so the ground drawn under them doesn't show through.
+- `flash`: Colours far above 1, so it stays white in any weather.
+
 ## `crates/models/src/start_lines.rs`
 
 - `(module)`: Seeded rally stage starts (arch, start control, gazebos, tape, sponsor adverts), flattened into the one mesh the game draws; port of the old `tools/start_lines.js`. The road runs along z and cars leave towards -z. Fence banners and gazebo valances show their sponsor's picture from the atlas (`adverts`) when one exists for the seed; other signs are flat colour plus a text marker.

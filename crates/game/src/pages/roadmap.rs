@@ -1,93 +1,97 @@
-//! The briefing before each stage: your car against the opponent's, the shape of the route, and what the stage asks and pays.
+//! The briefing before each stage: a speed trap stage shows its traps along the route, a lap race shows the loop and the opponent beside your car.
 
 use super::common::PANEL_GAP;
-use super::panels::{centred, columns, ease, fade, panel, under_strip, THREE_COLUMNS_MIN_W};
+use super::panels::{columns, ease, fade, panel, under_strip, THREE_COLUMNS_MIN_W};
+use crate::world_systems::run::compare::Stat;
 use ui::theme::{self, Color};
 use ui::{DrawList, FontMetrics, Rect};
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Side {
+pub struct Opponent {
     pub car: String,
     pub name: String,
-    pub perf: String,
-    pub gain: String,
+    pub pi: i64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrapMark {
+    pub along: f32,
+    pub mph: i64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Roadmap {
     pub stages: usize,
     pub done: usize,
+    pub races: Vec<usize>,
     pub retries: i64,
-    pub you: Side,
-    pub opponent: Side,
-    pub target: String,
+    pub opponent: Opponent,
+    pub duel: Vec<Stat>,
     pub length_m: f32,
+    pub laps: usize,
     pub weather: String,
     pub pay: i64,
     pub route: Vec<[f32; 2]>,
+    pub traps: Vec<TrapMark>,
 }
 
-const VERSUS: u32 = theme::BODY * 4;
+impl Roadmap {
+    pub fn is_race(&self) -> bool {
+        self.traps.is_empty()
+    }
+}
+
 const CLEAR_S: f32 = 0.15;
-const ROUTE_DOTS: usize = 180;
-const ROUTE_DOT: f32 = 4.0;
+const ROUTE_DOTS: usize = 420;
+const ROUTE_DOT: f32 = 6.0;
 const ROUTE_LAPS_PER_S: f32 = 0.06;
-const LOW_SHARE: f32 = 0.32;
-const LOW_MIN_H: f32 = 104.0;
-const STACKED_FACTS_H: f32 = 160.0;
-const STACK_PAD: f32 = 6.0;
-const ROUTE_TO_FACTS: [f32; 2] = [3.0, 4.0];
-const LEAN: f32 = 0.4;
-const LEAN_MAX: f32 = 0.12;
-const SLASH_W: f32 = 6.0;
-const BAND_H: f32 = 4.0;
+const ROUTE_TURNS: usize = 36;
+const ROUTE_PAD: f32 = 30.0;
+const ROUTE_TOP: f32 = 40.0;
+const ROUTE_FOOT: f32 = 24.0;
+const MARK: f32 = 14.0;
+const SIGN_R: f32 = 17.0;
+const SIGN_RING: f32 = 4.0;
+const SIGNS_FROM_H: f32 = 240.0;
+const SIGN_RED: Color = [0.81, 0.12, 0.13, 1.0];
+const RACE_COLUMNS: [f32; 2] = [1.5, 1.0];
+const DUEL_H: f32 = 200.0;
 const CAR_LONG_PX: f32 = ui::PREVIEW_PX / 1.4;
 const CAR_TALL_PX: f32 = CAR_LONG_PX * 0.4;
-const CAR_SHARE: f32 = 0.84;
-const CAR_OVERHANG: f32 = 16.0;
-const ROUTE_TURNS: usize = 36;
-const ROUTE_LEFT: f32 = 84.0;
-const LENGTH_IN: [f32; 2] = [12.0, 10.0];
-const ROUTE_PAD: f32 = 20.0;
-const SMALL_VERSUS_BELOW: f32 = 480.0;
-const CAR_MARGIN: f32 = 12.0;
-const SLIDE_PX: f32 = 48.0;
+const CAR_SHARE: f32 = 0.9;
 
 pub struct Layout {
     pub strip: Rect,
-    pub cars: Rect,
     pub route: Option<Rect>,
-    pub facts: Rect,
+    pub race: Option<[Rect; 2]>,
 }
 
-pub fn layout(area: Rect) -> Layout {
+fn split(r: Rect, low: f32) -> [Rect; 2] {
+    let low = low.round();
+    [Rect::new(r.x, r.y, r.w, r.h - low - PANEL_GAP), Rect::new(r.x, r.bottom() - low, r.w, low)]
+}
+
+pub fn layout(area: Rect, race: bool) -> Layout {
     let (strip, body) = under_strip(area);
-    let wide = body.w >= THREE_COLUMNS_MIN_W;
-    let low = if wide { (body.h * LOW_SHARE).round().max(LOW_MIN_H) } else { STACKED_FACTS_H };
-    let cars = Rect::new(body.x, body.y, body.w, body.h - low - PANEL_GAP);
-    let under = Rect::new(body.x, body.bottom() - low, body.w, low);
-    if !wide {
-        return Layout { strip, cars, route: None, facts: under };
+    if !race {
+        return Layout { strip, route: Some(body), race: None };
     }
-    let [route, facts] = columns(under, ROUTE_TO_FACTS);
-    Layout { strip, cars, route: Some(route), facts }
-}
-
-fn facts(m: &Roadmap, length: bool) -> Vec<(&'static str, String, Color)> {
-    let mut out = vec![("Time to beat", m.target.clone(), theme::GOLD)];
-    if length {
-        out.push(("Length", length_text(m), theme::INK));
+    if body.w < THREE_COLUMNS_MIN_W {
+        return Layout { strip, route: None, race: Some(split(body, DUEL_H)) };
     }
-    if !m.weather.is_empty() {
-        out.push(("Condition", m.weather.clone(), theme::INK));
-    }
-    out.push(("Pays", ui::number::money(m.pay), theme::MONEY));
-    out.push(("Stage retries", m.retries.to_string(), if m.retries > 0 { theme::GREEN } else { theme::RED }));
-    out
+    let [route, side] = columns(body, RACE_COLUMNS);
+    Layout { strip, route: Some(route), race: Some(split(side, DUEL_H.min(side.h * 0.55))) }
 }
 
 fn length_text(m: &Roadmap) -> String {
-    format!("{} m", ui::number::grouped(m.length_m.round() as i64))
+    let laps = m.laps.max(1);
+    let lap = format!("{} m", ui::number::grouped((m.length_m / laps as f32).round() as i64));
+    if laps > 1 { format!("{laps} laps of {lap}") } else { lap }
+}
+
+fn stakes(m: &Roadmap) -> String {
+    let weather = if m.weather.is_empty() { String::new() } else { format!("{}   ", m.weather) };
+    format!("{weather}Pays {}", ui::number::money(m.pay))
 }
 
 fn bounds(line: &[[f32; 2]]) -> Rect {
@@ -130,143 +134,108 @@ fn along(line: &[[f32; 2]], n: usize) -> Vec<[f32; 2]> {
         .collect()
 }
 
+fn right_text(out: &mut DrawList, font: &FontMetrics, s: &str, right: f32, y: f32, color: Color) {
+    let s = theme::caps(s);
+    out.text(font, &s, right - font.width(&s, theme::BODY), y, theme::BODY, color);
+}
+
+fn paint_sign(p: [f32; 2], mph: i64, k: f32, font: &FontMetrics, out: &mut DrawList) {
+    let c = p.map(f32::round);
+    out.disc(c, SIGN_R, fade(SIGN_RED, k));
+    out.disc(c, SIGN_R - SIGN_RING, fade(theme::INK, k));
+    out.text_in(font, &mph.to_string(), Rect::new(c[0] - SIGN_R, c[1] - SIGN_R, 2.0 * SIGN_R, 2.0 * SIGN_R), theme::BODY, fade(theme::BLACK, k));
+}
+
 fn paint_route(m: &Roadmap, t: f32, r: Rect, font: &FontMetrics, out: &mut DrawList) {
-    panel(out, font, r, "Route");
-    out.text(font, &theme::caps(&length_text(m)), r.x + LENGTH_IN[0], r.bottom() - LENGTH_IN[1] - font.height(theme::BODY), theme::BODY, theme::INK);
+    out.style_box(r, &theme::panel_box(1.0, 0));
+    out.tag(font, if m.is_race() { "Lap race" } else { "Route" }, r.x, r.y, if m.is_race() { theme::RED } else { theme::INK });
+    let y = r.bottom() - 12.0 - font.height(theme::BODY);
+    out.text(font, &theme::caps(&length_text(m)), r.x + 14.0, y, theme::BODY, theme::INK);
+    right_text(out, font, &stakes(m), r.right() - 14.0, y, theme::MUTED);
     if m.route.len() < 2 {
         return;
     }
-    let field = Rect::new(r.x + ROUTE_LEFT, r.y + ROUTE_PAD, r.w - ROUTE_LEFT - ROUTE_PAD, r.h - 2.0 * ROUTE_PAD);
+    let field = Rect::new(r.x + ROUTE_PAD, r.y + ROUTE_TOP, r.w - 2.0 * ROUTE_PAD, r.h - ROUTE_TOP - ROUTE_PAD - ROUTE_FOOT);
     let dots = along(&fit_route(&m.route, field), ROUTE_DOTS);
-    let dot = |p: [f32; 2], s: f32| Rect::new((p[0] - s * 0.5).round(), (p[1] - s * 0.5).round(), s, s);
-    let here = ((t * ROUTE_LAPS_PER_S).fract() * (ROUTE_DOTS - 1) as f32) as usize;
-    for (i, p) in dots.iter().enumerate() {
-        out.solid(dot(*p, ROUTE_DOT), if i <= here { theme::GREEN } else { theme::MUTED });
+    let at = |share: f32| dots[(share.clamp(0.0, 1.0) * (ROUTE_DOTS - 1) as f32).round() as usize];
+    let square = |p: [f32; 2], s: f32| Rect::new((p[0] - s * 0.5).round(), (p[1] - s * 0.5).round(), s, s);
+    for p in &dots {
+        out.solid(square(*p, ROUTE_DOT), theme::MUTED);
     }
-    for (p, c) in [(dots[0], theme::INK), (dots[ROUTE_DOTS - 1], theme::INK), (dots[here], theme::GOLD)] {
-        out.solid(dot(p, 14.0), theme::BLACK);
-        out.outline(dot(p, 14.0), theme::LINE_W, c);
-    }
-}
-
-fn car_px(r: Rect) -> f32 {
-    let k = ((r.w + CAR_OVERHANG) / CAR_LONG_PX).min(r.h / CAR_TALL_PX);
-    (k * CAR_SHARE * ui::PREVIEW_PX).round().clamp(ui::PREVIEW_PX * 0.5, ui::PREVIEW_SHEET[1])
-}
-
-fn paint_side(side: &Side, on_right: bool, gain_row: bool, t: f32, r: Rect, font: &FontMetrics, out: &mut DrawList) {
-    let k = ease(t, 0.1, 0.25);
-    let line = font.height(theme::BODY);
-    let (name, perf, gain, gap) = (theme::caps(&side.name), theme::caps(&side.perf), theme::caps(&side.gain), 12.0);
-    let (name_w, perf_w) = (font.width(&name, theme::BODY), font.width(&perf, theme::BODY));
-    let big_w = font.width(&perf, theme::TITLE);
-    let roomy = name_w + 2.0 * (big_w + gap) <= r.w;
-    let one_line = name_w + gap + perf_w <= r.w;
-    let foot = if roomy || one_line { line } else { 2.0 * line } + if gain_row { line } else { 0.0 };
-    let y = r.bottom() - foot;
-    let pic = Rect::new(r.x, r.y, r.w, r.h - foot - 4.0);
-    out.preview_px = car_px(pic);
-    out.car_preview_big(&side.car, pic.center().map(f32::round), out.preview_px / ui::PREVIEW_PX, [1.0, 1.0, 1.0, k]);
-    if roomy {
-        centred(out, font, &name, r, y, theme::BODY, fade(theme::INK, k));
-        let x = if on_right { r.right() - big_w } else { r.x };
-        out.text(font, &perf, x, y + line - font.height(theme::TITLE), theme::TITLE, fade(theme::ACCENT, k));
-    } else if one_line {
-        let x = if on_right { r.right() - name_w - gap - perf_w } else { r.x };
-        out.text(font, &name, x, y, theme::BODY, fade(theme::INK, k));
-        out.text(font, &perf, x + name_w + gap, y, theme::BODY, fade(theme::ACCENT, k));
+    if m.is_race() {
+        out.solid(square(dots[0], MARK), theme::INK);
     } else {
-        centred(out, font, &name, r, y, theme::BODY, fade(theme::INK, k));
-        centred(out, font, &perf, r, y + line, theme::BODY, fade(theme::ACCENT, k));
+        out.solid(square(dots[0], MARK), theme::GREEN);
+        out.solid(square(dots[ROUTE_DOTS - 1], MARK), theme::INK);
     }
-    if roomy || one_line {
-        let x = if on_right { r.right() - font.width(&gain, theme::BODY) } else { r.x };
-        out.text(font, &gain, x, r.bottom() - line, theme::BODY, fade(theme::RED, k));
-    } else {
-        centred(out, font, &gain, r, r.bottom() - line, theme::BODY, fade(theme::RED, k));
+    let here = square(at((t * ROUTE_LAPS_PER_S).fract()), MARK);
+    out.solid(here, theme::BLACK);
+    out.outline(here, theme::LINE_W, theme::GOLD);
+    for (i, trap) in m.traps.iter().enumerate() {
+        let k = ease(t, 0.2 + i as f32 * 0.05, 0.2);
+        if r.h >= SIGNS_FROM_H {
+            paint_sign(at(trap.along), trap.mph, k, font, out);
+        } else {
+            out.solid(square(at(trap.along), 10.0), fade(theme::GOLD, k));
+        }
     }
 }
 
-fn paint_facts(m: &Roadmap, t: f32, r: Rect, stacked: bool, font: &FontMetrics, out: &mut DrawList) {
+fn paint_opponent(m: &Roadmap, t: f32, r: Rect, font: &FontMetrics, out: &mut DrawList) {
     out.style_box(r, &theme::panel_box(1.0, 0));
-    let facts = facts(m, stacked);
-    let label_h = font.height(theme::BODY);
-    let mut cell = |i: usize, c: Rect, mult: u32, ruled: bool| {
-        let (label, value, color) = &facts[i];
-        let k = ease(t, 0.15 + i as f32 * 0.08, 0.25);
-        let block = label_h + font.height(mult);
-        let y = (c.y + (c.h - block) * 0.5).round();
-        centred(out, font, label, c, y, theme::BODY, fade(theme::MUTED, k));
-        centred(out, font, value, c, y + label_h, mult, fade(*color, k));
-        if ruled {
-            out.solid(Rect::new(c.x, y, theme::LINE_W, block), theme::LINE);
-        }
-    };
-    if !stacked {
-        let w = r.w / facts.len() as f32;
-        for i in 0..facts.len() {
-            cell(i, Rect::new((r.x + i as f32 * w).round(), r.y, w.floor(), r.h), theme::TITLE, i > 0);
-        }
-        return;
-    }
-    let (w, h) = ((r.w * 0.5).floor(), ((r.h - 2.0 * STACK_PAD) / (facts.len() / 2 + 1) as f32).floor());
-    cell(0, Rect::new(r.x, r.y + STACK_PAD, r.w, h), theme::BODY, false);
-    for i in 1..facts.len() {
-        let (column, row) = ((i - 1) % 2, (i + 1) / 2);
-        cell(i, Rect::new(r.x + column as f32 * w, r.y + STACK_PAD + row as f32 * h, w, h), theme::BODY, column == 1);
-    }
+    out.solid(r, fade(theme::RED, 0.1));
+    out.outline(r, theme::LINE_W, theme::RED);
+    out.tag(font, &m.opponent.name, r.x, r.y, theme::RED);
+    let k = ease(t, 0.1, 0.3);
+    let (text_h, big_h) = (font.height(theme::BODY), font.height(theme::TITLE));
+    let (left, right, bottom) = (r.x + 14.0, r.right() - 14.0, r.bottom() - 10.0);
+    let pic = Rect::new(r.x + 14.0, r.y + 24.0, r.w - 28.0, r.h - 24.0 - big_h - 14.0);
+    let fit = (pic.w / CAR_LONG_PX).min(pic.h / CAR_TALL_PX);
+    out.preview_px = (fit * CAR_SHARE * ui::PREVIEW_PX).round().clamp(ui::PREVIEW_PX * 0.4, ui::PREVIEW_SHEET[1]);
+    out.car_preview_big(&m.opponent.car, pic.center().map(f32::round), out.preview_px / ui::PREVIEW_PX, [1.0, 1.0, 1.0, k]);
+    out.text(font, &format!("PI {}", m.opponent.pi), left, bottom - big_h, theme::TITLE, fade(theme::ACCENT, k));
+    let lose = if m.retries > 0 { format!("Lose: {} retr{} left", m.retries, if m.retries == 1 { "y" } else { "ies" }) } else { "Lose: rally over".into() };
+    right_text(out, font, &lose, right, bottom - 2.0 * text_h, fade(theme::RED, k));
+    right_text(out, font, if m.done + 1 < m.stages { "Win: rally goes on" } else { "Win: the car is yours" }, right, bottom - text_h, fade(theme::GREEN, k));
 }
 
-fn paint_split(r: Rect, k: f32, out: &mut DrawList) {
-    let (middle, lean) = (r.center()[0], (r.h * LEAN).min(r.w * LEAN_MAX));
-    let mut y = r.y;
-    while y < r.bottom() {
-        let h = BAND_H.min(r.bottom() - y);
-        let x = (middle + lean * (0.5 - (y - r.y) / r.h) - SLASH_W * 0.5).round();
-        let (left, right) = (Rect::new(r.x, y, x - r.x, h), Rect::new(x + SLASH_W, y, r.right() - x - SLASH_W, h));
-        for (side, color, ends) in [(left, theme::GREEN, [1.0, 0.2]), (right, theme::RED, [0.2, 1.0])] {
-            out.solid(side, fade(color, 0.12 * k));
-            out.checker(side, fade(color, 0.3 * k), ends);
-        }
-        out.solid(Rect::new(x, y, SLASH_W, h), fade(theme::INK, k));
-        y += h;
+fn paint_duel(m: &Roadmap, t: f32, r: Rect, alone: bool, font: &FontMetrics, out: &mut DrawList) {
+    let inner = panel(out, font, r, "Head to head");
+    let theirs = inner.right();
+    let yours = theirs - (inner.w * 0.27).round();
+    right_text(out, font, "You", yours, inner.y - 24.0, theme::MUTED);
+    right_text(out, font, "Them", theirs, inner.y - 24.0, theme::MUTED);
+    let n = m.duel.len() + if alone { 1 } else { 0 };
+    let step = super::panels::line_step(font, inner, n);
+    for (i, s) in m.duel.iter().enumerate() {
+        let (k, y) = (ease(t, 0.2 + i as f32 * 0.08, 0.25), inner.y + i as f32 * step);
+        let color = match s.better {
+            Some(true) => theme::GREEN,
+            Some(false) => theme::RED,
+            None => theme::INK,
+        };
+        out.text(font, &theme::caps(&s.name), inner.x, y, theme::BODY, fade(theme::MUTED, k));
+        right_text(out, font, &s.after, yours, y, fade(color, k));
+        right_text(out, font, &s.before, theirs, y, fade(theme::INK, k));
     }
-}
-
-fn paint_cars(m: &Roadmap, t: f32, r: Rect, font: &FontMetrics, out: &mut DrawList) {
-    out.style_box(r, &theme::panel_box(1.0, 0));
-    let k = ease(t, 0.0, 0.4);
-    let edge = theme::LINE_W;
-    paint_split(Rect::new(r.x + edge, r.y + edge, r.w - 2.0 * edge, r.h - 2.0 * edge), k, out);
-    let half = (r.w * 0.5).round();
-    let slide = ((1.0 - k) * SLIDE_PX).round();
-    for (side, on_right, x) in [(&m.you, false, r.x - slide), (&m.opponent, true, r.x + half + slide)] {
-        let room = Rect::new(x + CAR_MARGIN, r.y + CAR_MARGIN, half - 2.0 * CAR_MARGIN, r.h - 2.0 * CAR_MARGIN);
-        paint_side(side, on_right, !m.opponent.gain.is_empty(), t, room, font, out);
+    if alone {
+        let y = inner.y + m.duel.len() as f32 * step;
+        out.text(font, &theme::caps(&length_text(m)), inner.x, y, theme::BODY, theme::INK);
+        right_text(out, font, &stakes(m), theirs, y, theme::MUTED);
     }
-    out.tag(font, "Your car", r.x, r.y, theme::GREEN);
-    let w = ui::draw::tag_size(font, &theme::caps("Opponent"))[0];
-    out.tag(font, "Opponent", r.right() - w, r.y, theme::RED);
-    let mult = if r.w < SMALL_VERSUS_BELOW { theme::TITLE } else { VERSUS };
-    let (w, h) = (font.width("VS", mult) + 24.0, font.height(mult) + 8.0);
-    let c = r.center();
-    let plate = Rect::new((c[0] - w * 0.5).round(), (c[1] - h * 0.5).round(), w, h);
-    out.faded(ease(t, 0.3, 0.2), |out| {
-        out.solid(plate, theme::BLACK);
-        out.outline(plate, theme::LINE_W, theme::INK);
-        out.text_in(font, "VS", plate, mult, theme::INK);
-    });
 }
 
 pub fn paint(m: &Roadmap, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
     if m.stages == 0 {
         return;
     }
-    let lay = layout(area);
-    out.strip(font, lay.strip, |i| if i < m.done { ease(t, 0.2 + i as f32 * CLEAR_S, 0.3) } else { 0.0 }, m.stages, Some(m.done));
-    paint_cars(m, t, lay.cars, font, out);
+    let lay = layout(area, m.is_race());
+    out.strip_with_races(font, lay.strip, |i| if i < m.done { ease(t, 0.2 + i as f32 * CLEAR_S, 0.3) } else { 0.0 }, m.stages, Some(m.done), &m.races);
     if let Some(r) = lay.route {
         paint_route(m, t, r, font, out);
     }
-    paint_facts(m, t, lay.facts, lay.route.is_none(), font, out);
+    if let Some([upper, lower]) = lay.race {
+        paint_opponent(m, t, upper, font, out);
+        paint_duel(m, t, lower, lay.route.is_none(), font, out);
+    }
 }

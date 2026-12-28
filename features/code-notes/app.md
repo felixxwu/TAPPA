@@ -372,6 +372,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `places`: Where every building and shown start line stands, as `Renderer::set_places` takes it.
 - `sync_lines`: Follows the shown rally; true when its lines changed and the live set needs retargeting.
 - `show_line`: Builds the start line standing at `pose` into its mesh, its coarser levels after the full one.
+- `sync_traps`: Follows the stage's speed cameras; rewrites their mesh when the next trap or the flash changes, and is true only when the sites did.
+- `trap_slot`: The mesh for all speed cameras of a stage and how many vertices it holds. Its empty coarser level is there because only meshes with one can be rewritten.
+- `prop_vertices`: A model's triangles as vertices, its base darkened by height above `ground`; the traps pass a ground far below so nothing is darkened.
 - `line_slot`: Room for any start line on any ground: no slope adds vertices to a flat one, and each coarser level is a part of it.
 - `line_slot`: Two corners give the slot a bounding sphere that holds any line.
 - `placed_buildings`: The mesh and place of every baked building that stands in the world.

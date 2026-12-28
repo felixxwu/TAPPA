@@ -297,7 +297,7 @@ fn route_dir(g: &Graph, ids: &[usize], k: usize, ahead: bool) -> Option<V> {
     Some(unit(a, b))
 }
 
-fn finish(g: &Graph, ids: Vec<usize>, length_m: f32) -> Stage {
+pub(super) fn finish(g: &Graph, ids: Vec<usize>, length_m: f32) -> Stage {
     let line = ids.iter().map(|&i| g.pos[i]).collect();
     let on_route: HashSet<usize> = ids.iter().copied().collect();
     let (mut exits, mut ends) = (Vec::new(), Vec::new());

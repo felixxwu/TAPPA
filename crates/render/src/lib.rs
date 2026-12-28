@@ -21,6 +21,7 @@ pub mod mirror;
 pub mod motion;
 pub mod params;
 pub mod post;
+pub mod photos;
 pub mod preview;
 pub mod present;
 pub mod probe;

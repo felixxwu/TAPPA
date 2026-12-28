@@ -240,25 +240,22 @@ impl Game {
         self.perf_of(&self.run_record(car))
     }
 
-    pub fn rival_pi(&self, run: &super::Run) -> Option<f64> {
-        if run.rival_pi.is_some() {
-            return run.rival_pi;
-        }
-        let car = super::game::stock_car(&self.catalogue, &self.authored, &self.config, &run.opponent, "")?;
-        Some(super::perf::raw(&super::perf::eased(&car, run.params.effort_start), self.perf_benchmark(), super::perf::Scale::from_config(&self.config)))
+    fn slowest_entry_pi(&self, opponent: &str) -> Option<f64> {
+        let enters = self.entry_min(opponent);
+        let stock = |id: &String| self.raw_perf_of(&fitting::record(id, &[]));
+        self.catalogue_ids().iter().filter(|id| self.stock_pi(id).is_some_and(|pi| pi >= enters)).filter_map(stock).min_by(f64::total_cmp)
     }
 
-    pub(crate) fn rival_effort(&self, run: &super::Run) -> Option<f64> {
-        let car = super::game::stock_car(&self.catalogue, &self.authored, &self.config, &run.opponent, "")?;
-        Some(super::perf::effort_for(&car, self.perf_benchmark(), super::perf::Scale::from_config(&self.config), self.rival_pi(run)?))
+    pub fn boss_pi(&self, run: &super::Run) -> Option<f64> {
+        let stock = if self.systems.lobby().is_some() { self.slowest_entry_pi(&run.opponent)? } else { self.raw_perf_of(&fitting::record(&run.car, &[]))? };
+        let c = &self.config;
+        let tickets = c.f64("run_boss_tickets_per_stage") * run.params.traps_before_boss(run.k) as f64;
+        Some(stock * (1.0 + c.f64("run_ticket_pi_share")).powf(tickets))
     }
 
-    pub(crate) fn rival_catches_up(&self, run: &mut super::Run, player: f64) {
-        let Some(now) = self.rival_pi(run) else { return };
-        let next = run.params.catch_up(now, player);
-        run.rival_gain = super::perf::shown(next) - super::perf::shown(now);
-        run.rival_pi = Some(next);
-        run.rival_waits = false;
+    pub fn rival_effort(&self, run: &super::Run) -> Option<f64> {
+        let car = super::game::stock_car(&self.catalogue, &self.authored, &self.config, &run.opponent, "")?;
+        Some(super::perf::effort_for(&car, self.perf_benchmark(), super::perf::Scale::from_config(&self.config), self.boss_pi(run)?))
     }
 
     pub fn perf_text(&self, car: &str) -> String {

@@ -5,7 +5,7 @@ use super::trace::Trace;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROTOCOL: u32 = 6;
+pub const PROTOCOL: u32 = 7;
 pub const MAX_PLAYERS: usize = 8;
 pub const MAX_LOCAL_PLAYERS: usize = 4;
 pub const WAIT_S: f64 = 30.0;
@@ -17,6 +17,8 @@ pub struct Standing {
     pub time: Option<f64>,
     #[serde(default)]
     pub out: Option<Reason>,
+    #[serde(default)]
+    pub tickets: i64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -40,9 +42,7 @@ pub enum Msg {
     GaveUp { id: String, stage: usize },
     Wrecked { id: String, stage: usize },
     Result { stage: usize, cleared: bool, standings: Vec<Standing> },
-    Draft { stage: usize, cards: Vec<String> },
-    Picked { stage: usize, pi: f64 },
-    AveragePi { stage: usize, pi: f64 },
+    Tickets { stage: usize, beaten: i64 },
     Retry,
     Over,
     QuitRally { id: String, stage: usize },
@@ -103,8 +103,6 @@ pub enum Event {
     Start { opponent: String, seed: u64 },
     Go { stage: usize },
     Result { stage: usize, cleared: bool },
-    Draft { stage: usize },
-    AveragePi { stage: usize, pi: f64 },
     Retry,
     Over,
     Ended(String),
@@ -142,10 +140,6 @@ struct Rally {
     racers: Vec<String>,
     ready: BTreeSet<String>,
     ready_stage: usize,
-    picks: BTreeMap<String, f64>,
-    picks_stage: usize,
-    draft: Option<(usize, Vec<String>)>,
-    draft_wait: Option<usize>,
     stage: Option<Stage>,
 }
 
@@ -169,6 +163,7 @@ struct Drive {
     went_at: Option<f64>,
     first_finish: Option<f64>,
     results: BTreeMap<String, Finish>,
+    tickets: BTreeMap<String, i64>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -185,7 +180,6 @@ impl Rally {
     fn lose(&mut self, id: &str) {
         self.racers.retain(|r| r != id);
         self.ready.remove(id);
-        self.picks.remove(id);
     }
 
     fn mark_ready(&mut self, id: &str, stage: usize) {
@@ -339,7 +333,6 @@ impl Lobby {
         self.poses.remove(peer);
         out.push(send(None, Msg::Members(self.members.clone())));
         out.extend(self.check_start());
-        out.extend(self.check_picks());
         out.extend(self.check_go());
         out.extend(self.settle(now));
         out
@@ -394,7 +387,10 @@ impl Lobby {
             Msg::Accept { .. } => self.take_accept(from),
             Msg::Decline => self.decline(),
             Msg::Ready { stage } => self.take_ready(from, stage),
-            Msg::Picked { stage, pi } => self.take_pick(from, stage, pi),
+            Msg::Tickets { stage, beaten } => {
+                self.take_tickets(from, stage, beaten);
+                vec![]
+            }
             Msg::Finished { stage, beat, time, .. } => self.record(from, stage, beat, Ok(time), now),
             Msg::GaveUp { stage, .. } => self.record(from, stage, false, Err(Reason::Quit), now),
             Msg::Wrecked { stage, .. } => {
@@ -476,16 +472,6 @@ impl Lobby {
                 self.stop_driving(standings);
                 Event::Result { stage, cleared }
             }
-            Msg::Draft { stage, cards } => {
-                let Some(r) = self.rally_mut() else { return vec![] };
-                r.draft = Some((stage, cards));
-                if r.draft_wait != Some(stage) {
-                    return vec![];
-                }
-                r.draft_wait = None;
-                return vec![Out::Event(Event::Draft { stage })];
-            }
-            Msg::AveragePi { stage, pi } => Event::AveragePi { stage, pi },
             Msg::Retry => {
                 self.stop_driving(vec![]);
                 Event::Retry
@@ -582,12 +568,13 @@ impl Lobby {
         self.take_ready(&me, stage)
     }
 
-    pub fn picked(&mut self, stage: usize, pi: f64) -> Vec<Out> {
+    pub fn tickets(&mut self, stage: usize, beaten: i64) -> Vec<Out> {
         if !self.is_host() {
-            return vec![send(Some(&self.host), Msg::Picked { stage, pi })];
+            return vec![send(Some(&self.host), Msg::Tickets { stage, beaten })];
         }
         let me = self.me.clone();
-        self.take_pick(&me, stage, pi)
+        self.take_tickets(&me, stage, beaten);
+        vec![]
     }
 
     pub fn finished(&mut self, stage: usize, beat: bool, time: f64, now: f64) -> Vec<Out> {
@@ -666,29 +653,6 @@ impl Lobby {
         }
     }
 
-    pub fn send_draft(&mut self, stage: usize, cards: Vec<String>) -> Vec<Out> {
-        if !self.is_host() {
-            return vec![];
-        }
-        if let Some(r) = self.rally_mut() {
-            r.draft = Some((stage, cards.clone()));
-        }
-        vec![send(None, Msg::Draft { stage, cards })]
-    }
-
-    pub fn draft_cards(&self, stage: usize) -> Option<Vec<String>> {
-        self.rally()?.draft.as_ref().filter(|(s, _)| *s == stage).map(|(_, c)| c.clone())
-    }
-
-    pub fn await_draft(&mut self, stage: usize) -> Vec<Out> {
-        if !self.is_host() {
-            if let Some(r) = self.rally_mut() {
-                r.draft_wait = Some(stage);
-            }
-        }
-        vec![]
-    }
-
     pub fn still_driving(&self) -> Vec<String> {
         let Some((rally, (_, drive))) = self.rally().and_then(|r| Some((r, r.drive()?))) else { return vec![] };
         rally.racers.iter().filter(|r| !drive.results.contains_key(*r)).cloned().collect()
@@ -737,28 +701,18 @@ impl Lobby {
         self.broadcast(Msg::Go { stage }, Event::Go { stage })
     }
 
-    fn take_pick(&mut self, id: &str, stage: usize, pi: f64) -> Vec<Out> {
-        let Some(r) = self.rally_mut().filter(|r| pi.is_finite() && r.has(id)) else { return vec![] };
-        if stage != r.picks_stage {
-            r.picks.clear();
-            r.picks_stage = stage;
+    fn take_tickets(&mut self, id: &str, stage: usize, beaten: i64) {
+        if !self.drives(id, stage) {
+            return;
         }
-        r.picks.insert(id.to_string(), pi);
-        self.check_picks()
-    }
-
-    fn check_picks(&mut self) -> Vec<Out> {
-        let Some(r) = self.rally_mut().filter(|r| !r.racers.is_empty() && r.racers.iter().all(|id| r.picks.contains_key(id))) else { return vec![] };
-        let (stage, pi) = (r.picks_stage, r.picks.values().sum::<f64>() / r.picks.len() as f64);
-        r.picks.clear();
-        self.broadcast(Msg::AveragePi { stage, pi }, Event::AveragePi { stage, pi })
+        if let Some(Stage { play: Play::Driving(drive), .. }) = self.stage_mut() {
+            drive.tickets.insert(id.to_string(), beaten);
+        }
     }
 
     fn begin_stage(&mut self, number: usize) {
         let Some(r) = self.rally_mut() else { return };
         r.ready.clear();
-        r.draft = None;
-        r.draft_wait = None;
         r.stage = Some(Stage { number, traces: BTreeMap::new(), clock_s: 0.0, notice: None, play: Play::Driving(Drive::default()) });
     }
 
@@ -768,7 +722,6 @@ impl Lobby {
             r.lose(id);
         }
         out.push(send(None, Msg::QuitRally { id: id.to_string(), stage }));
-        out.extend(self.check_picks());
         out.extend(self.check_go());
         out.extend(self.settle(now));
         out
@@ -813,15 +766,11 @@ impl Lobby {
             .chain(results.keys().filter(|id| !rally.has(id)))
             .map(|id| {
                 let result = results.get(id).map_or(Err(Reason::OutOfTime), |r| r.time);
-                Standing { id: id.clone(), time: result.ok(), out: result.err() }
+                Standing { id: id.clone(), time: result.ok(), out: result.err(), tickets: drive.tickets.get(id).copied().unwrap_or(0) }
             })
             .collect();
-        standings.sort_by(|a, b| match (a.time, b.time) {
-            (Some(x), Some(y)) => x.total_cmp(&y),
-            (Some(_), None) => std::cmp::Ordering::Less,
-            (None, Some(_)) => std::cmp::Ordering::Greater,
-            (None, None) => std::cmp::Ordering::Equal,
-        });
+        let time = |s: &Standing| s.time.unwrap_or(f64::INFINITY);
+        standings.sort_by(|a, b| b.tickets.cmp(&a.tickets).then(time(a).total_cmp(&time(b))));
         self.stop_driving(standings.clone());
         self.broadcast(Msg::Result { stage, cleared, standings }, Event::Result { stage, cleared })
     }
@@ -940,15 +889,13 @@ mod tests {
         };
         accept_all(&mut room);
         room.act("h", |l| l.ready(0));
-        room.act("h", |l| l.picked(0, 300.0));
         room.pump(0.0);
         assert!(room.lobby("h").pressed_ready(0));
         accept_all(&mut room);
         assert!(!room.lobby("h").pressed_ready(0));
         room.act("g1", |l| l.ready(0));
-        room.act("g1", |l| l.picked(0, 300.0));
         room.pump(0.0);
-        let went = |e: &Event| matches!(e, Event::Go { .. } | Event::AveragePi { .. });
+        let went = |e: &Event| matches!(e, Event::Go { .. });
         assert!(!room.events("h").iter().any(went), "the host's press from the first rally counted in the second");
     }
 
@@ -1116,44 +1063,6 @@ mod tests {
     }
 
     #[test]
-    fn everyone_gets_the_average_pi_once_all_have_picked() {
-        let mut room = Room::new(3);
-        room.race();
-        let averages = |room: &Room, who: &str| room.events(who).into_iter().filter(|e| matches!(e, Event::AveragePi { .. })).collect::<Vec<_>>();
-        room.act("g1", |l| l.picked(1, 300.0));
-        room.act("h", |l| l.picked(1, 100.0));
-        room.pump(0.0);
-        assert!(averages(&room, "h").is_empty(), "one player is still picking");
-        room.act("g2", |l| l.picked(1, 500.0));
-        room.pump(0.0);
-        for who in room.everyone() {
-            assert_eq!(averages(&room, &who), [Event::AveragePi { stage: 1, pi: 300.0 }]);
-        }
-    }
-
-    #[test]
-    fn a_player_who_leaves_before_or_after_picking_is_not_waited_for_or_counted() {
-        for picks_first in [false, true] {
-            let mut room = Room::new(3);
-            room.race();
-            if picks_first {
-                room.act("g2", |l| l.picked(1, 900.0));
-            }
-            room.act("h", |l| l.picked(1, 100.0));
-            room.pump(0.0);
-            room.drop_guest("g2", 0.0);
-            room.act("g1", |l| l.picked(1, 200.0));
-            room.pump(0.0);
-            assert!(room.all_got(&Event::AveragePi { stage: 1, pi: 150.0 }));
-        }
-        let mut room = Room::new(2);
-        room.race();
-        room.act("h", |l| l.picked(1, 100.0));
-        room.drop_guest("g1", 0.0);
-        assert!(room.all_got(&Event::AveragePi { stage: 1, pi: 100.0 }), "the last one missing left");
-    }
-
-    #[test]
     fn go_waits_for_every_ready() {
         let mut room = Room::new(2);
         room.act("h", |l| l.propose("rival", 42));
@@ -1168,44 +1077,6 @@ mod tests {
         room.act("h", |l| l.ready(0));
         room.pump(0.0);
         assert!(room.all_got(&Event::Go { stage: 0 }));
-    }
-
-    #[test]
-    fn a_draft_offer_reaches_every_guest() {
-        let mut room = Room::new(2);
-        room.race();
-        room.act("h", |l| l.send_draft(0, vec!["engine".into(), "tyres".into()]));
-        room.pump(0.0);
-        assert_eq!(room.lobby("h").draft_cards(0), Some(vec!["engine".to_string(), "tyres".to_string()]));
-        assert_eq!(room.lobby("g1").draft_cards(0), Some(vec!["engine".to_string(), "tyres".to_string()]));
-        assert!(room.lobby("g1").draft_cards(1).is_none(), "only for that stage");
-    }
-
-    #[test]
-    fn a_guest_waiting_for_the_offer_is_told_when_it_arrives() {
-        let mut room = Room::new(2);
-        room.race();
-        room.act("g1", |l| l.await_draft(0));
-        room.pump(0.0);
-        assert!(!room.events("g1").iter().any(|e| matches!(e, Event::Draft { .. })));
-        room.act("h", |l| l.send_draft(0, vec!["engine".into(), "tyres".into()]));
-        room.pump(0.0);
-        assert!(room.events("g1").contains(&Event::Draft { stage: 0 }));
-        assert_eq!(room.lobby("g1").draft_cards(0), Some(vec!["engine".to_string(), "tyres".to_string()]));
-    }
-
-    #[test]
-    fn a_draft_for_another_stage_does_not_cancel_a_guest_wait() {
-        let mut room = Room::new(2);
-        room.race();
-        room.act("g1", |l| l.await_draft(0));
-        room.pump(0.0);
-        room.act("h", |l| l.send_draft(1, vec!["tyres".into()]));
-        room.pump(0.0);
-        assert!(!room.events("g1").iter().any(|e| matches!(e, Event::Draft { .. })));
-        room.act("h", |l| l.send_draft(0, vec!["engine".into(), "tyres".into()]));
-        room.pump(0.0);
-        assert!(room.events("g1").contains(&Event::Draft { stage: 0 }));
     }
 
     #[test]
@@ -1425,7 +1296,7 @@ mod tests {
         room.act("g2", |l| l.gave_up(0, 7.0));
         room.pump(7.0);
         assert!(room.all_got(&Event::Result { stage: 0, cleared: true }));
-        let want = [Standing { id: "h".into(), time: Some(10.2), out: None }, Standing { id: "g1".into(), time: Some(12.5), out: None }, Standing { id: "g2".into(), time: None, out: Some(Reason::Quit) }];
+        let want = [Standing { id: "h".into(), time: Some(10.2), out: None, tickets: 0 }, Standing { id: "g1".into(), time: Some(12.5), out: None, tickets: 0 }, Standing { id: "g2".into(), time: None, out: Some(Reason::Quit), tickets: 0 }];
         for w in room.everyone() {
             assert_eq!(room.lobby(&w).standings(), want, "{w}");
         }
@@ -1438,9 +1309,29 @@ mod tests {
         room.pump(5.0 + WAIT_S);
         assert_eq!(
             room.lobby("h").standings(),
-            [Standing { id: "g1".into(), time: Some(11.0), out: None }, Standing { id: "h".into(), time: None, out: Some(Reason::OutOfTime) }],
+            [Standing { id: "g1".into(), time: Some(11.0), out: None, tickets: 0 }, Standing { id: "h".into(), time: None, out: Some(Reason::OutOfTime), tickets: 0 }],
             "a racer still driving when the wait ends is a DNF"
         );
+    }
+
+    #[test]
+    fn standings_put_the_most_speeding_tickets_first_and_break_ties_by_time() {
+        let mut room = Room::new(4);
+        room.race();
+        for (who, beaten) in [("h", 3), ("g1", 5), ("g1", 7), ("g2", 3), ("g3", 9)] {
+            room.act(who, |l| l.tickets(0, beaten));
+        }
+        room.act("g2", |l| l.tickets(1, 10));
+        room.pump(1.0);
+        room.act("g3", |l| l.wrecked(0, 2.0));
+        for (who, time) in [("h", 11.0), ("g1", 30.0), ("g2", 10.0)] {
+            room.act(who, |l| l.finished(0, true, time, 5.0));
+        }
+        room.pump(5.0);
+        for w in room.everyone() {
+            let order: Vec<(String, i64)> = room.lobby(&w).standings().iter().map(|s| (s.id.clone(), s.tickets)).collect();
+            assert_eq!(order, [("g3".to_string(), 9), ("g1".to_string(), 7), ("g2".to_string(), 3), ("h".to_string(), 3)], "{w}");
+        }
     }
 
     #[test]
@@ -1454,7 +1345,7 @@ mod tests {
         room.pump(6.0);
         assert_eq!(
             room.lobby("h").standings(),
-            [Standing { id: "h".into(), time: Some(10.2), out: None }, Standing { id: "g1".into(), time: Some(12.5), out: None }, Standing { id: "g2".into(), time: None, out: Some(Reason::Quit) }]
+            [Standing { id: "h".into(), time: Some(10.2), out: None, tickets: 0 }, Standing { id: "g1".into(), time: Some(12.5), out: None, tickets: 0 }, Standing { id: "g2".into(), time: None, out: Some(Reason::Quit), tickets: 0 }]
         );
     }
 
@@ -1469,7 +1360,7 @@ mod tests {
             room.act(other, |l| l.finished(0, true, 11.0, 5.0));
             room.pump(5.0);
             for w in room.everyone() {
-                assert_eq!(room.lobby(&w).standings()[1], Standing { id: who.into(), time: None, out: Some(Reason::Wrecked) }, "{w}");
+                assert_eq!(room.lobby(&w).standings()[1], Standing { id: who.into(), time: None, out: Some(Reason::Wrecked), tickets: 0 }, "{w}");
             }
         }
     }
@@ -1477,6 +1368,6 @@ mod tests {
     #[test]
     fn a_standing_from_an_older_host_has_no_reason() {
         let old: Standing = serde_json::from_str(r#"{"id":"g1","time":null}"#).unwrap();
-        assert_eq!(old, Standing { id: "g1".into(), time: None, out: None });
+        assert_eq!(old, Standing { id: "g1".into(), time: None, out: None, tickets: 0 });
     }
 }

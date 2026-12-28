@@ -193,9 +193,11 @@ countdown and driving.
 
 All are shots at `sfx_gearbox_volume_db`, and are heard under a menu.
 
+A beaten speed trap beeps (`trap_sfx_freq_hz`, `Audio::play_beep`).
+
 | Row | When |
 |---|---|
-| `fit_part` | an upgrade is taken in the draft, the car is repaired between stages, or the garage buys, fits or takes off a part or changes engine |
+| `fit_part` | a speeding ticket buys or takes back an upgrade or the repair, or the garage buys, fits or takes off a part or changes engine |
 | `count_tick` | the results page's amounts are counting, at most one each `sfx_count_gap_s` |
 | `lobby_join`, `lobby_leave` | another player joins or leaves; a guest also hears the host leaving |
 | `lobby_ready` | on the host only: another player presses go on the ready screen |
@@ -305,11 +307,11 @@ Tests must not pin these values (see `CLAUDE.md` → Testing).
   | slider | a slider or step row changes value |
   | blocked | Accept on nothing (step rows included), or a slider pushed past its end |
 
-  The upgrade reels add their tick and clunk. `Shell::play_menu_sounds`, called from `run_step`, drains them through a
+  `Shell::play_menu_sounds`, called from `run_step`, drains them through a
   `Gate`: each kind once a frame, and not again within `menu_sound_gap_s` (`menu_sound_blocked_gap_s` for blocked).
-  The reels have no gap and stay plain beeps. Disabled buttons can't be focused, so they are silent, as are Up and
+  Disabled buttons can't be focused, so they are silent, as are Up and
   Down at the end of a list, scrolling and the world map. The pointer has no hover focus, so moving it is silent.
-  Tests: `crates/game/tests/pages.rs` (`menus`, `upgrade_spin`).
+  Tests: `crates/game/tests/pages.rs` (`menus`), `audio_menus.rs`.
 
 - **Stunt payout** — each paid stunt beeps at `stunt_sfx_freq_hz` / `stunt_sfx_duration_s`
   (`crates/game/src/world_systems/mod.rs`, the stunt step).

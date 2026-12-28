@@ -80,6 +80,7 @@ pub struct LevelState {
     pub building_footprints: Vec<level::Footprint>,
     pub ground: BTreeMap<Coord, (u32, f64)>,
     pub active: Vec<crate::world::LinePose>,
+    pub traps: Vec<crate::trap_scene::Site>,
     pub shop_labels: Vec<crate::world_systems::rallies::Label>,
     pub stale_bake: bool,
     pub bake_key: String,
@@ -121,7 +122,7 @@ impl Game {
         });
         let mut game = Game::new(gw, car);
         let spectators = crate::spectators::defs_from_json(&json);
-        game.level = Some(LevelState { cover: shared.cover.clone(), json, statics, building_footprints: shared.building_footprints.clone(), ground: BTreeMap::new(), active: Vec::new(), shop_labels: shared.shop_labels.clone(), stale_bake: shared.stale_bake, bake_key: shared.bake_key.clone() });
+        game.level = Some(LevelState { cover: shared.cover.clone(), json, statics, building_footprints: shared.building_footprints.clone(), ground: BTreeMap::new(), active: Vec::new(), traps: Vec::new(), shop_labels: shared.shop_labels.clone(), stale_bake: shared.stale_bake, bake_key: shared.bake_key.clone() });
         game.surface = Some(Box::new(TerrainSurface(terrain.clone())));
         game.trees = Some(trees);
         game.fences = Some(fences);
@@ -317,7 +318,7 @@ mod tests {
         let json = serde_json::json!({"coverKinds": {"1": [[{"shape": "blades"}, 3.0], [{"shape": "bush", "bushRadius": 0.7}, 1.0]]}});
         game.trees = Some(Trees::new(standing.concat(), (0..=100).map(|t| t * 100).collect(), 10, SIZE as f64, params));
         game.bushes = Some(Bushes::new(BushParams { hit_radius_frac: 1.0, drag_strength: 0.1, drag_torque: 0.0, min_speed_mps: 1.0 }));
-        game.level = Some(LevelState { json: Arc::new(json), cover: Arc::new(vec![1; SIZE * SIZE]), statics: StaticBodies::new(Vec::new()), building_footprints: Vec::new(), ground: BTreeMap::new(), active: Vec::new(), shop_labels: Vec::new(), stale_bake: false, bake_key: String::new() });
+        game.level = Some(LevelState { json: Arc::new(json), cover: Arc::new(vec![1; SIZE * SIZE]), statics: StaticBodies::new(Vec::new()), building_footprints: Vec::new(), ground: BTreeMap::new(), active: Vec::new(), traps: Vec::new(), shop_labels: Vec::new(), stale_bake: false, bake_key: String::new() });
         game.streamer = Some(Streamer::new(terrain, PlanSettings::default()));
         game.place_car_at(-300.0, 0.0, 0.0);
         game

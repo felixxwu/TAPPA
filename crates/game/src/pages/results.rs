@@ -3,6 +3,7 @@
 use super::common::PANEL_GAP;
 use super::panels::{columns, ease, fade, inside, line_step, lines, panel, under_strip, Line};
 use super::stage_graph::StageGraph;
+use super::tickets::{self, Tickets};
 use crate::world_systems::run::game::time_text;
 use ui::theme;
 use ui::{DrawList, FontMetrics, Rect};
@@ -17,6 +18,7 @@ pub struct Results {
     pub lines: Vec<(&'static str, i64)>,
     pub purse: i64,
     pub graph: StageGraph,
+    pub tickets: Option<Tickets>,
 }
 
 impl Results {
@@ -139,6 +141,17 @@ pub fn paint(r: &Results, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
         std::cmp::Ordering::Greater => 0.0,
     };
     out.strip(font, lay.strip, filled, r.stages, None);
+    if let Some(m) = &r.tickets {
+        let (_, body) = under_strip(area);
+        let row = font.height(theme::TITLE).ceil() + ROWS_BELOW;
+        tickets::paint(m, t, Rect { h: body.h - row, ..body }, font, out);
+        let y = body.bottom() - row + ROWS_BELOW;
+        let mut text = |s: &str, x: f32, mult, color| out.text(font, &theme::caps(s), x, y, mult, color);
+        text(&format!("{} to spend", tickets::count_text(m.to_spend)), body.x, theme::BODY, theme::GOLD);
+        let earned = format!("+{}", ui::number::money(r.earned_at(t)));
+        text(&earned, body.right() - font.width(&earned, theme::BODY), theme::BODY, theme::MONEY);
+        return;
+    }
     let (time, color) = r.time_s.map_or(("DNF".into(), theme::RED), |s| (time_text(s), theme::INK));
     column(out, font, lay.time, "Your time", &time, &time, fade(color, ease(t, 0.0, 0.25)), 0.0, &time_rows(r), lay.stacked, t);
     if let Some(room) = graph_room(r, &lay, font) {

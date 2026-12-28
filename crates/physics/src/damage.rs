@@ -104,11 +104,13 @@ pub struct Damage {
     pub gave_up_count: u32,
     pub impact_loss_total: f64,
     hubs: [Option<Hub>; 4],
+    wear_seed: u64,
     wear_rng: Rng,
 }
 
 impl Damage {
     pub fn new(game_seed: i64) -> Self {
+        let wear_seed = fnv1a32(&format!("{}/dampers/0", game_seed)) as u64;
         Damage {
             max_hp: 1000.0,
             hp: 1000.0,
@@ -125,8 +127,13 @@ impl Damage {
             gave_up_count: 0,
             impact_loss_total: 0.0,
             hubs: [None; 4],
-            wear_rng: Rng::new(fnv1a32(&format!("{}/dampers/0", game_seed)) as u64),
+            wear_seed,
+            wear_rng: Rng::new(wear_seed),
         }
+    }
+
+    pub fn restart_wear_luck(&mut self) {
+        self.wear_rng = Rng::new(self.wear_seed);
     }
 
     pub fn field(&mut self, max_hp: f64, hp: f64, toe: &[f64]) {
