@@ -3546,5 +3546,10 @@ fn a_ticket_shows_its_photo_and_a_miss_never_does() {
     let shown = photos(Rect::new(0.0, 0.0, 1184.0, 200.0));
     assert_eq!(shown.len(), 1);
     assert!(shown[0][1] > 0.0 && shown[0][1] + shown[0][3] < 200.0);
-    assert!(photos(Rect::new(0.0, 0.0, 360.0, 100.0)).is_empty(), "no room on a phone");
+    for tile_h in 85..400 {
+        let shown = photos(Rect::new(0.0, 0.0, 900.0, tile_h as f32));
+        assert_eq!(shown.len(), 1, "a ticket {tile_h} high");
+        assert!(shown[0][1] > 0.0 && shown[0][3] >= 24.0 && shown[0][1] + shown[0][3] < tile_h as f32);
+    }
+    assert!(photos(Rect::new(0.0, 0.0, 900.0, 50.0)).is_empty(), "no room at all");
 }

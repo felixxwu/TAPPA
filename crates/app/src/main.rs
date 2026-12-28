@@ -127,6 +127,9 @@ mod native {
                 Some(_) => Some(app::shell::Shell::load(&gpu, &paths.assets).await?),
                 None => None,
             };
+            if let Some(shell) = &mut shell {
+                shell.lay_out_for_window(world.size);
+            }
             if args.value("drive").as_deref() == Some("lock_brake") {
                 game.replay = None;
                 let held = game::TickInput::pack(&[0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);

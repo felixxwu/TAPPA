@@ -16,6 +16,8 @@ const PAD: f32 = 12.0;
 const WIDE_MIN_W: f32 = 760.0;
 const PHOTO_GAP: f32 = 6.0;
 const PHOTO_MIN_H: f32 = 48.0;
+const SHORT_PHOTO_MIN_H: f32 = 32.0;
+const SHORT_PAD: f32 = 4.0;
 const TILE_S: f32 = 0.12;
 
 pub fn count_text(n: i64) -> String {
@@ -50,6 +52,25 @@ pub fn verdict(t: &Trap) -> (String, String) {
     }
 }
 
+fn short_photo(tile: Rect, small: f32, big: f32) -> Option<(Rect, bool)> {
+    let left_under = |rows: f32| tile.h - rows - 2.0 * SHORT_PAD;
+    if left_under(2.0 * small + big) >= PHOTO_MIN_H + 2.0 * (PAD + PHOTO_GAP - SHORT_PAD) {
+        return None;
+    }
+    let two_rows = left_under(big + small) >= PHOTO_MIN_H;
+    let h = left_under(if two_rows { big + small } else { big });
+    (h >= SHORT_PHOTO_MIN_H).then(|| (Rect::new(tile.x + SHORT_PAD, tile.y + SHORT_PAD, tile.w - 2.0 * SHORT_PAD, h - SHORT_PAD), two_rows))
+}
+
+fn paint_photo(i: usize, frame: Rect, won: bool, ink: theme::Color, k: f32, font: &FontMetrics, out: &mut DrawList) {
+    if won && out.photo(i, frame, fade([1.0; 4], k)) {
+        return;
+    }
+    let said = theme::caps("No photo");
+    out.solid(frame, fade(theme::MUTED, 0.2 * k));
+    out.text(font, &said, frame.x + (frame.w - font.width(&said, theme::BODY)) / 2.0, font.centred_y(frame, theme::BODY), theme::BODY, fade(ink, k));
+}
+
 pub fn paint(m: &Tickets, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
     let (small, big) = (font.height(theme::BODY).ceil(), font.height(theme::TITLE).ceil());
     for (i, (trap, r)) in m.traps.iter().zip(m.tiles(area)).enumerate() {
@@ -71,15 +92,28 @@ pub fn paint(m: &Tickets, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
             out.text(font, &limit, inner.right() - font.width(&limit, theme::BODY), font.centred_y(row, theme::BODY), theme::BODY, fade(ink, k));
             continue;
         }
+        if let Some((photo, two_rows)) = short_photo(r, small, big) {
+            let limit = theme::caps(&format!("Limit {}", trap.target_mph));
+            paint_photo(i, photo, won, dim, k, font, out);
+            let y = photo.bottom() + SHORT_PAD;
+            let right = if two_rows { (if won { "+1" } else { "" }, theme::TITLE) } else { (limit.as_str(), theme::BODY) };
+            let right_w = font.width(right.0, right.1);
+            let full = theme::caps(&speed);
+            let said = if font.width(&full, theme::TITLE) + PHOTO_GAP + right_w <= inner.w { full.as_str() } else { full.split(' ').next().unwrap_or(&full) };
+            out.text(font, said, inner.x, y, theme::TITLE, fade(speed_color, k));
+            out.text(font, right.0, inner.right() - right_w, font.centred_y(Rect::new(inner.x, y, inner.w, big), right.1), right.1, fade(ink, k));
+            if two_rows {
+                out.text(font, &limit, inner.x, y + big, theme::BODY, fade(dim, k));
+            }
+            continue;
+        }
         out.text(font, &heading, inner.x, inner.y, theme::BODY, fade(ink, k));
         let with_note = inner.h >= 2.0 * small + big;
         let y = inner.bottom() - big - if with_note { small } else { 0.0 };
         let top = inner.y + small + PHOTO_GAP;
         let frame = Rect::new(inner.x, top, inner.w, y - PHOTO_GAP - top);
-        if frame.h >= PHOTO_MIN_H && !(won && out.photo(i, frame, fade([1.0; 4], k))) {
-            let said = theme::caps("No photo");
-            out.solid(frame, fade(theme::MUTED, 0.2 * k));
-            out.text(font, &said, frame.x + (frame.w - font.width(&said, theme::BODY)) / 2.0, font.centred_y(frame, theme::BODY), theme::BODY, fade(dim, k));
+        if frame.h >= PHOTO_MIN_H {
+            paint_photo(i, frame, won, dim, k, font, out);
         }
         out.text(font, &theme::caps(&speed), inner.x, y, theme::TITLE, fade(speed_color, k));
         if won {

@@ -44,7 +44,7 @@
    "price_pi": 80,
    "system": "hp",
    "max": 2,
-   "tickets": 7
+   "tickets": 5
   },
   {
    "id": "weight",
@@ -101,7 +101,7 @@
    "system": "diff",
    "max": 2,
    "part_of": "gearbox",
-   "ticket_steps": 4
+   "ticket_steps": 1
   },
   {
    "id": "streamline",

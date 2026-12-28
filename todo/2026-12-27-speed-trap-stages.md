@@ -68,9 +68,9 @@ Averages over the traps of 1.5 km stages, 60 m apart, dry.
 
 - At most 12 steps per system (`run_ticket_steps_max`), fewer where the full effect runs out first *(assumed)*.
 - Find the step on the stock car with `perf::raw`, the way `perf::effort_for` searches, and keep it with the stock PI. Every later step of that system is the same size.
-- **Gearbox** splits in two: quicker shifts with closer ratios, and the **limited-slip diff** (`diff_lock_axle`) as its own system. The pace model does not see a diff, so its steps are set by hand in `parts.json`, like `price_pi`: 4 steps from open to today's lock *(assumed)*.
+- **Gearbox** splits in two: quicker shifts with closer ratios, and the **limited-slip diff** (`diff_lock_axle`) as its own system. The pace model does not see a diff, so its steps are set by hand in `parts.json`, like `price_pi`: one step, straight to the full `diff_lock_*` value.
 - **Streamlining** gets a stronger full effect, so fast cars have more than one step to buy.
-- **Indestructible** and the **AWD conversion** are not small steps. They cost several tickets: 7 and 6 *(assumed)*. AWD is offered only where it is today (`Game::run_pool`).
+- **Indestructible** and the **AWD conversion** are not small steps. They cost several tickets: 5 and 6. AWD is offered only where it is today (`Game::run_pool`).
 - Garage parts work as now. Tickets add on top of them.
 
 **Where:** `Run::taken` counts tickets per system. `fitting::apply_part` takes a whole level today and needs a share of the full effect instead. `follows` parts (turbo, aero kit) grow with the same share.

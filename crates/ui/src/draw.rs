@@ -253,7 +253,7 @@ impl DrawList {
         if !self.photos.get(cell).is_some_and(|taken| *taken) {
             return false;
         }
-        let texels = (PHOTO_PX[0] / r.w).min(PHOTO_PX[1] / r.h).min(1.0);
+        let texels = (PHOTO_PX[0] / r.w).min(PHOTO_PX[1] / r.h);
         let [x, y] = photo_spot(cell);
         let middle = |cell: f32, shown: f32| ((cell - shown * texels) / 2.0).round();
         self.push(r, [-3.0, x + middle(PHOTO_PX[0], r.w), texels, y + middle(PHOTO_PX[1], r.h)], color);
