@@ -1101,6 +1101,7 @@ impl Game {
         let car = &self.systems.parts_car;
         let (bought, fitted) = (self.bought_parts(car), self.fitted_parts(car));
         page.list = true;
+        page.slots_pi = self.perf_text(car);
         page.slots_total = points(self.fitted_gain(car));
         page.slots = (0..self.part_slots())
             .map(|i| match fitted.get(i) {

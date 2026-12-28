@@ -1,6 +1,6 @@
 //! The last screen before a stage: garage parts and this run's upgrades on either side of the car standing on the road.
 
-use super::common::{PANEL_GAP, TOTAL_LABEL};
+use super::common::PANEL_GAP;
 use super::panels::{columns, ease, fade, panel, under_strip, THREE_COLUMNS_MIN_W};
 use ui::theme;
 use ui::{DrawList, FontMetrics, Quad, Rect};
@@ -187,7 +187,7 @@ fn paint_parts(m: &Ready, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     if !m.total.is_empty() {
         let (r, k) = row(area, m.slots.len(), size.h, t);
         out.faded(k, |out| {
-            out.text(font, &theme::caps(TOTAL_LABEL), r.x, font.centred_y(r, theme::BODY), theme::BODY, theme::INK);
+            out.text(font, &theme::caps("Total over stock"), r.x, font.centred_y(r, theme::BODY), theme::BODY, theme::INK);
             paint_gain(&m.total, r, font, out);
         });
     }

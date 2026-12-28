@@ -804,6 +804,7 @@ pub struct ListSpec {
     pub cells: Vec<(String, bool)>,
     pub keypad: Vec<Vec<Entry>>,
     pub slots: Vec<Entry>,
+    pub slots_pi: String,
     pub slots_total: String,
     pub selected: usize,
     pub footer: Vec<Entry>,
@@ -832,9 +833,8 @@ pub fn section_tag(tree: &mut Tree, parent: NodeId, text: &str) {
     tree.m(t).h_align = Align::Begin;
 }
 
-pub const TOTAL_LABEL: &str = "Total over stock";
 
-fn slots_panel(tree: &mut Tree, parent: NodeId, slots: &[Entry], total: &str) {
+fn slots_panel(tree: &mut Tree, parent: NodeId, spec: &ListSpec) {
     let inner = tagged_panel(tree, parent, "Fitted parts");
     let mut top = inner;
     while tree.n(top).parent != Some(parent) {
@@ -842,7 +842,7 @@ fn slots_panel(tree: &mut Tree, parent: NodeId, slots: &[Entry], total: &str) {
     }
     tree.m(top).h_expand = true;
     tree.m(top).ratio = SLOTS_RATIO;
-    for e in slots {
+    for e in &spec.slots {
         let line = tree.add(Some(inner), Kind::HBox { sep: PANEL_GAP });
         let slot = tree.add(Some(line), Kind::Slot { icon: e.icon.clone() });
         tree.m(slot).min = [SLOT, SLOT];
@@ -852,12 +852,13 @@ fn slots_panel(tree: &mut Tree, parent: NodeId, slots: &[Entry], total: &str) {
         tree.m(l).v_align = Align::Center;
         points_label(tree, line, &e.perf);
     }
-    if !total.is_empty() {
+    if !spec.slots_total.is_empty() {
         let line = tree.add(Some(inner), Kind::HBox { sep: PANEL_GAP });
-        let l = tree.label(line, TOTAL_LABEL, Role::Ink);
+        let l = tree.label(line, "Total", Role::Ink);
         wrapped(tree, l);
         tree.m(l).h_expand = true;
-        points_label(tree, line, total);
+        points_label(tree, line, &spec.slots_pi);
+        points_label(tree, line, &spec.slots_total);
     }
 }
 
@@ -896,7 +897,7 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
     } else {
         let split = tree.add(Some(content), Kind::Split { sep: PANEL_GAP, stack_below: SLOTS_STACK_BELOW });
         tree.m(split).v_expand = true;
-        slots_panel(tree, split, &spec.slots, &spec.slots_total);
+        slots_panel(tree, split, spec);
         let list = scroll_list(tree, split);
         let scroll = tree.ancestors(list).find(|&a| tree.n(a).parent == Some(split)).unwrap_or(list);
         tree.m(scroll).h_expand = true;

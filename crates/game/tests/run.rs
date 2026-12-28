@@ -496,7 +496,7 @@ fn the_parts_page_shows_the_points_each_part_adds_and_the_total_over_stock() {
     let with_supercharger = points(score(&["turbo", &swap, "supercharger"]) - both);
     g.run_key("group:Engine");
     let page = g.run_page().unwrap();
-    assert_eq!(page.slots_total, points(both - stock));
+    assert_eq!((page.slots_pi, page.slots_total), (format!("PI {both}"), points(both - stock)));
     assert_eq!(page.slots.iter().map(|s| s.perf.as_str()).collect::<Vec<_>>(), [turbo.as_str(), &engine, ""]);
     let row = |id: &str| page.entries.iter().find(|e| e.key == format!("part:{id}")).unwrap();
     assert_eq!((&row("turbo").perf, &row(game::fitting::SWAP).perf), (&turbo, &engine));

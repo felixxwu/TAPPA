@@ -3166,9 +3166,10 @@ fn the_parts_list_draws_each_parts_points_and_the_total_in_blue() {
     run.entries[0].perf = "+11 PI".into();
     run.slots[0].perf = "+22 PI".into();
     run.slots_total = "+33 PI".into();
+    run.slots_pi = "PI 444".into();
     let mut tree = Tree::new();
     game::pages::run::build(&mut tree, &run);
-    for want in ["+11 PI", "+22 PI", "+33 PI"] {
+    for want in ["+11 PI", "+22 PI", "+33 PI", "PI 444"] {
         let label = tree.nodes.iter().find(|n| matches!(&n.kind, Kind::Label { text, .. } if text == want)).unwrap_or_else(|| panic!("{want} is not drawn"));
         assert_eq!(label.color, ui::theme::role_color(ui::theme::Role::Accent), "{want}");
     }
