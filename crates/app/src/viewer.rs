@@ -190,6 +190,39 @@ fn render_size(path: &CameraPath) -> (u32, u32) {
     ((height * 16.0 / 9.0 / path.horizontal_stretch.max(0.01)).round() as u32, height as u32)
 }
 
+fn start_rally(game: &mut Game) -> Result<(), String> {
+    game.replay = None;
+    game.pose_feed = false;
+    let car = game::fitting::car_id(game);
+    game.profile.cars = vec![serde_json::json!(car)];
+    game.run_menu_boot();
+    let _ = game.config.set("run_entry_below", config::Value::Float(10_000.0));
+    let opponent = game.opponents().into_iter().next().ok_or("no opponents")?;
+    if game.run_start(&car, &opponent) { Ok(()) } else { Err("no stage could be built".into()) }
+}
+
+pub fn drive_first_stage(game: &mut Game, race: bool, nitrous: bool, ticks: usize) -> Result<(), String> {
+    use physics::car::CarInput;
+    if race {
+        let _ = game.config.set("run_boss_every", config::Value::Int(1));
+    }
+    if nitrous {
+        let car = game::fitting::car_id(game);
+        game.profile.set_setting("garage", serde_json::json!({ car: { "bought": ["nitrous"], "fitted": ["nitrous"] } }), 0.0);
+    }
+    start_rally(game)?;
+    game.run_key("go");
+    game.run_key("go");
+    game.systems.run_mut().ok_or("no run")?.countdown_s = 0.0;
+    let mut held = [0.0; 10];
+    held[CarInput::ACCELERATE] = 1.0;
+    held[CarInput::NITROUS] = if nitrous { 1.0 } else { 0.0 };
+    for _ in 0..ticks {
+        game.tick(&game::TickInput::pack(&held, &[]));
+    }
+    Ok(())
+}
+
 impl World {
     fn show_season(&mut self, snow: bool) {
         let picked = &self.inp.season_layers[snow as usize];
@@ -477,16 +510,7 @@ impl World {
         let v: Vec<f32> = number_list("--trap", spec)?;
         let n = (v[0].max(1.0) as usize) - 1;
         let or = |i: usize, d: f32| v.get(i).copied().unwrap_or(d);
-        game.replay = None;
-        game.pose_feed = false;
-        let car = game::fitting::car_id(game);
-        game.profile.cars = vec![serde_json::json!(car)];
-        game.run_menu_boot();
-        let _ = game.config.set("run_entry_below", config::Value::Float(10_000.0));
-        let opponent = game.opponents().into_iter().next().ok_or("no opponents")?;
-        if !game.run_start(&car, &opponent) {
-            return Err("--trap: no stage could be built".into());
-        }
+        start_rally(game)?;
         let run = game.systems.run_mut().ok_or("--trap: no run")?;
         run.phase = Phase::Driving;
         let now = run.elapsed_s;

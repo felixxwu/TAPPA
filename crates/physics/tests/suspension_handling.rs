@@ -126,7 +126,10 @@ fn on_curves(setup: &Value) -> Value {
 }
 
 fn catalogue() -> Vec<(String, Value)> {
-    let (authored, cat) = (config::Config::defaults(), config::Catalogue::authored());
+    let (mut authored, cat) = (config::Config::defaults(), config::Catalogue::authored());
+    for spin_assist in ["spin_assist_accel", "spin_assist_accel_wheel"] {
+        authored.set(spin_assist, config::Value::Float(0.0)).unwrap();
+    }
     let id = |i: usize| cat.cars[i].get("id").and_then(config::Value::as_str).unwrap().to_string();
     (0..cat.cars.len()).map(|i| (id(i), cat.apply_car(&mut authored.clone(), &authored, i as _).to_json())).collect()
 }

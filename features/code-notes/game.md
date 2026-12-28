@@ -1026,6 +1026,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run`: The rally run under way (or just ended, its result on screen); `None` at the menus.
 - `popup`: The one open confirm popup on a run page (`Popup`): buy a part. `show` closes it with every page change.
 - `Attempt`: What belongs to one try at a stage: the wreck, the stuck and off-road clocks, the tape, and where stunt money is counted from. `Game::stand_at_start` replaces it whole, so nothing in it can carry over. Free roam uses the wreck and the clocks too.
+- `watching_since`: The tick this player started waiting for the others, which is when they crossed the line: the finish-line camera's flash fades from it, and the finish page doesn't flash again.
 - `wreck_s`: Seconds since the car was wrecked; `None` when it isn't.
 - `wreck_facing_rad`: The angle round the car the outside view of the wreck starts from.
 - `run_gift`: The car a won run just handed over, for the gift screen, and the one it showed last.
@@ -1567,6 +1568,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `beside`: Tries spots further from the road first, then the same a few samples earlier.
 - `behind_a_tree`: Whether a tree's crown, taken as `CROWN_SHARE` of its picture's width, is between the spot and a driver `SEEN_FROM_M` before it.
+- `stand`: Down a bank the feet reach the ground but the rest stays about level with the road, so the finish's barrier tape doesn't cross the sign.
 - `most_vertices`: The most a stage's mesh can need; the renderer's slot is this big, and `road_ticks` may start one extra tick per trap.
 
 ## `crates/game/src/world_systems/run/loops.rs`

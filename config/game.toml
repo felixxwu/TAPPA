@@ -791,7 +791,7 @@ run_trap_stage_m = 1500.0
 run_trap_stage_step_m = 100.0
 run_traps = 10
 run_trap_apart_m = 60.0
-# The share of the car's grip and brakes a driver has to use to beat a stage's first trap, rising evenly to its last.
+# The share of a car's grip and brakes a driver has to use to beat a stage's first trap, rising evenly to its last. The car is yours without any upgrades, as fast as run_boss_tickets_per_stage tickets for every trap stage so far would make it.
 run_trap_skill = 0.7
 run_trap_skill_last = 0.95
 # How many routes are tried for one that holds every trap.

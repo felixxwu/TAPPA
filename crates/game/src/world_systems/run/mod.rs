@@ -136,9 +136,13 @@ impl Params {
         !self.has_traps(k)
     }
 
+    pub fn traps_before(&self, k: usize) -> usize {
+        (0..k).filter(|&k| self.has_traps(k)).count()
+    }
+
     pub fn traps_before_boss(&self, k: usize) -> usize {
         let every = self.boss_every.max(1);
-        (0..(k / every + 1) * every).filter(|&k| self.has_traps(k)).count()
+        self.traps_before((k / every + 1) * every)
     }
 
     pub fn stage_m(&self, k: usize) -> f64 {
@@ -800,6 +804,7 @@ mod tests {
     fn a_boss_expects_the_tickets_of_every_trap_stage_before_it() {
         let p = Params { boss_every: 3, ..params() };
         assert_eq!([0, 2, 3, 5].map(|k| p.traps_before_boss(k)), [2, 2, 4, 4]);
+        assert_eq!([0, 1, 2, 3, 4, 5].map(|k| p.traps_before(k)), [0, 1, 2, 2, 3, 4]);
         assert_eq!([0, 1, 2, 3, 4, 5].map(|k| p.is_boss(k)), [false, false, true, false, false, true]);
     }
 

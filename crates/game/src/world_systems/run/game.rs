@@ -697,7 +697,7 @@ impl Game {
         Some(pace.last()? - pace[lap.ids.len()])
     }
 
-    fn cue_car(&self, fitted: &config::Config, weather: &str) -> super::target::Car {
+    pub(super) fn cue_car(&self, fitted: &config::Config, weather: &str) -> super::target::Car {
         let mut own = sim_fielded(&self.config, fitted);
         own.balance = Some(self.balance(fitted, &own));
         own.grip *= weather_mult(&self.catalogue, &self.config, weather) * self.config.f64("run_draw_brake_grip");
@@ -709,7 +709,7 @@ impl Game {
         super::target::Line { margin_m: c.f64("run_draw_line_margin_m") as f32, iters: c.f64("run_line_iters") as usize, shortness: c.f64("run_line_shortness") as f32 }
     }
 
-    fn trap_car(&self, weather: &str) -> super::target::Car {
+    fn untuned_car(&self, weather: &str) -> super::target::Car {
         let mut owned = self.profile.owned.clone();
         owned["tuning"] = json!({});
         let mut untuned = fitting::field(&self.catalogue, &self.authored, &self.config, &owned).map_or_else(|| self.fitted.clone(), |f| f.cfg);
@@ -722,7 +722,7 @@ impl Game {
         let weather = run.params.weather_for(run.k);
         let grip: Vec<f32> = line.iter().map(|&p| road_grip(self, p)).collect();
         let c = &self.config;
-        let own = self.trap_car(weather);
+        let own = self.trap_car(run).unwrap_or_else(|| self.untuned_car(weather));
         let same_for_all = self.systems.lobby().and_then(|_| stock_car(&self.catalogue, &self.authored, c, &run.opponent, weather));
         let speeds = |car: &super::target::Car, skill: f64| at_skill(line, height, &grip, car, skill);
         let placing = same_for_all.as_ref().unwrap_or(&own);
@@ -747,7 +747,7 @@ impl Game {
             nitrous: self.fitted.f64("nitrous_boost_gain") > 0.0,
             along_m: super::speed_traps::along(&run.shown_line),
             driven_mps: run.first_pass.speeds(stage.line.len()),
-            simulated_mps: super::speed_traps::simulate(&run.shown_line, &height, &grip, &self.trap_car(weather)),
+            simulated_mps: super::speed_traps::simulate(&run.shown_line, &height, &grip, &self.untuned_car(weather)),
         })
     }
 

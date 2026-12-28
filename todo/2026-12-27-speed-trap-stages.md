@@ -21,9 +21,9 @@ Points marked *(assumed)* were not put to Felix; the rest are Felix's decisions 
 
 **Target.** The speed at that spot of a simulated driver using a share of the car's grip and brakes and all of its power, on the racing line. The share rises evenly from 70% at the first trap (`run_trap_skill`) to 95% at the last (`run_trap_skill_last`).
 
-- The car is the player's own as fielded for the stage: garage parts, bought upgrades, weather and road surface (`Game::trap_car`). Always healthy, without nitrous, and with the car's default tuning, so detuning cannot lower a target *(assumed)*.
+- The car is the player's car without garage parts or bought upgrades, in the stage's weather and on its road surface (`Game::trap_car`). Always healthy, without nitrous, and with the car's default tuning, so detuning cannot lower a target *(assumed)*.
 - The target is rounded to a whole mph and fixed when the stage is built. Reaching it exactly counts, compared with the same rounded speed the dial shows.
-- Targets rise with the car, so upgrades do not make traps easier. They are for the bosses.
+- It is made as fast as it would be after spending 5 tickets for every trap stage so far (`run_boss_tickets_per_stage`), so upgrades always make traps easier.
 
 **Place.** `StageLog::trap_spots` already picks spots where the car is gaining speed, after the first braking point, where a perfect and a sloppy driver differ most. Move it out of `StageLog` into a function the log and the game share.
 

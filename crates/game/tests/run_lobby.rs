@@ -323,7 +323,91 @@ fn lobby_players_drive_the_same_stage_past_the_same_traps_after_different_upgrad
     }
     assert_eq!(line(&h), line(&g), "and still drive the same second stage");
     assert_eq!(spots(&h), spots(&g), "past cameras in the same places");
-    assert_ne!(targets(&h), targets(&g), "each with limits for their own car");
+    assert_eq!(targets(&h), targets(&g), "upgrades leave the limits of the same car alone");
+}
+
+fn drive_stage(x: &mut Game, skip: &[usize]) {
+    let line = line(x);
+    let slow: Vec<usize> = x.systems.run().unwrap().traps.as_ref().map(|c| skip.iter().map(|&n| c.traps[n].sample).collect()).unwrap_or_default();
+    for (i, p) in line.iter().enumerate() {
+        if x.systems.run().unwrap().phase != Phase::Driving {
+            return;
+        }
+        x.place_car_on([p[0] as f64, p[1] as f64]);
+        let (id, pose) = (x.car.id, x.car.vehicle.transform);
+        let mps = if slow.iter().any(|s| i.abs_diff(*s) < 6) { 2.0 } else { 90.0 };
+        x.world.world.set_body_state(id, physics::vehicle::arr(pose.origin), physics::vehicle::quat_from_basis(&pose.basis), [mps, 0.0, 0.0], [0.0; 3]);
+        x.tick(&TickInput::default());
+    }
+}
+
+#[test]
+fn two_players_drive_a_whole_rally_with_a_wreck_a_repair_and_a_lost_race_and_both_win_it() {
+    let (Some(mut h), Some(mut g)) = (level_game(), level_game()) else { return };
+    link(&mut h, &mut g);
+    pick_rally(&mut h, &mut g);
+    let stages = h.systems.run().unwrap().params.stages;
+    for k in 0..stages {
+        for x in [&mut h, &mut g] {
+            assert_eq!((x.systems.run_screen, x.systems.run().unwrap().k), (Screen::Roadmap, k));
+            press(x, "go");
+            press(x, "go");
+        }
+        pump(&mut h, &mut g);
+        for x in [&mut h, &mut g] {
+            x.systems.run_mut().unwrap().countdown_s = 0.0;
+            x.tick(&TickInput::default());
+            assert_eq!(x.systems.run().unwrap().phase, Phase::Driving, "stage {k}");
+        }
+        assert_eq!(line(&h), line(&g), "stage {k}");
+        let race = h.systems.run().unwrap().traps.is_none();
+        let before = [&h, &g].map(|x| x.systems.run().unwrap().tickets);
+        if race {
+            let pace = |x: &Game| x.systems.run().unwrap().target_s;
+            assert_eq!((pace(&h), h.systems.run().unwrap().laps), (pace(&g), g.systems.run().unwrap().laps), "both race the same opponent");
+            finish(&mut h);
+            g.systems.run_mut().unwrap().elapsed_s = pace(&g) + 5.0;
+            finish(&mut g);
+        } else {
+            drive_stage(&mut h, &[]);
+            assert_eq!(h.systems.run_screen, Screen::Waiting);
+            assert!(h.trap_flash() > 0.0, "the finish-line camera flashes for whoever waits for the others");
+            if k == 1 { wreck(&mut g) } else { drive_stage(&mut g, &[3]) }
+        }
+        pump(&mut h, &mut g);
+        for (n, x) in [&mut h, &mut g].into_iter().enumerate() {
+            assert_eq!(x.systems.run_screen, Screen::Finish, "stage {k}, player {n}");
+            if n == 0 && !race {
+                assert!(x.run_page().unwrap().finish.unwrap().flash.is_none(), "it has flashed already");
+            }
+            let traps = x.systems.run().unwrap().traps.as_ref().map(|c| c.traps.len() as i64);
+            if let Some(traps) = traps {
+                let got = if n == 0 { traps } else if k == 1 { 0 } else { traps - 1 };
+                assert_eq!(x.systems.run().unwrap().tickets - before[n], got, "stage {k}, player {n}: the finish line is the last trap");
+            }
+        }
+        if k + 1 == stages {
+            break;
+        }
+        for x in [&mut h, &mut g] {
+            let had = x.systems.run().unwrap().tickets;
+            to_upgrades(x);
+            let paid = had - x.systems.run().unwrap().tickets;
+            assert_eq!(paid > 0, k == 1 && x.systems.lobby().is_some_and(|l| !l.is_host()), "only a wreck is repaired");
+            press(x, "buy:engine:+");
+            press(x, "continue");
+        }
+        pump(&mut h, &mut g);
+    }
+    for x in [&mut h, &mut g] {
+        let opponent = x.systems.run().unwrap().opponent.clone();
+        for _ in 0..8 {
+            if !x.owns(&opponent) {
+                press(x, "continue");
+            }
+        }
+        assert!(x.owns(&opponent), "both win the opponent's car");
+    }
 }
 
 #[test]

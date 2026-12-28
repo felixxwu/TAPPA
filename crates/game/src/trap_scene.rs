@@ -17,6 +17,9 @@ const CROWN_SHARE: f32 = 0.35;
 const TICKS_BEFORE_M: f64 = 20.0;
 const TICKS_AFTER_M: f64 = 7.0;
 
+const MOST_BELOW_ROAD_M: f64 = 0.2;
+const FOOT_M: f64 = 0.01;
+const TICKS_PER_S: f64 = 60.0;
 const PHOTO_BEYOND_M: std::ops::Range<f32> = 6.5..25.0;
 const PHOTO_HALF_HEIGHT_M: f32 = 2.2;
 
@@ -31,6 +34,7 @@ pub struct Stand {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Site {
     pub mph: u32,
+    pub road: V,
     pub camera: Stand,
     pub marks: Vec<[f64; 2]>,
     pub width_m: f64,
@@ -121,6 +125,7 @@ pub fn sites(stage: &Stage, course: &Course, half_widths: &[f32], free: &dyn Fn(
         let seen_from = |i: usize| stage.line[along_m.partition_point(|&a| a < along_m[i] - SEEN_FROM_M)];
         Site {
             mph: t.target_mph.max(1) as u32,
+            road: stage.line[t.sample],
             camera: beside(&stage.line, t.sample, half(t.sample) + POST_CLEAR_M, seen_from(t.sample), free),
             marks: stretch(&stage.line, &along_m, m - TICKS_BEFORE_M, m + TICKS_AFTER_M),
             width_m: 2.0 * half(t.sample) as f64,
@@ -128,13 +133,14 @@ pub fn sites(stage: &Stage, course: &Course, half_widths: &[f32], free: &dyn Fn(
     }).collect()
 }
 
-fn stand(out: &mut Mesh, mesh: Mesh, s: &Stand, height: &dyn Fn(f64, f64) -> f64) {
+fn stand(out: &mut Mesh, mesh: Mesh, s: &Stand, road_y: f64, height: &dyn Fn(f64, f64) -> f64) {
     let (sin, cos) = s.yaw.sin_cos();
     let turn = |v: &[f32]| [v[0] as f64 * cos + v[2] as f64 * sin, v[1] as f64, v[2] as f64 * cos - v[0] as f64 * sin];
     let (x, z) = (s.at[0] as f64, s.at[1] as f64);
-    let y = height(x, z);
+    let foot = height(x, z);
+    let base = foot.max(road_y - MOST_BELOW_ROAD_M);
     let m = mesh.lit_at_yaw(s.yaw);
-    out.pos.extend(m.pos.chunks(3).map(turn).flat_map(|p| [p[0] + x, p[1] + y, p[2] + z].map(|v| v as f32)));
+    out.pos.extend(m.pos.chunks(3).map(turn).flat_map(|p| [p[0] + x, p[1] + if p[1] < FOOT_M { foot } else { base }, p[2] + z].map(|v| v as f32)));
     out.nrm.extend(m.nrm.chunks(3).map(turn).flat_map(|n| n.map(|v| v as f32)));
     out.uv.extend(m.uv);
     out.col.extend(m.col);
@@ -144,11 +150,12 @@ pub fn mesh(sites: &[Site], shown: Shown, height: &dyn Fn(f64, f64) -> f64) -> M
     let mut out = Mesh::default();
     for (i, s) in sites.iter().enumerate() {
         let detail = shown.detail(i);
-        stand(&mut out, gatso(detail), &s.camera, height);
+        let road_y = height(s.road[0] as f64, s.road[1] as f64);
+        stand(&mut out, gatso(detail), &s.camera, road_y, height);
         if shown.flash == Some(i) {
-            stand(&mut out, models::speed_trap::flash(), &s.camera, height);
+            stand(&mut out, models::speed_trap::flash(), &s.camera, road_y, height);
         }
-        stand(&mut out, limit_sign(s.mph, detail), &s.camera.sign(), height);
+        stand(&mut out, limit_sign(s.mph, detail), &s.camera.sign(), road_y, height);
         let marks = road_ticks(&s.marks, s.width_m, height);
         out.pos.extend(marks.pos);
         out.nrm.extend(marks.nrm);
@@ -160,13 +167,17 @@ pub fn mesh(sites: &[Site], shown: Shown, height: &dyn Fn(f64, f64) -> f64) -> M
 
 pub fn most_vertices(traps: usize) -> usize {
     let far = Stand { at: [0.0; 2], yaw: 0.0 };
-    let site = Site { mph: 188, camera: far, marks: vec![[0.0, 0.0], [TICKS_BEFORE_M + TICKS_AFTER_M, 0.0]], width_m: 5.0 };
+    let site = Site { mph: 188, road: [0.0; 2], camera: far, marks: vec![[0.0, 0.0], [TICKS_BEFORE_M + TICKS_AFTER_M, 0.0]], width_m: 5.0 };
     let whole = mesh(&vec![site; traps], Shown { next: 1, flash: Some(0) }, &|_, _| 0.0);
     whole.pos.len() / 3 + traps * 6
 }
 
 pub fn flash_on(game: &Game) -> bool {
     game.profile.get_setting(FLASH_KEY).and_then(serde_json::Value::as_bool).unwrap_or(true)
+}
+
+fn beat_the_finish(run: &Run) -> bool {
+    run.traps.as_ref().and_then(|t| t.traps.last()).is_some_and(|t| t.beaten())
 }
 
 pub(crate) fn flash_at(since_s: f64, lasts_s: f64, peak: f64) -> f64 {
@@ -183,15 +194,18 @@ impl Game {
     }
 
     pub fn trap_flash(&self) -> f32 {
-        let Some(run) = self.systems.run().filter(|r| r.phase == Phase::Driving && flash_on(self)) else { return 0.0 };
-        let last = run.traps.iter().flat_map(|c| &c.traps).filter(|t| t.beaten()).map(|t| run.elapsed_s - t.passed_s).fold(f64::INFINITY, f64::min);
+        let Some(run) = self.systems.run().filter(|_| flash_on(self)) else { return 0.0 };
+        let last = match self.systems.attempt.watching_since {
+            Some(tick) if beat_the_finish(run) => (self.tick_no - tick) as f64 / TICKS_PER_S,
+            None if run.phase == Phase::Driving => run.traps.iter().flat_map(|c| &c.traps).filter(|t| t.beaten()).map(|t| run.elapsed_s - t.passed_s).fold(f64::INFINITY, f64::min),
+            _ => return 0.0,
+        };
         flash_at(last, self.config.f64("trap_screen_flash_s"), self.config.f64("trap_screen_flash")) as f32
     }
 
     pub(crate) fn finish_flash(&self, run: &Run) -> Option<Flash> {
         let c = &self.config;
-        let beaten = run.traps.as_ref().and_then(|t| t.traps.last()).is_some_and(|t| t.beaten());
-        (beaten && flash_on(self) && self.systems.lobby().is_none()).then(|| Flash { peak: c.f64("trap_screen_flash") as f32, lasts_s: c.f64("trap_screen_flash_s") as f32 })
+        (beat_the_finish(run) && flash_on(self) && self.systems.attempt.watching_since.is_none()).then(|| Flash { peak: c.f64("trap_screen_flash") as f32, lasts_s: c.f64("trap_screen_flash_s") as f32 })
     }
 
     pub(crate) fn show_traps(&mut self, stage: &Stage, course: &Course, half_widths: &[f32]) {
@@ -250,6 +264,19 @@ mod tests {
         assert_eq!(due(&course, 107.0), None, "too slow for a ticket");
         assert_eq!(photos.taken(), [true, false]);
         assert_eq!((photos.due(None, [0.0; 2]), photos.taken()), (None, &[][..]));
+    }
+
+    #[test]
+    fn down_a_bank_the_camera_and_sign_stay_as_high_as_the_road_on_longer_posts() {
+        let (stage, course, widths) = straight(&[50]);
+        let s = sites(&stage, &course, &widths, &|_, _| true);
+        let ys = |drop: f64| {
+            let m = mesh(&s, Shown::default(), &|x, _| if x > 4.0 { -drop } else { 0.0 });
+            m.pos.chunks(3).filter(|p| p[0] > 4.0).map(|p| p[1]).fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)))
+        };
+        let (flat, bank) = (ys(0.0), ys(2.0));
+        assert!((bank.0 + 2.0).abs() < 0.01, "its feet stay on the ground");
+        assert!((flat.1 - bank.1 - 0.2).abs() < 0.01, "{flat:?} {bank:?}");
     }
 
     #[test]

@@ -31,7 +31,10 @@ impl Game {
             let (screen, view) = match game.after_stage(&mut racing.run, end) {
                 After::Unchanged => return None,
                 After::Show(screen) => (screen, RunView::Driving),
-                After::Watch(player) => (Screen::Waiting, player.map_or(RunView::Driving, RunView::Spectating)),
+                After::Watch(player) => {
+                    game.systems.attempt.watching_since.get_or_insert(game.tick_no);
+                    (Screen::Waiting, player.map_or(RunView::Driving, RunView::Spectating))
+                }
             };
             racing.view = view;
             Some(screen)

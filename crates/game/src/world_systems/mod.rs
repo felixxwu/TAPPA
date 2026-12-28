@@ -26,6 +26,7 @@ pub struct Attempt {
     pub off_road_s: f64,
     pub(crate) stunt_base: i64,
     pub tape: crate::stage_replay::Tape,
+    pub(crate) watching_since: Option<i64>,
 }
 
 impl Attempt {

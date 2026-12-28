@@ -1054,6 +1054,18 @@ fn a_trap_stage_pays_a_ticket_for_each_trap_passed_fast_enough_and_shows_no_time
     let traps = game.systems.run().unwrap().traps.clone().expect("the first stage has traps").traps;
     assert_eq!(traps.len(), game.config.f64("run_traps") as usize);
     assert!(traps.iter().all(|t| t.target_mph > 15), "{traps:?}");
+    let asked = |game: &mut Game, k: usize| {
+        let at = std::mem::replace(&mut game.systems.run_mut().unwrap().k, k);
+        let car = game.trap_car(game.systems.run().unwrap()).unwrap();
+        game.systems.run_mut().unwrap().k = at;
+        (car.power_w, car.brake_n)
+    };
+    let bare = game.profile.owned.clone();
+    let before = asked(&mut game, 0);
+    game.profile.owned = game::fitting::with_part(&bare, "engine", 3);
+    assert_eq!(asked(&mut game, 0), before, "upgrades only ever make the traps easier");
+    game.profile.owned = bare;
+    assert!(asked(&mut game, 1).0 > before.0, "later stages expect the tickets of the ones before");
     let m = game.run_page().unwrap().roadmap.unwrap();
     assert_eq!(m.traps.iter().map(|t| t.mph).collect::<Vec<_>>(), traps.iter().map(|t| t.target_mph).collect::<Vec<_>>());
     assert!(m.traps.windows(2).all(|w| w[0].along < w[1].along) && m.traps[9].along == 1.0, "{:?}", m.traps);
