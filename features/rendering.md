@@ -171,6 +171,10 @@ and car shaders, and each adds `headlight(...)` to its light term.
   The car renderer packs them (`render::car::Car::headlights`, `Materials::set_headlights`).
 - **Two lamps, combined with `max()`, not a sum**, so the overlap reads as one widened pool
   rather than a third light. A strength of 0 returns exactly zero.
+- **Falloff along the beam** (`one_lamp`): `1 / (1 + (d / headlight_half_distance_m)²)`, close to the
+  inverse square of real light far out but not blinding at the bumper, times a fade that reaches zero at
+  `headlight_range_m`. To make the beam die away sooner or later, change the half distance. Test:
+  `the_headlight_beam_is_dimmer_past_its_half_distance_but_still_reaches_on` (`crates/render/tests/renderer.rs`).
 - **It is added to the light, never multiplied.** The darkening comes from a near-zero
   world light, and a multiplied cone could not re-light it. The flip side: on a weather
   that only dims the day (storm), the same strength sums past 1 and clips to white, so

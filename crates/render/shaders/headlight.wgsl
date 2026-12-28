@@ -15,7 +15,8 @@ fn one_lamp(h: Headlights, world: vec3<f32>, apex: vec3<f32>) -> f32 {
     let v = world - apex;
     let d = length(v);
     let c = smoothstep(h.extra.x, h.color.w, dot(v / max(d, 0.001), h.dir.xyz));
-    return c * (1.0 - smoothstep(0.0, h.dir.w, d));
+    let halves = d / max(h.extra.w, 0.001);
+    return c * (1.0 - smoothstep(0.0, h.dir.w, d)) / (1.0 + halves * halves);
 }
 
 fn headlight(h: Headlights, world: vec3<f32>) -> vec3<f32> {

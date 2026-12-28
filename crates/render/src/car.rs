@@ -339,6 +339,7 @@ pub struct Cone {
     pub separation: f32,
     pub color: [f32; 3],
     pub range: f32,
+    pub half_distance: f32,
     pub cos_inner: f32,
     pub cos_outer: f32,
     pub amount: f32,
@@ -369,6 +370,7 @@ impl Cone {
             separation: car_width.max(0.0) * c.f64("headlight_separation_frac") as f32,
             color: vec3("headlight_color"),
             range: (c.f64("headlight_range_m") as f32).max(0.001),
+            half_distance: (c.f64("headlight_half_distance_m") as f32).max(0.001),
             cos_inner: inner.to_radians().cos() as f32,
             cos_outer: outer.to_radians().cos() as f32,
             amount,
@@ -924,7 +926,7 @@ impl Car {
     }
 
     pub fn headlights(&self, flash: [[f32; 4]; 2]) -> crate::material::LightRows {
-        let [apex, dir, right, color, extra] = self.cone.filter(|_| self.visible).map_or_else(Default::default, |c| [pad(c.apex, c.amount), pad(c.dir, c.range), pad(c.right, c.separation), pad(c.color, c.cos_inner), [c.cos_outer, c.sides[0], c.sides[1], 0.0]]);
+        let [apex, dir, right, color, extra] = self.cone.filter(|_| self.visible).map_or_else(Default::default, |c| [pad(c.apex, c.amount), pad(c.dir, c.range), pad(c.right, c.separation), pad(c.color, c.cos_inner), [c.cos_outer, c.sides[0], c.sides[1], c.half_distance]]);
         let brake = if self.visible { self.lamps.brake_glow(&self.pose, self.light.world) } else { Default::default() };
         [apex, dir, right, color, extra, flash[0], flash[1], brake[0], brake[1], brake[2]]
     }

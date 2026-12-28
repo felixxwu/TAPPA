@@ -345,7 +345,7 @@ fn the_headlight_beam_lights_the_pace_ghost_and_the_other_players_cars_but_not_t
     r.set_car(&source).unwrap();
     r.set_ghost(Some(&source), 1.0).unwrap();
     r.set_player_ghost("p", Some(&source), 1.0).unwrap();
-    let cone = render::Cone { apex: [0.0, 0.0, 10.0], dir: [0.0, 0.0, -1.0], right: [1.0, 0.0, 0.0], separation: 1.0, color: [1.0; 3], range: 100.0, cos_inner: 0.95, cos_outer: 0.8, amount: 1.0, sides: [1.0; 2] };
+    let cone = render::Cone { apex: [0.0, 0.0, 10.0], dir: [0.0, 0.0, -1.0], right: [1.0, 0.0, 0.0], separation: 1.0, color: [1.0; 3], range: 100.0, half_distance: 100.0, cos_inner: 0.95, cos_outer: 0.8, amount: 1.0, sides: [1.0; 2] };
     let cam = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
     let dark = render::Light { world: [0.0; 3], ..Default::default() };
     let mut brightness = |player: bool, cone: Option<render::Cone>| {
@@ -473,6 +473,39 @@ fn a_headlight_aimed_at_the_camera_glares_unless_something_stands_in_front_of_it
 }
 
 #[test]
+fn the_headlight_beam_is_dimmer_past_its_half_distance_but_still_reaches_on() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), Config { width: 64, height: 64, ..Default::default() }).unwrap();
+    let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [1.0; 4], ..Default::default() };
+    let wall = render::car::CarPart {
+        vertices: vec![corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        texture: None,
+        color: [0.8; 4],
+        wheel: false,
+        wheel_index: 0,
+    };
+    let source = render::CarSource { parts: vec![wall], ..Default::default() };
+    r.set_car(&source).unwrap();
+    r.set_ghost(Some(&source), 1.0).unwrap();
+    let cam = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
+    let mut lit_from = |distance: f32, half_distance: f32| {
+        let cone = render::Cone { apex: [0.0, 0.0, distance], dir: [0.0, 0.0, -1.0], right: [1.0, 0.0, 0.0], separation: 0.0, color: [1.0; 3], range: 1000.0, half_distance, cos_inner: 0.95, cos_outer: 0.8, amount: 1.0, sides: [1.0; 2] };
+        let car = r.car_mut().unwrap();
+        (car.pose, car.visible, car.cone) = ([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, distance + 2.0], true, Some(cone));
+        let ghost = r.ghost_mut().unwrap();
+        (ghost.visible, ghost.light) = (true, render::Light { world: [0.0; 3], ..Default::default() });
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.frame(&cam, &[], &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        pollster::block_on(r.read_color())[(32 * 64 + 32) * 4]
+    };
+    let [near, far, long_beam, gone] = [(10.0, 20.0), (40.0, 20.0), (40.0, 500.0), (1000.0, 500.0)].map(|(d, h)| lit_from(d, h));
+    assert!(near > far + 20 && far > gone, "near {near}, far {far}, out of range {gone}");
+    assert!(long_beam > far + 20, "a longer half distance {long_beam} against {far}");
+}
+
+#[test]
 fn a_tyre_mark_stays_darker_than_the_ground_in_the_headlight_beam() {
     let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let cfg = Config { width: 64, height: 64, ..Default::default() };
@@ -486,7 +519,7 @@ fn a_tyre_mark_stays_darker_than_the_ground_in_the_headlight_beam() {
     let ground = Instance { rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], mesh_id: r.batches.mesh_id(0), draw_distance: 100.0, lod_range: 0.0, custom: 0.0 };
     r.set_car(&render::CarSource::default()).unwrap();
     r.set_effects();
-    let cone = render::Cone { apex: [0.0, 0.0, 10.0], dir: [0.0, 0.0, -1.0], right: [1.0, 0.0, 0.0], separation: 1.0, color: [1.0; 3], range: 100.0, cos_inner: 0.95, cos_outer: 0.8, amount: 1.0, sides: [1.0; 2] };
+    let cone = render::Cone { apex: [0.0, 0.0, 10.0], dir: [0.0, 0.0, -1.0], right: [1.0, 0.0, 0.0], separation: 1.0, color: [1.0; 3], range: 100.0, half_distance: 100.0, cos_inner: 0.95, cos_outer: 0.8, amount: 1.0, sides: [1.0; 2] };
     let cam = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
     let mut brightness = |alpha: f32, cone: Option<render::Cone>| {
         r.car_mut().unwrap().cone = cone;

@@ -462,6 +462,8 @@ night_sky_panorama = "res://textures/sky-night.jpg"
 night_headlight_amount = 1.0
 headlight_color = [1.45, 1.36, 1.13, 1.0]
 headlight_range_m = 400.0
+# Distance at which the beam is down to about half its brightness: smaller fades sooner. It is gone entirely at headlight_range_m.
+headlight_half_distance_m = 40.0
 headlight_inner_deg = 12.0
 headlight_outer_deg = 26.0
 headlight_offset_m = [0.0, 0.6, 1.8]
