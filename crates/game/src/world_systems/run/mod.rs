@@ -259,6 +259,7 @@ pub struct Run {
     pub tickets: i64,
     pub cards: Vec<cards::Card>,
     pub rerolls: i64,
+    pub repair_price: Option<i64>,
     pub speed_mps: f64,
     stats_counted: bool,
     pub(crate) paid: bool,
@@ -269,7 +270,7 @@ pub struct Run {
 impl Run {
     pub fn new(car: &str, opponent: &str, pay_mult: f64, seed: u64, mut params: Params) -> Run {
         params.weather = draw_weather(&params, &mut Rng::new(seed ^ WEATHER_SEED));
-        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, stopped_by: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), ghost_height: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), cue_car: None, pay: Payout::default(), earned: 0, victory_bonus: 0, coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), trace: Trace::default(), first_pass: Default::default(), traps: None, laps: 1, tickets: 0, cards: Vec::new(), rerolls: 0, speed_mps: 0.0, stats_counted: false, paid: false, rng: Rng::new(seed), seed, params }
+        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, stopped_by: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), ghost_height: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), cue_car: None, pay: Payout::default(), earned: 0, victory_bonus: 0, coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), trace: Trace::default(), first_pass: Default::default(), traps: None, laps: 1, tickets: 0, cards: Vec::new(), rerolls: 0, repair_price: None, speed_mps: 0.0, stats_counted: false, paid: false, rng: Rng::new(seed), seed, params }
     }
 
     pub fn rng(&mut self) -> &mut Rng {
@@ -372,6 +373,7 @@ impl Run {
             laps: _,
             cards: _,
             rerolls: _,
+            repair_price: _,
             speed_mps: _,
             stats_counted: _,
             paid,
@@ -670,6 +672,7 @@ impl Run {
         self.retries_left = self.params.retries;
         self.cards.clear();
         self.rerolls = 0;
+        self.repair_price = None;
         true
     }
 

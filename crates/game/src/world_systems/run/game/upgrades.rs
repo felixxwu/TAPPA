@@ -27,8 +27,9 @@ impl Game {
                 if run.cards.is_empty() {
                     game.deal_to(run, &[]);
                 }
+                let repair = *run.repair_price.get_or_insert((game.config.f64("run_ticket_repair") as i64).min(run.tickets));
                 if run.wrecked() && game.needs_repair() {
-                    run.tickets -= game.repair_tickets().min(run.tickets);
+                    run.tickets -= repair;
                     game.mend();
                 }
             }
@@ -104,7 +105,7 @@ impl Game {
     }
 
     fn buy_repair(&mut self, run: &mut Run) -> bool {
-        let price = self.repair_tickets();
+        let price = run.repair_price.unwrap_or(0);
         if run.tickets < price || !self.needs_repair() {
             return false;
         }
@@ -117,10 +118,6 @@ impl Game {
     fn mend(&mut self) {
         self.car.damage.repair();
         self.car.damage.engine_temp = 0.0;
-    }
-
-    fn repair_tickets(&self) -> i64 {
-        self.config.f64("run_ticket_repair") as i64
     }
 
     fn needs_repair(&self) -> bool {
@@ -207,8 +204,9 @@ impl Game {
         if !self.needs_repair() {
             return e.value(if run.wrecked() { "Mended" } else { "Not needed" }, Role::Muted).greyed();
         }
-        let e = e.value(&tickets_text(self.repair_tickets()), Role::Gold);
-        if run.tickets >= self.repair_tickets() { e } else { e.greyed() }
+        let price = run.repair_price.unwrap_or(0);
+        let e = e.value(&if price == 0 { "Free".into() } else { tickets_text(price) }, Role::Gold);
+        if run.tickets >= price { e } else { e.greyed() }
     }
 
     pub(super) fn bought_upgrades(&self, run: &Run) -> Vec<Upgrade> {

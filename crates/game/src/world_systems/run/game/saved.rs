@@ -39,6 +39,8 @@ pub struct SavedRun {
     #[serde(default)]
     pub rerolls: i64,
     #[serde(default)]
+    pub repair_price: Option<i64>,
+    #[serde(default)]
     pub wrecked: bool,
 }
 
@@ -65,6 +67,7 @@ impl SavedRun {
             tickets: run.tickets,
             cards: Some(run.cards.clone()),
             rerolls: run.rerolls,
+            repair_price: run.repair_price,
             wrecked: run.wrecked(),
         }
     }
@@ -78,6 +81,7 @@ impl SavedRun {
         run.retries_left = self.retries_left.min(run.params.retries);
         run.spent = self.spent.into_iter().collect();
         (run.tickets, run.cards, run.rerolls) = (self.tickets, self.cards.unwrap_or_default(), self.rerolls);
+        run.repair_price = self.repair_price;
         run.stopped_by = self.wrecked.then_some(Reason::Wrecked);
         run.phase = Phase::Cleared;
         run

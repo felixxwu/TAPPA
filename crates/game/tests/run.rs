@@ -2295,7 +2295,8 @@ fn a_reroll_deals_other_cards_and_costs_more_each_time_until_the_next_visit() {
 #[test]
 fn nothing_is_sold_beyond_the_tickets_in_hand() {
     let Some(mut g) = game() else { return };
-    at_the_upgrades(&mut g, 0);
+    at_the_upgrades(&mut g, 100);
+    g.systems.run_mut().unwrap().tickets = 0;
     g.car.damage.hp *= 0.5;
     let (page, owned) = (g.run_page().unwrap(), g.profile.owned.clone());
     assert!(page.entries.iter().chain(&page.under_cards).all(|e| e.greyed));
@@ -2319,6 +2320,42 @@ fn a_repair_costs_tickets_and_mends_the_car_at_once() {
     g.run_key("repair");
     assert_eq!(tickets(&g), 10 - price, "it is bought once");
     assert_eq!((g.car.damage.hp, g.car.damage.engine_temp), (g.car.damage.max_hp, 0.0));
+}
+
+#[test]
+fn a_repair_costs_at_most_what_the_page_opened_with() {
+    for (have, price, shown) in [(5, 4, "4 tickets"), (4, 4, "4 tickets"), (2, 2, "2 tickets"), (1, 1, "1 ticket"), (0, 0, "Free")] {
+        let Some(mut g) = game() else { return };
+        g.config.set_num("run_ticket_repair", 4.0).unwrap();
+        at_the_upgrades(&mut g, have);
+        g.car.damage.hp = g.car.damage.max_hp * 0.5;
+        let button = under_cards(&g, "repair");
+        assert_eq!((button.greyed, button.extra.as_str()), (false, shown));
+        g.run_key("repair");
+        assert_eq!((tickets(&g), g.car.damage.hp), (have - price, g.car.damage.max_hp), "{have}");
+    }
+}
+
+#[test]
+fn spending_tickets_first_does_not_make_the_repair_cheaper_even_after_a_save() {
+    let Some(mut g) = game() else { return };
+    g.config.set_num("run_ticket_repair", 4.0).unwrap();
+    g.config.set_num("run_reroll_tickets", 1.0).unwrap();
+    at_the_upgrades(&mut g, 4);
+    g.car.damage.hp = g.car.damage.max_hp * 0.5;
+    g.run_key("reroll");
+    assert_eq!(tickets(&g), 3);
+    let held = |g: &Game| {
+        let button = under_cards(g, "repair");
+        (button.greyed, button.extra)
+    };
+    assert_eq!(held(&g), (true, "4 tickets".to_string()));
+    g.run_key("repair");
+    assert_eq!((tickets(&g), g.car.damage.hp < g.car.damage.max_hp), (3, true));
+    g.run_key("save_quit");
+    g.run_key("start");
+    g.run_key("continue");
+    assert_eq!((tickets(&g), held(&g)), (3, (true, "4 tickets".to_string())));
 }
 
 #[test]

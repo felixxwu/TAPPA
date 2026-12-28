@@ -23,7 +23,7 @@ Felix played it and asked for this. It replaces what the sections below say.
 
 - **Upgrade cards are back**, with the slot-machine spin, each a whole level of one system. The 5% steps, the list page, undo and the split gearbox are gone.
 - **Tickets pay for them.** Price by the share of the stock PI a card adds (`run_card_pi_share`), so about one good card a stage. Buy any or all of the three. A bought card shows Sold.
-- **Reroll** deals three new cards for 1 ticket, 1 more each further time on a visit. **Repair** (3 tickets) is beside it.
+- **Reroll** deals three new cards for 1 ticket, 1 more each further time on a visit. **Repair** (3 tickets, or all you have when the page opens if fewer) is beside it.
 - **PI range to enter a rally**, 80% to 93% of the prize car's stock PI (`run_entry_min`, `run_entry_max`). The first always lets the starter car in. Tune by playing.
 - **Each rally's difficulty is fixed.** Trap limits and the boss start from the middle of the range and grow by `run_rival_growth` a trap stage, whatever the player drives.
 - **Garage parts cost less** (`run_part_price_per_pi` 300 to 120), so players can tune a car into range.

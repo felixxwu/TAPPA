@@ -829,7 +829,7 @@ run_boss_race_min = 3.0
 run_boss_race_step_min = 1.0
 # The opponent starts from the middle of the rally's PI range and gets this many times faster for every trap stage so far: what a car gains from an average visit to the upgrade cards. It is the same whatever you drive.
 run_rival_growth = 1.18
-# Tickets for mending the car fully.
+# Tickets for mending the car fully, or all there are when the upgrade page opens if that is fewer.
 run_ticket_repair = 3
 run_route_clear_m = 14.0
 run_route_tail_m = 80.0
