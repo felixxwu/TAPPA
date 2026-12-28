@@ -86,6 +86,7 @@ impl Game {
         match run.phase {
             Phase::Cleared => {
                 self.pay_stage(run);
+                self.save_run(run);
                 After::Show(Screen::Finish)
             }
             Phase::Over(_) if run.can_retry() => After::Show(Screen::Failed),

@@ -79,7 +79,7 @@ Averages over the traps of 1.5 km stages, 60 m apart, dry.
 
 - **Repair** is on the same page and costs 3 tickets for a full repair *(assumed)*. There is no damage report: health is a figure on this page.
 - Works with keyboard and gamepad, with a nav test (`features/menu-navigation.md`).
-- Save & quit moves here. `SavedRun` gains the tickets in hand and drops the offer and rerolls. A save from before the change is ended as a quit run, as `discard_saved_run` does *(assumed)*.
+- Save & quit moves here, and a solo run also saves itself after each cleared stage and each purchase. `SavedRun` gains the tickets in hand and drops the offer and rerolls. A save from before the change is ended as a quit run, as `discard_saved_run` does *(assumed)*.
 
 ## 3. Boss stages
 

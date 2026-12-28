@@ -1945,7 +1945,7 @@ fn continuing_a_saved_run_puts_the_same_upgrades_back_up() {
     g.run_key("start");
     g.run_key("continue");
     assert_eq!(g.systems.run_screen, Screen::Upgrades);
-    assert!(g.saved_run().is_none(), "a resumed run is no longer saved");
+    assert!(g.saved_run().is_some(), "closing the game again still leaves a run to continue");
     let r = g.systems.run().unwrap();
     assert_eq!((r.car.as_str(), r.k, r.earned, r.retries_left, r.phase), (car.as_str(), 2, 1234, 1, Phase::Upgrades));
     assert_eq!(r.tickets, 7);
@@ -2227,6 +2227,120 @@ fn a_run_saved_at_the_upgrades_comes_back_with_its_tickets_and_steps() {
     assert_eq!((run.tickets, &run.bought, &g.profile.owned), (tickets, &bought, &owned));
     g.run_key(&format!("{row}:-"));
     assert_eq!(g.systems.run().unwrap().tickets, 10, "a step bought before the save can still be taken back");
+}
+
+fn reopened(closed: &Game) -> Option<Game> {
+    let mut g = game()?;
+    for key in ["run_saved", "run_stats"] {
+        if let Some(value) = closed.profile.get_setting(key) {
+            g.profile.set_setting(key, value.clone(), 0.0);
+        }
+    }
+    g.run_menu_boot();
+    Some(g)
+}
+
+#[test]
+fn closing_the_game_on_the_upgrade_page_leaves_the_run_as_it_was() {
+    let Some(mut g) = game() else { return };
+    at_the_upgrades(&mut g, 10);
+    let row = affordable(&g);
+    let steps = |g: &Game| (g.systems.run().unwrap().tickets, g.systems.run().unwrap().bought.clone(), g.profile.owned["parts"].clone());
+    for key in [None, Some(format!("{row}:+")), Some(format!("{row}:-"))] {
+        if let Some(key) = &key {
+            g.run_key(key);
+        }
+        let mut later = reopened(&g).unwrap();
+        later.run_key("start");
+        assert_eq!(later.systems.run_screen, Screen::Resume, "after {key:?}");
+        later.run_key("continue");
+        assert_eq!((later.systems.run_screen, steps(&later)), (Screen::Upgrades, steps(&g)), "after {key:?}");
+    }
+}
+
+#[test]
+fn closing_the_game_during_the_next_stage_goes_back_to_the_upgrades_before_it() {
+    let Some(mut g) = game() else { return };
+    at_the_upgrades(&mut g, 10);
+    g.run_key(&format!("{}:+", affordable(&g)));
+    let (k, bought) = (g.systems.run().unwrap().k, g.systems.run().unwrap().bought.clone());
+    let run = g.systems.run_mut().unwrap();
+    assert!(run.move_on());
+    run.begin_stage(straight(), (0..12).map(f64::from).collect());
+    let mut later = reopened(&g).unwrap();
+    later.run_key("start");
+    later.run_key("continue");
+    let run = later.systems.run().unwrap();
+    assert_eq!((later.systems.run_screen, run.k, &run.bought), (Screen::Upgrades, k, &bought));
+}
+
+#[test]
+fn another_run_ending_leaves_the_saved_one_alone() {
+    let Some(mut g) = game() else { return };
+    at_the_upgrades(&mut g, 10);
+    let car = first_car(&g);
+    let seed = g.saved_run().unwrap().seed;
+    g.systems.start_run(Run::new(&car, &car, 1.0, seed + 1, Params::from_config(&g.config)));
+    g.run_quit();
+    assert_eq!(g.saved_run().map(|s| s.seed), Some(seed));
+}
+
+fn drives_over_the_line(g: &mut Game, k: usize) {
+    let car = first_car(g);
+    g.profile.cars = vec![json!(car)];
+    game::fitting::switch_to(g, &car);
+    let mut run = Run::new(&car, &car, 1.0, 3, Params::from_config(&g.config));
+    run.k = k;
+    run.begin_stage(straight(), (0..12).map(f64::from).collect());
+    run.phase = Phase::Driving;
+    run.progress = run.stage.as_ref().unwrap().line.len() - 2;
+    let finish = *run.stage.as_ref().unwrap().line.last().unwrap();
+    g.systems.start_run(run);
+    g.systems.run_screen = Screen::Stage;
+    g.place_car_facing([finish[0] as f64, finish[1] as f64], [1.0, 0.0]);
+    for _ in 0..40 {
+        g.tick(&TickInput::default());
+    }
+    assert_eq!(g.systems.run_screen, Screen::Finish);
+}
+
+#[test]
+fn a_finished_stage_is_kept_and_not_paid_again_when_the_game_closes_on_its_results() {
+    let Some(mut g) = game() else { return };
+    drives_over_the_line(&mut g, 1);
+    let mut later = reopened(&g).unwrap();
+    let money = later.profile.money;
+    later.run_key("start");
+    later.run_key("continue");
+    assert_eq!((later.systems.run_screen, later.systems.run().unwrap().k, later.profile.money), (Screen::Upgrades, 1, money));
+}
+
+#[test]
+fn a_rally_won_just_before_the_game_closes_still_gives_its_prize() {
+    let Some(mut g) = game() else { return };
+    let last = Params::from_config(&g.config).stages - 1;
+    drives_over_the_line(&mut g, last);
+    let mut later = reopened(&g).unwrap();
+    let (money, wins) = (later.profile.money, later.run_stats().wins);
+    later.run_key("start");
+    later.run_key("continue");
+    assert_eq!((later.systems.run_screen, later.run_stats().wins), (Screen::Victory, wins + 1));
+    assert!(later.profile.money > money);
+    assert!(later.saved_run().is_none(), "a won rally is over");
+}
+
+#[test]
+fn a_rally_that_ends_can_no_longer_be_continued() {
+    let Some(mut g) = game() else { return };
+    at_the_upgrades(&mut g, 10);
+    assert!(g.saved_run().is_some());
+    let before = g.run_stats().stages;
+    g.run_quit();
+    assert_eq!(g.systems.run_screen, Screen::Over);
+    assert!(g.saved_run().is_none());
+    g.run_key("menu");
+    g.run_key("start");
+    assert_eq!((g.systems.run_screen, g.run_stats().stages - before), (Screen::Opponents, 1), "and it counts once");
 }
 
 #[test]

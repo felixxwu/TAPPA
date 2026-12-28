@@ -893,6 +893,7 @@ impl Game {
         s.earned += run.earned;
         s.wins += won as i64;
         self.save_stats(&s);
+        self.forget_ended_run(run);
     }
 
     pub fn run_key(&mut self, key: &str) {

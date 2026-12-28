@@ -43,6 +43,7 @@ impl Game {
                 run.repair = true;
                 run.tickets -= game.repair_tickets().min(run.tickets);
             }
+            game.save_run(run);
         });
         self.run_goto(Screen::Upgrades);
     }
@@ -63,6 +64,7 @@ impl Game {
                 let Some((id, way)) = key.strip_prefix(BUY).and_then(|k| k.rsplit_once(':')) else { return };
                 let (id, up) = (id.to_string(), way == "+");
                 if self.with_run(|game, run| game.spend_tickets(run, &id, up)) == Some(true) {
+                    self.with_run(|game, run| game.save_run(run));
                     self.hear_fit();
                 }
                 self.run_bump();
@@ -159,14 +161,16 @@ impl Game {
             return None;
         }
         let row = Entry::new(&format!("{BUY}{}", offer.id), &fitting::part_label(&self.catalogue, &offer.id).0).icon(&fitting::part_icon(&self.catalogue, &offer.id)).kind(Row::Step);
+        let new = has > count(&run.bought_before, &offer.id);
+        let row = row.ends(!new, !self.can_buy(run, offer));
         if has >= most {
             let row = row.value("Max", Role::Green);
-            return Some(if has > count(&run.bought_before, &offer.id) { row } else { row.greyed() });
+            return Some(if new { row } else { row.greyed() });
         }
         let after = self.owned_with(run, &one_more(&run.bought, &offer.id, 1));
         let gain = self.perf_of(&after).zip(now).map(|(after, now)| after - now).filter(|g| *g != 0);
         let row = row.perf(&points(gain)).value(&format!("{has} of {most}   {}", tickets_text(offer.price)), if has > 0 { Role::Accent } else { Role::Ink });
-        Some(if self.can_buy(run, offer) || has > count(&run.bought_before, &offer.id) { row } else { row.greyed() })
+        Some(if self.can_buy(run, offer) || new { row } else { row.greyed() })
     }
 
     pub(super) fn bought_upgrades(&self, run: &Run) -> Vec<Upgrade> {
@@ -187,13 +191,13 @@ impl Game {
             return row.desc(&format!("You wrecked the car: the repair took up to {}", tickets_text(self.repair_tickets()))).value("Repaired", Role::Green).greyed();
         }
         if run.repair {
-            return row.value("Repaired", Role::Green);
+            return row.value("Repaired", Role::Green).ends(false, true);
         }
         if !self.needs_repair() {
             return row.value("Not needed", Role::Muted).greyed();
         }
         let row = if self.car.damage.cooling_broken { row.desc("The radiator is damaged: the engine may overheat on the next stage") } else { row };
-        let row = row.value(&tickets_text(self.repair_tickets()), Role::Gold);
+        let row = row.value(&tickets_text(self.repair_tickets()), Role::Gold).ends(true, false);
         if run.tickets >= self.repair_tickets() { row } else { row.greyed() }
     }
 }

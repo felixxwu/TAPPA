@@ -1,4 +1,4 @@
-//! A run put away between stages: what is written to the profile, the Continue / New run pick, and picking it up again.
+//! The solo run kept in the profile after every stage and upgrade, so closing the game never loses it: what is written, the Continue / New run pick, and picking it up again.
 
 use super::{Entry, RunPage, Screen};
 use crate::fitting;
@@ -82,7 +82,7 @@ impl SavedRun {
         run.tickets = self.tickets.unwrap_or(0);
         (run.bought, run.bought_before, run.repair) = (self.bought, self.bought_before, self.repair);
         run.stopped_by = self.wrecked.then_some(Reason::Wrecked);
-        run.phase = Phase::Upgrades;
+        run.phase = Phase::Cleared;
         run
     }
 }
@@ -113,21 +113,32 @@ impl Game {
         self.clear_saved_run();
     }
 
-    pub(crate) fn run_save_quit(&mut self) {
-        if self.systems.lobby().is_some() {
+    pub(super) fn save_run(&mut self, run: &Run) {
+        if self.systems.lobby().is_some() || !matches!(run.phase, Phase::Cleared | Phase::Upgrades) {
             return;
         }
-        let Some(run) = self.systems.run().filter(|r| r.phase == Phase::Upgrades) else { return };
-        let saved = SavedRun::of(run, &self.profile.owned, &self.car.damage);
-        let Ok(value) = serde_json::to_value(saved) else { return };
-        self.profile.set_setting(SAVED_KEY, value, 0.0);
+        if let Ok(value) = serde_json::to_value(SavedRun::of(run, &self.profile.owned, &self.car.damage)) {
+            self.profile.set_setting(SAVED_KEY, value, 0.0);
+        }
+    }
+
+    pub(super) fn forget_ended_run(&mut self, run: &Run) {
+        if self.any_saved_run().is_some_and(|saved| saved.seed == run.seed) {
+            self.clear_saved_run();
+        }
+    }
+
+    pub(crate) fn run_save_quit(&mut self) {
+        if self.systems.lobby().is_some() || self.systems.run().is_none_or(|r| r.phase != Phase::Upgrades) {
+            return;
+        }
+        self.with_run(|game, run| game.save_run(run));
         self.run_restore_car();
         self.run_go_main();
     }
 
     pub(crate) fn run_resume(&mut self) {
         let Some(saved) = self.saved_run() else { return self.run_goto(Screen::Main) };
-        self.clear_saved_run();
         fitting::switch_to(self, &saved.car);
         fitting::drive(self, saved.owned.clone());
         self.respawn_mend();
@@ -141,7 +152,7 @@ impl Game {
         run.pay_mult = self.opponent_pay_mult(&run.opponent);
         run.offers = self.ticket_offers(&run.car);
         self.systems.start_run(run);
-        self.run_goto(Screen::Upgrades);
+        self.run_after_stage();
     }
 
     pub(super) fn resume_page(&self, page: &mut RunPage) {

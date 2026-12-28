@@ -1165,6 +1165,41 @@ mod menus {
     }
 
     #[test]
+    fn tapping_the_minus_and_plus_of_a_step_row_takes_back_and_buys_at_once() {
+        use game::pages::common::{Entry, Row};
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        let row = |id: &str| Entry::new(id, id).kind(Row::Step).value("1 of 4   1 ticket", ui::theme::Role::Ink);
+        m.open_run(list(vec![row("engine"), row("tyres")]));
+        laid_out(&mut m, &font);
+        let tap = |m: &mut Menus, p: [f32; 2]| {
+            m.pointer_down(p);
+            m.pointer_up(p)
+        };
+        for key in ["tyres", "engine"] {
+            let page = m.page.as_ref().unwrap();
+            let n = page.node(key).unwrap();
+            let [less, more] = page.steps.iter().find(|s| s.0 == n).unwrap().1.map(|i| m.tree.n(i).rect);
+            assert!(less.w >= 44.0 && less.h >= 28.0 && less.right() < more.x, "{less:?} {more:?}");
+            assert_eq!(tap(&mut m, less.center()), vec![Effect::RunKey(format!("{key}:-"))]);
+            assert_eq!(tap(&mut m, more.center()), vec![Effect::RunKey(format!("{key}:+"))]);
+            assert_eq!(at(&m).as_deref(), Some(key));
+        }
+    }
+
+    #[test]
+    fn the_minus_and_plus_boxes_of_every_step_row_line_up() {
+        use game::pages::common::{Entry, Row};
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        let values = ["Max", "Repaired", "Not needed", "0 of 1   7 tickets", "10 of 12   1 ticket"];
+        m.open_run(list(values.iter().map(|v| Entry::new(v, "Engine").kind(Row::Step).value(v, ui::theme::Role::Ink)).collect()));
+        laid_out(&mut m, &font);
+        let at: Vec<[f32; 2]> = m.page.as_ref().unwrap().steps.iter().map(|s| s.1.map(|i| m.tree.n(i).rect.x)).collect();
+        assert!(at.len() == values.len() && at.iter().all(|x| *x == at[0]), "{at:?}");
+    }
+
+    #[test]
     fn a_tap_selects_a_row_a_second_presses_and_a_drag_only_scrolls() {
         let Some(font) = font() else { return };
         let mut m = Menus::default();

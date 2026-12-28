@@ -360,7 +360,7 @@ impl Menus {
 
     fn step_press(&mut self, a: Action) -> Option<Vec<Effect>> {
         let page = self.top()?;
-        let f = self.tree.focus.filter(|f| page.steps.contains(f))?;
+        let f = self.tree.focus.filter(|f| page.steps.iter().any(|s| s.0 == *f))?;
         let key_of_row = page.keys.iter().find(|(n, _)| *n == f).map(|(_, k)| k.clone());
         let way = match a {
             Action::Left => "-",
@@ -1337,11 +1337,16 @@ impl Menus {
         let Some(n) = self.pressed.take() else { return vec![] };
         if self.hit(p) == Some(n) && matches!(self.tree.n(n).kind, Kind::Button { .. } | Kind::TextField { .. }) {
             let page = self.top();
+            let sides = page.and_then(|pg| pg.steps.iter().find(|s| s.0 == n)).map(|s| s.1);
+            let side = sides.and_then(|s| s.iter().position(|&i| widened(self.tree.n(i).rect, STEP_REACH).contains(p)));
+            if let Some(i) = side {
+                return self.step_press([Action::Left, Action::Right][i]).unwrap_or_default();
+            }
             if page.is_some_and(|pg| pg.rows.contains(&n)) && !self.pressed_again {
                 self.sounds.push(MenuSound::Move);
                 return vec![];
             }
-            if page.is_some_and(|pg| pg.steps.contains(&n)) {
+            if sides.is_some() {
                 return self.step_press(Action::Right).unwrap_or_default();
             }
             if self.text_page_up() && matches!(self.tree.n(n).kind, Kind::TextField { .. }) {
@@ -1374,6 +1379,12 @@ impl Menus {
     pub fn roots(&self) -> Vec<NodeId> {
         self.page.iter().map(|p| p.root).chain(self.popup.iter().map(|p| p.0.root)).collect()
     }
+}
+
+const STEP_REACH: f32 = 8.0;
+
+fn widened(r: Rect, by: f32) -> Rect {
+    Rect::new(r.x - by, r.y - by, r.w + 2.0 * by, r.h + 2.0 * by)
 }
 
 fn row_high(r: Rect) -> Rect {

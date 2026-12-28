@@ -12,7 +12,7 @@ pub struct Page {
     pub back_key: Option<String>,
     pub carousel: Option<NodeId>,
     pub rows: Vec<NodeId>,
-    pub steps: Vec<NodeId>,
+    pub steps: Vec<(NodeId, [NodeId; 2])>,
     pub area: Option<NodeId>,
     pub bar_gap: Option<NodeId>,
 }
@@ -412,6 +412,7 @@ pub struct Entry {
     pub section: String,
     pub role: Option<Role>,
     pub opens: bool,
+    pub at_end: [bool; 2],
     pub main: bool,
     pub danger: bool,
     pub stats: Vec<CardStat>,
@@ -471,6 +472,10 @@ impl Entry {
     pub fn value(mut self, s: &str, role: Role) -> Entry {
         self.extra = s.into();
         self.role = Some(role);
+        self
+    }
+    pub fn ends(mut self, least: bool, most: bool) -> Entry {
+        self.at_end = [least, most];
         self
     }
     pub fn kind(mut self, row: Row) -> Entry {
@@ -643,11 +648,23 @@ pub fn row_room(tree: &mut Tree, panel: NodeId, pad: f32) -> NodeId {
     tree.add(Some(panel), Kind::Margin([ROW_SIDE_PAD, pad, ROW_SIDE_PAD, pad]))
 }
 
-fn row_line(tree: &mut Tree, panel: NodeId, e: &Entry) {
+const STEP_BOX_W: f32 = 48.0;
+const STEP_VALUE_W: f32 = 136.0;
+
+fn step_box(tree: &mut Tree, line: NodeId, text: &str, off: bool) -> NodeId {
+    let side = tree.add(Some(line), Kind::Panel);
+    tree.m(side).min = [STEP_BOX_W, theme::MENU_ROW_H as f32 - 2.0 * ROW_PAD];
+    tree.m(side).style = Some(BoxStyle { outline: Some(theme::LINE), ..BoxStyle::EMPTY });
+    let l = centred_label(tree, side, text, if off { Role::Muted } else { Role::Ink }, false);
+    tree.m(l).v_align = Align::Center;
+    side
+}
+
+fn row_line(tree: &mut Tree, panel: NodeId, e: &Entry) -> Option<[NodeId; 2]> {
     let room = row_room(tree, panel, ROW_PAD);
     let line = tree.add(Some(room), Kind::HBox { sep: PANEL_GAP });
     let role = |r| if e.greyed { Role::Muted } else { r };
-    let value = if e.row == Row::Step { format!("< {} >", e.extra) } else { e.extra.clone() };
+    let value = &e.extra;
     let left = tree.add(Some(line), Kind::Flow { sep: 28.0, dots: !value.is_empty() || e.opens, clear_corner: false });
     tree.m(left).h_expand = true;
     let name = tree.label(left, &e.title, role(if e.danger { Role::Red } else { Role::Ink }));
@@ -657,19 +674,27 @@ fn row_line(tree: &mut Tree, panel: NodeId, e: &Entry) {
         let note = tree.label(left, &e.desc, Role::Muted);
         wrapped(tree, note);
     }
+    let less = (e.row == Row::Step).then(|| step_box(tree, line, "-", e.greyed || e.at_end[0]));
     if !value.is_empty() {
-        let v = tree.label(line, &value, role(e.role.unwrap_or(Role::Gold)));
+        let role = role(e.role.unwrap_or(Role::Gold));
+        let v = if less.is_some() { centred_label(tree, line, value, role, false) } else { tree.label(line, value, role) };
+        if less.is_some() {
+            tree.m(v).min[0] = STEP_VALUE_W;
+        }
         tree.m(v).v_align = Align::Center;
     }
     if e.opens {
         tree.add(Some(line), Kind::Chevron);
     }
+    less.map(|less| [less, step_box(tree, line, "+", e.greyed || e.at_end[1])])
 }
 
 pub fn press_row(tree: &mut Tree, page: &mut Page, parent: NodeId, e: &Entry) -> NodeId {
     let panel = row_panel(tree, parent);
-    row_line(tree, panel, e);
-    cover_button(tree, page, panel, e)
+    let sides = row_line(tree, panel, e);
+    let b = cover_button(tree, page, panel, e);
+    page.steps.extend(sides.map(|s| (b, s)));
+    b
 }
 
 pub fn cover_button(tree: &mut Tree, page: &mut Page, panel: NodeId, e: &Entry) -> NodeId {
@@ -888,9 +913,6 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
         }
         let b = press_row(tree, &mut page, list, e);
         page.rows.push(b);
-        if e.row == Row::Step {
-            page.steps.push(b);
-        }
         if !e.greyed {
             buttons.push((i, b));
         }

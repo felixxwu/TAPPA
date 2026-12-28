@@ -74,8 +74,8 @@ focused card (`Page::sync_carousel`); down leaves the row for the bottom bar, an
 (`Menus::press`).
 
 **Keys that aren't plain focus moves** are handled by `Menus::press` before `Nav`:
-`Menus::step_press` turns left/right on a `Row::Step` list row into `<key>:-` / `<key>:+`
-. `Menus::press` then routes the
+`Menus::step_press` turns left/right on a `Row::Step` list row into `<key>:-` / `<key>:+`.
+The row draws a - and a + box for touch and mouse, and a tap on one does the same at once (`Menus::pointer_up`). `Menus::press` then routes the
 outcome to the popup if one is up, else the page, and returns `Effect`s for
 `Shell::apply`.
 
