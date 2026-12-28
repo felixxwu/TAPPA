@@ -807,8 +807,8 @@ run_ticket_steps_max = 12
 # A boss stage races laps of a loop this long, as many laps as bring the boss's time closest to the race time, in minutes. Each boss after the first races step longer.
 run_boss_loop_min_m = 1000.0
 run_boss_loop_max_m = 3000.0
-run_boss_race_min = 5.0
-run_boss_race_step_min = 3.0
+run_boss_race_min = 3.0
+run_boss_race_step_min = 1.0
 # The opponent is as fast as your car without any upgrades would be after spending this many tickets for every trap stage so far, so every upgrade puts you further ahead. In a lobby it starts from the slowest car that may enter.
 run_boss_tickets_per_stage = 5
 # Tickets for mending the car fully.
