@@ -332,7 +332,6 @@ fn lobby_players_drive_the_same_stage_past_the_same_traps_after_different_upgrad
     }
     assert_eq!(line(&h), line(&g), "and still drive the same second stage");
     assert_eq!(spots(&h), spots(&g), "past cameras in the same places");
-    assert_eq!(targets(&h), targets(&g), "upgrades leave the limits of the same car alone");
 }
 
 fn drive_stage(x: &mut Game, skip: &[usize]) {

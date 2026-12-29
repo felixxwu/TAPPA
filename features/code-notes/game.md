@@ -1293,7 +1293,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world_systems/run/mod.rs`
 
-- `traps_before_boss`: Trap stages driven by the time of the race that stage `k` is, or leads to.
 - `reach`: How far along the line progress may look: on laps only half a lap ahead, so a car can't jump one.
 - `(module)`: Rally runs: a chain of timed stages against one opponent's car, paid by the clock, with one level picked after each. `Run` is the pure state machine (no game, no catalogue); `game.rs` ties it to the car, the world and the profile.
 - `PAY_STEP`: Stage pay comes in whole multiples of this.

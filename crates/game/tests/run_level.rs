@@ -1060,16 +1060,15 @@ fn a_trap_stage_pays_a_ticket_for_each_trap_passed_fast_enough_and_shows_no_time
     assert!(traps.iter().all(|t| t.target_mph > 15), "{traps:?}");
     let asked = |game: &mut Game, k: usize| {
         let at = std::mem::replace(&mut game.systems.run_mut().unwrap().k, k);
-        let car = game.trap_car(game.systems.run().unwrap()).unwrap();
+        let car = game.trap_car(game.systems.run().unwrap());
         game.systems.run_mut().unwrap().k = at;
         (car.power_w, car.brake_n)
     };
     let bare = game.profile.owned.clone();
     let before = asked(&mut game, 0);
     game.profile.owned = game::fitting::with_part(&bare, "engine", 3);
-    assert_eq!(asked(&mut game, 0), before, "the limits don't follow your car");
+    assert!(asked(&mut game, 0).0 > before.0, "the limits follow the car you drive");
     game.profile.owned = bare;
-    assert!(asked(&mut game, 1).0 > before.0, "later stages expect the upgrades sold before them");
     let m = game.run_page().unwrap().roadmap.unwrap();
     assert_eq!(m.traps.iter().map(|t| t.mph).collect::<Vec<_>>(), traps.iter().map(|t| t.target_mph).collect::<Vec<_>>());
     assert!(m.traps.windows(2).all(|w| w[0].along < w[1].along) && m.traps[9].along == 1.0, "{:?}", m.traps);
@@ -1094,6 +1093,35 @@ fn a_trap_stage_pays_a_ticket_for_each_trap_passed_fast_enough_and_shows_no_time
     let run = game.systems.run().unwrap();
     assert_eq!((run.phase, run.tickets), (Phase::Cleared, traps.len() as i64 - 1), "{:?}", run.traps);
     assert_eq!(game.run_page().unwrap().finish.unwrap().tickets, Some([traps.len() as i64 - 1, traps.len() as i64]));
+}
+
+#[test]
+fn a_faster_car_meets_higher_limits_at_the_same_traps() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    game.systems.run_seed = Some(7);
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    let mut course = |downforce: i64, tyres: i64| {
+        assert!(game.run_start(&car, &opponent));
+        game.profile.owned = game::fitting::with_part(&game.profile.owned.clone(), "tyres", tyres);
+        game.profile.owned = game::fitting::with_part(&game.profile.owned.clone(), "downforce", downforce);
+        {
+            let run = game.systems.run_mut().unwrap();
+            (run.k, run.phase) = (0, Phase::Cleared);
+        }
+        game.systems.run_screen = Screen::Cleared;
+        game.run_key("continue");
+        game.run_key("continue");
+        let run = game.systems.run().unwrap();
+        let traps = run.traps.clone().expect("a trap stage").traps;
+        (run.stage.as_ref().unwrap().ids.clone(), traps.iter().map(|t| t.sample).collect::<Vec<_>>(), traps.iter().map(|t| t.target_mph as i64).sum::<i64>())
+    };
+    let slow = course(1, 1);
+    let fast = course(3, 3);
+    assert_eq!((&slow.0, &slow.1), (&fast.0, &fast.1), "the route and the traps are the same whatever you drive");
+    assert!(fast.2 > slow.2, "{} against {}", fast.2, slow.2);
 }
 
 #[test]
@@ -1136,5 +1164,5 @@ fn a_boss_stage_races_laps_of_a_loop_at_a_pace_that_never_follows_your_car() {
         game.profile.owned = bare;
     }
     assert_ne!(raced[0], raced[1], "each boss has a loop of its own");
-    assert!(paces[1] > paces[0], "the second boss is faster");
+    assert_eq!(paces[1], paces[0], "a rally's boss has one PI");
 }

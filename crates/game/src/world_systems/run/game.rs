@@ -720,13 +720,21 @@ impl Game {
         self.cue_car(&untuned, weather)
     }
 
+    pub fn trap_car(&self, run: &Run) -> super::target::Car {
+        self.untuned_car(run.params.weather_for(run.k))
+    }
+
     fn trap_course(&self, run: &Run, line: &[[f32; 2]], height: &[f32]) -> Course {
         use super::speed_traps::{along, at_skill, rising, spots, PERFECT, SLOPPY};
         let grip: Vec<f32> = line.iter().map(|&p| road_grip(self, p)).collect();
         let c = &self.config;
-        let car = self.trap_car(run).unwrap_or_else(|| self.untuned_car(run.params.weather_for(run.k)));
+        let weather = run.params.weather_for(run.k);
+        let car = self.trap_car(run);
+        let mut shared = stock_car(&self.catalogue, &self.authored, c, &run.opponent, weather).unwrap_or_else(|| car.clone());
+        shared.grip *= c.f64("run_draw_brake_grip");
+        let placing = |skill: f64| at_skill(line, height, &grip, &shared, skill);
         let speeds = |skill: f64| at_skill(line, height, &grip, &car, skill);
-        let spots = spots(&along(line), &speeds(PERFECT), &speeds(SLOPPY), c.f64("run_traps") as usize, c.f64("run_trap_apart_m"));
+        let spots = spots(&along(line), &placing(PERFECT), &placing(SLOPPY), c.f64("run_traps") as usize, c.f64("run_trap_apart_m"));
         let targets = rising(&spots, &speeds(c.f64("run_trap_skill")), &speeds(c.f64("run_trap_skill_last")));
         Course::new(line, &spots, &targets)
     }

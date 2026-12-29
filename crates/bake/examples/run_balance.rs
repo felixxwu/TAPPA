@@ -145,7 +145,7 @@ fn main() {
                 let theirs = time(&boss);
                 print!("  boss {:>3.0}:", game.boss_pi(&run).unwrap());
                 for each in TICKETS_A_STAGE {
-                    let owned = shopped(&game, id, &start, run.params.traps_before_boss(k), each, 7);
+                    let owned = shopped(&game, id, &start, run.params.traps_before(k), each, 7);
                     let mine = sim_fielded(cfg, &fitting::field(&game.catalogue, &game.authored, cfg, &owned).unwrap().cfg);
                     print!(" {:+5.1}", (theirs / time(&mine) - 1.0) * 100.0);
                 }

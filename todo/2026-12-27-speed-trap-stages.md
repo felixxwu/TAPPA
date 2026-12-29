@@ -25,7 +25,8 @@ Felix played it and asked for this. It replaces what the sections below say.
 - **Tickets pay for them.** Price by the share of the stock PI a card adds (`run_card_pi_share`), so about one good card a stage. Buy any or all of the three. A bought card shows Sold.
 - **Reroll** deals three new cards for 1 ticket, 1 more each further time on a visit. **Repair** (3 tickets, or all you have when the page opens if fewer) is beside it.
 - **PI range to enter a rally**, 80% to 93% of the prize car's stock PI (`run_entry_min`, `run_entry_max`). The first always lets the starter car in. Tune by playing.
-- **Each rally's difficulty is fixed.** Trap limits and the boss start from the middle of the range and grow by `run_rival_growth` a trap stage, whatever the player drives.
+- **The boss's difficulty is fixed** (2026-12-29): the middle of the range times `run_boss_pi_mult`, whatever the player drives. Nothing grows stage by stage.
+- **Trap limits follow the player's car** (2026-12-29), upgrades and parts included, from 60% of a perfect driver to 100% (`run_trap_skill`, `run_trap_skill_last`). The spots are the same for everyone.
 - **Garage parts cost less** (`run_part_price_per_pi` 300 to 120), so players can tune a car into range.
 - **Multiplayer:** the same cards, limits and boss for everyone; tickets, purchases and rerolls are each player's own.
 - **5 stages, one boss** (2026-12-29): stages 1 to 4 are speed traps and stage 5 is the only lap race (`run_stages` 5, `run_boss_every` 5). Where the text below says stages 3 and 6, it is the old layout.

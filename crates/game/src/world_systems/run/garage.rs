@@ -287,24 +287,13 @@ impl Game {
     }
 
     pub fn boss_pi(&self, run: &super::Run) -> Option<f64> {
-        self.rally_pi(&run.opponent, run.params.traps_before_boss(run.k))
-    }
-
-    fn rally_pi(&self, opponent: &str, trap_stages: usize) -> Option<f64> {
-        let [min, max] = self.entry_range(opponent)?;
-        Some((min + max) as f64 / 2.0 * self.config.f64("run_rival_growth").powi(trap_stages as i32))
+        let [min, max] = self.entry_range(&run.opponent)?;
+        Some((min + max) as f64 / 2.0 * self.config.f64("run_boss_pi_mult"))
     }
 
     fn effort_to_reach(&self, car: &str, pi: f64) -> Option<f64> {
         let car = super::game::stock_car(&self.catalogue, &self.authored, &self.config, car, "")?;
         Some(super::perf::effort_for(&car, self.perf_benchmark(), super::perf::Scale::from_config(&self.config), pi))
-    }
-
-    pub fn trap_car(&self, run: &super::Run) -> Option<super::target::Car> {
-        let mut car = super::game::stock_car(&self.catalogue, &self.authored, &self.config, &run.opponent, run.params.weather_for(run.k))?;
-        car.grip *= self.config.f64("run_draw_brake_grip");
-        car.ease(self.effort_to_reach(&run.opponent, self.rally_pi(&run.opponent, run.params.traps_before(run.k))?)?);
-        Some(car)
     }
 
     pub fn rival_effort(&self, run: &super::Run) -> Option<f64> {
