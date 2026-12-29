@@ -834,6 +834,12 @@ run_ticket_repair = 3
 run_route_clear_m = 14.0
 run_route_tail_m = 80.0
 run_countdown_s = 3.0
+# Before a boss stage's countdown the boss drives off and your car rolls up to the line, over this long.
+run_boss_launch_s = 4.0
+# The boss's car is solid from far_m away and see-through within near_m, down to this opacity.
+run_ghost_near_m = 6.0
+run_ghost_far_m = 35.0
+run_ghost_near_alpha = 0.3
 # How long the camera takes to fly from circling the car to the driving view once a stage is started.
 run_fly_in_s = 2.5
 # The share of the engine's drive the target pace gets to the road, set so its acceleration matches the driven car's.
@@ -918,6 +924,12 @@ run_swap_price = 3000.0
 # A rally's PI range runs between these shares of its opponent's stock PI, and the first rally's always reaches down to the starter car. Only cars inside it can enter.
 run_entry_min = 0.8
 run_entry_max = 0.93
+# A run's first trap stage opens on a camera flight past three of its traps: its height over the road, its speed as it passes a camera, how long it takes to reach the first and each one after, and how long it rests on the last.
+run_intro_height_m = 3.2
+run_intro_slow_mps = 9.0
+run_intro_lead_s = 2.6
+run_intro_leg_s = 2.8
+run_intro_hold_s = 2.2
 # For tests and screenshots: any owned car can enter any rally.
 run_entry_any_car = false
 # Stage weather is drawn per run from this pool, easiest first: stage 1 gets the first, later stages lean harder, and the last `run_weather_hard_last` never get the first.

@@ -3,6 +3,7 @@
 use super::{points, stage_pay_text, time_text, Entry, RunPage, Screen, FIT_PARTS, LEVEL_STALE_NOTICE};
 use crate::fitting;
 use crate::pages::common::{Row, Strip};
+use crate::pages::intro::{Contender, Intro};
 use crate::pages::ready::{self, Ready};
 use crate::pages::roadmap::{Opponent, Roadmap, TrapMark};
 use crate::world_systems::run::{compare, lobby, perf, speed_traps, Params, Phase, Reason, Run};
@@ -28,6 +29,7 @@ impl Game {
             Screen::Parts => self.parts_page(&mut page),
             Screen::Engines => self.engines_page(&mut page),
             Screen::Stats => self.stats_page(&mut page),
+            Screen::Intro => self.intro_page(self.systems.run()?, &mut page),
             Screen::Roadmap => self.roadmap_page(self.systems.run()?, &mut page),
             Screen::Ready => self.ready_page(self.systems.run()?, &mut page),
             Screen::Finish => self.finish_page(self.systems.run()?, &mut page),
@@ -187,6 +189,24 @@ impl Game {
         }
         page.footer = vec![Entry::new("back", "Back")];
         page.back_key = Some("back".into());
+    }
+
+    fn intro_page(&self, run: &Run, page: &mut RunPage) {
+        let showing = self.systems.intro().map(super::super::intro::Flight::showing);
+        page.intro = Some(match showing {
+            Some(s) => Intro::Traps { stage: run.k + 1, stages: run.params.stages, trap: s.trap + 1, traps: run.traps.as_ref().map_or(0, |c| c.traps.len()), mph: run.traps.as_ref().and_then(|c| c.traps.get(s.trap)).map_or(0, |t| t.target_mph), deal: s.deal },
+            None => Intro::Versus {
+                stage: run.k + 1,
+                you: Contender { car: run.car.clone(), name: self.car_name(&run.car), pi: self.perf_of(&self.profile.owned).unwrap_or(0) },
+                boss: Contender { car: run.opponent.clone(), name: self.car_name(&run.opponent), pi: perf::shown(self.boss_pi(run).unwrap_or(0.0)) },
+                laps: run.laps,
+                retries: run.retries_left,
+                last: run.k + 1 == run.params.stages,
+            },
+        });
+        let skip = showing.is_some();
+        page.entries = vec![Entry::new("go", if skip { "Skip" } else { "Continue" }).icon("resume_run")];
+        page.back_key = Some("go".into());
     }
 
     fn roadmap_page(&self, run: &Run, page: &mut RunPage) {

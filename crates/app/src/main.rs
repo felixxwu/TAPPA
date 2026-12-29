@@ -54,7 +54,7 @@ mod native {
             return pollster::block_on(state_shot(&args, &path));
         }
         if !args.flag("replay") && args.value("game-shot").is_none() {
-            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--wheel-script] [--inputs=file] [--spikes] [--fullscreen] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] | --game-shot=<tick>,... [--rec=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--look=<degrees left>] [--drive=lock_brake] [--trap=<number>[,back,right,height,fov,target height] [--flash]] [--stage=traps|race [--nitrous]] [--blur] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped|lights|crash-front|crash-corner|crash-side|crash-rear] [--label=name] [--software] [--ui=hud|pause|loading|damage|ready] | --ui-shot=<name|all> [--out=dir] [--size=WxH] | --state=state.json [--out=dir] [--size=WxH]".into());
+            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--wheel-script] [--inputs=file] [--spikes] [--fullscreen] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] | --game-shot=<tick>,... [--rec=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--look=<degrees left>] [--drive=lock_brake] [--film=traps|boss|start [--every=ticks]] [--trap=<number>[,back,right,height,fov,target height] [--flash]] [--stage=traps|race [--nitrous]] [--blur] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped|lights|crash-front|crash-corner|crash-side|crash-rear] [--label=name] [--software] [--ui=hud|pause|loading|damage|ready] | --ui-shot=<name|all> [--out=dir] [--size=WxH] | --state=state.json [--out=dir] [--size=WxH]".into());
         }
         pollster::block_on(drive(&args))
     }
@@ -122,6 +122,10 @@ mod native {
                 wheel_rig(&gpu, &mut world, &mut game, &rig, &out).await?;
                 return Ok(());
             }
+            if let Some(kind) = args.value("film") {
+                viewer::start_intro_film(&mut game, &kind)?;
+                return film(args, &gpu, &mut world, &mut game, &paths, ticks.first().copied().unwrap_or(0), &out).await;
+            }
             let ui = args.value("ui");
             let mut shell = match ui {
                 Some(_) => Some(app::shell::Shell::load(&gpu, &paths.assets).await?),
@@ -179,6 +183,42 @@ mod native {
         let file = out.join(format!("{}-{label}.json", stamp.replace(['-', ':'], "")));
         std::fs::write(&file, serde_json::to_string_pretty(&report).unwrap()).map_err(|e| format!("{}: {e}", file.display()))?;
         println!("wrote {} ({} frames, dropped {} instances)", file.display(), perf.frame_ms.len(), world.dropped());
+        Ok(())
+    }
+
+    async fn film(args: &Args, gpu: &render::Gpu, world: &mut World, game: &mut game::Game, paths: &Paths, frames: usize, out: &std::path::Path) -> Result<(), String> {
+        let every: usize = args.number("every")?.unwrap_or(4);
+        let mut shell = app::shell::Shell::load(gpu, &paths.assets).await?;
+        shell.lay_out_for_window(world.size);
+        let mut ghost = String::new();
+        for frame in 0..frames {
+            let mut pedals = [0.0; 10];
+            pedals[physics::car::CarInput::ACCELERATE] = if game.run_driving() { 1.0 } else { 0.0 };
+            for _ in 0..every {
+                game.tick(&game::TickInput::pack(&pedals, &[]));
+            }
+            let want = game::world_systems::run::game::ghost_car(game).unwrap_or("").to_string();
+            if !want.is_empty() && want != ghost {
+                world.set_ghost_source(Some(&viewer::load_car_source(paths, &want).await?))?;
+                ghost = want;
+            }
+            shell.run_step(game);
+            shell.prepare(gpu, Some(game), world.size, every as f32 / 60.0, (frame * every) as f32 / 60.0);
+            world.settle_game(gpu, game);
+            shell.overlay(gpu, &world.renderer, game, world.size);
+            let missing = shell.missing_previews();
+            if !missing.is_empty() {
+                for id in missing {
+                    shell.add_preview(gpu, &id, &viewer::load_car_source(paths, &id).await?)?;
+                }
+                world.settle_game(gpu, game);
+                shell.overlay(gpu, &world.renderer, game, world.size);
+            }
+            let png = app::shot::encode_png(world.size.0, world.size.1, &world.renderer.read_color().await);
+            let file = out.join(format!("{frame:04}.png"));
+            std::fs::write(&file, png).map_err(|e| format!("{}: {e}", file.display()))?;
+        }
+        println!("wrote {frames} frames to {}", out.display());
         Ok(())
     }
 

@@ -5,6 +5,7 @@ pub mod compare;
 pub mod game;
 pub mod garage;
 pub mod ghost;
+pub mod intro;
 pub mod lobby;
 pub mod perf;
 pub mod remote;
@@ -78,6 +79,7 @@ pub struct Params {
     pub clear_m: f32,
     pub tail_m: f32,
     pub countdown_s: f64,
+    pub launch_s: f64,
     pub pay_base: f64,
     pub pay_growth: f64,
     pub fast_per_s: f64,
@@ -110,6 +112,7 @@ impl Params {
             clear_m: c.f64("run_route_clear_m") as f32,
             tail_m: c.f64("run_route_tail_m") as f32,
             countdown_s: c.f64("run_countdown_s"),
+            launch_s: c.f64("run_boss_launch_s"),
             pay_base: c.f64("run_stage_pay_base"),
             pay_growth: c.f64("run_stage_pay_growth"),
             fast_per_s: c.f64("run_fast_bonus_per_s"),
@@ -333,7 +336,7 @@ impl Run {
             car: _,
             opponent: _,
             pay_mult: _,
-            k: _,
+            k,
             phase,
             stage: _,
             progress,
@@ -381,7 +384,7 @@ impl Run {
         *penalty_s = 0.0;
         *left_route = None;
         *stopped_by = None;
-        *countdown_s = params.countdown_s;
+        *countdown_s = params.countdown_s + if traps.is_none() && params.is_boss(*k) { params.launch_s } else { 0.0 };
         *at = ghost_line.first().copied().unwrap_or_default();
         *pay = Payout::default();
         coins.clone_from(start_coins);
@@ -432,8 +435,40 @@ impl Run {
         true
     }
 
+    pub fn launch_s(&self) -> f64 {
+        if self.traps.is_none() && self.params.is_boss(self.k) { self.params.launch_s } else { 0.0 }
+    }
+
+    pub fn launching(&self) -> bool {
+        self.phase == Phase::Countdown && self.countdown_s > self.params.countdown_s
+    }
+
+    fn head_start_s(&self) -> f64 {
+        if self.launch_s() > 0.0 && self.target_s > 0.0 { self.launch_s() + self.params.countdown_s } else { 0.0 }
+    }
+
+    fn ghost_rate(&self) -> f64 {
+        let head = self.head_start_s();
+        if head > 0.0 { self.target_s / (self.target_s + head) } else { 1.0 }
+    }
+
+    pub fn ghost_time_at(&self, elapsed_s: f64) -> f64 {
+        (elapsed_s + self.head_start_s()) * self.ghost_rate()
+    }
+
+    pub fn ghost_time(&self) -> f64 {
+        match self.phase {
+            Phase::Countdown => (self.head_start_s() - self.countdown_s).max(0.0) * self.ghost_rate(),
+            _ => self.ghost_time_at(self.elapsed_s),
+        }
+    }
+
+    pub fn clock_at_pace(&self, pace_s: f64) -> f64 {
+        pace_s / self.ghost_rate() - self.head_start_s()
+    }
+
     pub fn delta_s(&self) -> f64 {
-        self.total_s() - self.pace_here()
+        self.total_s() - self.clock_at_pace(self.pace_here())
     }
 
     pub fn total_s(&self) -> f64 {
@@ -522,7 +557,7 @@ impl Run {
     }
 
     pub fn pace_points(&self) -> Vec<[f64; 2]> {
-        let route = self.pace.iter().skip(1).zip(&self.cum).map(|(t, m)| [*t, *m as f64]);
+        let route = self.pace.iter().skip(1).zip(&self.cum).map(|(t, m)| [self.clock_at_pace(*t).max(0.0), *m as f64]);
         std::iter::once([0.0, 0.0]).chain(route).collect()
     }
 
@@ -693,7 +728,7 @@ mod tests {
 
     fn params() -> Params {
         let mut c = Config::defaults();
-        for (k, v) in [("run_stages", "3"), ("run_stage_first_m", "100"), ("run_stage_length_growth", "1.5"), ("run_route_clear_m", "10"), ("run_route_tail_m", "50"), ("run_countdown_s", "1"), ("run_stage_pay_base", "100"), ("run_stage_pay_growth", "2"), ("run_fast_bonus_per_s", "10"), ("run_victory_bonus", "500"), ("run_progress_window", "10"), ("run_checkpoint_m", "30"), ("run_coin_gap_m", "25"), ("run_coin_pay", "10"), ("run_coin_reach_m", "3"), ("run_boss_every", "1")] {
+        for (k, v) in [("run_stages", "3"), ("run_stage_first_m", "100"), ("run_stage_length_growth", "1.5"), ("run_route_clear_m", "10"), ("run_route_tail_m", "50"), ("run_countdown_s", "1"), ("run_stage_pay_base", "100"), ("run_stage_pay_growth", "2"), ("run_fast_bonus_per_s", "10"), ("run_victory_bonus", "500"), ("run_progress_window", "10"), ("run_checkpoint_m", "30"), ("run_coin_gap_m", "25"), ("run_coin_pay", "10"), ("run_coin_reach_m", "3"), ("run_boss_every", "1"), ("run_boss_launch_s", "0")] {
             c.set_num(k, v.parse().unwrap()).unwrap();
         }
         Params::from_config(&c)

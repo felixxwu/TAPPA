@@ -1,5 +1,6 @@
 //! Ties a `Run` to the game: starting it against an opponent, building each stage on the roads, the per-tick clock, pay, the upgrades and the screens.
 
+use crate::TickInput;
 use super::speed_traps::Course;
 use super::stage::{self, Graph};
 use super::{Params, Phase, Run, WrongWay};
@@ -42,6 +43,14 @@ const ENGINE_KEY: &str = "engine:";
 pub const FIT_PARTS: &str = "fit";
 const CROWD_SPREAD: f64 = 0.7;
 const COIN_LIFT_M: f32 = 1.0;
+const ROLL_FROM: f64 = 0.25;
+const ROLL_BRAKING: f64 = 3.0;
+const ROLL_TOP_MPS: f64 = 6.0;
+const ROLL_GAS_GAIN: f64 = 0.5;
+const ROLL_GAS_MOST: f64 = 0.7;
+const ROLL_BRAKE_GAIN: f64 = 0.6;
+const ROLL_STILL_MPS: f64 = 1.1;
+const LINE_UP_SHORT_M: f64 = 0.2;
 const SEED_MIX: u64 = 0x9E37_79B9_7F4A_7C15;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -55,6 +64,7 @@ pub enum Screen {
     Engines,
     Stats,
     Resume,
+    Intro,
     Roadmap,
     Ready,
     Stage,
@@ -78,7 +88,7 @@ pub enum Screen {
 
 impl Screen {
     pub(crate) fn has_gear(self) -> bool {
-        matches!(self, Screen::Roadmap | Screen::Ready | Screen::Finish | Screen::Replay | Screen::Cleared | Screen::Leaderboard | Screen::Upgrades | Screen::Failed | Screen::Over | Screen::Victory)
+        matches!(self, Screen::Intro | Screen::Roadmap | Screen::Ready | Screen::Finish | Screen::Replay | Screen::Cleared | Screen::Leaderboard | Screen::Upgrades | Screen::Failed | Screen::Over | Screen::Victory)
     }
 }
 
@@ -197,6 +207,11 @@ fn limits_from_here(g: &Game, r: &Run, here_m: f32, speed: f64) -> Vec<f64> {
 pub fn coin_points(g: &Game) -> Vec<[f32; 3]> {
     let Some(r) = g.systems.run().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving)) else { return Vec::new() };
     r.coins.iter().map(|p| [p[0], g.ground_height(p[0] as f64, p[1] as f64) as f32 + COIN_LIFT_M, p[1]]).collect()
+}
+
+pub fn ghost_alpha(distance_m: f64, near_m: f64, far_m: f64, near_alpha: f64) -> f32 {
+    let u = ((distance_m - near_m) / (far_m - near_m).max(1e-6)).clamp(0.0, 1.0);
+    (near_alpha + (1.0 - near_alpha) * u * u * (3.0 - 2.0 * u)) as f32
 }
 
 pub fn ghost_car(g: &Game) -> Option<&str> {
@@ -335,10 +350,10 @@ const GHOST_SAMPLE_S: f64 = 0.25;
 pub fn ghost_motion(g: &Game) -> Option<(f64, super::ghost::Motion)> {
     if let Some(pose) = g.spectate_pose() {
         let r = g.systems.run().filter(|r| pose.stage == r.k)?;
-        return ghost_motion_at(g, r, pose.t);
+        return ghost_motion_at(g, r, r.ghost_time_at(pose.t));
     }
     let r = g.systems.run().filter(|r| r.traps.is_none() && matches!(r.phase, Phase::Countdown | Phase::Driving))?;
-    ghost_motion_at(g, r, r.elapsed_s)
+    ghost_motion_at(g, r, r.ghost_time())
 }
 
 fn ghost_motion_at(g: &Game, r: &Run, t: f64) -> Option<(f64, super::ghost::Motion)> {
@@ -560,7 +575,7 @@ impl Game {
             return false;
         }
         self.stat(|s| s.runs += 1);
-        self.run_goto(Screen::Roadmap);
+        self.run_open_stage();
         true
     }
 
@@ -846,6 +861,9 @@ impl Game {
     }
 
     pub(crate) fn tick_run(&mut self) {
+        if self.systems.run_screen == Screen::Intro {
+            return self.tick_intro();
+        }
         if matches!(self.systems.run_screen, Screen::Roadmap | Screen::Ready) {
             return;
         }
@@ -862,7 +880,8 @@ impl Game {
                 let v = game.car.vehicle.linear_velocity;
                 run.first_pass.reach(run.progress, v.x.hypot(v.z));
             }
-            if let Some(id) = counting.and_then(|before| countdown_sound(before, run.countdown_s, run.params.countdown_s)) {
+            let full = run.params.countdown_s;
+            if let Some(id) = counting.filter(|_| !run.launching()).and_then(|before| countdown_sound(before.min(full), run.countdown_s, full)) {
                 game.audio.play_shared(id);
             }
             if run.penalty_s > penalty_s {
@@ -963,6 +982,7 @@ impl Game {
             }
             (Screen::Parts, k) => self.parts_key(k),
             (Screen::Engines, k) => self.engines_key(k),
+            (Screen::Intro, "go") => self.close_intro(),
             (Screen::Roadmap, "quit") => self.run_quit(),
             (Screen::Roadmap, "go") => self.run_goto(Screen::Ready),
             (Screen::Ready, "go") => {
@@ -1272,11 +1292,65 @@ impl Game {
         }
     }
 
+    pub(crate) fn run_open_stage(&mut self) {
+        let Some((boss, first_traps)) = self.systems.run().map(|r| (r.params.is_boss(r.k), r.params.has_traps(r.k) && r.params.traps_before(r.k) == 0)) else { return };
+        if !self.systems.intros || !(boss || first_traps) {
+            return self.run_goto(Screen::Roadmap);
+        }
+        if first_traps {
+            let flight = self.trap_flight();
+            if flight.is_none() {
+                return self.run_goto(Screen::Roadmap);
+            }
+            self.systems.fly_intro(flight);
+            if let Some(eye) = self.intro_view().map(|v| v.transform.origin) {
+                self.build_world_round([eye.x as f64, eye.z as f64]);
+            }
+        }
+        self.run_goto(Screen::Intro);
+    }
+
+    fn trap_flight(&self) -> Option<super::intro::Flight> {
+        let run = self.systems.run()?;
+        let (stage, course) = run.stage.as_ref().zip(run.traps.as_ref())?;
+        let line = stage.line.iter().map(|p| gdcompat::Vec3::new(p[0], self.ground_height(p[0] as f64, p[1] as f64) as f32, p[1])).collect();
+        let samples: Vec<usize> = course.traps.iter().map(|t| t.sample).collect();
+        let f = |k: &str| self.config.f64(k) as f32;
+        let pace = super::intro::Pace { height_m: f("run_intro_height_m"), slow_mps: f("run_intro_slow_mps"), lead_s: f("run_intro_lead_s"), leg_s: f("run_intro_leg_s"), hold_s: f("run_intro_hold_s") };
+        super::intro::Flight::new(line, &samples, pace)
+    }
+
+    pub fn intro_view(&self) -> Option<crate::camera::View> {
+        let (eye, target) = self.systems.intro()?.eye_and_target();
+        Some(crate::camera::View { transform: crate::stage_replay::looking_at(eye, target), fov: self.config.f64("chase_fov") as f32 })
+    }
+
+    fn close_intro(&mut self) {
+        if self.systems.intro().is_some() {
+            self.systems.fly_intro(None);
+            let at = self.car.vehicle.transform.origin;
+            self.build_world_round([at.x as f64, at.z as f64]);
+        }
+        self.run_goto(Screen::Roadmap);
+    }
+
+    fn tick_intro(&mut self) {
+        let Some(flight) = self.systems.intro_mut() else { return };
+        let before = flight.showing();
+        flight.t += DT as f32;
+        let (over, changed) = (flight.over(), flight.showing() != before);
+        if over {
+            self.close_intro();
+        } else if changed {
+            self.run_bump();
+        }
+    }
+
     fn run_next_stage(&mut self) {
         if !self.run_build_stage() {
             return self.end_stage(StageEnd::NoStage);
         }
-        self.run_goto(Screen::Roadmap);
+        self.run_open_stage();
     }
 
     fn run_car_half_length(&self, car: &str) -> f32 {
@@ -1369,6 +1443,31 @@ impl Game {
         (r.phase == Phase::Countdown).then(|| r.countdown_s.ceil() as i64)
     }
 
+    pub fn run_launching(&self) -> bool {
+        self.systems.run().is_some_and(super::Run::launching)
+    }
+
+    pub(crate) fn launch_input(&self) -> Option<TickInput> {
+        let run = self.systems.run().filter(|r| r.launching())?;
+        let (line_up, dir) = ghost_start(run)?;
+        let car = &self.car.vehicle;
+        let (at, v) = (car.transform.origin, car.linear_velocity);
+        let long = dir[0].hypot(dir[1]).max(1e-6);
+        let ahead = [dir[0] / long, dir[1] / long];
+        let left = (((line_up[0] - at.x) * ahead[0] + (line_up[1] - at.z) * ahead[1]) as f64 - LINE_UP_SHORT_M).max(0.0);
+        let speed = (v.x * ahead[0] + v.z * ahead[1]) as f64;
+        let waiting = run.countdown_s - run.params.countdown_s > run.launch_s() * (1.0 - ROLL_FROM);
+        let wanted = if waiting { 0.0 } else { (2.0 * ROLL_BRAKING * left).sqrt().min(ROLL_TOP_MPS) };
+        let pedals = |gas: f64, brake: f64, hand: f64| TickInput::pack(&[gas as f32, brake as f32, 0.0, 0.0, hand as f32, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+        Some(if wanted > 0.0 && speed < wanted {
+            pedals(((wanted - speed) * ROLL_GAS_GAIN).min(ROLL_GAS_MOST), 0.0, 0.0)
+        } else if speed > ROLL_STILL_MPS {
+            pedals(0.0, ((speed - wanted) * ROLL_BRAKE_GAIN).min(1.0), 0.0)
+        } else {
+            pedals(0.0, 0.0, 1.0)
+        })
+    }
+
     pub fn wrong_way(&self) -> Option<WrongWay> {
         let z = self.car.vehicle.transform.basis.column(2);
         let wrong = self.systems.run()?.wrong_way([-z.x, -z.z])?;
@@ -1380,7 +1479,7 @@ impl Game {
     pub fn start_clock_text(&self) -> Option<String> {
         match self.systems.run()?.phase {
             Phase::Driving => Some("GO".into()),
-            _ => self.run_countdown().map(|n| format!("00:{n:02}")),
+            _ => self.run_countdown().filter(|_| !self.run_launching()).map(|n| format!("00:{n:02}")),
         }
     }
 }

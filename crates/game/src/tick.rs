@@ -158,9 +158,10 @@ impl Game {
         let moving = self.car.vehicle.linear_velocity.length() > 1.0;
         let stopping = TickInput::pack(&[0.0, if moving { 1.0 } else { 0.0 }, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
         let parked = self.run_finishing() || self.menu_up;
-        let driven = if self.driverless() { &idle } else if parked { &stopping } else if self.run_held() { &revving } else { input };
+        let rolling = self.launch_input();
+        let driven = if self.driverless() { &idle } else if parked { &stopping } else if let Some(roll) = &rolling { roll } else if self.run_held() { &revving } else { input };
         self.car.steer_assist = steer_assist_on(self);
-        self.car.drivetrain.engine.auto = self.touch_driving || !manual_gearbox_on(self);
+        self.car.drivetrain.engine.auto = rolling.is_some() || self.touch_driving || !manual_gearbox_on(self);
         self.car.direct_steering = self.wheel_driving;
         self.record_stage_tick(driven);
         self.car.damage.min_hp = if self.roaming() { ROAM_MIN_HP } else { 0.0 };
@@ -239,7 +240,7 @@ impl Game {
     }
 
     fn borrowed_view(&self) -> Option<View> {
-        self.replay_view().or_else(|| self.spectate_view()).or_else(|| self.flyover_view()).or_else(|| self.wreck_view())
+        self.intro_view().or_else(|| self.replay_view()).or_else(|| self.spectate_view()).or_else(|| self.flyover_view()).or_else(|| self.wreck_view())
     }
 
     fn wreck_view(&self) -> Option<View> {

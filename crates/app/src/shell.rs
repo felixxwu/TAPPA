@@ -602,7 +602,7 @@ impl Shell {
             Some(page) => {
                 self.fly_in = None;
                 self.leaving = None;
-                if page.replay || game.flyover_wanted() {
+                if page.replay || page.flying() || game.flyover_wanted() {
                     self.intro_cam = None;
                 } else {
                     let radius_key = if page.ready.is_some() { "level_damage_orbit_m" } else { "level_shop_orbit_m" };

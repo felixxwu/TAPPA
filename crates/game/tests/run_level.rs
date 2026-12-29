@@ -251,6 +251,7 @@ fn on_an_icy_stage_the_ghost_slides_no_wider_than_a_tyre_on_that_ground_grips() 
     game.systems.run_seed = Some(7);
     game.config.set("run_stage_weather", config::Value::Str("snow".into())).unwrap();
     assert!(game.run_start(&car, &opponent));
+    game.systems.run_mut().unwrap().phase = Phase::Driving;
     let mut icy = 0;
     for second in 0..game.systems.run().unwrap().target_s as usize {
         game.systems.run_mut().unwrap().elapsed_s = second as f64;
@@ -727,7 +728,7 @@ fn people_knocked_down_near_the_start_stand_again_when_the_stage_is_restarted() 
     game.run_key("go");
     let fallen = |g: &Game| g.spectators.as_ref().unwrap().fallen(&g.world).len();
     let standing = |g: &Game| g.spectators.as_ref().unwrap().figures(&|_, _| 0.0);
-    for _ in 0..300 {
+    for _ in 0..480 {
         game.tick(&TickInput::default());
     }
     assert_eq!(game.systems.run().unwrap().phase, Phase::Driving);
@@ -759,7 +760,7 @@ fn a_tree_felled_on_a_stage_stands_again_when_the_stage_is_restarted() {
     assert!(game.run_start(&car, &opponent));
     game.run_key("go");
     game.run_key("go");
-    for _ in 0..300 {
+    for _ in 0..480 {
         game.tick(&TickInput::default());
     }
     assert_eq!(game.systems.run().unwrap().phase, Phase::Driving);
@@ -1165,4 +1166,138 @@ fn a_boss_stage_races_laps_of_a_loop_at_a_pace_that_never_follows_your_car() {
     }
     assert_ne!(raced[0], raced[1], "each boss has a loop of its own");
     assert_eq!(paces[1], paces[0], "a rally's boss has one PI");
+}
+
+fn started_with_intros() -> Option<Game> {
+    let mut game = load()?;
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    game.systems.intros = true;
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    Some(game)
+}
+
+#[test]
+fn a_runs_first_trap_stage_opens_on_one_unbroken_flight_past_three_of_its_cameras() {
+    let Some(mut game) = started_with_intros() else { return };
+    assert_eq!(game.systems.run_screen, Screen::Intro);
+    let traps = game.systems.run().unwrap().traps.clone().unwrap().traps;
+    let mut last = game.view().unwrap().transform;
+    let (mut shown, mut near, mut told) = (Vec::new(), vec![f32::MAX; traps.len()], false);
+    for _ in 0..3600 {
+        game.tick(&TickInput::default());
+        if game.systems.run_screen != Screen::Intro {
+            break;
+        }
+        let card = game.run_page().unwrap().intro.expect("a card over the flight");
+        let game::pages::intro::Intro::Traps { trap, mph, deal, .. } = card else { panic!("{card:?}") };
+        assert_eq!(mph, traps[trap - 1].target_mph);
+        if shown.last() != Some(&trap) {
+            shown.push(trap);
+        }
+        told |= deal;
+        let now = game.view().unwrap().transform;
+        assert!((now.origin - last.origin).length() < 2.5, "no cuts: {} m in a tick", (now.origin - last.origin).length());
+        assert!(now.basis.column(2).dot(last.basis.column(2)) > 0.995, "nor does the aim jump");
+        last = now;
+        for (t, near) in traps.iter().zip(&mut near) {
+            *near = near.min((now.origin.x - t.at[0]).hypot(now.origin.z - t.at[1]));
+        }
+    }
+    assert_eq!(game.systems.run_screen, Screen::Roadmap, "the flight ends by itself");
+    assert!(shown.len() == 3 && shown[1] == shown[0] + 1 && shown[2] == shown[1] + 1, "{shown:?}");
+    assert!(shown.iter().all(|&n| near[n - 1] < 20.0), "{near:?}");
+    assert!(told, "it ends on what the traps are worth");
+}
+
+#[test]
+fn a_stage_intro_can_be_skipped_and_later_trap_stages_have_none() {
+    let Some(mut game) = started_with_intros() else { return };
+    game.run_key("go");
+    assert_eq!(game.systems.run_screen, Screen::Roadmap);
+    {
+        let run = game.systems.run_mut().unwrap();
+        (run.k, run.phase) = (0, Phase::Cleared);
+    }
+    game.systems.run_screen = Screen::Cleared;
+    game.run_key("continue");
+    game.run_key("continue");
+    assert_eq!((game.systems.run().unwrap().k, game.systems.run_screen), (1, Screen::Roadmap));
+}
+
+#[test]
+fn a_boss_stage_opens_on_a_card_of_your_car_against_theirs() {
+    let Some(mut game) = started_with_intros() else { return };
+    game.run_key("go");
+    let _ = game.config.set("run_boss_every", config::Value::Int(1));
+    {
+        let run = game.systems.run_mut().unwrap();
+        run.params.boss_every = 2;
+        (run.k, run.phase) = (0, Phase::Cleared);
+    }
+    game.systems.run_screen = Screen::Cleared;
+    game.run_key("continue");
+    game.run_key("continue");
+    assert_eq!(game.systems.run_screen, Screen::Intro);
+    let run = game.systems.run().unwrap();
+    let (mine, theirs, pi) = (run.car.clone(), run.opponent.clone(), game.boss_pi(run).unwrap());
+    let card = game.run_page().unwrap().intro.unwrap();
+    let game::pages::intro::Intro::Versus { you, boss, .. } = card else { panic!("{card:?}") };
+    assert_eq!((you.car, boss.car, boss.pi), (mine, theirs, pi.round() as i64));
+    for _ in 0..1200 {
+        game.tick(&TickInput::default());
+    }
+    assert_eq!(game.systems.run_screen, Screen::Intro, "the card waits to be read");
+    game.run_key("go");
+    assert_eq!(game.systems.run_screen, Screen::Roadmap);
+}
+
+#[test]
+fn a_boss_drives_off_before_your_car_rolls_up_to_the_line_and_the_countdown_starts() {
+    let Some(mut game) = load_races() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    game.run_key("go");
+    game.run_key("go");
+    let line_up = game.systems.run().unwrap().ghost_line[0];
+    let from_line = |g: &Game| (g.car.vehicle.transform.origin.x - line_up[0]).hypot(g.car.vehicle.transform.origin.z - line_up[1]);
+    let boss_from_line = |g: &Game| {
+        let at = game::world_systems::run::game::ghost_motion(g).unwrap().1.at;
+        (at[0] - line_up[0]).hypot(at[1] - line_up[1])
+    };
+    let behind = from_line(&game);
+    assert!(behind > 3.0 && game.systems.run().unwrap().launching(), "{behind}");
+    let (mut ticks, mut braked, mut fastest) = (0, false, 0.0f32);
+    while game.systems.run().unwrap().launching() {
+        game.tick(&TickInput::default());
+        braked |= game.car.brake_lamp > 0.0;
+        assert!(game.car.drivetrain.engine.gear >= 0, "rolling up never selects reverse");
+        fastest = fastest.max(game.car.vehicle.linear_velocity.length());
+        ticks += 1;
+        assert!(ticks < 900, "the countdown comes");
+    }
+    assert!(fastest > 2.0 && braked, "driven up and braked to a stop, not carried: {fastest} m/s, braked {braked}");
+    assert!(boss_from_line(&game) > 8.0, "the boss has gone: {}", boss_from_line(&game));
+    assert!(from_line(&game) < 0.8, "your car rolled up to the line: {}", from_line(&game));
+    while game.systems.run().unwrap().phase == Phase::Countdown {
+        game.tick(&TickInput::default());
+    }
+    let run = game.systems.run().unwrap();
+    assert!(run.elapsed_s < 0.1 && from_line(&game) < 0.8);
+    assert!(game.car.drivetrain.engine.gear >= 0, "nor is it in reverse at the green light");
+    assert!(boss_from_line(&game) > 30.0, "a head start: {}", boss_from_line(&game));
+    assert!(run.delta_s() > 3.0, "you start behind: {}", run.delta_s());
+    assert!((run.ghost_time_at(run.target_s) - run.target_s).abs() < 1e-6, "the boss still crosses the line on the time to beat");
+}
+
+#[test]
+fn a_boss_car_is_solid_far_off_and_see_through_up_close() {
+    let alpha = |d: f64| game::world_systems::run::game::ghost_alpha(d, 5.0, 25.0, 0.2);
+    assert_eq!((alpha(0.0), alpha(5.0), alpha(25.0), alpha(300.0)), (0.2, 0.2, 1.0, 1.0));
+    assert!(alpha(10.0) > 0.2 && alpha(20.0) > alpha(10.0) && alpha(20.0) < 1.0);
 }

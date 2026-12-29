@@ -207,7 +207,7 @@ impl World {
     }
 
     pub(super) fn pose_ghost(&mut self, game: &Game) {
-        use game::world_systems::run::game::{ghost_car, ghost_motion, ghost_tune};
+        use game::world_systems::run::game::{ghost_alpha, ghost_car, ghost_motion, ghost_tune};
         let light = self.renderer.car().map(|c| c.light).unwrap_or_default();
         let now = ghost_motion(game);
         let Some((clock, motion)) = now else {
@@ -231,7 +231,11 @@ impl World {
         let lamps = ghost_lamps(game, &vis, brake, &Default::default(), &[], &mut Default::default(), clock);
         let mut pose = drawn.pose;
         pose[10] -= min_y;
+        let mine = game.car.vehicle.transform.origin;
+        let apart = ((motion.at[0] - mine.x).hypot(motion.at[1] - mine.z)) as f64;
+        let alpha = if game.run_launching() { 1.0 } else { ghost_alpha(apart, game.config.f64("run_ghost_near_m"), game.config.f64("run_ghost_far_m"), game.config.f64("run_ghost_near_alpha")) };
         if let Some(ghost) = self.renderer.ghost_mut() {
+            ghost.set_alpha(alpha);
             ghost.visible = true;
             ghost.pose = pose;
             ghost.light = light;

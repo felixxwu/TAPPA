@@ -380,7 +380,7 @@ impl LiveHud {
     }
 
     pub fn paint_countdown(&self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
-        if let Some(n) = game.run_countdown().filter(|_| !self.page.open) {
+        if let Some(n) = game.run_countdown().filter(|_| !self.page.open && !game.run_launching()) {
             let (text, size) = (n.max(1).to_string(), theme::BODY * COUNTDOWN_SCALE);
             let (w, h) = (font.width(&text, size), font.height(size));
             out.shadowed_text(font, &text, ((screen[0] - w) * 0.5).round(), ((screen[1] - h) * 0.4).round(), size, theme::GOLD);

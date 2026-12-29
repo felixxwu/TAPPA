@@ -160,6 +160,7 @@ impl Seat {
         game.pose_feed = false;
         game.replay = None;
         game.systems.launch_seed = platform::now_ms() as u64;
+        game.systems.intros = true;
         game.stream_out = Some(Vec::new());
         game.systems.can_quit = false;
         game.systems.can_multiplayer = false;

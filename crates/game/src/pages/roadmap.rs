@@ -50,7 +50,7 @@ const ROUTE_PAD: f32 = 30.0;
 const ROUTE_TOP: f32 = 40.0;
 const ROUTE_FOOT: f32 = 24.0;
 const MARK: f32 = 14.0;
-const SIGN_R: f32 = 17.0;
+pub(super) const SIGN_R: f32 = 17.0;
 const SIGN_RING: f32 = 4.0;
 const SIGNS_FROM_H: f32 = 240.0;
 const SIGN_RED: Color = [0.81, 0.12, 0.13, 1.0];
@@ -139,11 +139,13 @@ fn right_text(out: &mut DrawList, font: &FontMetrics, s: &str, right: f32, y: f3
     out.text(font, &s, right - font.width(&s, theme::BODY), y, theme::BODY, color);
 }
 
-fn paint_sign(p: [f32; 2], mph: i64, k: f32, font: &FontMetrics, out: &mut DrawList) {
+pub(super) fn paint_sign(p: [f32; 2], mph: i64, k: f32, scale: f32, font: &FontMetrics, out: &mut DrawList) {
     let c = p.map(f32::round);
-    out.disc(c, SIGN_R, fade(SIGN_RED, k));
-    out.disc(c, SIGN_R - SIGN_RING, fade(theme::INK, k));
-    out.text_in(font, &mph.to_string(), Rect::new(c[0] - SIGN_R, c[1] - SIGN_R, 2.0 * SIGN_R, 2.0 * SIGN_R), theme::BODY, fade(theme::BLACK, k));
+    let r = (SIGN_R * scale).round();
+    out.disc(c, r, fade(SIGN_RED, k));
+    out.disc(c, r - (SIGN_RING * scale).round(), fade(theme::INK, k));
+    let mult = if scale >= 2.0 { theme::TITLE } else { theme::BODY };
+    out.text_in(font, &mph.to_string(), Rect::new(c[0] - r, c[1] - r, 2.0 * r, 2.0 * r), mult, fade(theme::BLACK, k));
 }
 
 fn paint_route(m: &Roadmap, t: f32, r: Rect, font: &FontMetrics, out: &mut DrawList) {
@@ -174,7 +176,7 @@ fn paint_route(m: &Roadmap, t: f32, r: Rect, font: &FontMetrics, out: &mut DrawL
     for (i, trap) in m.traps.iter().enumerate() {
         let k = ease(t, 0.2 + i as f32 * 0.05, 0.2);
         if r.h >= SIGNS_FROM_H {
-            paint_sign(at(trap.along), trap.mph, k, font, out);
+            paint_sign(at(trap.along), trap.mph, k, 1.0, font, out);
         } else {
             out.solid(square(at(trap.along), 10.0), fade(theme::GOLD, k));
         }

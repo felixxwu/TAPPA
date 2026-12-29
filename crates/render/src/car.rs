@@ -718,6 +718,10 @@ impl Car {
         Car::build(device, queue, pipes, source, None, PLAYERS_CAR_ALPHA, bends)
     }
 
+    pub fn set_alpha(&mut self, alpha: f32) {
+        self.alpha = alpha;
+    }
+
     pub fn ghost(device: &wgpu::Device, queue: &wgpu::Queue, pipes: &Arc<CarPipes>, source: &CarSource, alpha: f32, bends: bool) -> Result<Car, String> {
         Car::build(device, queue, pipes, source, Some(alpha), alpha, bends)
     }

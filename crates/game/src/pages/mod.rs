@@ -14,6 +14,7 @@ pub mod gift;
 pub mod join_code;
 pub mod results;
 pub mod ready;
+pub mod intro;
 pub mod roadmap;
 pub mod run;
 pub mod settings;

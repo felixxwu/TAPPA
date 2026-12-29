@@ -3250,6 +3250,19 @@ fn painted_pages() -> Vec<(String, game::pages::run::RunPage)> {
             out.push((format!("briefing {name} {traps}"), RunPage { roadmap: Some(sample_roadmap(name, traps)), entries: one(), ..Default::default() }));
         }
     }
+    {
+        use game::pages::intro::{Contender, Intro};
+        let skip = || vec![Entry::new("go", "Skip")];
+        for deal in [false, true] {
+            let traps = Intro::Traps { stage: 1, stages: 5, trap: 10, traps: 10, mph: 188, deal };
+            out.push((format!("intro traps {deal}"), RunPage { intro: Some(traps), entries: skip(), back_key: Some("go".into()), ..Default::default() }));
+        }
+        let car = |id: &str| Contender { car: id.into(), name: "A Rival With A Long Name".into(), pi: 888 };
+        for (laps, retries, last) in [(1, 0, false), (3, 2, true)] {
+            let versus = Intro::Versus { stage: 5, you: car("mine"), boss: car("rival"), laps, retries, last };
+            out.push((format!("intro versus {laps}"), RunPage { intro: Some(versus), entries: one(), back_key: Some("go".into()), ..Default::default() }));
+        }
+    }
     for n in 0..=5 {
         out.push((format!("ready {n}"), ready_page(&sample_ready(n))));
     }

@@ -63,7 +63,7 @@ impl Game {
         let run = self.systems.run().filter(|r| pose.stage == r.k)?;
         let facing = physics::vehicle::basis_from_quat(pose.rot).column(2);
         let pace = pace_at(&run.ghost_line, &run.pace, [pose.pos[0], pose.pos[2]], [-facing.x, -facing.z])?;
-        Some(pose.t - pace)
+        Some(pose.t - run.clock_at_pace(pace))
     }
 
     pub fn lobby_wait_hud(&self) -> Option<String> {

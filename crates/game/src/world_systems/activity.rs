@@ -22,6 +22,7 @@ pub(crate) enum RunView {
     #[default]
     Driving,
     Spectating(String),
+    Intro(super::run::intro::Flight),
     Replay(Playback),
 }
 
@@ -94,6 +95,26 @@ impl WorldSystems {
     pub fn watch(&mut self, player: &str) {
         if let Some(r) = self.racing_mut() {
             r.view = RunView::Spectating(player.to_string());
+        }
+    }
+
+    pub(crate) fn intro(&self) -> Option<&super::run::intro::Flight> {
+        match &self.racing()?.view {
+            RunView::Intro(f) => Some(f),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn intro_mut(&mut self) -> Option<&mut super::run::intro::Flight> {
+        match &mut self.racing_mut()?.view {
+            RunView::Intro(f) => Some(f),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn fly_intro(&mut self, flight: Option<super::run::intro::Flight>) {
+        if let Some(r) = self.racing_mut() {
+            r.view = flight.map_or(RunView::Driving, RunView::Intro);
         }
     }
 

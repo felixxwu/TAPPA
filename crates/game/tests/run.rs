@@ -1262,12 +1262,13 @@ fn a_stage_start_sounds_the_countdown_then_go_and_a_split_screen_seat_adds_nothi
         let car = first_car(&g);
         let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
         run.begin_stage(straight(), (0..12).map(f64::from).collect());
-        let beeps = run.countdown_s.ceil() as usize;
+        let beeps = run.params.countdown_s.ceil() as usize;
+        let run_wait_s = run.countdown_s.ceil() as usize;
         g.systems.start_run(run);
         g.systems.run_screen = Screen::Stage;
         g.audio.take_commands();
         let mut heard = Vec::new();
-        for _ in 0..(beeps + 1) * 60 {
+        for _ in 0..(run_wait_s + 1) * 60 {
             g.tick(&TickInput::default());
             heard.extend(g.audio.take_commands().into_iter().filter(|c| matches!(c, synth::mix::Command::Shot(_))));
         }
@@ -1311,6 +1312,7 @@ fn revving_through_the_countdown_does_not_reset_the_car_at_the_green_light() {
         }
         let mut run = Run::new("car", "o", 1.0, 3, Params::from_config(&g.config));
         run.begin_stage(straight(), (0..12).map(f64::from).collect());
+        run.params.launch_s = 0.0;
         run.countdown_s = g.config.f64("recovery_timeout_s");
         g.systems.start_run(run);
         g.systems.run_screen = Screen::Stage;

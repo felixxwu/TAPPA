@@ -22,6 +22,7 @@ pub struct RunPage {
     pub ready: Option<super::ready::Ready>,
     pub finish: Option<super::finish::Finish>,
     pub replay: bool,
+    pub intro: Option<super::intro::Intro>,
     pub strip: Option<Strip>,
     pub cells: Vec<(String, bool)>,
     pub list: bool,
@@ -42,7 +43,11 @@ pub struct RunPage {
 
 impl RunPage {
     pub fn painted(&self) -> bool {
-        self.results.is_some() || self.roadmap.is_some() || self.gift.is_some() || self.ready.is_some() || self.finish.is_some()
+        self.results.is_some() || self.roadmap.is_some() || self.gift.is_some() || self.ready.is_some() || self.finish.is_some() || self.intro.is_some()
+    }
+
+    pub fn flying(&self) -> bool {
+        self.intro.as_ref().is_some_and(super::intro::Intro::flying)
     }
 
     fn heading(&self) -> (String, Vec<(String, Role)>) {
@@ -74,6 +79,9 @@ impl RunPage {
         if let Some(m) = &self.roadmap {
             super::roadmap::paint(m, t, area, font, out);
         }
+        if let Some(m) = &self.intro {
+            super::intro::paint(m, t, area, font, out);
+        }
         if let Some(m) = &self.ready {
             super::ready::paint(m, t, area, font, out);
         }
@@ -101,8 +109,11 @@ pub fn build_reels(tree: &mut Tree, p: &RunPage, reels: Vec<Vec<Entry>>) -> Page
 
 fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
     let (title, notes) = p.heading();
-    let f = frame(tree, &title, &notes, None, !p.replay && p.ready.is_none());
+    let f = frame(tree, &title, &notes, None, !p.replay && !p.flying() && p.ready.is_none());
     let mut page = Page::new(f.root);
+    if p.intro.is_some() {
+        page.back_key = p.back_key.clone();
+    }
     let gear = p.gear.then(|| f.gear(tree, &mut page));
     f.next_weather(tree, &p.next_weather);
     let content = f.content(tree);
@@ -111,9 +122,9 @@ fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
     page.area = Some(field);
     let (main, lesser) = p.entries.split_at(p.entries.len().min(1));
     let main: Vec<Entry> = main.iter().cloned().map(Entry::main).collect();
-    let order = f.actions(tree, &mut page, lesser, &main, !p.replay);
+    let order = f.actions(tree, &mut page, lesser, &main, !p.replay && !p.flying());
     let first = order.iter().rev().copied().find(|&b| !tree.n(b).disabled());
-    Nav::attach(tree, f.root, Opts { first, has_back: false, no_grab: false, order: gear.map(|g| vec![g]).into_iter().chain([order]).collect(), landing: first });
+    Nav::attach(tree, f.root, Opts { first, has_back: p.intro.is_some(), no_grab: false, order: gear.map(|g| vec![g]).into_iter().chain([order]).collect(), landing: first });
     page
 }
 

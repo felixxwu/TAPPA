@@ -201,6 +201,20 @@ fn start_rally(game: &mut Game) -> Result<(), String> {
     if game.run_start(&car, &opponent) { Ok(()) } else { Err("no stage could be built".into()) }
 }
 
+pub fn start_intro_film(game: &mut Game, kind: &str) -> Result<(), String> {
+    if kind != "traps" {
+        let _ = game.config.set("run_boss_every", config::Value::Int(1));
+    }
+    game.systems.intros = true;
+    start_rally(game)?;
+    if kind == "start" {
+        for _ in 0..3 {
+            game.run_key("go");
+        }
+    }
+    Ok(())
+}
+
 pub fn drive_first_stage(game: &mut Game, race: bool, nitrous: bool, ticks: usize) -> Result<(), String> {
     use physics::car::CarInput;
     if race {

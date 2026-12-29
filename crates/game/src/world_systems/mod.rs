@@ -72,6 +72,7 @@ pub struct WorldSystems {
     pub run_rev: u64,
     pub(crate) run_deal: u64,
     pub run_seed: Option<u64>,
+    pub intros: bool,
     pub launch_seed: u64,
     pub run_booted: bool,
     pub can_quit: bool,
@@ -144,6 +145,7 @@ impl WorldSystems {
             run_rev: 0,
             run_deal: 0,
             run_seed: None,
+            intros: false,
             launch_seed: 0,
             can_quit: false,
             speed_log: std::env::var_os("TAPPA_SPEED_LOG").map(Into::into),
@@ -408,7 +410,7 @@ impl Game {
 
     fn tick_stunts(&mut self) {
         self.systems.stunts.fade(DT);
-        if self.car.suppress_impact_frames > 0 {
+        if self.car.suppress_impact_frames > 0 || self.run_launching() {
             self.systems.stunts.reset();
         }
         if self.level.is_some() && !self.systems.wrecked() {
@@ -416,7 +418,7 @@ impl Game {
             self.note_driving(speed, DT);
         }
         let stage_over = self.systems.run().is_some() && !self.run_active();
-        if self.systems.wrecked() || self.level.is_none() || self.systems.roaming() || stage_over {
+        if self.systems.wrecked() || self.level.is_none() || self.systems.roaming() || stage_over || self.run_launching() {
             self.systems.knocked = 0;
             return;
         }
