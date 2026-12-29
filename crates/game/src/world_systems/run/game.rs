@@ -352,8 +352,11 @@ pub fn ghost_motion(g: &Game) -> Option<(f64, super::ghost::Motion)> {
         let r = g.systems.run().filter(|r| pose.stage == r.k)?;
         return ghost_motion_at(g, r, r.ghost_time_at(pose.t));
     }
-    let r = g.systems.run().filter(|r| r.traps.is_none() && matches!(r.phase, Phase::Countdown | Phase::Driving))?;
-    ghost_motion_at(g, r, r.ghost_time())
+    let r = g.systems.run().filter(|r| r.traps.is_none())?;
+    if let Some(clock) = g.replay_clock() {
+        return ghost_motion_at(g, r, r.ghost_time_at(clock));
+    }
+    matches!(r.phase, Phase::Countdown | Phase::Driving).then(|| ghost_motion_at(g, r, r.ghost_time()))?
 }
 
 fn ghost_motion_at(g: &Game, r: &Run, t: f64) -> Option<(f64, super::ghost::Motion)> {
@@ -450,7 +453,11 @@ impl Game {
     }
 
     pub fn off_range(&self, car: &str, opponent: &str) -> Option<i64> {
-        let ([min, max], pi) = (self.entry_range(opponent)?, self.perf_of_car(car)?);
+        self.pi_off_range(self.perf_of_car(car)?, opponent)
+    }
+
+    fn pi_off_range(&self, pi: i64, opponent: &str) -> Option<i64> {
+        let [min, max] = self.entry_range(opponent)?;
         Some(if self.config.bool("run_entry_any_car") { 0 } else { (pi - max).max(0) + (pi - min).min(0) })
     }
 

@@ -888,6 +888,28 @@ fn the_upgrade_page_names_the_next_stages_weather_and_every_run_page_has_the_set
 }
 
 #[test]
+fn the_upgrade_page_lists_under_the_pi_the_rallies_the_car_could_enter_with_it() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    g.profile.owned = game::fitting::record(&car, &[]);
+    g.systems.start_run(Run::new(&car, &car, 1.0, 3, Params::from_config(&g.config)));
+    let under_pi = |g: &mut Game, screen| {
+        g.systems.run_screen = screen;
+        g.run_page().unwrap()
+    };
+    let _ = g.config.set("run_entry_any_car", config::Value::Bool(true));
+    let rallies = under_pi(&mut g, Screen::Opponents).entries.len();
+    let all = (1..=rallies).map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
+    let line = under_pi(&mut g, Screen::Upgrades).header[1].clone();
+    assert!(line.starts_with("Your PI ") && line.ends_with(&format!("\nRallies {all}")), "{line:?}");
+    let _ = g.config.set("run_entry_any_car", config::Value::Bool(false));
+    let _ = g.config.set("run_entry_min", config::Value::Float(0.0));
+    let _ = g.config.set("run_entry_max", config::Value::Float(0.0));
+    let line = under_pi(&mut g, Screen::Upgrades).header[1].clone();
+    assert!(line.ends_with("\nNo rallies"), "{line:?}");
+}
+
+#[test]
 fn a_reset_before_the_first_checkpoint_goes_back_behind_the_ghosts_start_not_ahead_to_the_line() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
@@ -1468,6 +1490,29 @@ fn the_replay_drives_the_stage_again_on_a_loop_and_puts_the_car_back_after() {
     g.stop_stage_replay();
     assert!(!g.replaying());
     assert!((g.car.vehicle.transform.origin - end).length() < 0.01, "the car is back where it finished");
+}
+
+#[test]
+fn the_replay_runs_the_opponent_alongside_from_the_start_of_every_lap() {
+    let Some(mut g) = game() else { return };
+    drive_stage(&mut g, 120);
+    let run = g.systems.run_mut().unwrap();
+    run.ghost_line = run.stage.as_ref().unwrap().line.clone();
+    run.set_pace((0..11).map(f64::from).collect());
+    run.phase = Phase::Cleared;
+    assert!(g.start_stage_replay());
+    for lap in 0..2 {
+        let clocks: Vec<f64> = (0..120)
+            .map(|_| {
+                g.tick(&TickInput::default());
+                game::world_systems::run::game::ghost_motion(&g).expect("the opponent is shown").0
+            })
+            .collect();
+        let run = g.systems.run().unwrap();
+        for i in [0, 119] {
+            assert!((clocks[i] - run.ghost_time_at(i as f64 / 60.0)).abs() < 0.02, "lap {lap} tick {i}: {}", clocks[i]);
+        }
+    }
 }
 
 #[test]

@@ -2,6 +2,7 @@
 
 use crate::tick::TickInput;
 use crate::trees::Felled;
+use crate::world_systems::run::lobby::Pose;
 use crate::Game;
 use engine_sim::drivetrain::Drivetrain;
 use gdcompat::{Basis, Transform3D, Vec3};
@@ -16,6 +17,13 @@ pub struct Frame {
     pub input: TickInput,
     pub direct_steering: bool,
     pub steer_assist: bool,
+    pub clock: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Other {
+    pub pose: Pose,
+    pub rolling: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -78,6 +86,7 @@ pub const KEY_EVERY: usize = 30;
 pub struct Tape {
     pub keys: Vec<CarState>,
     pub frames: Vec<Frame>,
+    others: Vec<Vec<Other>>,
     fells: Vec<(usize, Fell)>,
 }
 
@@ -108,7 +117,26 @@ impl Game {
         }
         let body = self.world.world.body_state(self.car.id);
         let vehicle = vehicle_of(self);
-        self.systems.attempt.tape.frames.push(Frame { body, vehicle, input: *input, direct_steering: self.car.direct_steering, steer_assist: self.car.steer_assist });
+        let clock = self.systems.run().map_or(0.0, |r| r.elapsed_s);
+        let others = self.live_cars(self.systems.net_now);
+        self.systems.attempt.tape.others.push(others);
+        self.systems.attempt.tape.frames.push(Frame { body, vehicle, input: *input, direct_steering: self.car.direct_steering, steer_assist: self.car.steer_assist, clock });
+    }
+
+    pub fn other_cars(&self, now_s: f64) -> Vec<Other> {
+        match self.systems.playback() {
+            Some(p) => p.tape.others.get(p.at.saturating_sub(1)).cloned().unwrap_or_default(),
+            None => self.live_cars(now_s),
+        }
+    }
+
+    fn live_cars(&self, now_s: f64) -> Vec<Other> {
+        let tracks = self.systems.remote().iter();
+        tracks.filter_map(|(id, t)| t.at(now_s).zip(t.rolling_speed(now_s)).map(|(pose, rolling)| Other { pose: Pose { id: id.clone(), ..pose }, rolling })).collect()
+    }
+
+    pub(crate) fn replay_clock(&self) -> Option<f64> {
+        self.systems.playback().and_then(|p| p.tape.frames.get(p.at.saturating_sub(1))).map(|f| f.clock)
     }
 
     pub(crate) fn record_stage_fell(&mut self, fell: Fell) {
@@ -412,7 +440,7 @@ mod tests {
         g.systems.attempt.tape.keys.push(key);
         let body = g.world.world.body_state(g.car.id);
         let vehicle = vehicle_of(&g);
-        let frame = Frame { body, vehicle, input: TickInput::default(), direct_steering: false, steer_assist: false };
+        let frame = Frame { body, vehicle, input: TickInput::default(), direct_steering: false, steer_assist: false, clock: 0.0 };
         g.systems.attempt.tape.frames = vec![frame; frames];
         g.systems.attempt.tape.fells.extend(felled_at_the_start.map(|f| (0, f)));
         g.systems.start_run(crate::world_systems::run::Run::new("car", "rival", 1.0, 1, crate::world_systems::run::Params::from_config(&g.config)));

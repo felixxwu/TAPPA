@@ -48,6 +48,13 @@ drive had not yet drawn a frame for, and the tick before it has already played t
 - The game is not paused under the replay page (`Menus::pauses` is false while `replay_up`), the shell drops its
   menu orbit camera (`intro_cam`) and skips the HUD.
 
+## Other cars
+
+The stage's pace opponent runs beside the replayed car: `ghost_motion` reads the recorded stage clock (`Frame::clock`), so it
+is back at its start on every loop. Trap stages have no opponent car. In a lobby each tick also stores where the other players
+were drawn (`Other` in `Tape`), and `Game::other_cars` hands those out in place of the live tracks, for both drawing
+(`pose_players`) and engine and tyre sound (`EngineMix::frame`). Their dents are not recorded: they wear their latest.
+
 ## Director camera (`Director`)
 
 Five shots, in turn: **Orbit** (9 m, circling at 0.4 rad/s), **Flyby** (fixed
@@ -67,4 +74,5 @@ match the drive tick for tick, two laps, car restored), `the_replay_screen_comes
 `run_level.rs` `holding_the_throttle_past_the_finish_line_leaves_the_stopped_car_where_it_is`,
 `a_replay_steers_like_the_drive_even_after_the_steering_assist_is_switched`,
 `the_director_cuts_through_every_shot_and_frames_far_cars_with_a_longer_lens`; `clearing_a_stage_gives_its_pay_…` and
-`run_level.rs` go through the replay; `the_replay_starts_with_the_trees_and_people_of_the_stage_standing` there. `pages.rs`: `the_replay_page_continues_from_the_keyboard_or_pad`.
+`run_level.rs` go through the replay; `the_replay_starts_with_the_trees_and_people_of_the_stage_standing` there. `run.rs` `the_replay_runs_the_opponent_alongside_from_the_start_of_every_lap`, `run_lobby.rs`
+`the_replay_shows_the_other_players_where_they_were_during_the_stage`; `pages.rs`: `the_replay_page_continues_from_the_keyboard_or_pad`.

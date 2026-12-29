@@ -174,15 +174,10 @@ impl EngineMix {
         let host: &Game = games[0];
         let me = host.systems.lobby().map(|l| l.me().to_string()).unwrap_or_default();
         let active: Vec<(String, Pose)> = host
-            .systems
-            .remote()
-            .iter()
-            .filter_map(|(id, track)| {
-                if *id == me || seat_ids.iter().any(|s| s == id) {
-                    return None;
-                }
-                track.at(now_s).map(|pose| (id.clone(), pose))
-            })
+            .other_cars(now_s)
+            .into_iter()
+            .filter(|o| o.pose.id != me && !seat_ids.contains(&o.pose.id))
+            .map(|o| (o.pose.id.clone(), o.pose))
             .collect();
         self.remotes.retain(|id, remote| remote.slot >= games.len() && active.iter().any(|(a, _)| a == id));
         let cameras: Vec<[f32; 3]> = ears.iter().map(|e| e.at).collect();

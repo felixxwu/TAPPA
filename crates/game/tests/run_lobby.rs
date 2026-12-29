@@ -659,6 +659,34 @@ fn losing_the_host_during_the_replay_ends_the_replay() {
 }
 
 #[test]
+fn the_replay_shows_the_other_players_where_they_were_during_the_stage() {
+    use game::world_systems::run::lobby::Pose;
+    let Some((mut h, mut g)) = racing() else { return };
+    let sent = |x: &mut Game, at_m: f32, now_s: f64| {
+        let pose = Pose { id: "g".into(), pos: [at_m, 0.0, 0.0], rot: [0.0, 0.0, 0.0, 1.0], t: now_s, ..Default::default() };
+        x.systems.remote_mut().unwrap().entry("g".into()).or_default().push(pose, now_s);
+    };
+    let shown = |x: &Game, now_s: f64| x.other_cars(now_s).into_iter().map(|c| (c.pose.id, c.pose.pos[0])).collect::<Vec<_>>();
+    for (at_m, sent_s, now_s) in [(5.0, 1.0, 1.0), (40.0, 2.0, 2.4)] {
+        sent(&mut h, at_m, sent_s);
+        h.systems.net_now = now_s;
+        h.tick(&TickInput::default());
+    }
+    finish(&mut g);
+    finish(&mut h);
+    pump(&mut h, &mut g);
+    press(&mut h, "continue");
+    assert!(h.replaying());
+    sent(&mut h, 90.0, 9.0);
+    for at_m in [5.0, 40.0, 40.0, 5.0] {
+        h.tick(&TickInput::default());
+        assert_eq!(shown(&h, 9.0), [("g".to_string(), at_m)]);
+    }
+    h.stop_stage_replay();
+    assert_eq!(shown(&h, 9.4), [("g".to_string(), 90.0)]);
+}
+
+#[test]
 fn losing_the_host_after_clearing_the_last_stage_still_wins_the_car() {
     for shared in [true, false] {
         let Some((mut h, mut g)) = racing() else { return };
