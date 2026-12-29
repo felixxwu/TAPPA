@@ -38,7 +38,10 @@ fetch)
 	fi
 	built=$(curl -fsSL "$url/commit.txt")
 	git submodule update --init --depth 1 "$jolt"
-	curl -fsSL "$url/target.tar.zst" | tar --zstd -xf -
+	if [[ $(cat target/.build-cache-commit 2>/dev/null) != "$built" ]]; then
+		curl -fsSL "$url/target.tar.zst" | tar --zstd -xf -
+		echo "$built" >target/.build-cache-commit
+	fi
 	age "$built"
 	echo "unpacked the build of $built"
 	;;

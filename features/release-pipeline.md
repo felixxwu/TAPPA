@@ -18,8 +18,8 @@ No tests run in this workflow; run them locally (`features/testing.md`).
 
 `.github/workflows/build-cache.yml` (**Build cache**) runs on a push to `main` that touches Rust code, compiles the release
 build of the game, the importer and the `game` and `config` tests, and publishes `target/` to the `build-cache`
-prerelease. `tools/build_cache.sh fetch` unpacks it in a session and marks unchanged sources older than it, so cargo
-compiles only what changed. It works only because CI builds as a session does: Ubuntu 24.04, as root, the checkout at
+prerelease. In a cloud session `.claude/hooks/session-start.sh` (on startup) runs `tools/build_cache.sh fetch`, which
+unpacks it and marks unchanged sources older than it, so cargo compiles only what changed. It works only because CI builds as a session does: Ubuntu 24.04, as root, the checkout at
 `/home/user/TAPPA`, the toolchain in `rust-toolchain.toml`. It is never the "latest" release: players download from that.
 
 ## Jobs
