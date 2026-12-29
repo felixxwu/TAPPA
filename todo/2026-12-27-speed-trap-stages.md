@@ -28,6 +28,7 @@ Felix played it and asked for this. It replaces what the sections below say.
 - **Each rally's difficulty is fixed.** Trap limits and the boss start from the middle of the range and grow by `run_rival_growth` a trap stage, whatever the player drives.
 - **Garage parts cost less** (`run_part_price_per_pi` 300 to 120), so players can tune a car into range.
 - **Multiplayer:** the same cards, limits and boss for everyone; tickets, purchases and rerolls are each player's own.
+- **5 stages, one boss** (2026-12-29): stages 1 to 4 are speed traps and stage 5 is the only lap race (`run_stages` 5, `run_boss_every` 5). Where the text below says stages 3 and 6, it is the old layout.
 
 ## 1. The traps
 

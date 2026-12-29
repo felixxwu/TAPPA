@@ -789,13 +789,13 @@ ground_cover_far_fade_end = 200.0
 terrain_near_lead_s = 2.5
 
 # Rally runs
-run_stages = 6
+run_stages = 5
 run_stage_first_m = 750.0
 run_stage_length_growth = 1.2
 # Each rally (opponents lowest PI first) starts this much longer than the one before.
 run_rally_first_step_m = 150.0
 # Every how many stages a boss stands in the way; the ones between are speed trap stages, which can't be lost. 1 leaves no trap stages.
-run_boss_every = 3
+run_boss_every = 5
 # Speed trap stages: the first one's length, and how much longer each stage after it is.
 run_trap_stage_m = 1500.0
 run_trap_stage_step_m = 100.0

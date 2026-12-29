@@ -1099,6 +1099,8 @@ fn a_trap_stage_pays_a_ticket_for_each_trap_passed_fast_enough_and_shows_no_time
 #[test]
 fn a_boss_stage_races_laps_of_a_loop_at_a_pace_that_never_follows_your_car() {
     let Some(mut game) = load() else { return };
+    let _ = game.config.set("run_stages", config::Value::Int(6));
+    let _ = game.config.set("run_boss_every", config::Value::Int(3));
     let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     game.profile.cars = vec![json!(car)];
     game.run_menu_boot();
