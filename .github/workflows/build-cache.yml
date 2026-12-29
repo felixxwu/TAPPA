@@ -1,0 +1,83 @@
+name: Build cache
+
+# Publishes the compiled release build for Claude Code cloud sessions (tools/build_cache.sh). It runs in Ubuntu 24.04 as
+# root with the checkout at /home/user/TAPPA, as a session does: cargo reuses a build only when those match.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "third_party/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "tools/build_cache.sh"
+      - ".github/workflows/build-cache.yml"
+  workflow_dispatch: {}
+
+concurrency:
+  group: build-cache
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Compile the release build
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    defaults:
+      run:
+        shell: bash
+    env:
+      HOME: /root
+    steps:
+      - name: System packages and Rust
+        run: |
+          apt-get update
+          apt-get install -y build-essential pkg-config git curl ca-certificates zstd libasound2-dev libudev-dev
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+
+      - name: Check out where a session does
+        run: |
+          git config --global --add safe.directory '*'
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY" /home/user/TAPPA
+          cd /home/user/TAPPA
+          git submodule update --init --depth 1 third_party/JoltPhysics
+
+      # One command per package set, as a session types them: cargo picks dependency features per command.
+      - name: Build
+        run: |
+          cd /home/user/TAPPA
+          export PATH="/root/.cargo/bin:$PATH"
+          cargo build --release -p app
+          cargo build --release -p import --bin import
+          cargo test --release -p game --no-run
+          cargo test --release -p config --no-run
+          tools/build_cache.sh pack /home/user/out
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: build-cache
+          path: /home/user/out
+          if-no-files-found: error
+
+  publish:
+    name: Publish it
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: build-cache
+          path: out
+      # A prerelease never marked latest: releases/latest is where players download the game.
+      - name: Replace the release's files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view build-cache --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create build-cache --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
+              --title "Build cache" --notes "Compiled objects for Claude Code cloud sessions (tools/build_cache.sh). Not a game build."
+          gh release upload build-cache out/target.tar.zst out/commit.txt --clobber --repo "$GITHUB_REPOSITORY"
