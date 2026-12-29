@@ -192,12 +192,12 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
             use game::pages::common::Entry;
             let cat = config::Catalogue::authored();
             let name = |id: &str| config::Catalogue::by_id(&cat.cars, id).and_then(|c| c.get("name")).and_then(|n| n.as_str()).unwrap_or(id).to_string();
-            let card = |id: &str, title: &str, change: &str, pi: i64| {
-                let e = Entry::new(&format!("engine:{id}"), title).car(id).sub(&game::fitting::engine_text(&cat, id)).perf(&format!("PI {pi}"));
-                if change.is_empty() { e.value("Fitted", ui::theme::Role::Green) } else { e.desc(change) }
+            let row = |id: &str, pi: i64| {
+                let engine = game::fitting::engine_of(&cat, id).and_then(|e| e.get("name")).and_then(|n| n.as_str()).unwrap_or(id).to_string();
+                Entry::new(&format!("engine:{id}"), &engine).icon("engine_swap").desc(&format!("From the {}", name(id))).perf(&format!("PI {pi}"))
             };
-            let entries = vec![card("acty", "Own engine", "-250 hp, slower shifts, -165 kg", 100), card("xjs", &name("xjs"), "", 480), card("beast", &name("beast"), "+420 hp, +510 kg", 640)];
-            game::pages::run::build(tree, &game::pages::run::RunPage { id: "Engines".into(), title: format!("{} engine", name("acty")), header: vec!["Engines from your cars, which keep theirs".into()], entries, selected: 1, back_key: Some("back".into()), ..Default::default() })
+            let entries = vec![row("acty", 100).desc("The car's own engine").value("Fitted", ui::theme::Role::Green), row("xjs", 480).value("\u{a3}12.4K", ui::theme::Role::Money), row("beast", 640).value("Locked", ui::theme::Role::Muted).greyed()];
+            game::pages::run::build(tree, &game::pages::run::RunPage { id: "Engines".into(), title: format!("{} engine", name("acty")), header: vec!["\u{a3}18.2K".into()], header_roles: vec![ui::theme::Role::Money], list: true, entries, selected: 1, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() })
         }
         "list" => game::pages::common::list_page(tree, &game::pages::common::sample_list()),
         "leaderboard" => game::pages::run::build(tree, &game::pages::run::RunPage { gear: true, id: "Leaderboard".into(), title: "Stage 3 results".into(), header: vec!["Target 1:58.0".into()], list: true, entries: sample_standings(), footer: vec![game::pages::common::Entry::new("continue", "Continue")], ..Default::default() }),

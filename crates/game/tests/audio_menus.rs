@@ -56,11 +56,11 @@ fn each_garage_fit_sounds_once_and_a_refused_one_never() {
         assert!(g.toggle_part(&car, "turbo"));
         assert_eq!(heard(&mut g), ["fit_part"]);
     }
-    assert!(g.buy_part(&car, fitting::SWAP));
-    assert_eq!(heard(&mut g), ["fit_part"]);
     let donor = g.swap_donors(&car)[0].clone();
-    assert!(g.fit_engine(&car, &donor));
+    assert!(g.buy_part(&car, &fitting::swap_part(&donor)));
     assert_eq!(heard(&mut g), ["fit_part"]);
+    assert!(g.fit_engine(&car, &car) && g.fit_engine(&car, &donor));
+    assert_eq!(heard(&mut g), ["fit_part", "fit_part"]);
     assert!(!g.fit_engine(&car, "nobody"));
     assert_eq!(heard(&mut g), [""; 0]);
 }

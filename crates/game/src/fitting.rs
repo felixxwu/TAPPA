@@ -74,7 +74,7 @@ pub fn swap_part(donor: &str) -> String {
     format!("{SWAP}:{donor}")
 }
 
-fn donor_in(id: &str) -> Option<&str> {
+pub(crate) fn donor_in(id: &str) -> Option<&str> {
     id.strip_prefix(SWAP)?.strip_prefix(':')
 }
 

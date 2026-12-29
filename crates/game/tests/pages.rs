@@ -3212,21 +3212,22 @@ fn the_parts_list_scrolls_to_keep_the_focused_card_in_view() {
 }
 
 #[test]
-fn the_engine_cards_open_on_the_fitted_engine_and_move_with_the_pad() {
+fn the_engine_list_opens_on_the_fitted_engine_and_moves_with_the_pad() {
     let Some(font) = font() else { return };
-    let card = |id: &str| game::pages::common::Entry::new(&format!("engine:{id}"), id).car(id);
-    let run = game::pages::run::RunPage { id: "Engines".into(), entries: ["own", "big", "blown"].map(card).into(), selected: 1, back_key: Some("back".into()), ..Default::default() };
+    let row = |id: &str| game::pages::common::Entry::new(&format!("engine:{id}"), id).desc("From a car");
+    let entries = vec![row("own"), row("big"), row("blown").greyed()];
+    let run = game::pages::run::RunPage { id: "Engines".into(), list: true, entries, selected: 1, footer: vec![game::pages::common::Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() };
     let mut tree = Tree::new();
     let page = game::pages::run::build(&mut tree, &run);
     tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
     let nav = N::of(&tree, page.root).unwrap();
     N::update(&mut tree, nav);
     assert_eq!(tree.focus, page.node("engine:big"));
-    for (a, key) in [(Nav::Right, "engine:blown"), (Nav::Left, "engine:big"), (Nav::Left, "engine:own"), (Nav::Down, "back"), (Nav::Up, "engine:own")] {
+    for (a, key) in [(Nav::Up, "engine:own"), (Nav::Down, "engine:big")] {
         let o = N::handle(&mut tree, nav, a);
         assert!(matches!(o, Outcome::Moved(n) if Some(n) == page.node(key)), "{a:?} should land on {key}, got {o:?}");
     }
-    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("engine:own".into()));
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("engine:big".into()));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
 }
 

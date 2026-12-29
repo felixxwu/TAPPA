@@ -31,6 +31,22 @@ impl Game {
         self.profile.set_setting(GARAGE_KEY, all, 0.0);
     }
 
+    pub(crate) fn split_one_off_swaps(&mut self) {
+        for car in self.profile.models().map(String::from).collect::<Vec<_>>() {
+            let mut bought = self.bought_parts(&car);
+            let Some(at) = bought.iter().position(|b| b == fitting::SWAP) else { continue };
+            let fitted = self.fitted_parts(&car);
+            match fitted.iter().find(|f| fitting::part_type(f) == fitting::SWAP) {
+                Some(engine) => bought[at] = engine.clone(),
+                None => {
+                    bought.remove(at);
+                    self.profile.money += self.engine_price(&car);
+                }
+            }
+            self.save_parts(&car, bought, fitted);
+        }
+    }
+
     pub(crate) fn refund_off_sale_parts(&mut self) {
         for car in self.profile.models().map(String::from).collect::<Vec<_>>() {
             let (gone, kept): (Vec<_>, Vec<_>) = self.bought_parts(&car).into_iter().partition(|p| fitting::off_sale(&self.catalogue, p));
@@ -65,21 +81,50 @@ impl Game {
     }
 
     pub fn part_price(&self, car: &str, part: &str) -> i64 {
+        if let Some(donor) = fitting::donor_in(part) {
+            return self.engine_price(donor);
+        }
         let points = fitting::price_pi(&self.catalogue, part).unwrap_or_else(|| self.stock_gain(car, part) as f64).max(self.config.f64("run_part_min_pi"));
-        let price = (points * self.config.f64("run_part_price_per_pi") * self.money_scale(self.stock_pi(car))).round().max(1.0) as i64;
-        let step = 10i64.pow(price.ilog10().saturating_sub(2));
-        (price + step / 2) / step * step
+        rounded(points * self.config.f64("run_part_price_per_pi") * self.money_scale(self.stock_pi(car)))
+    }
+
+    fn engine_price(&self, donor: &str) -> i64 {
+        rounded(self.config.f64("run_swap_price") * self.money_scale(self.stock_pi(donor)))
+    }
+
+    pub(crate) fn engine_id(&self, car: &str) -> Option<&str> {
+        fitting::engine_of(&self.catalogue, car)?.get("id").and_then(config::Value::as_str)
+    }
+
+    pub(crate) fn bought_engine(&self, car: &str, donor: &str) -> Option<String> {
+        let engine = self.engine_id(donor)?;
+        self.bought_parts(car).into_iter().find(|b| fitting::donor_in(b).and_then(|d| self.engine_id(d)) == Some(engine))
+    }
+
+    pub(crate) fn engine_choices(&self, car: &str) -> Vec<(String, bool)> {
+        let mut cars = self.catalogue_ids();
+        cars.sort_by_cached_key(|id| (self.bought_engine(car, id).as_deref() != Some(&fitting::swap_part(id)), !self.owns(id), self.stock_pi(id), id.clone()));
+        let mut seen = vec![self.engine_id(car)];
+        let mut out: Vec<(String, bool)> = cars
+            .into_iter()
+            .filter(|id| {
+                let engine = self.engine_id(id);
+                let new = engine.is_some() && !seen.contains(&engine);
+                seen.push(engine);
+                new
+            })
+            .map(|id| {
+                let owned = self.owns(&id);
+                (id, owned)
+            })
+            .collect();
+        out.sort_by_cached_key(|(id, _)| (self.stock_pi(id), id.clone()));
+        out
     }
 
     fn stock_gain(&self, car: &str, part: &str) -> i64 {
-        let score = |parts: &[(String, i64)]| self.perf_of(&fitting::record(car, parts));
-        let with = |id: String| score(&[(id, self.part_level(part))]);
-        let best = if part == fitting::SWAP {
-            self.catalogue_ids().iter().filter_map(|donor| with(fitting::swap_part(donor))).max()
-        } else {
-            with(part.to_string())
-        };
-        best.zip(self.stock_pi(car)).map_or(0, |(new, stock)| new - stock)
+        let with = self.perf_of(&fitting::record(car, &[(part.to_string(), self.part_level(part))]));
+        with.zip(self.stock_pi(car)).map_or(0, |(new, stock)| new - stock)
     }
 
     pub fn part_gain(&self, car: &str, part: &str) -> Option<i64> {
@@ -136,9 +181,11 @@ impl Game {
     pub fn buy_part(&mut self, car: &str, part: &str) -> bool {
         let price = self.part_price(car, part);
         let mut bought = self.bought_parts(car);
-        let sold = fitting::shop_items(&self.catalogue, car).iter().any(|p| p == part);
-        let no_engine = part == fitting::SWAP && self.swap_donors(car).is_empty();
-        if !sold || no_engine || !self.owns(car) || bought.iter().any(|b| b == part) || self.profile.money < price {
+        let (sold, had) = match fitting::donor_in(part) {
+            Some(donor) => (self.swap_donors(car).iter().any(|d| d == donor), self.bought_engine(car, donor).is_some()),
+            None => (part != fitting::SWAP && fitting::shop_items(&self.catalogue, car).iter().any(|p| p == part), bought.iter().any(|b| b == part)),
+        };
+        if !sold || had || !self.owns(car) || self.profile.money < price {
             return false;
         }
         self.profile.money -= price;
@@ -153,14 +200,13 @@ impl Game {
     }
 
     pub fn swap_donors(&self, car: &str) -> Vec<String> {
-        let engine = |id: &str| fitting::engine_of(&self.catalogue, id).and_then(|e| e.get("id")).and_then(config::Value::as_str);
-        self.profile.models().map(String::from).filter(|id| engine(id).is_some() && engine(id) != engine(car)).collect()
+        self.profile.models().map(String::from).filter(|id| self.engine_id(id).is_some() && self.engine_id(id) != self.engine_id(car)).collect()
     }
 
     pub fn fit_engine(&mut self, car: &str, donor: &str) -> bool {
         let (bought, mut fitted) = (self.bought_parts(car), self.fitted_parts(car));
         let own = donor == car;
-        if !bought.iter().any(|b| b == fitting::SWAP) || !own && !(self.has_free_slot(car, fitting::SWAP) && self.swap_donors(car).iter().any(|d| d == donor)) {
+        if !own && !(self.bought_engine(car, donor).is_some() && self.has_free_slot(car, fitting::SWAP) && self.swap_donors(car).iter().any(|d| d == donor)) {
             return false;
         }
         fitted.retain(|f| fitting::part_type(f) != fitting::SWAP);
@@ -268,6 +314,12 @@ impl Game {
     pub fn perf_text(&self, car: &str) -> String {
         self.perf_of_car(car).map_or(String::new(), |p| format!("PI {p}"))
     }
+}
+
+fn rounded(price: f64) -> i64 {
+    let price = price.round().max(1.0) as i64;
+    let step = 10i64.pow(price.ilog10().saturating_sub(2));
+    (price + step / 2) / step * step
 }
 
 pub(crate) struct PerfLine {

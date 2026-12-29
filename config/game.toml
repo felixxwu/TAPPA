@@ -913,6 +913,8 @@ run_money_pi_doubling = 70.0
 # A part costs this, scaled as above, for each PI point it adds to the stock car, counting at least `run_part_min_pi` points.
 run_part_price_per_pi = 120.0
 run_part_min_pi = 10.0
+# Each engine a car is given costs this, scaled as above by the stock PI of the car it comes from.
+run_swap_price = 3000.0
 # A rally's PI range runs between these shares of its opponent's stock PI, and the first rally's always reaches down to the starter car. Only cars inside it can enter.
 run_entry_min = 0.8
 run_entry_max = 0.93
