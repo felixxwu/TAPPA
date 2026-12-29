@@ -562,6 +562,15 @@ mod menus {
     }
 
     #[test]
+    fn the_world_stays_sharp_under_the_speed_trap_flight() {
+        use game::pages::intro::Intro;
+        let mut m = Menus::default();
+        let intro = Intro::Traps { stage: 1, stages: 5, trap: 1, traps: 3, mph: 80, deal: false };
+        m.open_run(game::pages::run::RunPage { intro: Some(intro), entries: vec![game::pages::common::Entry::new("go", "Skip")], ..Default::default() });
+        assert!(m.shows_world());
+    }
+
+    #[test]
     fn the_car_submenu_holds_tune_change_and_upgrades_and_back_returns_to_pause() {
         use game::pages::menus::Effect;
         let Some(font) = font() else { return };

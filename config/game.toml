@@ -802,8 +802,8 @@ run_trap_stage_step_m = 100.0
 run_traps = 10
 run_trap_apart_m = 60.0
 # The share of a car's grip and brakes a driver has to use to beat a stage's first trap, rising evenly to its last. The car is the one you drive, upgrades and parts included.
-run_trap_skill = 0.6
-run_trap_skill_last = 1.0
+run_trap_skill = 0.7
+run_trap_skill_last = 0.95
 # How many routes are tried for one that holds every trap.
 run_trap_route_tries = 8
 # A beaten trap's camera flashes for so long, and the whole screen goes white at this strength (0 to 1), fading out over so many seconds.
@@ -825,10 +825,10 @@ run_reroll_tickets_step = 1
 # A boss stage races laps of a loop this long, as many laps as bring the boss's time closest to the race time, in minutes. Each boss after the first races step longer.
 run_boss_loop_min_m = 1000.0
 run_boss_loop_max_m = 3000.0
-run_boss_race_min = 3.0
+run_boss_race_min = 4.0
 run_boss_race_step_min = 1.0
 # A rally's boss has the middle of the rally's PI range times this, whatever you drive.
-run_boss_pi_mult = 1.94
+run_boss_pi_mult = 1.9
 # Tickets for mending the car fully, or all there are when the upgrade page opens if that is fewer.
 run_ticket_repair = 3
 run_route_clear_m = 14.0

@@ -824,7 +824,7 @@ impl Menus {
     }
 
     pub fn shows_world(&self) -> bool {
-        self.run_up() && self.run_page.as_ref().is_some_and(|p| p.ready.is_some())
+        self.run_up() && self.run_page.as_ref().is_some_and(|p| p.ready.is_some() || p.flying())
     }
 
     pub fn popup_up(&self) -> bool {

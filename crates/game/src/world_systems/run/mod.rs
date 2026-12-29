@@ -528,6 +528,10 @@ impl Run {
         (self.laps > 1).then(|| [(self.progress / self.lap_samples(line).max(1) + 1).min(self.laps), self.laps])
     }
 
+    pub fn on_last_lap(&self) -> bool {
+        self.lap().is_none_or(|[lap, laps]| lap == laps)
+    }
+
     pub fn shown_here_m(&self) -> f32 {
         let road = self.cum.get(self.progress).copied().unwrap_or(0.0);
         let Some(&p) = self.stage.as_ref().and_then(|s| s.line.get(self.progress)) else { return 0.0 };
@@ -831,6 +835,7 @@ mod tests {
             r.tick(0.1, line[i], false, || 0);
             assert_eq!(r.progress, i);
             assert_eq!(r.lap(), Some([(i / LAP + 1).min(3), 3]));
+            assert_eq!(r.on_last_lap(), i >= LAP * 2, "sample {i}");
         }
         assert_ne!(r.phase, Phase::Driving);
     }

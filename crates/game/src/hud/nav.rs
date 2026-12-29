@@ -14,6 +14,7 @@ pub struct Nav {
     pub line: Vec<V>,
     pub left_m: Option<f32>,
     arrow: Option<([f32; 3], V)>,
+    finish: Option<[f32; 3]>,
     pub beam: Option<[f32; 3]>,
 }
 
@@ -41,9 +42,10 @@ impl Nav {
                 self.pts = kept.iter().map(|&k| st.line[k]).collect();
                 self.junction = kept.iter().map(|&k| roads::is_junction(&map.adj, st.ids[k])).collect();
                 self.line = self.pts.clone();
-                self.beam = st.line.last().map(|d| [d[0], game.ground_height(d[0] as f64, d[1] as f64) as f32, d[1]]);
+                self.finish = st.line.last().map(|d| [d[0], game.ground_height(d[0] as f64, d[1] as f64) as f32, d[1]]);
                 self.to = key;
             }
+            self.beam = self.finish.filter(|_| game.systems.run().is_some_and(|r| r.on_last_lap()));
             self.follow(game, p);
             return;
         }

@@ -453,7 +453,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `to`: The destination the route leads to; the minimap redraws its line when this changes.
 - `left_m`: Metres still to drive along the route to the finish; None with no destination or no route.
-- `beam`: The finish's spot on the ground, where the column of light stands.
+- `beam`: The finish's spot on the ground, where the column of light stands; `finish` keeps it while a lap race hides the beam before the last lap (`Run::on_last_lap`).
 - `route_left`: Length of the drive from `p` through `pts` to `dest`.
 - `RUN_ROUTE`: Starts the route name while a rally stage is on.
 - `follow`: Distance left and the junction arrow for the car at `p` on the current route.
