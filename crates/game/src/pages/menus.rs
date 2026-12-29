@@ -186,7 +186,7 @@ impl Menus {
         self.spin = None;
         self.stop_listening();
         self.release_pointer();
-        self.tree = Tree::new();
+        self.tree = Tree { narrow: self.tree.narrow, ..Tree::new() };
     }
 
     fn stop_listening(&mut self) {
@@ -208,7 +208,7 @@ impl Menus {
     }
 
     fn show(&mut self, focus: Option<&str>) {
-        self.tree = Tree { corner: self.tree.corner, ..Tree::new() };
+        self.tree = Tree { corner: self.tree.corner, narrow: self.tree.narrow, ..Tree::new() };
         self.release_pointer();
         self.offer_spin();
         let page = match self.view {
@@ -871,14 +871,22 @@ impl Menus {
 
     pub fn set_width(&mut self, w: f32) {
         let narrow = w < pause::NARROW_BELOW;
-        if std::mem::replace(&mut self.pause_model.narrow, narrow) != narrow && self.is_open() && self.view == View::Pause {
+        let tall = w < ui::layout::NARROW_BELOW;
+        let turned = std::mem::replace(&mut self.tree.narrow, tall) != tall;
+        let resized = std::mem::replace(&mut self.pause_model.narrow, narrow) != narrow && self.view == View::Pause;
+        if (turned || resized) && self.is_open() {
             self.rebuild_in_place();
         }
     }
 
     pub fn song_spot(&self, text: [f32; 2], frame_w: f32) -> Option<[f32; 2]> {
         const CLEAR: f32 = 16.0;
-        let gap = self.tree.n(self.page.as_ref()?.bar_gap?).rect;
+        let page = self.page.as_ref()?;
+        if page.stacked_footer {
+            let top = self.tree.n(*page.rows.first()?).rect.y;
+            return Some([((frame_w - text[0]) * 0.5).round(), (top - text[1] - 1.0).round()]);
+        }
+        let gap = self.tree.n(page.bar_gap?).rect;
         if gap.w < text[0] + 2.0 * CLEAR {
             return Some([((frame_w - text[0]) * 0.5).round(), (gap.y - SONG_ABOVE_BAR - text[1]).round()]);
         }

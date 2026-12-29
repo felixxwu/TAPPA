@@ -104,11 +104,18 @@ fn ground(b: &LevelBake, x: f32, z: f32) -> f32 {
 
 type Chunks = HashMap<(u8, [i64; 2]), terrain::Chunk>;
 
+fn upright_fov(fov: f32, aspect: f32) -> f32 {
+    if aspect >= 1.0 {
+        return fov;
+    }
+    2.0 * ((fov / 2.0).tan() / aspect.sqrt()).atan()
+}
+
 pub(crate) fn camera_at(f: &[f32], aspect: f32, batches: u32) -> (Camera, [f32; 3]) {
     let col = |i: usize, w: f32| Vec3::new(f[i], f[i + 1], f[i + 2]).extend(w);
     let eye = Vec3::new(f[9], f[10], f[11]);
     let view = Mat4::from_cols(col(0, 0.0), col(3, 0.0), col(6, 0.0), col(9, 1.0)).inverse();
-    let vp = Mat4::perspective_rh(f[12].to_radians(), aspect, f[14], f[13]) * view;
+    let vp = Mat4::perspective_rh(upright_fov(f[12].to_radians(), aspect), aspect, f[14], f[13]) * view;
     let (r0, r1, r2, r3) = (vp.row(0), vp.row(1), vp.row(2), vp.row(3));
     let planes = [r3 + r0, r3 - r0, r3 + r1, r3 - r1, r2, r3 - r2].map(|p| (p / p.truncate().length()).to_array());
     let cam = Camera { planes, pos_radius: [eye.x, eye.y, eye.z, CULL_SLACK_M], view_proj: vp.to_cols_array_2d(), info: [0, batches, 0, 0] };
@@ -697,4 +704,25 @@ mod tests {
         assert!(front >= 0.0);
     }
 
+}
+
+#[cfg(test)]
+mod upright_tests {
+    use super::*;
+
+    fn half_tans(aspect: f32) -> [f32; 2] {
+        let f = looking(Vec3::ZERO, Vec3::NEG_Z, 65.0, [0.1, 4000.0]);
+        let m = camera_at(&f, aspect, 0).0.view_proj;
+        [1.0 / m[0][0], 1.0 / m[1][1]]
+    }
+
+    #[test]
+    fn an_upright_screen_sees_more_of_the_road_than_its_shape_alone_would_give() {
+        let level = (65.0f32.to_radians() / 2.0).tan();
+        for aspect in [1.0, 16.0 / 9.0] {
+            assert!((half_tans(aspect)[1] - level).abs() < 1e-4);
+        }
+        let [across, down] = half_tans(0.45);
+        assert!(across > level * 0.45 * 1.3 && down > level && down < level / 0.45, "{across} {down}");
+    }
 }

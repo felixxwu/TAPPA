@@ -87,6 +87,8 @@ pub enum Kind {
     Reel { left: f32, over: f32, bleed: f32, fade: f32 },
 }
 
+pub const NARROW_BELOW: f32 = 480.0;
+
 pub fn side_margin(w: f32) -> f32 {
     (w * 0.0375).round().clamp(16.0, 48.0)
 }
@@ -220,6 +222,7 @@ pub struct Tree {
     pub dirty_layout: bool,
     pub reveal_due: bool,
     pub corner: Vec2,
+    pub narrow: bool,
 }
 
 impl Tree {
@@ -446,7 +449,7 @@ impl Tree {
             let (kw, kh) = match &n.kind {
                 Kind::Label { text, mult, .. } => {
                     let kw = font.width(text, *mult).ceil().max(n.min[0]).min(w);
-                    let lines = if kw < w { 1 } else { font.wrap(text, *mult, w).len() };
+                    let lines = if kw < w && !self.narrow { 1 } else { font.wrap(text, *mult, w).len() };
                     (kw, (font.height(*mult) + theme::LINE_SPACING) * lines as f32 - theme::LINE_SPACING)
                 }
                 _ => (min[0].min(w), min[1]),

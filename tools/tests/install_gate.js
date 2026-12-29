@@ -16,7 +16,8 @@ assert.ok(html.includes('rel="manifest" href="manifest.webmanifest"'), "index li
 assert.ok(html.includes('rel="apple-touch-icon" href="icon.png"'), "index links the touch icon");
 const m = JSON.parse(fs.readFileSync(path.join(root, "web/game/manifest.webmanifest"), "utf8"));
 assert.strictEqual(m.display, "standalone");
-assert.strictEqual(m.orientation, "landscape");
+assert.strictEqual(m.orientation, "any", "the game plays either way up");
+assert.ok(!/portraitGate|sideways|orientation\.lock/.test(html), "nothing asks an upright phone to turn");
 assert.ok(m.name && m.start_url && Array.isArray(m.icons) && m.icons.length > 0, "manifest names the app, its start URL and an icon");
 assert.ok(fs.existsSync(path.join(root, "icons/icon_192.png")), "the manifest icon has a source image");
 console.log("install gate ok");

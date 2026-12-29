@@ -18,10 +18,6 @@ body{margin:0;background:#000;color:#ddd;font:14px monospace}pre{margin:16px;whi
 #boot{z-index:20}
 #boot[hidden]{display:none}
 #gate{z-index:10;display:none;gap:36px;cursor:pointer;outline:none}
-#gate .phone{width:54px;height:90px;box-sizing:border-box;border:2px solid var(--ink);position:relative;animation:gate-turn 2.4s ease-in-out infinite}
-#gate .phone::after{content:"";position:absolute;left:50%;bottom:6px;width:16px;height:4px;margin-left:-8px;background:var(--green)}
-@keyframes gate-turn{0%,25%{transform:rotate(0)}50%,85%{transform:rotate(-90deg)}100%{transform:rotate(0)}}
-@media (prefers-reduced-motion:reduce){#gate .phone{animation:none;transform:rotate(-90deg)}}
 #boot h1,#gate h1{margin:0;font:inherit;font-size:36px;color:var(--ink);text-shadow:0 0 12px rgba(246,249,226,.4)}
 #gate p{margin:0;color:var(--dim)}
 #gate .choices{display:flex;flex-wrap:wrap;justify-content:center;gap:18px}
@@ -129,37 +125,6 @@ const RealWorker = Worker;
 self.Worker = class extends RealWorker {
   constructor(...a) { super(...a); this.addEventListener('error', (e) => console.log('worker error: ' + e.message + ' ' + e.filename + ':' + e.lineno)); this.addEventListener('message', (e) => { if (e.data?.type === 'wbr_stage') console.log('worker stage: ' + e.data.s); }); this.addEventListener('messageerror', () => console.log('worker messageerror')); }
 };
-
-// Portrait gate: while the page is taller than wide, cover it with a
-// tap-to-play prompt whose tap goes fullscreen and locks landscape. Play path only.
-function portraitGate(view) {
-  const gate = document.createElement('div');
-  const canFullscreen = document.fullscreenEnabled === true || document.webkitFullscreenEnabled === true;
-  gate.tabIndex = 0;
-  gate.id = 'gate';
-  gate.innerHTML = canFullscreen
-    ? '<div class="phone"></div><h1>TAP TO PLAY</h1><p>Turn your phone sideways</p>'
-    : '<div class="phone"></div><h1>TURN SIDEWAYS</h1><p>Rotate your phone to play</p>';
-  document.body.appendChild(gate);
-  const lock = () => { try { if (document.fullscreenElement) screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} };
-  const go = () => {
-    const el = document.documentElement;
-    try {
-      if (el.requestFullscreen) {
-        const p = el.requestFullscreen({ navigationUI: 'hide' });
-        if (p && p.catch) p.catch(() => {});
-      } else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
-    } catch (e) {}
-    lock();
-    view.focus();
-  };
-  const update = () => { gate.style.display = innerHeight > innerWidth ? 'flex' : 'none'; if (gate.style.display === 'flex') gate.focus(); else if (document.activeElement?.id !== 'soft-keyboard') view.focus(); };
-  gate.addEventListener('click', go);
-  gate.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') go(); });
-  document.addEventListener('fullscreenchange', lock);
-  addEventListener('resize', update);
-  update();
-}
 
 const iphoneInstallGate = (ua, standalone) => /iPhone|iPod/.test(ua) && !standalone;
 function installGate() {
@@ -288,7 +253,6 @@ try {
     run_game(assets, levels);
     view.focus();
     view.addEventListener('pointerdown', () => view.focus());
-    portraitGate(view);
   } else if (!runs[name]) {
     throw new Error('unknown check ' + name);
   } else {

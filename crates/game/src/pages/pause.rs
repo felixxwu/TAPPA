@@ -66,7 +66,7 @@ pub fn build(tree: &mut Tree, m: &PauseModel, selected: &str) -> Page {
     let header = Some(m.note.clone()).filter(|n| !n.is_empty()).map(|n| (n, Role::Muted)).into_iter().collect();
     let known = entries(m).iter().chain(&footer(m)).chain(&leave_entry(m)).any(|e| e.key == selected);
     let focus = Some(if known { selected } else { "Resume" }.to_string());
-    list_page(tree, &ListSpec { title: "Paused".into(), header, rows: entries(m), footer: footer(m), leave: leave_entry(m), focus, back_key: Some("Resume".into()), ..Default::default() })
+    list_page(tree, &ListSpec { title: "Paused".into(), header, rows: entries(m), footer: footer(m), leave: leave_entry(m), focus, back_key: Some("Resume".into()), stack_footer: true, ..Default::default() })
 }
 
 pub fn build_car(tree: &mut Tree, m: &PauseModel, selected: &str) -> Page {

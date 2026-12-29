@@ -63,8 +63,11 @@ pub fn device_scale(height: u32, design_height: f32) -> u32 {
     ((height as f32 / design_height.max(1.0)).round() as u32).max(1)
 }
 
+const PORTRAIT_MIN_W: u32 = 360;
+
 pub fn pixel_frame(window: [u32; 2], design_height: f32) -> ([f32; 2], [f32; 2], u32) {
-    let n = device_scale(window[1], design_height);
+    let by_height = device_scale(window[1], design_height);
+    let n = if window[1] > window[0] { by_height.min((window[0] / PORTRAIT_MIN_W).max(1)) } else { by_height };
     let exact = [window[0].max(1) as f32 / n as f32, window[1].max(1) as f32 / n as f32];
     ([exact[0].floor().max(1.0), exact[1].floor().max(1.0)], exact, n)
 }

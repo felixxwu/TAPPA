@@ -1157,3 +1157,12 @@ fn the_theme_colours_come_from_the_game_config() {
     assert_eq!(color("ui_color_ink"), theme::role_color(Role::Ink));
     assert_eq!(color("ui_color_player_blue"), theme::PLAYERS[0]);
 }
+
+#[test]
+fn an_upright_phone_keeps_a_frame_at_least_360_wide() {
+    for window in [[1080u32, 2400], [1170, 2532], [828, 1792], [750, 1334], [1440, 3200]] {
+        let (screen, _, _) = ui::stretch::pixel_frame(window, 720.0);
+        assert!(screen[0] >= 360.0, "{window:?} gives {screen:?}");
+    }
+    assert_eq!(ui::stretch::pixel_frame([2532, 1170], 720.0).2, 2, "a phone on its side is scaled by its height as before");
+}

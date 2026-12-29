@@ -35,7 +35,8 @@ impl MinimapCfg {
 
 pub fn home_rect(screen: V, size_frac: f32, gap: f32) -> [f32; 4] {
     let d = (screen[0].min(screen[1]) * size_frac).round();
-    [gap, screen[1] - gap - d, d, d]
+    let y = if screen[1] > screen[0] { gap } else { screen[1] - gap - d };
+    [gap, y, d, d]
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,5 +100,21 @@ impl Minimap {
         let px = cfg.texture_px as f32;
         let zm = px / self.pic_m;
         [zm, px * 0.5 - at[0] * zm, px * 0.5 - at[1] * zm]
+    }
+}
+
+pub fn clear_of(screen: V, size_frac: f32, lift: f32, gap: f32) -> f32 {
+    if screen[1] <= screen[0] {
+        return 0.0;
+    }
+    let [_, y, _, h] = home_rect(screen, size_frac, gap);
+    y + lift + h + gap
+}
+
+pub fn lift(screen: V, band_lift: f32, labels_bottom: f32) -> f32 {
+    if screen[1] > screen[0] {
+        labels_bottom.max(0.0).ceil()
+    } else {
+        band_lift
     }
 }

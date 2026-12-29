@@ -23,7 +23,8 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 pub const FRAME: (u32, u32) = (1280, 720);
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 70] = [
+const PAGES: [&str; 91] = [
+    "main_menu", "intro_traps", "intro_versus", "over", "victory", "roam_cars", "roam_parts", "stats_full", "settings_device", "popup_conflict", "popup_delete", "popup_save_failing", "popup_wipe_failed", "popup_wheel_step", "popup_wheel_done", "popup_ffb_failed", "popup_notice", "drive_buttons", "drive_slider", "drive_busy", "drive_wrong_way",
     "results_tickets", "finish_tickets", "roadmap_traps", "upgrades", "upgrades_spin", "upgrades_buy", "upgrades_broke",
     "map", "touch_buttons", "touch_slider",
     "pause_car", "tune", "loading", "finish_behind", "finish_dnf", "replay",
@@ -58,7 +59,7 @@ pub fn names_for(arg: &str) -> Result<Vec<String>, String> {
 }
 
 fn has_money(name: &str) -> bool {
-    !name.starts_with("hud") && !name.starts_with("touch") && !matches!(name, "map" | "wreck" | "loading" | "replay") && !name.starts_with("finish")
+    !name.starts_with("hud") && !name.starts_with("drive") && !name.starts_with("touch") && !matches!(name, "map" | "wreck" | "loading" | "replay") && !name.starts_with("finish")
 }
 
 #[derive(Deserialize)]
@@ -112,7 +113,18 @@ fn hud_spec() -> HudSpec {
     spec
 }
 
-fn paint_hud(frame: [f32; 2], redline: f32, st: &HudState, font: &ui::FontMetrics, list: &mut DrawList) {
+fn drive_state(name: &str) -> Option<(&'static str, i64)> {
+    use game::touch::{SCHEME_BUTTONS_GAS_BRAKE as BUTTONS, SCHEME_SLIDER_GAS_BRAKE as SLIDER};
+    Some(match name {
+        "drive_buttons" => ("hud", BUTTONS),
+        "drive_slider" => ("hud_route", SLIDER),
+        "drive_busy" => ("hud_top_full", BUTTONS),
+        "drive_wrong_way" => ("hud_banner", BUTTONS),
+        _ => return None,
+    })
+}
+
+fn paint_hud(frame: [f32; 2], redline: f32, st: &HudState, font: &ui::FontMetrics, list: &mut DrawList, lift: f32) -> f32 {
     let mut hud = Hud::default();
     let damage = Damage { hp: st.hp, max_hp: 1.0, impact_loss_total: 0.0, thermal: st.temp.is_some(), cooling_broken: st.cooling_broken, temp_fraction: st.temp.unwrap_or(0.0), overheating: st.overheating };
     hud.update_damage(Some(damage), true, config::Config::defaults().f64("hud_low_hp_warn_frac") as f32, 0.0);
@@ -146,8 +158,13 @@ fn paint_hud(frame: [f32; 2], redline: f32, st: &HudState, font: &ui::FontMetric
         list.solid(m, ui::theme::MUTED);
     }
     let top = live::paint_top_labels(frame, mirror, &items, font, list);
-    banner.paint(frame, top, font, list);
-    hud.paint_dial(dial::home_rect(frame, HUD_GAP), font, 0.0, list);
+    let map_lift = game::hud::minimap::lift(frame, lift, top);
+    let clear = game::hud::minimap::clear_of(frame, game::hud::minimap::MinimapCfg::default().size_frac, map_lift, HUD_GAP);
+    banner.paint(frame, top.max(clear), font, list);
+    let mut r = dial::home_rect(frame, HUD_GAP);
+    r[1] += lift;
+    hud.paint_dial(r, font, 0.0, list);
+    top
 }
 
 fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
@@ -164,13 +181,14 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         }
         return Some(game::pages::run::build(tree, &p));
     }
-    let pause = |tree: &mut Tree, key: &str| pause::build(tree, &PauseModel { note: "Stage 3 of 6".into(), ..PauseModel::run() }, key);
+    let narrow = tree.narrow;
+    let pause = |tree: &mut Tree, key: &str| pause::build(tree, &PauseModel { note: "Stage 3 of 6".into(), narrow, ..PauseModel::run() }, key);
     Some(match name {
         "pause_resume" => pause(tree, "Resume"),
-        "pause_stage" => pause::build(tree, &PauseModel { note: "Stage 3 of 6".into(), extras: vec!["Restart stage".into(), "Quit run".into()], retries: 3, no_map: true, ..Default::default() }, "Restart stage"),
+        "pause_stage" => pause::build(tree, &PauseModel { note: "Stage 3 of 6".into(), extras: vec!["Restart stage".into(), "Quit run".into()], retries: 3, no_map: true, narrow, ..Default::default() }, "Restart stage"),
         "restart_confirm" => game::pages::confirm::build(tree, &game::pages::confirm::restart_stage(3)),
-        "pause_roam" => pause::build(tree, &PauseModel { extras: ["Change car", "Upgrades", "Leave free roam"].map(String::from).to_vec(), ..Default::default() }, "Resume"),
-        "pause_car" => pause::build_car(tree, &PauseModel { extras: vec!["Change car".into(), "Upgrades".into()], ..Default::default() }, "Tune car"),
+        "pause_roam" => pause::build(tree, &PauseModel { extras: ["Change car", "Upgrades", "Leave free roam"].map(String::from).to_vec(), narrow, ..Default::default() }, "Resume"),
+        "pause_car" => pause::build_car(tree, &PauseModel { extras: vec!["Change car".into(), "Upgrades".into()], narrow, ..Default::default() }, "Tune car"),
         "tune" => game::pages::tune::build(tree, [0.2, -0.3, 0.0, 0.0], game::pages::tune::Split::Locked, false),
         "loading" => {
             let mut l = game::pages::loading::Loading::new(&mut |_| 9);
@@ -208,6 +226,8 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "settings_dev" => settings::build(tree, SettingsPage::Dev, &SettingsModel { dev: true, ..SettingsModel::default() }),
         "confirm" => settings::build(tree, SettingsPage::Reset, &SettingsModel::default()),
         "settings_schemes" => settings::build(tree, SettingsPage::Schemes, &SettingsModel::default()),
+        "settings_device" => settings::build(tree, SettingsPage::Device(0), &SettingsModel { devices: vec![settings::DeviceReport { name: "Xbox Wireless Controller".into(), lines: vec!["Left stick X: 0.00".into(), "Right trigger: 0.00".into(), "Buttons: none".into()] }], ..SettingsModel::default() }),
+        n if n.starts_with("popup_") => settings::build(tree, SettingsPage::List, &SettingsModel::default()),
         "wreck" => wreck::build(tree),
         "multiplayer" => game::pages::run::build(tree, &game::world_systems::run::game::mp_menu::multiplayer_page(Some(LOBBY), &game::world_systems::run::game::mp_menu::Seats { can_add: true, slots: vec!["Keyboard".into(), "Controller 1".into()], joining: false, keyboard: Default::default() })),
         "local_players" | "local_players_shared" => {
@@ -276,14 +296,23 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
     let font = crate::shell::load_font(assets).await?;
     let mut list = DrawList::default();
     list.time = 1.2;
-    let mut tree = Tree::new();
+    let mut tree = Tree { narrow: frame[0] < ui::layout::NARROW_BELOW, ..Tree::new() };
     tree.corner = [150.0, chrome::menu_corner(frame).bottom()];
     let mut minimap = None;
     let mut preview_strip: Option<render::CarPreview> = None;
-    if name.starts_with("hud") {
+    if let Some((state, scheme)) = drive_state(name).map(|(s, c)| (s, Some(c))).or_else(|| name.starts_with("hud").then_some((name, None))) {
         let spec = hud_spec();
-        let st = spec.states.get(name).ok_or_else(|| format!("--ui-shot={name} has no HUD state"))?;
-        paint_hud(frame, spec.redline, st, &font, &mut list);
+        let st = spec.states.get(state).ok_or_else(|| format!("--ui-shot={name} has no HUD state"))?;
+        let touch = scheme.map(|scheme| {
+            let params = game::touch::Params::from_config(&config::Config::defaults());
+            let mut t = game::touch::Controls::new(params);
+            t.active = true;
+            t.configure(scheme, frame, true, params);
+            t.update(None);
+            t
+        });
+        let lift = touch.as_ref().map_or(0.0, |t| game::touch::bottom_band_lift(&t.layout().button_rects(), frame, HUD_GAP));
+        let top = paint_hud(frame, spec.redline, st, &font, &mut list, lift);
         if name == "hud_yaw" {
             let y = physics::car::YawReadout { input: 0.75, asked: 6_500.0, tyres: 4_200.0, assist: -1_100.0, scale: 12_000.0 };
             chrome::paint_yaw(frame, 0.0, &y, &font, &mut list);
@@ -293,9 +322,13 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
         }
         let shot = spawn_minimap(frame, levels, st.route, st.snow).await?;
         chrome::paint_pause_button(frame, &mut list);
-        chrome::paint_minimap(frame, &mut list);
+        let map_lift = game::hud::minimap::lift(frame, lift, top);
+        chrome::paint_minimap_lifted(frame, map_lift, &mut list);
         if let Some(left) = shot.left_m {
-            chrome::paint_minimap_readout(frame, 0.0, &chrome::distance_text(left), ui::theme::INK, &font, &mut list);
+            chrome::paint_minimap_readout(frame, map_lift, &chrome::distance_text(left), ui::theme::INK, &font, &mut list);
+        }
+        if let Some(t) = &touch {
+            t.paint(&font, &mut list);
         }
         minimap = Some(shot);
     } else if name.starts_with("touch") {
@@ -335,8 +368,9 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
         tree.layout(page.root, Rect::new(0.0, 0.0, frame[0], frame[1]), &font);
         let cars: Vec<String> = match name {
             "gift" => vec![sample_gift().car],
+            "intro_versus" => vec!["mx5".into(), "twingo".into()],
             "roadmap" => vec![sample_roadmap(0).opponent.car],
-            "garage" | "cars" => game_page(name).into_iter().flat_map(|p| p.entries).map(|e| e.car).filter(|c| !c.is_empty()).collect(),
+            "garage" | "cars" | "roam_cars" => game_page(name).into_iter().flat_map(|p| p.entries).map(|e| e.car).filter(|c| !c.is_empty()).take(12).collect(),
             _ => vec![],
         };
         if !cars.is_empty() {
@@ -352,7 +386,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
         if let (Some((p, t)), Some(area)) = (painted_sample(name), page.area) {
             p.paint(t, tree.n(area).rect, &font, &mut list);
         }
-        let popup = if name == "confirm" { Some(game::pages::confirm::wipe_progress(game::pages::settings::RESET_WARNING)) } else { game_page(name).and_then(|p| p.confirm) };
+        let popup = popup_for(name);
         if let Some(spec) = &popup {
             let c = game::pages::confirm::build(&mut tree, spec);
             tree.layout(c.root, Rect::new(0.0, 0.0, frame[0], frame[1]), &font);
@@ -409,6 +443,9 @@ fn garage_cars(ids: &[String]) -> Vec<String> {
 }
 
 pub fn game_page(name: &str) -> Option<game::pages::run::RunPage> {
+    if let Some(p) = menu_screen(name) {
+        return Some(p);
+    }
     use game::world_systems::run::game::Screen;
     use game::world_systems::run::lobby::{Lobby, Msg};
     use game::world_systems::run::{Params, Phase, Reason, Run};
@@ -507,6 +544,48 @@ pub fn game_page(name: &str) -> Option<game::pages::run::RunPage> {
     g.run_page()
 }
 
+fn popup_for(name: &str) -> Option<game::pages::confirm::ConfirmSpec> {
+    use game::pages::{account, confirm, conflict};
+    Some(match name {
+        "confirm" => confirm::wipe_progress(game::pages::settings::RESET_WARNING),
+        "popup_conflict" => conflict::spec(&conflict::Summary { local: "\u{a3}831K, 7 cars".into(), cloud: "\u{a3}292K, 4 cars".into(), cloud_device: "Windows PC".into() }),
+        "popup_delete" => account::delete_confirm(),
+        "popup_save_failing" => account::save_failing(),
+        "popup_wipe_failed" => account::wipe_failed(),
+        "popup_wheel_step" => confirm::wheel_step(game::input::wheel::Step::Rest, ""),
+        "popup_wheel_done" => confirm::wheel_done(),
+        "popup_ffb_failed" => confirm::ffb_failed("The wheel did not respond"),
+        "popup_notice" => confirm::ConfirmSpec { title: "Not available yet".into(), body: "Cloud save needs an account.".into(), stats: vec![], actions: vec![confirm::Action::new("OK", "ok")], default_index: 0, back_index: 0 },
+        _ => return game_page(name).and_then(|p| p.confirm),
+    })
+}
+
+fn menu_screen(name: &str) -> Option<game::pages::run::RunPage> {
+    use game::world_systems::run::game::Screen;
+    use game::world_systems::run::{Params, Phase, Reason, Run};
+    let screen = match name {
+        "main_menu" => Screen::Main,
+        "over" => Screen::Over,
+        "victory" => Screen::Victory,
+        "roam_cars" => Screen::RoamCars,
+        "roam_parts" => Screen::RoamParts,
+        "stats_full" => Screen::Stats,
+        _ => return None,
+    };
+    let mut g = crate::play::test_game();
+    g.config.set_num("perf_ref_pi", FLAT_ROUTE_REF_PI).ok()?;
+    g.profile.cars = vec![serde_json::json!("mx5")];
+    g.profile.money = MONEY;
+    g.systems.can_multiplayer = true;
+    g.systems.can_quit = true;
+    let mut run = Run::new("mx5", "twingo", 1.0, 3, Params::from_config(&g.config));
+    run.k = 2;
+    run.phase = if name == "victory" { Phase::Cleared } else { Phase::Over(Reason::Wrecked) };
+    g.systems.start_run(run);
+    g.systems.run_screen = screen;
+    g.run_page()
+}
+
 fn painted_sample(name: &str) -> Option<(game::pages::run::RunPage, f32)> {
     use game::pages::common::Entry;
     use game::pages::run::RunPage;
@@ -531,6 +610,11 @@ fn painted_sample(name: &str) -> Option<(game::pages::run::RunPage, f32)> {
         "finish_dnf" => (board(finish(None, 0.0, Some("Stopped"))), 3.0),
         "replay" => (RunPage { replay: true, entries: one("continue", "Continue"), ..Default::default() }, 0.0),
         "lobby_ready" => (game_page(name)?, 2.0),
+        "intro_traps" => (RunPage { intro: Some(game::pages::intro::Intro::Traps { stage: 1, stages: 6, trap: 1, traps: 10, mph: 48, deal: true }), entries: one("go", "Skip"), ..Default::default() }, 2.0),
+        "intro_versus" => {
+            let c = |car: &str, name: &str, pi| game::pages::intro::Contender { car: car.into(), name: name.into(), pi };
+            (RunPage { intro: Some(game::pages::intro::Intro::Versus { stage: 3, you: c("mx5", "Miot Roadster", 251), boss: c("twingo", "Rondel Twist", 266), laps: 5, retries: 1, last: false }), entries: one("go", "Continue"), ..Default::default() }, 2.0)
+        }
         _ => return None,
     };
     Some((RunPage { gear: true, ..page }, t))

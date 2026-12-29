@@ -113,21 +113,23 @@ gravity:
 - A cross-origin iframe (itch.io) blocks the sensor unless the embedder allows
   `accelerometer; gyroscope`.
 
-## Web fullscreen and landscape
+## Portrait and web fullscreen
 
-`web/game/index.html` → `portraitGate`: while the page is taller than wide it covers it with
-a "TAP TO PLAY / Turn your phone sideways" prompt (Enter or Space also work). The tap
-requests fullscreen (browsers only allow it from a gesture) and then locks landscape on
-`fullscreenchange`. The gate follows the window size, so it comes back whenever the page
-falls back to portrait. iPhone Safari supports neither fullscreen nor orientation lock
-(WebKit bug 206854); there the gate says "TURN SIDEWAYS / Rotate your phone to play" and
-the fallback is rotating the phone.
+The game plays either way up: nothing asks the player to turn the phone and nothing locks the
+orientation on the web (the Android app is still `sensorLandscape`).
+
+When the screen is taller than wide, `compute_layout` puts every button in one band along the
+bottom (steering left, Brake then Gas right, Nitrous above Gas), `dial::home_rect` centres the
+dial above it, `minimap::home_rect` / `minimap::lift` move the map to the top-left corner below
+the top labels, and `camera_at` (`crates/app/src/viewer.rs`, `upright_fov`) widens the field of
+view so more of the road shows. Menu layouts for narrow frames are in
+[ui-design-system.md](ui-design-system.md). Landscape is unchanged by all of it.
 
 On iPhone/iPod Safari a tab can be neither fullscreen nor locked, so the play page is
 gated: `iphoneInstallGate` (`web/game/index.html`) covers it with an "INSTALL TO PLAY"
 prompt (Share → Add to Home Screen) and never boots the game; only an installed web app
 (`navigator.standalone` or `display-mode: standalone`) plays, in a chrome-free window.
-`web/game/manifest.webmanifest` (`display: standalone`, `orientation: landscape`, icon
+`web/game/manifest.webmanifest` (`display: standalone`, `orientation: any`, icon
 `icon.png` from `icons/icon_192.png`) is copied beside the page by `tools/build_viewer_web.sh`
 and to the site root by `tools/deploy_pages.sh`.
 

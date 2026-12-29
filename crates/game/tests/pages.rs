@@ -2813,9 +2813,9 @@ fn runtime_menu_pages_fit_narrow_windows() {
     assert_eq!(cases.len(), 20, "covered {} runtime screens", cases.len());
     assert!(group_cases.len() >= 2, "both parts screens open their groups");
     cases.extend(group_cases);
-    for (w, h) in [(400.0, 640.0), (500.0, 625.0), (1200.0, 540.0)] {
+    for (w, h) in [(360.0, 800.0), (400.0, 640.0), (500.0, 625.0), (1200.0, 540.0)] {
         for (name, page) in &cases {
-            let mut tree = Tree::new();
+            let mut tree = Tree { narrow: w < ui::layout::NARROW_BELOW, ..Tree::new() };
             let built = game::pages::run::build(&mut tree, page);
             tree.layout(built.root, Rect::new(0.0, 0.0, w, h), &font);
             let nav = N::of(&tree, built.root).unwrap();
@@ -2831,9 +2831,9 @@ fn runtime_menu_pages_fit_narrow_windows() {
 fn menu_pages_fit_narrow_windows() {
     use ui::layout::Kind;
     let Some(font) = font() else { return };
-    for (w, h) in [(400.0, 640.0), (500.0, 625.0), (1200.0, 540.0)] {
+    for (w, h) in [(360.0, 800.0), (400.0, 640.0), (500.0, 625.0), (1200.0, 540.0)] {
         for d in registry().into_iter().filter(|d| !matches!(d.id, "run" | "wreck")) {
-            let mut tree = Tree::new();
+            let mut tree = Tree { narrow: w < ui::layout::NARROW_BELOW, ..Tree::new() };
             let root = (d.build)(&mut tree);
             let area = Rect::new(0.0, 0.0, w, h);
             for _ in 0..4 {
@@ -3240,7 +3240,7 @@ fn the_engine_list_opens_on_the_fitted_engine_and_moves_with_the_pad() {
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
 }
 
-const FRAMES: [(f32, f32); 8] = [(400.0, 640.0), (400.0, 720.0), (500.0, 625.0), (640.0, 720.0), (800.0, 720.0), (960.0, 540.0), (1280.0, 720.0), (1560.0, 720.0)];
+const FRAMES: [(f32, f32); 9] = [(360.0, 800.0), (400.0, 640.0), (400.0, 720.0), (500.0, 625.0), (640.0, 720.0), (800.0, 720.0), (960.0, 540.0), (1280.0, 720.0), (1560.0, 720.0)];
 
 fn painted_pages() -> Vec<(String, game::pages::run::RunPage)> {
     use game::pages::common::Entry;
@@ -3285,7 +3285,7 @@ fn painted_pages() -> Vec<(String, game::pages::run::RunPage)> {
 }
 
 fn laid(run: &game::pages::run::RunPage, w: f32, h: f32, font: &FontMetrics) -> (Tree, game::pages::common::Page) {
-    let mut tree = Tree::new();
+    let mut tree = Tree { narrow: w < ui::layout::NARROW_BELOW, ..Tree::new() };
     let page = game::pages::run::build(&mut tree, run);
     for _ in 0..4 {
         tree.layout(page.root, Rect::new(0.0, 0.0, w, h), font);

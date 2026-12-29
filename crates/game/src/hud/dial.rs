@@ -45,7 +45,8 @@ impl Default for Dial {
 
 pub fn home_rect(screen: [f32; 2], gap: f32) -> [f32; 4] {
     let d = (screen[0].min(screen[1]) * super::minimap::MinimapCfg::default().size_frac).round();
-    [screen[0] - gap - d, screen[1] - gap - d, d, d]
+    let x = if screen[1] > screen[0] { ((screen[0] - d) * 0.5).round() } else { screen[0] - gap - d };
+    [x, screen[1] - gap - d, d, d]
 }
 
 pub fn scale_for(redline: f32) -> f32 {

@@ -10,6 +10,7 @@ use ui::{DrawList, FontMetrics, NodeId, Rect, Tree};
 pub struct RunPage {
     pub id: String,
     pub title: String,
+    pub narrow_heading: Option<(String, String)>,
     pub header: Vec<String>,
     pub entries: Vec<Entry>,
     pub keypad: Vec<Vec<Entry>>,
@@ -100,6 +101,16 @@ pub fn build_reels(tree: &mut Tree, p: &RunPage, reels: Vec<Vec<Entry>>) -> Page
         return button_page(tree, p);
     }
     let selected = p.selected.min(p.entries.len().saturating_sub(1));
+    let mut p = std::borrow::Cow::Borrowed(p);
+    if let Some((title, note)) = p.narrow_heading.clone().filter(|_| tree.narrow) {
+        let own = p.to_mut();
+        own.title = title;
+        match own.header.first_mut() {
+            Some(first) => *first = format!("{note}\n{first}"),
+            None => own.header.push(note),
+        }
+    }
+    let p = p.as_ref();
     if p.list {
         let header = p.header.iter().enumerate().map(|(i, h)| (h.clone(), p.header_roles.get(i).copied().unwrap_or(Role::Ink))).collect();
         return list_page(tree, &ListSpec { title: p.title.clone(), header, rows: p.entries.clone(), cells: p.cells.clone(), keypad: p.keypad.clone(), slots: p.slots.clone(), slots_pi: p.slots_pi.clone(), slots_total: p.slots_total.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), strip: p.strip, gear: p.gear, ..Default::default() });

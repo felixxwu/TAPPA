@@ -67,6 +67,10 @@ with `chrome::past_edges`, which also covers the strips beside a notch or home b
 
 ## Top of the screen and the minimap
 
+On a screen taller than wide the dial is centred above the touch buttons and the minimap sits
+top-left under the top labels (`minimap::lift`), with the banner kept below it
+(`minimap::clear_of`) and wrapped if it is wider than the screen.
+
 `LiveHud::paint_top` stacks everything centred at the top, one item per row (`top_items`, `paint_top_stack`),
 starting below the rear-view mirror when it is on: the spectating label, that player's gap to the ghost
 (`Game::spectate_delta`) and the wait; or your own gap, time penalty and lap ("Lap 1/3"), or on a speed trap stage the trap panel; then the off-road warning and reset

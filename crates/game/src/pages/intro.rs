@@ -63,14 +63,17 @@ fn paint_traps(font: &FontMetrics, area: Rect, (stage, stages, trap, traps, mph,
     }
 }
 
-fn paint_contender(font: &FontMetrics, c: &Contender, tag: &str, r: Rect, accent: Color, k: f32, out: &mut DrawList) {
+const STACKED_PIC: f32 = 4.0;
+
+fn paint_contender(font: &FontMetrics, c: &Contender, tag: &str, r: Rect, accent: Color, k: f32, stacked: bool, out: &mut DrawList) {
     plate(out, r);
     out.solid(r, fade(accent, 0.12));
     out.outline(r, theme::LINE_W, accent);
     out.tag(font, tag, r.x, r.y, accent);
     let (big_h, text_h) = (font.height(theme::TITLE), font.height(theme::BODY));
     let pic = Rect::new(r.x + PAD, r.y + PAD * 2.0, r.w - 2.0 * PAD, (r.h - big_h - text_h - PAD * 3.0).max(1.0));
-    let px = (pic.w * 0.9).min(pic.h * 2.5).clamp(ui::PREVIEW_PX * 0.4, ui::PREVIEW_SHEET[1]).round();
+    let tall = if stacked { STACKED_PIC } else { 2.5 };
+    let px = (pic.w * 0.9).min(pic.h * tall).clamp(ui::PREVIEW_PX * 0.4, ui::PREVIEW_SHEET[1]).round();
     out.preview_px = px;
     out.car_preview_big(&c.car, pic.center().map(f32::round), px / ui::PREVIEW_PX, [1.0, 1.0, 1.0, k]);
     let inner = inside(r);
@@ -86,12 +89,21 @@ pub fn paint(m: &Intro, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawLi
             centred(out, font, &format!("Stage {stage} - The boss"), area, area.y, theme::TITLE, theme::RED);
             let cards = Rect::new(area.x, area.y + big_h + PANEL_GAP, area.w, area.h - big_h - CARD_H - 2.0 * PANEL_GAP);
             let vs = wide(font, "vs", theme::TITLE);
-            let each = ((cards.w - vs - 2.0 * PANEL_GAP) / 2.0).floor();
             let k = ease(t, 0.1, 0.3);
             let slide = ((1.0 - ease(t, 0.0, 0.35)) * 60.0).round();
-            paint_contender(font, you, "You", Rect::new(cards.x - slide, cards.y, each, cards.h), theme::ACCENT, k, out);
-            paint_contender(font, boss, "Boss", Rect::new(cards.right() - each + slide, cards.y, each, cards.h), theme::RED, k, out);
-            centred(out, font, "vs", Rect::new(cards.x + each + PANEL_GAP, cards.y, vs, cards.h), cards.center()[1] - big_h / 2.0, theme::TITLE, fade(theme::GOLD, k));
+            let stacked = area.w < ui::layout::NARROW_BELOW;
+            let (yours, theirs, between) = if stacked {
+                let each = ((cards.h - big_h - 2.0 * PANEL_GAP) / 2.0).floor();
+                let between = Rect::new(cards.x, cards.y + each + PANEL_GAP, cards.w, big_h);
+                (Rect::new(cards.x - slide, cards.y, cards.w, each), Rect::new(cards.x + slide, between.bottom() + PANEL_GAP, cards.w, each), between)
+            } else {
+                let each = ((cards.w - vs - 2.0 * PANEL_GAP) / 2.0).floor();
+                let between = Rect::new(cards.x + each + PANEL_GAP, cards.center()[1] - big_h / 2.0, vs, cards.h);
+                (Rect::new(cards.x - slide, cards.y, each, cards.h), Rect::new(cards.right() - each + slide, cards.y, each, cards.h), between)
+            };
+            paint_contender(font, you, "You", yours, theme::ACCENT, k, stacked, out);
+            paint_contender(font, boss, "Boss", theirs, theme::RED, k, stacked, out);
+            centred(out, font, "vs", between, between.y, theme::TITLE, fade(theme::GOLD, k));
             let foot = Rect::new(area.x, area.bottom() - CARD_H, area.w, CARD_H);
             plate(out, foot);
             let race = if *laps > 1 { format!("{laps} laps. ") } else { String::new() };

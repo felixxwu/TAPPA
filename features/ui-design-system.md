@@ -75,13 +75,31 @@ The window draws the UI frame at a whole number of device pixels per UI pixel
 (`ui::stretch::device_scale`, `pixel_frame`), so every glyph pixel covers the same number of
 screen pixels.
 
-Pages still have to fit narrow frames (400–500 logical px wide, e.g. a tall desktop window or
-a split-screen pane). `Node::shrink_w` makes a filled child (or a centred popup container) take
-the width on offer instead of its minimum, `Node::max_w` caps a stretched column and centres
-it, and long labels set `wrap`. `menu_pages_fit_narrow_windows` and
-`runtime_menu_pages_fit_narrow_windows` in `crates/game/tests/pages.rs` lay out every registry
-page and every non-carousel run screen (multiplayer, parts, stats, results/roadmap/gift and the
-failed/over/victory lists) at 400×640 and 500×625, and the ready panels at 400 and 500 wide, 720 tall, and check nothing leaves the frame.
+Pages have to fit narrow frames: an upright phone, a tall desktop window or a split-screen pane.
+`Node::shrink_w` makes a filled child (or a centred popup container) take the width on offer
+instead of its minimum, `Node::max_w` caps a stretched column and centres it, and long labels set
+`wrap`. An upright screen is never narrower than 360 UI pixels (`pixel_frame` drops a device
+scale step if it has to).
+
+Under `ui::layout::NARROW_BELOW` wide, `Menus::set_width` sets `Tree::narrow`, which builders
+read to lay the page out differently (wide layouts are untouched by it):
+
+| Piece | Narrow layout |
+|---|---|
+| Bar with two or more buttons (`Frame::actions`) | the buttons share the width equally |
+| Pause (`ListSpec::stack_footer`) | Resume over the way out, both full width; the song title sits above the rows |
+| Sliders with end labels | the labels go under the track |
+| Join code keypad | the alphabet in rows of seven |
+| Email and code entry | the field on its own line, buttons under it |
+| Key bindings | the name over its two buttons |
+| Car picker (`RunPage::narrow_heading`) | short title, the rival in the header note |
+| Boss card (`intro::paint`) | the two cars stacked |
+
+`menu_pages_fit_narrow_windows` and `runtime_menu_pages_fit_narrow_windows` in
+`crates/game/tests/pages.rs` lay out every registry page and every non-carousel run screen at
+360×800, 400×640 and 500×625 and check nothing leaves the frame; `crates/game/tests/portrait.rs`
+pins the layouts above. Render any page as a phone sees it with
+`viewer --ui-shot=<name|all> --size=360x800` (`drive_*` shows the HUD with touch controls).
 
 ## The palette
 

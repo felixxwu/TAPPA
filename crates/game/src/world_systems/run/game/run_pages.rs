@@ -105,7 +105,9 @@ impl Game {
 
     fn cars_page(&self, page: &mut RunPage) {
         let owned = self.owned_ids();
-        page.title = format!("vs {}: pick your car", self.car_name(&self.systems.run_opponent));
+        let rival = self.car_name(&self.systems.run_opponent);
+        page.title = format!("vs {rival}: pick your car");
+        page.narrow_heading = Some(("Pick your car".into(), format!("vs {rival}")));
         let range = self.entry_range(&self.systems.run_opponent);
         page.header = range.map(|[min, max]| format!("Enter a car of PI {min}-{max}")).into_iter().collect();
         page.entries = owned

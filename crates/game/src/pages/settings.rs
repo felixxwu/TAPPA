@@ -366,21 +366,29 @@ fn third(tree: &mut Tree, row: NodeId) -> NodeId {
 }
 
 fn bindings(r: &mut Rows, m: &SettingsModel) {
+    let narrow = r.tree.narrow;
     let head = r.tree.add(Some(r.list), Kind::HBox { sep: PANEL_GAP });
-    third(r.tree, head);
+    if !narrow {
+        third(r.tree, head);
+    }
     for caption in ["Keyboard", "Controller"] {
         let cell = third(r.tree, head);
         let t = r.tree.add(Some(cell), Kind::Tag { text: theme::caps(caption) });
         r.tree.m(t).h_align = Align::Begin;
     }
     for (i, (action, name, binds)) in BINDINGS.into_iter().enumerate() {
+        if narrow {
+            r.tree.label(r.list, name, Role::Ink);
+        }
         let row = r.tree.add(Some(r.list), Kind::HBox { sep: PANEL_GAP });
-        let panel = row_panel(r.tree, row);
-        r.tree.m(panel).h_expand = true;
-        let room = row_room(r.tree, panel, ROW_PAD);
-        let l = r.tree.label(room, name, Role::Ink);
-        wrapped(r.tree, l);
-        r.tree.m(l).v_align = Align::Center;
+        if !narrow {
+            let panel = row_panel(r.tree, row);
+            r.tree.m(panel).h_expand = true;
+            let room = row_room(r.tree, panel, ROW_PAD);
+            let l = r.tree.label(room, name, Role::Ink);
+            wrapped(r.tree, l);
+            r.tree.m(l).v_align = Align::Center;
+        }
         let mut ids = vec![];
         for (s, (slot, text)) in ["keyboard", "controller"].into_iter().zip(binds.split('|')).enumerate() {
             let key = format!("{slot}:{action}");
@@ -412,13 +420,23 @@ fn text_page(tree: &mut Tree, k: TextKey, text: &str) -> Page {
     let frame = frame(tree, k.title(), &[], None, true);
     let content = frame.content(tree);
     let mut page = Page::new(frame.root);
-    let line = tree.add(Some(content), Kind::HBox { sep: PANEL_GAP });
+    let narrow = tree.narrow;
+    let held = if narrow { tree.add(Some(content), Kind::VBox { sep: PANEL_GAP }) } else { content };
+    let line = tree.add(Some(held), Kind::HBox { sep: PANEL_GAP });
     let f = text_field(tree, line, k, text);
     tree.m(f).h_expand = true;
     page.key(f, k.key());
-    let buttons = [Entry::new("back", "Cancel"), Entry::new("done", "Done").main()].map(|e| bar_button(tree, &mut page, line, &e));
+    let under = if narrow { tree.add(Some(held), Kind::HBox { sep: PANEL_GAP }) } else { line };
+    let buttons = [Entry::new("back", "Cancel"), Entry::new("done", "Done").main()].map(|e| bar_button(tree, &mut page, under, &e));
+    if narrow {
+        for b in buttons {
+            tree.m(b).min[0] = 0.0;
+            tree.m(b).h_expand = true;
+        }
+    }
     page.back_key = Some("back".into());
-    Nav::attach(tree, page.root, Opts { first: Some(f), has_back: true, order: vec![vec![f, buttons[0], buttons[1]]], ..Default::default() });
+    let order = if narrow { vec![vec![f], buttons.to_vec()] } else { vec![vec![f, buttons[0], buttons[1]]] };
+    Nav::attach(tree, page.root, Opts { first: Some(f), has_back: true, order, ..Default::default() });
     page
 }
 

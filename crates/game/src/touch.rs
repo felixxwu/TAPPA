@@ -126,6 +126,9 @@ impl Layout {
 }
 
 pub fn compute_layout(scheme: i64, screen: [f32; 2], nitrous: bool, p: &Params) -> Layout {
+    if screen[1] > screen[0] {
+        return portrait_layout(scheme, screen, nitrous, p);
+    }
     let [w, h] = screen;
     let mut l = Layout::default();
     let band_h = h * 0.20;
@@ -168,6 +171,40 @@ pub fn compute_layout(scheme: i64, screen: [f32; 2], nitrous: bool, p: &Params) 
         if nw >= MIN_NITROUS_W {
             l.rects.push((Region::Nitrous, Rect::new(anchor.x - hgap - nw, anchor.y, nw, anchor.h)));
         }
+    }
+    l
+}
+
+const PORTRAIT_BAND: f32 = 0.16;
+const PORTRAIT_COLUMN: f32 = 0.25;
+const PORTRAIT_NITROUS: f32 = 0.5;
+
+fn portrait_layout(scheme: i64, [w, h]: [f32; 2], nitrous: bool, p: &Params) -> Layout {
+    let mut l = Layout::default();
+    let band = (h * PORTRAIT_BAND).round();
+    let column = (w * PORTRAIT_COLUMN).floor();
+    let y = h - band;
+    let (gas, brake) = (has_gas_button(scheme), has_brake_button(scheme));
+    if gas {
+        l.rects.push((Region::Gas, Rect::new(w - column, y, column, band)));
+    }
+    if brake {
+        let x = if gas { w - 2.0 * column } else { w - column };
+        l.rects.push((Region::Brake, Rect::new(x, y, column, band)));
+    }
+    if has_slider(scheme) {
+        l.slider = Some(Slider { rect: Rect::new(0.0, y, 2.0 * column, band), thumb_w: band * p.pedal_band_frac });
+    } else if has_steer_buttons(scheme) {
+        l.rects.push((Region::SteerLeft, Rect::new(0.0, y, column, band)));
+        l.rects.push((Region::SteerRight, Rect::new(column, y, column, band)));
+    } else if is_simple(scheme) {
+        let top = h * 0.2;
+        l.rects.push((Region::SimpleLeft, Rect::new(0.0, top, w * 0.5, h - top)));
+        l.rects.push((Region::SimpleRight, Rect::new(w * 0.5, top, w * 0.5, h - top)));
+    }
+    if nitrous && (gas || brake) {
+        let tall = (band * PORTRAIT_NITROUS).round();
+        l.rects.push((Region::Nitrous, Rect::new(w - column, y - tall, column, tall)));
     }
     l
 }

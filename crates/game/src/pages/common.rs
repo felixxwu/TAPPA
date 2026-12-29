@@ -14,6 +14,7 @@ pub struct Page {
     pub steps: Vec<(NodeId, [NodeId; 2])>,
     pub area: Option<NodeId>,
     pub bar_gap: Option<NodeId>,
+    pub stacked_footer: bool,
     pub reels: Vec<NodeId>,
 }
 
@@ -27,7 +28,7 @@ pub enum Intent {
 
 impl Page {
     pub fn new(root: NodeId) -> Page {
-        Page { root, keys: vec![], back_key: None, carousel: None, rows: vec![], steps: vec![], area: None, bar_gap: None, reels: vec![] }
+        Page { root, keys: vec![], back_key: None, carousel: None, rows: vec![], steps: vec![], area: None, bar_gap: None, stacked_footer: false, reels: vec![] }
     }
 
     pub fn key(&mut self, id: NodeId, key: &str) {
@@ -339,24 +340,47 @@ impl Frame {
         if left.is_empty() && right.is_empty() {
             return vec![];
         }
-        let holder = if solid {
-            rule(tree, self.col);
-            bar(tree, self.col, BOTTOM_BAR_H)
-        } else {
-            let open = tree.add(Some(self.col), Kind::Control);
-            tree.m(open).min[1] = BOTTOM_BAR_H;
-            open
-        };
+        let holder = self.footer(tree, BOTTOM_BAR_H, solid);
         let pad = (BOTTOM_BAR_H - BAR_BUTTON_H) * 0.5;
         let sides = tree.add(Some(holder), Kind::Sides { top: pad, bottom: pad });
         tree.full_rect(sides);
         let row = tree.add(Some(sides), Kind::HBox { sep: theme::GAP as f32 });
+        let shared = tree.narrow && left.len() + right.len() > 1;
         let mut out: Vec<NodeId> = left.iter().map(|e| bar_button(tree, page, row, e)).collect();
         let spacer = tree.add(Some(row), Kind::Control);
-        tree.m(spacer).h_expand = true;
+        tree.m(spacer).h_expand = !shared;
         page.bar_gap = Some(spacer);
         out.extend(right.iter().map(|e| bar_button(tree, page, row, e)));
+        if shared {
+            tree.m(spacer).visible = false;
+            for &b in &out {
+                let n = tree.m(b);
+                (n.min[0], n.h_expand, n.wrap_text) = (0.0, true, true);
+            }
+        }
         out
+    }
+
+    fn footer(&self, tree: &mut Tree, h: f32, solid: bool) -> NodeId {
+        if solid {
+            rule(tree, self.col);
+            bar(tree, self.col, h)
+        } else {
+            let open = tree.add(Some(self.col), Kind::Control);
+            tree.m(open).min[1] = h;
+            open
+        }
+    }
+
+    fn stacked_actions(&self, tree: &mut Tree, page: &mut Page, entries: &[Entry]) -> Vec<NodeId> {
+        let pad = (BOTTOM_BAR_H - BAR_BUTTON_H) * 0.5;
+        let gap = theme::GAP_TIGHT as f32;
+        let h = 2.0 * pad + entries.len() as f32 * (BAR_BUTTON_H + gap) - gap;
+        let holder = self.footer(tree, h, true);
+        let sides = tree.add(Some(holder), Kind::Sides { top: pad, bottom: pad });
+        tree.full_rect(sides);
+        let col = tree.add(Some(sides), Kind::VBox { sep: gap });
+        entries.iter().map(|e| bar_button(tree, page, col, e)).collect()
     }
 }
 
@@ -771,8 +795,10 @@ pub fn slider_row(tree: &mut Tree, parent: NodeId, name: &str, value: f32, min: 
     let label = tree.label(line, name, Role::Ink);
     tree.m(label).min[0] = SLIDER_NAME_W;
     tree.m(label).v_align = Align::Center;
-    let right = tree.add(Some(line), Kind::HBox { sep: 8.0 });
-    tree.m(right).h_expand = true;
+    let under = tree.narrow && !(ends.0.is_empty() && ends.1.is_empty());
+    let held = tree.add(Some(line), Kind::VBox { sep: 0.0 });
+    tree.m(held).h_expand = true;
+    let right = tree.add(Some(held), Kind::HBox { sep: 8.0 });
     let side = |tree: &mut Tree, text: &str, near_right: bool| {
         if !text.is_empty() {
             let room = tree.add(Some(right), Kind::HBox { sep: 0.0 });
@@ -785,14 +811,25 @@ pub fn slider_row(tree: &mut Tree, parent: NodeId, name: &str, value: f32, min: 
             tree.m(l).v_align = Align::Center;
         }
     };
-    side(tree, ends.0, true);
+    if !under {
+        side(tree, ends.0, true);
+    }
     let s = tree.add(Some(right), Kind::Slider { value: value.clamp(min, max), min, max, step, editable: true });
     tree.m(s).min = [SLIDER_MIN_W, 38.0];
     tree.m(s).h_expand = true;
-    side(tree, ends.1, false);
+    if !under {
+        side(tree, ends.1, false);
+    }
     let v = tree.label(right, shown, Role::Ink);
     tree.m(v).min[0] = SLIDER_VALUE_W;
     tree.m(v).v_align = Align::Center;
+    if under {
+        let names = tree.add(Some(held), Kind::HBox { sep: 0.0 });
+        tree.label(names, ends.0, Role::Muted);
+        let space = tree.add(Some(names), Kind::Control);
+        tree.m(space).h_expand = true;
+        tree.label(names, ends.1, Role::Muted);
+    }
     s
 }
 
@@ -813,10 +850,13 @@ pub struct ListSpec {
     pub back_key: Option<String>,
     pub strip: Option<Strip>,
     pub gear: bool,
+    pub stack_footer: bool,
 }
 
 const KEYPAD_KEY_PAD: f32 = 6.0;
 const CELL: f32 = 112.0;
+const NARROW_CELL_W: f32 = 72.0;
+const NARROW_KEYS: usize = 7;
 const CELL_MULT: u32 = theme::BODY * 4;
 const SLOT: f32 = 52.0;
 const SLOTS_RATIO: f32 = 0.48;
@@ -883,7 +923,7 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
         tree.m(row).h_align = Align::Center;
         for (text, here) in &spec.cells {
             let cell = tree.add(Some(row), Kind::Panel);
-            tree.m(cell).min = [CELL.min(80.0), CELL];
+            tree.m(cell).min = [if tree.narrow { NARROW_CELL_W } else { CELL.min(80.0) }, CELL];
             tree.m(cell).style = Some(theme::mark_panel_focused(*here, 8));
             let l = tree.label(cell, text, Role::Gold);
             tree.m(l).v_align = Align::Center;
@@ -922,12 +962,15 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
         }
     }
     let mut order: Vec<Vec<NodeId>> = buttons.iter().map(|b| vec![b.1]).collect();
-    for row in &spec.keypad {
+    for row in &keypad_rows(tree, &spec.keypad) {
         let line = tree.add(Some(list), Kind::HBox { sep: theme::GAP_TIGHT as f32 });
         let mut keys = Vec::new();
         for e in row {
             let b = back_button(tree, line, &e.title);
             tree.m(b).h_expand = true;
+            if tree.narrow && e.title.len() > 1 {
+                tree.m(b).ratio = DELETE_RATIO;
+            }
             let key_box = |focused| BoxStyle { margin: [KEYPAD_KEY_PAD, 6.0, KEYPAD_KEY_PAD, 6.0], ..theme::default_button_box(focused, false) };
             tree.m(b).style = Some(key_box(false));
             tree.m(b).focus_style = Some(key_box(true));
@@ -943,9 +986,17 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
             e.main = true;
         }
     }
-    let footer = f.actions(tree, &mut page, &left, &right, true);
+    let stacked = spec.stack_footer && tree.narrow;
+    page.stacked_footer = stacked;
+    let footer = if stacked {
+        f.stacked_actions(tree, &mut page, &right.iter().chain(&left).cloned().collect::<Vec<_>>())
+    } else {
+        f.actions(tree, &mut page, &left, &right, true)
+    };
     let live = footer.iter().copied().filter(|&b| !tree.n(b).disabled()).collect::<Vec<_>>();
-    if !footer.is_empty() {
+    if stacked {
+        order.extend(footer.iter().map(|&b| vec![b]));
+    } else if !footer.is_empty() {
         order.push(footer);
     }
     let landing = right.iter().find(|e| e.main).and_then(|e| page.node(&e.key));
@@ -954,6 +1005,17 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
     page.back_key = spec.back_key.clone();
     Nav::attach(tree, f.root, Opts { first, has_back: spec.back_key.is_some(), order, landing, ..Default::default() });
     page
+}
+
+const DELETE_RATIO: f32 = 2.0;
+
+fn keypad_rows(tree: &Tree, rows: &[Vec<Entry>]) -> Vec<Vec<Entry>> {
+    if !tree.narrow {
+        return rows.to_vec();
+    }
+    let mut keys: Vec<Entry> = rows.iter().flatten().cloned().collect();
+    keys.sort_by_key(|e| (e.title.len() > 1, e.title.clone()));
+    keys.chunks(NARROW_KEYS).map(<[Entry]>::to_vec).collect()
 }
 
 pub fn centred_label(tree: &mut Tree, parent: NodeId, text: &str, role: Role, wrap: bool) -> NodeId {

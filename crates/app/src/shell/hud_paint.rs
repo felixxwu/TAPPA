@@ -52,7 +52,7 @@ impl Shell {
         }
         let mut top_bottom = 0.0;
         if let Some(live) = &mut self.live {
-            live.lift = lift;
+            live.lift = game::hud::minimap::lift(screen, lift, 0.0);
             live.mirror = mirror;
             live.update(game, dt);
             if !self.menus.is_open() {
@@ -65,7 +65,12 @@ impl Shell {
                 live.paint_countdown(game, screen, &self.font, &mut self.list);
             }
         }
-        self.banner.paint(screen, top_bottom, &self.font, &mut self.list);
+        if let Some(live) = &mut self.live {
+            live.lift = game::hud::minimap::lift(screen, lift, top_bottom);
+        }
+        let map_lift = game::hud::minimap::lift(screen, lift, top_bottom);
+        let clear = game::hud::minimap::clear_of(screen, game::hud::minimap::MinimapCfg::default().size_frac, map_lift, HUD_GAP);
+        self.banner.paint(screen, top_bottom.max(clear), &self.font, &mut self.list);
         let low_from = self.list.quads.len();
         if !covered {
             self.hud.paint_dial(r, &self.font, seconds, &mut self.list);

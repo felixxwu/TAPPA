@@ -91,7 +91,7 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | [settings.md](settings.md) | **Adding or changing a persisted setting** — the settings page, keys owned by their consumers, reading them back, and the Dev page |
 | [modals.md](modals.md) | **Modals and confirms** — `pages::confirm` (`ConfirmSpec`), one modal at a time, the scrolled-body / pinned-exit page shape, `nav::input_blocked` |
 | [ui-design-system.md](ui-design-system.md) | `ui::theme` — palette, pixel font sizes, box and button styling shared by every screen |
-| [mobile-controls.md](mobile-controls.md) | On-screen touch controls (`game::touch`): six steer/throttle/brake schemes, tilt steering, the web portrait gate |
+| [mobile-controls.md](mobile-controls.md) | On-screen touch controls (`game::touch`): six steer/throttle/brake schemes, tilt steering, portrait layout |
 | [rendering.md](rendering.md) | PS1 look: low resolution, dither post-process, materials, fog |
 | [asset-pipeline.md](asset-pipeline.md) | Source art → shipped bytes: import settings, texture sizing, the sky-panorama format, what is left out of a build |
 | [car-scanning.md](car-scanning.md) | `tools/car_splat/` — walk-around video of a car → Gaussian splat → hand-modelled low-poly body → textured from the frames → game glb. Run it with the [car-from-video skill](../.claude/skills/car-from-video/SKILL.md) |
