@@ -280,7 +280,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `AWD_KIT`: The one conversion speeding tickets buy, for a car not already driving all its wheels.
 - `shop_parts`: Every part that can be bought for car `car_id`: the catalogue's, and a conversion to each layout it doesn't have.
 - `shop_items`: Everything the Garage sells for `car_id`: every stock system, `shop_parts` and the engine swap, less rows marked `sold: false`.
-- `swap_part`: The fitted id of an engine swap, `swap:<donor car>`. The bought id is plain `swap`, which never fits by itself because it names no engine.
+- `swap_part`: The fitted and bought id of an engine swap, `swap:<donor car>`. Plain `swap` is only the parts row that opens the engine list (and, in old saves, the one-off purchase `split_one_off_swaps` converts).
 - `groups`: The parts sorted into the upgrade menus' groups; empty groups are left out.
 - `part_type`: A car holds one part of each type: every conversion is the same type.
 - `price_pi`: The PI points a part is priced at when its row sets them, for a part whose worth the score can't measure.

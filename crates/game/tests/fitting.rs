@@ -849,7 +849,7 @@ fn the_engine_swap_row_opens_a_list_of_engines_each_with_its_own_price() {
     let page = g.run_page().unwrap();
     assert!(page.list);
     let mut donors = ["big", "blown"];
-    donors.sort_by_key(|id| (g.part_price("own", &fitting::swap_part(id)), id.to_string()));
+    donors.sort_by_key(|id| (g.part_price("own", &fitting::swap_part(id)), g.perf_of(&fitting::record(id, &[])), id.to_string()));
     let keys: Vec<_> = page.entries.iter().map(|e| e.key.clone()).collect();
     assert_eq!(keys, ["own", donors[0], donors[1]].map(|d| format!("engine:{d}")), "cheapest first");
     assert_eq!((page.entries[0].title.as_str(), page.entries[0].extra.as_str(), page.selected), ("The small", "Fitted", 0));
@@ -910,7 +910,8 @@ fn engines_from_cars_you_dont_have_are_listed_but_disabled() {
     open_parts(&mut g);
     g.run_key("part:swap");
     let rows = g.run_page().unwrap().entries;
-    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), ["engine:own", "engine:big", "engine:blown"], "locked engines come last, though this one is cheaper");
+    assert!(!g.run_page().unwrap().header.iter().any(|h| h.contains('\u{a3}')), "the money badge already says it");
     let locked = rows.iter().find(|e| e.key == "engine:blown").unwrap();
     assert!(locked.greyed && locked.extra == "Locked");
     assert_eq!((locked.title.as_str(), locked.desc.as_str()), ("The turboed", "From the Car blown"));

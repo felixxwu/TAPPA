@@ -54,7 +54,7 @@ A part row names its config fields as data, and nothing checks them: an unknown 
 `levelled` is dropped without a word (`put` ignores the error), while an unknown key in `mult`, or
 an unknown `step`/value key, panics when the part is fitted.
 
-- **`swap`**: the engine swap's label, blurb and icon. It is one part to buy; the fitted id `swap:<donor car>` says which engine ([engine-swap.md](engine-swap.md)).
+- **`swap`**: the engine swap's label, blurb and icon. It is not bought itself: each engine is, as `swap:<donor car>`, which is also the fitted id ([engine-swap.md](engine-swap.md)).
 
 ## The order (`fitting::field`)
 

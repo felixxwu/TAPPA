@@ -75,6 +75,7 @@ Rules and commands are in `features/testing.md`: strict TDD, no tests of tuning 
 
 ## Environment
 
+- Never bake a level just to get one for tests, screenshots or playing: CI publishes it in the `bakes` GitHub release. Run `tools/fetch_bakes.sh` to download it (it works in cloud sessions). Bake (`tools/bake_level.sh`) only when you changed what goes into the bake, or the script says none is published.
 - Work directly in this checkout: no worktrees, and no new branch without the user's consent.
 - After every push, watch CI with `gh run watch <id> --exit-status` in the background, and fix any failure the push caused.
 - Only in a remote environment (`CLAUDE_CODE_REMOTE` is `true`): develop on the harness-assigned branch, then merge it into `main` and push `main` as the last step. Locally, never merge to `main`.

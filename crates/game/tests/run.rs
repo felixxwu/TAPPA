@@ -441,7 +441,7 @@ fn buying_a_part_asks_first_and_needs_the_money() {
     g.run_key(&format!("car:{car}"));
     let group = keys(&g)[0].clone();
     g.run_key(&group);
-    assert!(g.run_page().unwrap().entries.iter().all(|e| e.greyed), "nothing is affordable");
+    assert!(g.run_page().unwrap().entries.iter().filter(|e| e.key != "part:swap").all(|e| e.greyed), "nothing is affordable");
     let key = keys(&g)[0].clone();
     g.run_key(&key);
     assert!(g.run_page().unwrap().confirm.is_none());
@@ -485,10 +485,9 @@ fn the_parts_page_shows_the_points_each_part_adds_and_the_total_over_stock() {
     g.run_key("garage");
     g.run_key(&format!("car:{car}"));
     assert_eq!(g.run_page().unwrap().slots_total, "+0 PI", "a stock car");
-    assert!(g.buy_part(&car, "turbo") && g.buy_part(&car, game::fitting::SWAP));
     let donor = g.swap_donors(&car)[0].clone();
-    assert!(g.fit_engine(&car, &donor));
     let swap = game::fitting::swap_part(&donor);
+    assert!(g.buy_part(&car, "turbo") && g.buy_part(&car, &swap));
     let score = |parts: &[&str]| g.perf_of(&game::fitting::record(&car, &parts.iter().map(|p| (p.to_string(), g.part_level(p))).collect::<Vec<_>>())).unwrap();
     let both = score(&["turbo", &swap]);
     let points = |n: i64| format!("{n:+} PI");

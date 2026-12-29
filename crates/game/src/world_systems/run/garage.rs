@@ -118,7 +118,7 @@ impl Game {
                 (id, owned)
             })
             .collect();
-        out.sort_by_cached_key(|(id, _)| (self.stock_pi(id), id.clone()));
+        out.sort_by_cached_key(|(id, owned)| (!owned, self.stock_pi(id), id.clone()));
         out
     }
 

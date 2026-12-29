@@ -1119,8 +1119,8 @@ impl Game {
         });
         page.list = true;
         page.title = format!("{} engine", self.car_name(car));
-        page.header = vec![money(self.profile.money)];
-        page.header_roles = vec![Role::Money];
+        page.header = vec!["Engines".into()];
+        page.header_roles = vec![Role::Muted];
         page.entries = std::iter::once(own).chain(others).collect();
         let cursor = if self.systems.engine_cursor.is_empty() { page.entries.iter().position(|e| e.extra == "Fitted") } else { page.entries.iter().position(|e| e.key == self.systems.engine_cursor) };
         page.selected = cursor.unwrap_or(0);

@@ -1,25 +1,34 @@
 # Engine Swap & Detune
 
-**Source:** `crates/game/src/world_systems/run/garage.rs` (`swap_donors`, `fit_engine`),
-`crates/game/src/world_systems/run/game.rs` (`Screen::Engines`, `engines_page`, `open_engines`),
-`crates/game/src/world_systems/run/game/roam.rs` (free roam's engine rows: `roam_engines`, the `engine:` keys
-in `roam_key`), `crates/game/src/fitting.rs` (`SWAP`, `swap_part`, `swap_donor`, `field`),
-`crates/game/src/world_systems/loot.rs` (`recompute_mass`, `recompute_weight_front`) and
+**Source:** `crates/game/src/world_systems/run/garage.rs` (`engine_choices`, `bought_engine`, `fit_engine`,
+`part_price`, `split_one_off_swaps`), `crates/game/src/world_systems/run/game.rs` (`Screen::Engines`,
+`engines_page`, `engines_key`, `buy_confirm`), `crates/game/src/world_systems/run/game/roam.rs` (free roam's engine
+rows: `roam_engines`, the `engine:` keys in `roam_key`), `crates/game/src/fitting.rs` (`SWAP`, `swap_part`,
+`swap_donor`, `field`), `crates/game/src/world_systems/loot.rs` (`recompute_mass`, `recompute_weight_front`) and
 `crates/config/src/car.rs` (`Catalogue::apply_engine`).
 
 **Tests:** `crates/game/tests/fitting.rs` (the `swap_game` tests, on synthetic cars and engines),
-`crates/game/tests/pages.rs` (`the_engine_cards_open_on_the_fitted_engine_and_move_with_the_pad`),
+`crates/game/tests/pages.rs` (`the_engine_list_opens_on_the_fitted_engine_and_moves_with_the_pad`),
 `crates/game/tests/world_systems.rs` (`engine_swap_conserves_mass_and_balance`),
 `crates/game/tests/run.rs` (`free_roam_upgrades_swap_in_another_cars_engine_and_take_it_back_out`).
 
-**In the Garage, an engine swap is a part.** It is bought once per car (the `swap` row in
-`config/catalogue/parts.json`) and takes any one of the car's part slots. Buying it, or pressing its card
-later, opens **the engine cards** (`Screen::Engines`): a side-scrolling page with a 3D preview of each car,
-showing its engine, the change in power, weight and shift speed, and the resulting PI. The first card is the car's own
-engine, which takes the swap out and frees the slot. The rest are the player's other cars, leaving out any
-with the same engine as this car. Picking one fits it at no cost and returns to the parts. The donor car
-keeps its engine. The card on the parts page is greyed when no owned car has a different engine, or when the
-swap is owned but every slot is taken.
+**In the Garage, each engine is bought on its own.** The "Engine swap" row (the `swap` row in
+`config/catalogue/parts.json`) costs nothing itself: it opens **the engine list** (`Screen::Engines`), a flat
+list like the parts one. A row's title is the engine's name, with "From the <car>" under it and the PI the car
+would have. The first row is the car's own engine, which takes the swap out and frees the slot. Then there is
+one row per other engine in the catalogue (cars sharing an engine share a row): first those from cars the
+player owns, then the rest, greyed and marked **Locked**; each group is ordered by the donor's stock PI.
+
+- **Price:** `run_swap_price` × the money scale of the **donor's** stock PI ([rally-runs.md](rally-runs.md)),
+  whatever car it goes into.
+- **Buying** asks first, then fits the engine if a slot is free. It is paid once per car and engine;
+  **switching back to a bought engine is free**. The donor keeps its engine.
+- **Slots:** a fitted engine takes one of the car's part slots. With none free, a bought one reads "Owned,
+  no free slot". Changing from one swap to another needs no spare slot.
+- **Old saves** had one purchase, `swap`, that fitted any engine. On load it becomes the engine that was
+  fitted, or, with none fitted, is refunded at the car's own money scale (`split_one_off_swaps`).
+
+`viewer --ui-shot=engines` and `engines_buy` draw the list and its confirm.
 
 **In free roam, the car can run any other catalogue car's engine**, owned or not. The Upgrades page
 (Pause → Upgrades, `Screen::RoamParts`) lists, after the parts, one row per distinct engine other than the
@@ -28,7 +37,7 @@ back. Changing car starts the new car with its own engine.
 
 The fitted engine is an entry in the record's `parts` with the id **`swap:<donor car id>`**
 (`fitting::swap_part`), so runs, saved runs and PI carry it like any part. An unknown donor means the car's
-own engine. The garage's bought list holds plain `swap`.
+own engine. The garage's bought list holds the same ids.
 
 **Balance:** `cargo test --release -p game --test run_level measure_engine_swaps -- --ignored --nocapture`
 prints the PI of every car with every engine, beside its other parts.
