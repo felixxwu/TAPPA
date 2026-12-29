@@ -16,7 +16,7 @@ No tests run in this workflow; run them locally (`features/testing.md`).
 
 ## Build cache for cloud sessions
 
-`.github/workflows/build-cache.yml` (**Build cache**) runs on a push to `main` that touches Rust code, compiles the release
+`.github/workflows/build-cache.yml` (**Build cache**) runs on a push to `main` that touches Rust code or `config/`, compiles the release
 build of the game, the importer and the `game` and `config` tests, and publishes `target/` to the `build-cache`
 prerelease. In a cloud session `.claude/hooks/session-start.sh` (on startup) runs `tools/build_cache.sh fetch`, which
 unpacks it and marks unchanged sources older than it, so cargo compiles only what changed. It works only because CI builds as a session does: Ubuntu 24.04, as root, the checkout at

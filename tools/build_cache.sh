@@ -33,8 +33,8 @@ fetch)
 		echo "the published build only fits a checkout at /home/user/TAPPA (cargo records absolute paths)"
 		exit 1
 	fi
-	if command -v apt-get >/dev/null && ! dpkg -s libasound2-dev libudev-dev mesa-vulkan-drivers >/dev/null 2>&1; then
-		{ apt-get update || true; apt-get install -y libasound2-dev libudev-dev mesa-vulkan-drivers; } >/dev/null
+	if command -v apt-get >/dev/null && ! dpkg -s libasound2-dev libudev-dev mesa-vulkan-drivers zstd >/dev/null 2>&1; then
+		{ apt-get update || true; apt-get install -y libasound2-dev libudev-dev mesa-vulkan-drivers zstd; } >/dev/null
 	fi
 	built=$(curl -fsSL "$url/commit.txt")
 	git submodule update --init --depth 1 "$jolt"
