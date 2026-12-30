@@ -177,7 +177,7 @@ pub fn flash_on(game: &Game) -> bool {
 }
 
 fn beat_the_finish(run: &Run) -> bool {
-    run.traps.as_ref().and_then(|t| t.traps.last()).is_some_and(|t| t.beaten())
+    run.traps.as_ref().zip(run.stage.as_ref()).and_then(|(c, s)| c.traps.last().filter(|t| t.sample + 1 == s.line.len())).is_some_and(|t| t.beaten())
 }
 
 pub(crate) fn flash_at(since_s: f64, lasts_s: f64, peak: f64) -> f64 {
@@ -238,6 +238,18 @@ mod tests {
         assert!(s[0].camera.at[1] == -200.0 && (sign.at[1] + 200.0).abs() < 0.1, "in line with the camera, where the speed is measured");
         let facing = [s[0].camera.yaw.sin(), s[0].camera.yaw.cos()];
         assert!(facing[1] > 0.99, "back towards the oncoming car: {facing:?}");
+    }
+
+    #[test]
+    fn only_a_beaten_trap_on_the_finish_line_flashes_as_the_stage_ends() {
+        let beats = |last: usize| {
+            let (stage, mut course, _) = straight(&[50, last]);
+            course.traps[1].passed = Some(crate::world_systems::run::speed_traps::Passed::At(200));
+            let mut run = crate::world_systems::run::Run::new("a", "b", 1.0, 1, crate::world_systems::run::Params::from_config(&config::Config::defaults()));
+            (run.stage, run.traps) = (Some(stage), Some(course));
+            beat_the_finish(&run)
+        };
+        assert_eq!((beats(99), beats(80)), (true, false));
     }
 
     #[test]

@@ -115,7 +115,7 @@ Reproduces one frame (`crates/app/src/state.rs`): car, wheels, camera, spectator
 
 For setting speed-trap targets from real driving. `TAPPA_SPEED_LOG=build/speed_log.jsonl ./rust_start.sh` adds one JSON line per stage driven to its end (cleared, too slow or wrecked) to that file (`WorldSystems::speed_log`, `Game::write_speed_log`); without the variable nothing is written. A line holds the player's speed the first time each point of the stage was reached, and the speeds of simulated drivers in the same car (`run/speed_traps.rs`, `StageLog`). A simulated driver's skill is the share of the car's grip and brakes they use: 1 is the perfect drive the braking chevrons are drawn from. They count upgrades, tuning, weather and road surface, but never nitrous.
 
-`cargo run --release -p game --example speed_report -- [file]` picks up to 10 likely trap spots on each stage (`StageLog::trap_spots`: where the car gains speed and a perfect and a sloppy driver differ most, after the first braking point) and prints the player's speed, the perfect one and the skill the player's speed equals there, then how many points the drive would earn with every target set at a given skill.
+`cargo run --release -p game --example speed_report -- [file]` picks up to 10 likely trap spots on each stage (`StageLog::trap_spots`: chosen as the game does, [rally-runs.md](rally-runs.md), "Speed trap stages") and prints the player's speed, the perfect one and the skill the player's speed equals there, then how many points the drive would earn with every target set at a given skill.
 
 ## Controller inspector
 

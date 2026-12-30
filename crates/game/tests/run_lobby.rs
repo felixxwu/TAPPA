@@ -379,7 +379,9 @@ fn two_players_drive_a_whole_rally_with_a_wreck_a_repair_and_a_lost_race_and_bot
         } else {
             drive_stage(&mut h, &[]);
             assert_eq!(h.systems.run_screen, Screen::Waiting);
-            assert!(h.trap_flash() > 0.0, "the finish-line camera flashes for whoever waits for the others");
+            let run = h.systems.run().unwrap();
+            let on_the_line = run.traps.as_ref().unwrap().traps.last().unwrap().sample + 1 == run.stage.as_ref().unwrap().line.len();
+            assert_eq!(h.trap_flash() > 0.0, on_the_line, "only a camera on the finish line flashes for whoever waits for the others");
             if k == 1 { wreck(&mut g) } else { drive_stage(&mut g, &[3]) }
         }
         pump(&mut h, &mut g);
@@ -391,7 +393,7 @@ fn two_players_drive_a_whole_rally_with_a_wreck_a_repair_and_a_lost_race_and_bot
             let traps = x.systems.run().unwrap().traps.as_ref().map(|c| c.traps.len() as i64);
             if let Some(traps) = traps {
                 let got = if n == 0 { traps } else if k == 1 { 0 } else { traps - 1 };
-                assert_eq!(x.systems.run().unwrap().tickets - before[n], got, "stage {k}, player {n}: the finish line is the last trap");
+                assert_eq!(x.systems.run().unwrap().tickets - before[n], got, "stage {k}, player {n}");
             }
         }
         if k + 1 == stages {

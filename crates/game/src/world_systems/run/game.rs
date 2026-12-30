@@ -629,7 +629,7 @@ impl Game {
         let spent = std::mem::take(&mut run.spent);
         let mut rng = run.stage_rng();
         let rally = run.params.rally;
-        let mut find = || {
+        let mut find = |target: f32| {
             let mut fallback = None;
             for _ in 0..START_TRIES {
                 let from = rng.below(pos.len());
@@ -644,23 +644,27 @@ impl Game {
         };
         (run.traps, run.laps) = (None, 1);
         let found = if run.params.has_traps(run.k) {
-            let (most, tries) = (self.config.f64("run_traps") as usize, self.config.f64("run_trap_route_tries") as usize);
+            let c = &self.config;
+            let (most, tries) = (c.f64("run_traps") as usize, c.f64("run_trap_route_tries") as usize);
+            let (step, longest) = (c.f64("run_trap_extend_m").max(1.0) as f32, c.f64("run_trap_longest_m") as f32);
+            let lengths = std::iter::successors(Some(target), |m| Some(m + step).filter(|m| *m <= longest));
             let mut best: Option<(stage::Stage, Course)> = None;
-            for st in std::iter::from_fn(&mut find).take(tries.max(1)) {
+            for st in lengths.flat_map(|m| std::iter::repeat_n(m, tries.max(1))).filter_map(&mut find) {
                 let h: Vec<f32> = st.ids.iter().map(|&i| height[i]).collect();
                 let line = super::target::racing_line(&st.line, &stage::widths(&roads.sw, &st.ids), self.shown_line());
                 let course = self.trap_course(run, &line, &h);
+                let full = course.traps.len() >= most;
                 if best.as_ref().is_none_or(|b| course.traps.len() > b.1.traps.len()) {
                     best = Some((st, course));
                 }
-                if best.as_ref().is_some_and(|b| b.1.traps.len() >= most) {
+                if full {
                     break;
                 }
             }
             best.map(|(st, course)| (st, Some(course)))
         } else {
             let raced = if run.params.is_boss(run.k) { self.boss_race(run, &g) } else { None };
-            raced.or_else(&mut find).map(|st| (st, None))
+            raced.or_else(|| find(target)).map(|st| (st, None))
         };
         run.spent = spent;
         let Some((stage, traps)) = found else {
@@ -747,16 +751,16 @@ impl Game {
     }
 
     fn trap_course(&self, run: &Run, line: &[[f32; 2]], height: &[f32]) -> Course {
-        use super::speed_traps::{along, at_skill, rising, spots, PERFECT, SLOPPY};
+        use super::speed_traps::{along, at_skill, rising, spots, Placing, PERFECT, SLOPPY};
         let grip: Vec<f32> = line.iter().map(|&p| road_grip(self, p)).collect();
         let c = &self.config;
         let weather = run.params.weather_for(run.k);
         let car = self.trap_car(run);
         let mut shared = stock_car(&self.catalogue, &self.authored, c, &run.opponent, weather).unwrap_or_else(|| car.clone());
         shared.grip *= c.f64("run_draw_brake_grip");
-        let placing = |skill: f64| at_skill(line, height, &grip, &shared, skill);
+        let shared_speeds = |skill: f64| at_skill(line, height, &grip, &shared, skill);
         let speeds = |skill: f64| at_skill(line, height, &grip, &car, skill);
-        let spots = spots(&along(line), &placing(PERFECT), &placing(SLOPPY), c.f64("run_traps") as usize, c.f64("run_trap_apart_m"));
+        let spots = spots(&along(line), &shared_speeds(PERFECT), &shared_speeds(SLOPPY), Placing { most: c.f64("run_traps") as usize, apart_m: c.f64("run_trap_apart_m"), least_gap: c.f64("run_trap_least_gap") });
         let targets = rising(&spots, &speeds(c.f64("run_trap_skill")), &speeds(c.f64("run_trap_skill_last")));
         Course::new(line, &spots, &targets)
     }

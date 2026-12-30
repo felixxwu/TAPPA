@@ -1,9 +1,8 @@
 //! Reads a speed log and shows how a player's speeds compare with simulated drivers at likely speed-trap spots (`features/debug-tools.md`, "Speed log").
-use game::world_systems::run::speed_traps::StageLog;
+use game::world_systems::run::speed_traps::{Placing, StageLog};
 
 const MPS_PER_MPH: f64 = 0.44704;
-const TRAPS: usize = 10;
-const SPACING_SHARE: f64 = 0.06;
+const PLACING: Placing = Placing { most: 10, apart_m: 60.0, least_gap: 0.05 };
 const TRIED: [f64; 6] = [0.7, 0.75, 0.8, 0.85, 0.9, 0.95];
 
 fn quantile(sorted: &[f64], q: f64) -> f64 {
@@ -16,7 +15,7 @@ fn main() {
     for line in text.lines() {
         let log: StageLog = serde_json::from_str(line).unwrap_or_else(|e| panic!("{path}: {e}"));
         let length = log.along_m.last().copied().unwrap_or(0.0);
-        let spots = log.trap_spots(TRAPS, length * SPACING_SHARE);
+        let spots = log.trap_spots(PLACING);
         let extras = [(log.nitrous, "nitrous fitted"), (log.penalty_s > 0.0, "time penalty"), (log.hp < 0.9, "damaged")];
         let notes: String = extras.iter().filter(|(on, _)| *on).map(|(_, name)| format!(", {name}")).collect();
         println!("\n{} PI {}, stage {}, {}, {:.0} m in {:.1} s{notes}", log.car, log.pi, log.stage, log.weather, length, log.clock_s);

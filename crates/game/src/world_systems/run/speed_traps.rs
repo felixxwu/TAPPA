@@ -8,7 +8,6 @@ use std::path::Path;
 pub const SKILLS: [f64; 15] = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2];
 pub const PERFECT: f64 = 1.0;
 pub const SLOPPY: f64 = 0.75;
-const SMALLEST_GAP_MPS: f64 = 0.5;
 const NEAR_SAMPLES: usize = 8;
 const NEAR_SAMPLES_OFF_ROUTE: usize = 4;
 pub const MPH_PER_MPS: f64 = 2.236_936;
@@ -75,25 +74,41 @@ impl StageLog {
         Some(SKILLS[j - 1] + (SKILLS[j] - SKILLS[j - 1]) * (mps - speed(j - 1)) / (speed(j) - speed(j - 1)))
     }
 
-    pub fn trap_spots(&self, most: usize, apart_m: f64) -> Vec<usize> {
+    pub fn trap_spots(&self, placing: Placing) -> Vec<usize> {
         let sloppy: Vec<f64> = (0..self.along_m.len()).map(|i| self.speed_at(i, SLOPPY)).collect();
-        spots(&self.along_m, &self.perfect(), &sloppy, most, apart_m)
+        spots(&self.along_m, &self.perfect(), &sloppy, placing)
     }
 }
 
-pub fn spots(along_m: &[f64], perfect: &[f64], sloppy: &[f64], most: usize, apart_m: f64) -> Vec<usize> {
-    let gap = |i: usize| perfect[i] - sloppy[i];
+#[derive(Clone, Copy, Debug)]
+pub struct Placing {
+    pub most: usize,
+    pub apart_m: f64,
+    pub least_gap: f64,
+}
+
+pub fn spots(along_m: &[f64], perfect: &[f64], sloppy: &[f64], placing: Placing) -> Vec<usize> {
+    let gap = |i: usize| 1.0 - sloppy[i] / perfect[i].max(1e-6);
     let first_braking = perfect.windows(2).position(|w| w[1] < w[0]).unwrap_or(perfect.len());
-    let mut open: Vec<usize> = (first_braking.max(1)..perfect.len().saturating_sub(1))
-        .filter(|&i| perfect[i - 1] < perfect[i] && perfect[i] < perfect[i + 1] && gap(i) > SMALLEST_GAP_MPS)
-        .collect();
-    open.sort_by(|&a, &b| gap(b).total_cmp(&gap(a)));
-    let mut spots: Vec<usize> = perfect.len().checked_sub(1).into_iter().collect();
-    for i in open {
-        if spots.len() < most && spots.iter().all(|&j| (along_m[i] - along_m[j]).abs() >= apart_m) {
-            spots.push(i);
+    let gaining = |i: usize| perfect[i - 1] < perfect[i] && perfect[i] < perfect[i + 1];
+    let mut open: Vec<(usize, usize)> = Vec::new();
+    let mut corner = 0;
+    for i in first_braking.max(1)..perfect.len().saturating_sub(1) {
+        if perfect[i] < perfect[i - 1] {
+            corner = i;
+        }
+        if gaining(i) && gap(i) >= placing.least_gap {
+            open.push((i, corner));
         }
     }
+    open.sort_by(|a, b| gap(b.0).total_cmp(&gap(a.0)));
+    let mut taken: Vec<(usize, usize)> = Vec::new();
+    for (i, corner) in open {
+        if taken.len() < placing.most && taken.iter().all(|&(j, other)| other != corner && (along_m[i] - along_m[j]).abs() >= placing.apart_m) {
+            taken.push((i, corner));
+        }
+    }
+    let mut spots: Vec<usize> = taken.into_iter().map(|(i, _)| i).collect();
     spots.sort_unstable();
     spots
 }
@@ -265,7 +280,7 @@ mod tests {
     #[test]
     fn a_drive_at_a_known_skill_is_read_back_as_that_skill() {
         let mut log = log();
-        let spot = log.trap_spots(1, 50.0)[0];
+        let spot = log.trap_spots(Placing { most: 1, apart_m: 50.0, least_gap: 0.05 })[0];
         for skill in [0.62, 0.9, 1.0, 1.08] {
             log.driven_mps[spot] = Some(log.speed_at(spot, skill) as f32);
             assert!((log.skill_shown(spot).unwrap() - skill).abs() < 1e-3, "{skill}: {:?}", log.skill_shown(spot));
@@ -277,13 +292,24 @@ mod tests {
     }
 
     #[test]
-    fn the_last_trap_is_the_finish_line_and_the_others_stand_apart_where_the_car_gains_speed_past_the_run_from_the_start() {
+    fn a_corner_gets_one_trap_just_after_it_however_long_the_straight_that_follows() {
         let log = log();
-        let (spots, perfect) = (log.trap_spots(5, 40.0), log.perfect());
-        assert!((2..=5).contains(&spots.len()) && spots.last() == Some(&(perfect.len() - 1)));
-        assert!(spots[..spots.len() - 1].iter().all(|&i| perfect[i + 1] > perfect[i]), "none in a braking zone");
-        assert!(spots.windows(2).all(|w| log.along_m[w[1]] - log.along_m[w[0]] >= 40.0));
-        assert!(log.along_m[spots[0]] > 400.0, "the first is past the bend");
+        let (spots, perfect) = (log.trap_spots(Placing { most: 10, apart_m: 40.0, least_gap: 0.0 }), log.perfect());
+        assert_eq!(spots.len(), 1, "one bend, one trap, and none on the finish line for its own sake");
+        assert!(perfect[spots[0] + 1] > perfect[spots[0]], "not in a braking zone");
+        assert!((400.0..450.0).contains(&log.along_m[spots[0]]), "{}", log.along_m[spots[0]]);
+    }
+
+    #[test]
+    fn a_slow_corner_beats_a_fast_one_that_costs_a_sloppy_driver_a_smaller_share_of_the_speed() {
+        let along_m: Vec<f64> = (0..10).map(|i| i as f64 * 50.0).collect();
+        let perfect = [40.0, 38.0, 39.0, 40.0, 20.0, 10.0, 11.0, 12.0, 13.0, 14.0];
+        let sloppy = [40.0, 34.0, 35.0, 36.5, 18.0, 8.0, 9.0, 10.5, 12.0, 13.5];
+        let at = |most: usize, apart_m: f64, least_gap: f64| spots(&along_m, &perfect, &sloppy, Placing { most, apart_m, least_gap });
+        assert_eq!(at(1, 0.0, 0.0), [6]);
+        assert_eq!(at(5, 0.0, 0.0), [2, 6]);
+        assert_eq!(at(5, 0.0, 0.15), [6], "a corner that tests too little has no trap");
+        assert_eq!(at(5, 250.0, 0.0), [6], "too near the better one");
     }
 
     #[test]
@@ -374,7 +400,8 @@ mod tests {
     fn a_driver_above_the_asked_skill_beats_every_trap_and_one_below_beats_none() {
         let line = two_straights_and_a_bend();
         let speeds = |skill| at_skill(&line, &[], &[], &car(), skill);
-        let spots = spots(&along(&line), &speeds(PERFECT), &speeds(SLOPPY), 3, 40.0);
+        let spots = spots(&along(&line), &speeds(PERFECT), &speeds(SLOPPY), Placing { most: 3, apart_m: 40.0, least_gap: 0.05 });
+        assert!(!spots.is_empty());
         for (skill, beaten) in [(0.9, spots.len() as i64), (0.7, 0)] {
             let (mut c, driven) = (Course::new(&line, &spots, &speeds(0.8)), speeds(skill));
             for (i, p) in line.iter().enumerate() {

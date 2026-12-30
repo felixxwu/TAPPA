@@ -1027,7 +1027,7 @@ fn a_driven_stage_is_added_to_the_speed_log_with_the_players_and_the_simulated_s
     assert!(log.along_m.len() == line.len() && log.driven_mps.len() == line.len() && log.simulated_mps.iter().all(|v| v.len() == line.len()));
     let driven: Vec<f32> = log.driven_mps.iter().skip(5).flatten().copied().collect();
     assert!(driven.len() > line.len() / 2 && driven.iter().all(|v| (v - 12.0).abs() < 3.0), "{driven:?}");
-    assert!(!log.trap_spots(10, 40.0).is_empty(), "a real stage has places for traps");
+    assert!(!log.trap_spots(game::world_systems::run::speed_traps::Placing { most: 10, apart_m: 40.0, least_gap: 0.05 }).is_empty(), "a real stage has places for traps");
 }
 
 #[test]
@@ -1054,7 +1054,7 @@ fn a_trap_stage_pays_a_ticket_for_each_trap_passed_fast_enough_and_shows_no_time
     game.profile.owned = bare;
     let m = game.run_page().unwrap().roadmap.unwrap();
     assert_eq!(m.traps.iter().map(|t| t.mph).collect::<Vec<_>>(), traps.iter().map(|t| t.target_mph).collect::<Vec<_>>());
-    assert!(m.traps.windows(2).all(|w| w[0].along < w[1].along) && m.traps[9].along == 1.0, "{:?}", m.traps);
+    assert!(m.traps.windows(2).all(|w| w[0].along < w[1].along) && m.traps.iter().all(|t| (0.0..=1.0).contains(&t.along)), "{:?}", m.traps);
     game.run_key("go");
     game.run_key("go");
     for _ in 0..300 {
@@ -1076,6 +1076,20 @@ fn a_trap_stage_pays_a_ticket_for_each_trap_passed_fast_enough_and_shows_no_time
     let run = game.systems.run().unwrap();
     assert_eq!((run.phase, run.tickets), (Phase::Cleared, traps.len() as i64 - 1), "{:?}", run.traps);
     assert_eq!(game.run_page().unwrap().finish.unwrap().tickets, Some([traps.len() as i64 - 1, traps.len() as i64]));
+}
+
+#[test]
+fn a_trap_stage_too_short_for_its_traps_grows_until_they_fit() {
+    let Some(mut game) = load() else { return };
+    let _ = game.config.set("run_trap_stage_m", config::Value::Float(300.0));
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    let run = game.systems.run().unwrap();
+    assert_eq!(run.traps.as_ref().unwrap().traps.len(), game.config.f64("run_traps") as usize);
+    assert!(run.stage_m() > 300.0 + game.config.f64("run_trap_extend_m"), "{}", run.stage_m());
 }
 
 #[test]

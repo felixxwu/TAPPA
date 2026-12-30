@@ -29,6 +29,7 @@ Felix played it and asked for this. It replaces what the sections below say.
 - **Trap limits follow the player's car** (2026-12-29), upgrades and parts included, from 60% of a perfect driver to 100% (`run_trap_skill`, `run_trap_skill_last`). The spots are the same for everyone.
 - **Garage parts cost less** (`run_part_price_per_pi` 300 to 120), so players can tune a car into range.
 - **Multiplayer:** the same cards, limits and boss for everyone; tickets, purchases and rerolls are each player's own.
+- **Traps stand at corners** (2026-12-30): one per corner exit, ranked by the share of speed a sloppy driver loses, none on the finish line for its own sake, and the stage grows until it holds all 10. This replaces "Place" in section 1 (`features/rally-runs.md`, "Speed trap stages").
 - **5 stages, one boss** (2026-12-29): stages 1 to 4 are speed traps and stage 5 is the only lap race (`run_stages` 5, `run_boss_every` 5). Where the text below says stages 3 and 6, it is the old layout.
 
 ## 1. The traps

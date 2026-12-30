@@ -1587,5 +1587,5 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/world_systems/run/speed_traps.rs`
 
 - `NEAR_SAMPLES`: How far a car's place on the road may be from the trap's when it crosses. The trap is on the racing line and the place is measured along the middle of the road, which differ by several samples in a wide hairpin. Off the route it is `NEAR_SAMPLES_OFF_ROUTE`, so a cut past a trap still skips it.
-- `spots`: The last is always the finish line.
+- `spots`: `corner` is the last sample where the perfect driver was slowing down, so every spot up to the next braking belongs to the same corner.
 - `FirstPass`: The speed the first time each point was reached, so backing up for a second run doesn't count.

@@ -8,6 +8,8 @@ const SHORT_M: f32 = 9.0;
 const AIM_M: f32 = 26.0;
 const BLUR_M: f32 = 8.0;
 const BLUR_TAPS: i32 = 4;
+const TRIAL_STEP_S: f32 = 1.0 / 60.0;
+const ROUGHEST: f32 = 0.07;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Pace {
@@ -51,13 +53,28 @@ impl Flight {
         for w in line.windows(2) {
             cum.push(cum[cum.len() - 1] + (w[1] - w[0]).length());
         }
-        let at = |i: usize| cum[traps[i].min(cum.len() - 1)];
         let shown = SHOWN.min(traps.len());
-        let first = (0..=traps.len() - shown).min_by(|&a, &b| (at(a + shown - 1) - at(a)).total_cmp(&(at(b + shown - 1) - at(b))))?;
-        let mut keys = vec![Key { t: 0.0, s: at(first) - SHORT_M - LEAD_M, v: pace.slow_mps }];
+        let flight = |first: usize| {
+            let keys = Flight::keys(&cum, &traps[first..first + shown], pace);
+            Flight { line: line.clone(), cum: cum.clone(), keys, stops: (first..first + shown).collect(), height_m: pace.height_m, hold_s: pace.hold_s, t: 0.0 }
+        };
+        let flights = (0..=traps.len() - shown).map(flight).map(|f| (f.roughness(), f));
+        flights.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(roughness, f)| f.slowed((roughness / ROUGHEST).max(1.0)))
+    }
+
+    fn slowed(mut self, times: f32) -> Flight {
+        for k in &mut self.keys {
+            (k.t, k.v) = (k.t * times, k.v / times);
+        }
+        self
+    }
+
+    fn keys(cum: &[f32], traps: &[usize], pace: Pace) -> Vec<Key> {
+        let (at, shown) = (|i: usize| cum[traps[i].min(cum.len() - 1)], traps.len());
+        let mut keys = vec![Key { t: 0.0, s: at(0) - SHORT_M - LEAD_M, v: pace.slow_mps }];
         for n in 0..shown {
             let last = keys[n];
-            let s = (at(first + n) - SHORT_M).max(last.s + 1.0);
+            let s = (at(n) - SHORT_M).max(last.s + 1.0);
             let t = last.t + if n == 0 { pace.lead_s } else { pace.leg_s };
             keys.push(Key { t, s, v: if n + 1 == shown { 0.0 } else { pace.slow_mps } });
         }
@@ -66,7 +83,15 @@ impl Flight {
             keys[i - 1].v = keys[i - 1].v.min(2.0 * mean);
             keys[i].v = keys[i].v.min(2.0 * mean);
         }
-        Some(Flight { line, cum, keys, stops: (first..first + shown).collect(), height_m: pace.height_m, hold_s: pace.hold_s, t: 0.0 })
+        keys
+    }
+
+    fn roughness(&self) -> f32 {
+        let mut trial = self.clone();
+        let steps = (self.keys[self.keys.len() - 1].t / TRIAL_STEP_S) as usize;
+        let views: Vec<(Vec3, Vec3)> = (0..=steps).map(|i| { trial.t = i as f32 * TRIAL_STEP_S; trial.eye_and_target() }).collect();
+        let aim = |v: &(Vec3, Vec3)| (v.1 - v.0).normalized();
+        views.windows(2).map(|w| (w[1].0 - w[0].0).length() / AIM_M + (aim(&w[1]) - aim(&w[0])).length()).fold(0.0, f32::max)
     }
 
     fn along(&self) -> f32 {
@@ -111,6 +136,21 @@ mod tests {
     fn flight(traps: &[usize]) -> Flight {
         let line = (0..2000).map(|i| Vec3::new(i as f32, 0.0, 0.0)).collect();
         Flight::new(line, traps, Pace { height_m: 3.0, slow_mps: 8.0, lead_s: 2.0, leg_s: 2.0, hold_s: 1.0 }).unwrap()
+    }
+
+    #[test]
+    fn the_flight_goes_past_the_cameras_it_can_reach_without_whipping_round() {
+        let hairpin = (0..300).map(|i| Vec3::new(i as f32, 0.0, 0.0)).chain((0..700).map(|i| Vec3::new(300.0 - i as f32, 0.0, 6.0))).collect();
+        let pace = Pace { height_m: 3.0, slow_mps: 8.0, lead_s: 2.0, leg_s: 2.0, hold_s: 1.0 };
+        let f = Flight::new(hairpin, &[240, 280, 320, 400, 480], pace).unwrap();
+        assert_eq!(f.stops, [2, 3, 4], "the closest three go round the hairpin");
+    }
+
+    #[test]
+    fn a_flight_between_cameras_far_apart_takes_longer_rather_than_rushing() {
+        let (near, far) = (flight(&[100, 160, 220]), flight(&[100, 900, 1700]));
+        assert!(far.roughness() <= ROUGHEST * 1.05, "{}", far.roughness());
+        assert!(far.keys[3].t > near.keys[3].t);
     }
 
     #[test]
