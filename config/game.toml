@@ -483,7 +483,7 @@ grade_vignette_radius = 0.6
 motion_blur_shutter_s = 0.007
 # Glow round bright things, menus included (0 strength turns it off)
 bloom_threshold = 0.6
-bloom_strength = 0.2
+bloom_strength = 0.25
 # Darkens the midtones to make up for the glow; black and white stay put (0 to 1)
 bloom_darken = 0.1
 car_light_amount = 1.0
