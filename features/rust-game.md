@@ -297,7 +297,7 @@ through `ui::DrawList`. The whole map shows from the start.
   comes to rest at another zoom (`MapShot::stale`); the old picture slides and scales until
   the new one arrives. The picture clears to transparent past the level edge so the dimmed
   game shows through. Tests: `hud::map_page`, `hud::live`, `app::map_input`.
-- `banner.rs` (`Banner::paint`), `dial.rs` (`Dial::paint`), `hud.rs` (gear/boost/grip texts,
+- `banner.rs` (`Banner::paint`), `dial.rs` (`Dial::paint`), `dash.rs` and `header.rs` (the upright phone's gauge strip and top row), `hud.rs` (gear/boost/grip texts,
   `corner_index`, gauge tints, `Hud::update_damage`), `chrome.rs` (pause button, money and
   level boxes `paint_money`, the round minimap `paint_minimap` uploaded by
   `render::UiPass::set_image`, `ui.wgsl` mode 2). `TOGGLE_MAP` (M / Select) opens and closes

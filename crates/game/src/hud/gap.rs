@@ -33,11 +33,11 @@ fn box_half_w(text: &str, font: &FontMetrics) -> f32 {
     ((text_w + 2.0 * PAD).max(BOX[0]) * 0.5).ceil()
 }
 
-fn digit_span(font: &FontMetrics) -> [f32; 2] {
+pub(super) fn digit_span(font: &FontMetrics) -> [f32; 2] {
     font.glyph('0', NUMBER).map_or([0.0, font.height(NUMBER)], |(g, k)| [font.ascent(NUMBER) + g[4] as f32 * k, g[6] as f32 * k])
 }
 
-fn paint_number(text: &str, mid: f32, digits_y: f32, color: theme::Color, font: &FontMetrics, out: &mut DrawList) {
+pub(super) fn paint_number(text: &str, mid: f32, digits_y: f32, color: theme::Color, font: &FontMetrics, out: &mut DrawList) {
     let y = (digits_y - digit_span(font)[0]).round();
     let mut x = mid - text.chars().map(|c| slot(font, c)).sum::<f32>() * 0.5;
     for c in text.chars() {

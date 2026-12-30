@@ -334,6 +334,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `tick`: Advances by `dt` (it runs while paused too, so the caller passes real frame time).
 
+## `crates/game/src/hud/dash.rs`
+
+- `paint`: `r` is the strip; the black ground runs from its top past the bottom and sides of the screen, so it also backs the touch buttons.
+
+## `crates/game/src/hud/header.rs`
+
+- `corners_bottom`: The labels start below both the map and the fullscreen button's place, even where fullscreen isn't offered, so they never sit over either.
+
 ## `crates/game/src/hud/chrome.rs`
 
 - `past_edges`: A box well beyond the HUD's screen on every side, for anything that must cover the whole window: that screen is only the phone's safe area.
@@ -442,7 +450,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `paint_picture`: Paints the picture for the frame (`frame.xf` = scale, origin) and returns it as `px` x `px` RGB floats; `route` is the sat-nav line (empty for none); with one, every road that is not part of it is drawn faint.
 - `snap_road`: The nearest road sample to a world spot, or the spot itself with no roads.
 - `ARROW_RIM`: How far from the middle, in image widths, an off-map opponent is held.
-- `Lens`: What of the round image depends only on its size: each pixel's place on the ground from the car, its rim shade and its alpha. `LiveHud` keeps one until the minimap changes size, because working it out every frame cost more than the rest of the HUD.
+- `Lens`: What of the image depends only on its size and shape: each pixel's place on the ground from the car, its rim shade and its alpha. `LiveHud` keeps one until either changes, because working it out every frame cost more than the rest of the HUD.
 - `warp`: The round heading-up image, `side` pixels square (RGBA bytes): the picture scrolled, turned and tilted, cut to a circle with its black rim and the car's arrow, pointing `arrow` on the image (up is [0, -1]). `opponents` are the arrows of the pace ghost and the other players, each as metres from the car on the ground and the way it points on the image; the car's own arrow is drawn over them.
 - `rim_arrow`: An arrow off the map waits on its rim, on the side it is.
 - `map_uv`: Where a ground spot `offset` metres from the car lands on the round image, in 0..1 across it: `warp`'s mapping run backwards. The tilted view has no place for a spot far behind the car, so such a spot is first pulled straight towards the car, which keeps its bearing.
@@ -955,6 +963,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `release`: A finger lifts; letting go of the slider springs the steering back to centre.
 - `update`: Works out this frame's outputs; `gravity` is the screen-space reading for the tilt scheme (none reads as level).
 - `paint`: Draws the buttons and slider: black outlined faces, checked green while held.
+- `deck`: The gauge strip over the buttons on an upright screen, only while touch is in use; the dial shows when there is none.
 - `face`: NOS is drawn exactly as tall as GAS but keeps its whole width, as it is already narrow.
 
 ## `crates/game/src/trace.rs`

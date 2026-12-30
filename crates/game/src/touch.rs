@@ -1,6 +1,6 @@
 //! On-screen touch controls: the six schemes' layouts, per-finger ownership, the steering slider and tilt, and the buttons' painting.
 
-use crate::hud::{dial, minimap};
+use crate::hud::{dash, dial, minimap};
 use config::Config;
 use std::collections::HashMap;
 use ui::{theme, DrawList, FontMetrics, Rect};
@@ -102,6 +102,7 @@ pub struct Slider {
 pub struct Layout {
     pub rects: Vec<(Region, Rect)>,
     pub slider: Option<Slider>,
+    pub deck: Option<Rect>,
 }
 
 impl Layout {
@@ -175,36 +176,41 @@ pub fn compute_layout(scheme: i64, screen: [f32; 2], nitrous: bool, p: &Params) 
     l
 }
 
-const PORTRAIT_BAND: f32 = 0.16;
-const PORTRAIT_COLUMN: f32 = 0.25;
-const PORTRAIT_NITROUS: f32 = 0.5;
+const PORTRAIT_BAND: f32 = 0.145;
+const PORTRAIT_NITROUS: f32 = 0.36;
+const PORTRAIT_INSET: f32 = 2.0;
 
 fn portrait_layout(scheme: i64, [w, h]: [f32; 2], nitrous: bool, p: &Params) -> Layout {
     let mut l = Layout::default();
-    let band = (h * PORTRAIT_BAND).round();
-    let column = (w * PORTRAIT_COLUMN).floor();
-    let y = h - band;
-    let (gas, brake) = (has_gas_button(scheme), has_brake_button(scheme));
-    if gas {
-        l.rects.push((Region::Gas, Rect::new(w - column, y, column, band)));
-    }
-    if brake {
-        let x = if gas { w - 2.0 * column } else { w - column };
-        l.rects.push((Region::Brake, Rect::new(x, y, column, band)));
-    }
-    if has_slider(scheme) {
-        l.slider = Some(Slider { rect: Rect::new(0.0, y, 2.0 * column, band), thumb_w: band * p.pedal_band_frac });
-    } else if has_steer_buttons(scheme) {
-        l.rects.push((Region::SteerLeft, Rect::new(0.0, y, column, band)));
-        l.rects.push((Region::SteerRight, Rect::new(column, y, column, band)));
-    } else if is_simple(scheme) {
+    if is_simple(scheme) {
         let top = h * 0.2;
         l.rects.push((Region::SimpleLeft, Rect::new(0.0, top, w * 0.5, h - top)));
         l.rects.push((Region::SimpleRight, Rect::new(w * 0.5, top, w * 0.5, h - top)));
+        l.deck = Some(Rect::new(0.0, h - dash::STRIP_H, w, dash::STRIP_H));
+        return l;
     }
-    if nitrous && (gas || brake) {
-        let tall = (band * PORTRAIT_NITROUS).round();
-        l.rects.push((Region::Nitrous, Rect::new(w - column, y - tall, column, tall)));
+    let band = (h * PORTRAIT_BAND).round();
+    let y = h - band;
+    l.deck = Some(Rect::new(0.0, y - dash::STRIP_H, w, dash::STRIP_H));
+    let half = (w * 0.5).round();
+    if has_slider(scheme) {
+        l.slider = Some(Slider { rect: Rect::new(0.0, y, half, band), thumb_w: band * p.pedal_band_frac });
+    } else if has_steer_buttons(scheme) {
+        let column = (half * 0.5).round();
+        l.rects.push((Region::SteerLeft, Rect::new(0.0, y, column, band)));
+        l.rects.push((Region::SteerRight, Rect::new(column, y, half - column, band)));
+    }
+    let left = if is_tilt(scheme) { 0.0 } else { half };
+    let middle = (left + (w - left) * 0.5).round();
+    let gas = has_gas_button(scheme);
+    let brake_w = if gas || nitrous { middle - left } else { w - left };
+    l.rects.push((Region::Brake, Rect::new(left, y, brake_w, band)));
+    let nitrous_h = if !nitrous { 0.0 } else if gas { (band * PORTRAIT_NITROUS).round() } else { band };
+    if nitrous {
+        l.rects.push((Region::Nitrous, Rect::new(middle, y, w - middle, nitrous_h)));
+    }
+    if gas {
+        l.rects.push((Region::Gas, Rect::new(middle, y + nitrous_h, w - middle, band - nitrous_h)));
     }
     l
 }
@@ -281,6 +287,10 @@ impl Controls {
 
     pub fn scheme(&self) -> i64 {
         self.scheme
+    }
+
+    pub fn deck(&self) -> Option<Rect> {
+        self.layout.deck.filter(|_| self.active)
     }
 
     pub fn layout(&self) -> &Layout {
@@ -401,15 +411,19 @@ impl Controls {
                 out.shadowed_text(font, region.label(), (hit.x + (hit.w - lw) * 0.5).round(), (hit.y + (hit.h - lh) * 0.5).round(), 2, theme::INK_DIM);
                 continue;
             }
-            let face = face(*region, *hit);
+            let upright = self.layout.deck.is_some();
+            let face = if upright { inset(*hit, PORTRAIT_INSET) } else { face(*region, *hit) };
             out.style_box(face, &theme::BoxStyle { bg: theme::BLACK, outline: Some(theme::LINE), ..theme::BoxStyle::EMPTY });
             if held {
                 out.checker(face, [theme::GREEN[0], theme::GREEN[1], theme::GREEN[2], 0.35], [1.0, 1.0]);
             }
-            let size = if matches!(region, Region::SteerLeft | Region::SteerRight) { theme::TITLE } else { theme::BODY };
+            let size = if matches!(region, Region::SteerLeft | Region::SteerRight) { if upright { 2 * theme::TITLE } else { theme::TITLE } } else { theme::BODY };
             out.text_in(font, region.label(), face, size, if held { theme::GREEN } else { theme::INK });
         }
-        if let Some(s) = self.layout.slider {
+        if let Some(mut s) = self.layout.slider {
+            if self.layout.deck.is_some() {
+                s.rect = inset(s.rect, PORTRAIT_INSET);
+            }
             out.style_box(s.rect, &theme::panel_box(1.0, 0));
             let usable = s.rect.w * 0.5 - s.thumb_w * 0.5;
             let cx = s.rect.x + s.rect.w * 0.5;
@@ -430,6 +444,9 @@ fn face(region: Region, hit: Rect) -> Rect {
 }
 
 fn shrink(r: Rect) -> Rect {
-    let inset = r.w.min(r.h) * BUTTON_SHRINK;
-    Rect::new((r.x + inset).round(), (r.y + inset).round(), (r.w - 2.0 * inset).round(), (r.h - 2.0 * inset).round())
+    inset(r, r.w.min(r.h) * BUTTON_SHRINK)
+}
+
+fn inset(r: Rect, by: f32) -> Rect {
+    Rect::new((r.x + by).round(), (r.y + by).round(), (r.w - 2.0 * by).round(), (r.h - 2.0 * by).round())
 }

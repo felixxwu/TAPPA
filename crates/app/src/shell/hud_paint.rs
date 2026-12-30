@@ -3,7 +3,7 @@
 use super::perf_overlay::Perf;
 use super::{fullscreen_rect, shift_quads, Shell};
 use game::hud::chrome;
-use game::hud::dial;
+use game::hud::{dash, dial};
 use game::hud::hud::{boost_text, corner_index, gear_text, seed_text};
 use game::hud::live::LiveHud;
 use game::{DebugOverlay, Game};
@@ -21,7 +21,9 @@ impl Shell {
         if covered {
             self.touch.clear();
         }
-        let lift = if self.touch.active && !covered { game::touch::bottom_band_lift(&self.touch.layout().button_rects(), screen, HUD_GAP) } else { 0.0 };
+        let deck = self.touch.deck().filter(|_| !covered);
+        let upright = game::hud::minimap::upright(screen);
+        let lift = if let Some(d) = deck { d.y - screen[1] } else if self.touch.active && !covered { game::touch::bottom_band_lift(&self.touch.layout().button_rects(), screen, HUD_GAP) } else { 0.0 };
         let mut r = dial::home_rect(screen, HUD_GAP);
         r[1] += lift;
         self.hud.camera_flash = game.trap_flash();
@@ -52,7 +54,8 @@ impl Shell {
         }
         let mut top_bottom = 0.0;
         if let Some(live) = &mut self.live {
-            live.lift = game::hud::minimap::lift(screen, lift, 0.0);
+            live.lift = game::hud::minimap::lift(screen, lift);
+            live.warning = if deck.is_some() { self.hud.cooling_text.clone() } else { String::new() };
             live.mirror = mirror;
             live.update(game, dt);
             if !self.menus.is_open() {
@@ -66,14 +69,10 @@ impl Shell {
                 live.paint_countdown(game, screen, &self.font, &mut self.list);
             }
         }
-        if let Some(live) = &mut self.live {
-            live.lift = game::hud::minimap::lift(screen, lift, top_bottom);
-        }
-        let map_lift = game::hud::minimap::lift(screen, lift, top_bottom);
-        let clear = game::hud::minimap::clear_of(screen, game::hud::minimap::MinimapCfg::default().size_frac, map_lift, HUD_GAP);
+        let clear = game::hud::minimap::clear_of(screen, game::hud::minimap::MinimapCfg::default().size_frac, HUD_GAP);
         self.banner.paint(screen, top_bottom.max(clear), &self.font, &mut self.list);
         let low_from = self.list.quads.len();
-        if !covered {
+        if !covered && deck.is_none() {
             self.hud.paint_dial(r, &self.font, seconds, &mut self.list);
         }
         self.arrivals.controls.from_bottom(&mut self.list.quads[low_from..], screen[1], self.inset[1][1]);
@@ -93,12 +92,19 @@ impl Shell {
             }
         }
         self.arrivals.controls.from_top(&mut self.list.quads[buttons_from..], self.inset[0][1]);
-        let low_from = self.list.quads.len();
+        let mut low_from = self.list.quads.len();
         if !self.menus.is_open() {
             live.paint(game, screen, &self.font, &mut self.list);
             if map_open && self.menus.model.can_fullscreen {
                 chrome::paint_fullscreen_button(fullscreen_rect(true, screen), &mut self.list);
             }
+        }
+        if upright && !map_open {
+            self.arrivals.controls.from_top(&mut self.list.quads[low_from..], self.inset[0][1]);
+            low_from = self.list.quads.len();
+        }
+        if let Some(d) = deck {
+            dash::paint(d, screen, &self.hud.dial, &self.font, seconds, &mut self.list);
         }
         if !covered {
             self.touch.paint(&self.font, &mut self.list);

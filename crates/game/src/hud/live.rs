@@ -5,7 +5,7 @@ use super::map_page::{MapInput, MapPage};
 use super::minimap::{self, Frame, Minimap, MinimapCfg};
 use super::minimap_paint::{self, Lens, MapData};
 use super::nav::Nav;
-use super::{chrome, gap, trap};
+use super::{chrome, gap, header, trap};
 use crate::Game;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
@@ -59,6 +59,7 @@ pub enum TopItem {
     Trap(trap::TrapPanel),
     Note(String),
     Warning(String),
+    Money(String),
 }
 
 fn top_items(game: &Game) -> Vec<TopItem> {
@@ -88,17 +89,36 @@ pub fn paint_top_stack(screen: V, start: f32, items: &[TopItem], font: &FontMetr
                 TopItem::Gap(delta) => gap::paint(screen, y, *delta, font, out),
                 TopItem::Trap(panel) => trap::paint(screen, y, panel, font, out),
                 TopItem::Note(text) => chrome::paint_top_label_in(screen, y, text, theme::INK, font, out),
+                TopItem::Money(text) => chrome::paint_top_label_in(screen, y, text, theme::MONEY, font, out),
                 TopItem::Warning(text) => chrome::paint_top_label_in(screen, y, text, theme::RED, font, out),
             }
     })
 }
 
 pub fn paint_top_labels(screen: V, mirror: Option<Rect>, items: &[TopItem], font: &FontMetrics, out: &mut DrawList) -> f32 {
+    if minimap::upright(screen) {
+        return paint_upright_top(screen, mirror, items, font, out);
+    }
     items.iter().fold(top_label_start(mirror.map(|m| m.bottom())), |y, item| match (item, mirror) {
         (TopItem::Gap(delta), Some(m)) if gap::paint_beside(screen, m, *delta, font, out) => y,
         (TopItem::Trap(panel), Some(m)) if trap::paint_beside(screen, m, panel, font, out) => y,
         _ => paint_top_stack(screen, y, std::slice::from_ref(item), font, out),
     })
+}
+
+fn paint_upright_top(screen: V, mirror: Option<Rect>, items: &[TopItem], font: &FontMetrics, out: &mut DrawList) -> f32 {
+    let block = header::block(screen, mirror);
+    let mut below = header::corners_bottom(screen);
+    for item in items {
+        match item {
+            TopItem::Gap(delta) => header::paint_gap(block, *delta, font, out),
+            TopItem::Trap(panel) => header::paint_trap(block, panel, font, out),
+            _ => continue,
+        }
+        below = below.max(block.bottom());
+    }
+    let below = below.max(mirror.map_or(0.0, |m| m.bottom())) + TOP_LABEL_GAP;
+    items.iter().filter(|i| !matches!(i, TopItem::Gap(_) | TopItem::Trap(_))).fold(below, |y, item| paint_top_stack(screen, y, std::slice::from_ref(item), font, out))
 }
 
 const MAP_MARGIN: f32 = 128.0;
@@ -185,6 +205,7 @@ pub struct LiveHud {
     pub nav: Nav,
     pub lift: f32,
     pub mirror: Option<Rect>,
+    pub warning: String,
 }
 
 fn car_arrow_dir(fwd: V) -> V {
@@ -197,9 +218,9 @@ fn car_of(game: &Game) -> (V, V) {
     ([t.origin.x, t.origin.z], [-t.basis.column(2).x, -t.basis.column(2).z])
 }
 
-fn lens_of<'a>(kept: &'a mut Option<Lens>, cfg: &MinimapCfg, side: usize) -> &'a Lens {
-    if kept.as_ref().is_none_or(|l| l.side() != side) {
-        *kept = Some(Lens::new(cfg, side));
+fn lens_of<'a>(kept: &'a mut Option<Lens>, cfg: &MinimapCfg, side: usize, shape: minimap::Shape) -> &'a Lens {
+    if kept.as_ref().is_none_or(|l| !l.is(side, shape)) {
+        *kept = Some(Lens::new(cfg, side, shape));
     }
     kept.as_ref().unwrap()
 }
@@ -219,7 +240,7 @@ impl LiveHud {
     }
 
     pub fn with_data(data: MapData) -> LiveHud {
-        LiveHud { data: Arc::new(data), mini: Minimap::default(), cfg: MinimapCfg::default(), lens: None, picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, shot: None, painting: None, map_job: None, last_view: None, page: MapPage::default(), nav: Nav::default(), lift: 0.0, mirror: None }
+        LiveHud { data: Arc::new(data), mini: Minimap::default(), cfg: MinimapCfg::default(), lens: None, picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, shot: None, painting: None, map_job: None, last_view: None, page: MapPage::default(), nav: Nav::default(), lift: 0.0, mirror: None, warning: String::new() }
     }
 
     pub fn update(&mut self, game: &Game, dt: f32) {
@@ -253,7 +274,7 @@ impl LiveHud {
         });
         let opponents: Vec<(V, V)> = ghost.into_iter().chain(players).collect();
         let traps: Vec<(V, theme::Color)> = game.systems.run().and_then(|r| r.traps.as_ref()).map_or(vec![], |c| c.traps.iter().map(|t| ([t.at[0] - pos[0], t.at[1] - pos[1]], trap::map_color(t))).collect());
-        let lens = lens_of(&mut self.lens, &self.cfg, d as usize);
+        let lens = lens_of(&mut self.lens, &self.cfg, d as usize, minimap::shape(screen));
         let image = lens.warp(pix, &self.cfg, &frame, minimap::on_map(car_arrow_dir(fwd), frame.turn), &traps, &opponents);
         self.image = Some((image, d as u32));
     }
@@ -377,7 +398,15 @@ impl LiveHud {
     }
 
     pub fn paint_top(&self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) -> f32 {
-        if self.page.open { 0.0 } else { paint_top_labels(screen, self.mirror, &top_items(game), font, out) }
+        if self.page.open {
+            return 0.0;
+        }
+        let mut items = top_items(game);
+        if minimap::upright(screen) {
+            items.extend(Some(&self.warning).filter(|w| !w.is_empty()).cloned().map(TopItem::Warning));
+            items.extend(game.systems.stunts.message().map(|m| TopItem::Money(m.to_string())));
+        }
+        paint_top_labels(screen, self.mirror, &items, font, out)
     }
 
     pub fn paint_countdown(&self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
@@ -399,7 +428,7 @@ impl LiveHud {
         if let Some((_, left, _)) = run {
             chrome::paint_minimap_readout(screen, self.lift, &chrome::distance_text(left as f32), theme::INK, font, out);
         }
-        if let Some(text) = game.systems.stunts.message() {
+        if let Some(text) = game.systems.stunts.message().filter(|_| !minimap::upright(screen)) {
             chrome::paint_stunt(screen, self.lift, text, font, out);
         }
     }
@@ -460,8 +489,9 @@ mod tests {
     fn the_minimap_lens_follows_the_size_of_the_minimap() {
         let cfg = MinimapCfg::default();
         let mut kept = None;
-        assert_eq!(lens_of(&mut kept, &cfg, 16).side(), 16);
-        assert_eq!(lens_of(&mut kept, &cfg, 24).side(), 24);
+        for (side, shape) in [(16, minimap::Shape::Round), (24, minimap::Shape::Round), (24, minimap::Shape::Square)] {
+            assert!(lens_of(&mut kept, &cfg, side, shape).is(side, shape));
+        }
     }
 
     #[test]

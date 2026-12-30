@@ -1,7 +1,7 @@
 //! Paints the live minimap on the CPU: the level's ground, trees, roads and markers as a north-up picture, then turned heading-up into the round image the UI shows.
 
 use super::map::{OUTSIDE, ROUTE, V};
-use super::minimap::{Frame, MinimapCfg};
+use super::minimap::{Frame, MinimapCfg, Shape};
 use assets::bake::LevelBake;
 use serde_json::Value;
 use std::sync::Arc;
@@ -367,22 +367,26 @@ struct Pixel {
 
 pub struct Lens {
     side: usize,
+    shape: Shape,
     blank: Vec<u8>,
     pixels: Vec<Pixel>,
 }
 
 impl Lens {
-    pub fn new(cfg: &MinimapCfg, side: usize) -> Lens {
+    pub fn new(cfg: &MinimapCfg, side: usize, shape: Shape) -> Lens {
         let (near, car_depth) = (cfg.tilt, cfg.car_depth());
-        let mut lens = Lens { side, blank: vec![0; side * side * 4], pixels: Vec::new() };
+        let mut lens = Lens { side, shape, blank: vec![0; side * side * 4], pixels: Vec::new() };
         for i in 0..side * side {
             let uv = [((i % side) as f32 + 0.5) / side as f32, ((i / side) as f32 + 0.5) / side as f32];
             let den = near + (1.0 - near) * uv[1];
             let g = [0.5 + (uv[0] - 0.5) * WIDEN / den, uv[1] / den];
             let (ox, oy) = (uv[0] - 0.5, uv[1] - 0.5);
             let len = ox.hypot(oy).max(1e-6);
-            let dd = len - 0.5;
-            let aa = ((ox.abs() + oy.abs()) / len / side as f32).max(1e-4);
+            let dd = from_middle(shape, ox, oy) - 0.5;
+            let aa = match shape {
+                Shape::Round => ((ox.abs() + oy.abs()) / len / side as f32).max(1e-4),
+                Shape::Square => 1e-4,
+            };
             let inside = 1.0 - smooth(-aa, aa, dd);
             lens.blank[i * 4 + 3] = (inside * 255.0 + 0.5) as u8;
             if dd > -RING_W {
@@ -396,8 +400,8 @@ impl Lens {
         lens
     }
 
-    pub fn side(&self) -> usize {
-        self.side
+    pub fn is(&self, side: usize, shape: Shape) -> bool {
+        (self.side, self.shape) == (side, shape)
     }
 
     pub fn warp(&self, pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, arrow: V, traps: &[(V, Color)], opponents: &[(V, V)]) -> Vec<u8> {
@@ -426,14 +430,14 @@ impl Lens {
         let (d, df) = (self.side, self.side as f32);
         for &(offset, color) in traps {
             let uv = map_uv(cfg, frame, offset);
-            if (uv[0] - 0.5).hypot(uv[1] - 0.5) < ARROW_RIM {
+            if from_middle(self.shape, uv[0] - 0.5, uv[1] - 0.5) < ARROW_RIM {
                 let c = uv.map(|v| v * df);
                 fill_disc(&mut out, d, c, df * TRAP_R, rgba(color));
                 fill_disc(&mut out, d, c, df * TRAP_FACE_R, rgba(theme::INK));
             }
         }
         for &(offset, dir) in opponents {
-            rim_arrow(&mut out, cfg, frame, d, offset, dir, rgba(OPPONENT));
+            rim_arrow(&mut out, cfg, frame, (d, self.shape), offset, dir, rgba(OPPONENT));
         }
         fill_triangle(&mut out, d, car_arrow([(df * 0.5).round(), (df * cfg.car_y).round()], arrow, df), rgba(PLAYER));
         out
@@ -444,10 +448,17 @@ fn rgba(color: Color) -> [u8; 4] {
     color.map(|c| (c * 255.0 + 0.5) as u8)
 }
 
-fn rim_arrow(out: &mut [u8], cfg: &MinimapCfg, frame: &Frame, d: usize, offset: V, dir: V, color: [u8; 4]) {
+fn from_middle(shape: Shape, x: f32, y: f32) -> f32 {
+    match shape {
+        Shape::Round => x.hypot(y),
+        Shape::Square => x.abs().max(y.abs()),
+    }
+}
+
+fn rim_arrow(out: &mut [u8], cfg: &MinimapCfg, frame: &Frame, (d, shape): (usize, Shape), offset: V, dir: V, color: [u8; 4]) {
     let (uv, df) = (map_uv(cfg, frame, offset), d as f32);
     let (ox, oy) = (uv[0] - 0.5, uv[1] - 0.5);
-    let k = (ARROW_RIM / ox.hypot(oy).max(1e-6)).min(1.0);
+    let k = (ARROW_RIM / from_middle(shape, ox, oy).max(1e-6)).min(1.0);
     fill_triangle(out, d, car_arrow([(0.5 + ox * k) * df, (0.5 + oy * k) * df], dir, df), color);
 }
 
@@ -535,7 +546,7 @@ pub(super) mod tests {
     fn the_dots_of_a_wood_never_fade_out_while_the_car_drives_and_turns() {
         let cfg = MinimapCfg::default();
         let data = MapData { chains: vec![], trees: vec![[0.0, 0.0, 480.0]], ..blank() };
-        let (lens, mut mini) = (Lens::new(&cfg, 216), Minimap::default());
+        let (lens, mut mini) = (Lens::new(&cfg, 216, Shape::Round), Minimap::default());
         let (mut at, mut pic) = ([0.0, 0.0], vec![]);
         for step in 0..100 {
             let pos = [step as f32 * 0.1, step as f32 * -0.5];
@@ -584,7 +595,7 @@ pub(super) mod tests {
         let cfg = MinimapCfg::default();
         let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
         let pic = paint_picture(&blank(), &cfg, &frame, [0.0, 0.0], 216.0, &[]);
-        let lens = Lens::new(&cfg, 216);
+        let lens = Lens::new(&cfg, 216, Shape::Round);
         let img = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], &[], &[]);
         let near = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], &[], &[([0.0, -60.0], [0.0, -1.0])]);
         let far = lens.warp(&pic, &cfg, &frame, [0.0, -1.0], &[], &[([0.0, 5000.0], [0.0, -1.0])]);
@@ -605,7 +616,7 @@ pub(super) mod tests {
         let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
         let pic = paint_picture(&blank(), &cfg, &frame, [0.0, 0.0], 216.0, &[]);
         let rows = |offset: V| {
-            let img = Lens::new(&cfg, 216).warp(&pic, &cfg, &frame, [0.0, -1.0], &[(offset, theme::RED)], &[]);
+            let img = Lens::new(&cfg, 216, Shape::Round).warp(&pic, &cfg, &frame, [0.0, -1.0], &[(offset, theme::RED)], &[]);
             (0..216 * 216).filter(|p| img[p * 4..p * 4 + 4] == rgba(theme::RED)).map(|p| p / 216).collect::<Vec<_>>()
         };
         let car_row = (216.0 * cfg.car_y) as usize;
@@ -619,7 +630,7 @@ pub(super) mod tests {
         let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
         let pic = paint_picture(&blank(), &cfg, &frame, [0.0, 0.0], 216.0, &[]);
         let north = [0.0, -1.0];
-        let img = Lens::new(&cfg, 216).warp(&pic, &cfg, &frame, north, &[], &[([0.0, 0.0], north), ([0.0, -60.0], north), ([5000.0, 0.0], north)]);
+        let img = Lens::new(&cfg, 216, Shape::Round).warp(&pic, &cfg, &frame, north, &[], &[([0.0, 0.0], north), ([0.0, -60.0], north), ([5000.0, 0.0], north)]);
         let count = |color| img.chunks(4).filter(|p| *p == rgba(color)).count();
         let arrow = count(ui::theme::GREEN);
         assert!(arrow > 0, "an opponent on the same spot hides the player");
@@ -722,5 +733,14 @@ pub(super) mod tests {
         assert_eq!(d.snap_road([-60.0, -20.0]), [0.0, 0.0]);
         d.road_pts.clear();
         assert_eq!(d.snap_road([12.0, 34.0]), [12.0, 34.0], "no roads: the spot itself");
+    }
+
+    #[test]
+    fn a_square_map_shows_ground_in_its_corners_where_a_round_one_is_clear() {
+        let corner = |shape| {
+            let lens = Lens::new(&MinimapCfg::default(), 100, shape);
+            lens.blank[(10 * 100 + 10) * 4 + 3]
+        };
+        assert_eq!((corner(Shape::Round), corner(Shape::Square)), (0, 255));
     }
 }

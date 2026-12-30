@@ -33,10 +33,25 @@ impl MinimapCfg {
     }
 }
 
+pub const UPRIGHT_MARGIN: f32 = 6.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shape {
+    Round,
+    Square,
+}
+
+pub fn upright(screen: V) -> bool {
+    screen[1] > screen[0]
+}
+
+pub fn shape(screen: V) -> Shape {
+    if upright(screen) { Shape::Square } else { Shape::Round }
+}
+
 pub fn home_rect(screen: V, size_frac: f32, gap: f32) -> [f32; 4] {
     let d = (screen[0].min(screen[1]) * size_frac).round();
-    let y = if screen[1] > screen[0] { gap } else { screen[1] - gap - d };
-    [gap, y, d, d]
+    if upright(screen) { [UPRIGHT_MARGIN, UPRIGHT_MARGIN, d, d] } else { [gap, screen[1] - gap - d, d, d] }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -103,18 +118,14 @@ impl Minimap {
     }
 }
 
-pub fn clear_of(screen: V, size_frac: f32, lift: f32, gap: f32) -> f32 {
-    if screen[1] <= screen[0] {
+pub fn clear_of(screen: V, size_frac: f32, gap: f32) -> f32 {
+    if !upright(screen) {
         return 0.0;
     }
     let [_, y, _, h] = home_rect(screen, size_frac, gap);
-    y + lift + h + gap
+    y + h + gap
 }
 
-pub fn lift(screen: V, band_lift: f32, labels_bottom: f32) -> f32 {
-    if screen[1] > screen[0] {
-        labels_bottom.max(0.0).ceil()
-    } else {
-        band_lift
-    }
+pub fn lift(screen: V, band_lift: f32) -> f32 {
+    if upright(screen) { 0.0 } else { band_lift }
 }

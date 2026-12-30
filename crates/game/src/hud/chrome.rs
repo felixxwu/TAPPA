@@ -1,6 +1,7 @@
 //! The fixed boxes in the top-right corner of the drive screen: the pause and fullscreen buttons and the money readout.
 
 use crate::pages::common::{BOTTOM_BAR_H, TOP_BAR_H};
+use super::minimap::{upright, UPRIGHT_MARGIN};
 use ui::layout::side_margin;
 use ui::theme;
 use ui::{DrawList, FontMetrics, Rect};
@@ -15,17 +16,29 @@ pub fn past_edges(screen: [f32; 2]) -> Rect {
 
 const BARS: [[f32; 4]; 2] = [[18.0, 13.0, 6.0, 14.0], [26.0, 13.0, 6.0, 14.0]];
 
+const UPRIGHT_BUTTON: f32 = 54.0;
+
 pub fn pause_button(screen: [f32; 2]) -> Rect {
+    if upright(screen) {
+        return Rect::new(screen[0] - UPRIGHT_MARGIN - UPRIGHT_BUTTON, UPRIGHT_MARGIN, UPRIGHT_BUTTON, UPRIGHT_BUTTON);
+    }
+    corner_button(screen)
+}
+
+fn corner_button(screen: [f32; 2]) -> Rect {
     Rect::new(screen[0] + PAUSE_BUTTON[0], PAUSE_BUTTON[1], PAUSE_BUTTON[2], PAUSE_BUTTON[3])
 }
 
 pub fn menu_corner(screen: [f32; 2]) -> Rect {
-    let p = pause_button(screen);
+    let p = corner_button(screen);
     Rect { y: ((TOP_BAR_H - p.h) * 0.5).round(), ..p }
 }
 
 pub fn fullscreen_button(screen: [f32; 2]) -> Rect {
     let p = pause_button(screen);
+    if upright(screen) {
+        return Rect::new(p.x, p.bottom() + UPRIGHT_MARGIN, p.w, p.h);
+    }
     Rect::new(p.x - p.w - 8.0, p.y, p.w, p.h)
 }
 
@@ -36,8 +49,14 @@ pub fn below_corner_buttons(screen: [f32; 2], y: f32, half_w: f32) -> f32 {
     if screen[0] * 0.5 + half_w > b.x { y.max(b.bottom() + BUTTON_CLEAR) } else { y }
 }
 
+fn glyph_box(r: Rect) -> Rect {
+    let [_, _, w, h] = PAUSE_BUTTON;
+    Rect::new(r.x + ((r.w - w) * 0.5).round(), r.y + ((r.h - h) * 0.5).round(), w, h)
+}
+
 pub fn paint_fullscreen_button(r: Rect, out: &mut DrawList) {
     out.style_box(r, &theme::default_button_box(false, false));
+    let r = glyph_box(r);
     for (x, ax) in [(15.0, 15.0), (27.0, 31.0)] {
         for (y, ay) in [(10.0, 10.0), (26.0, 22.0)] {
             out.solid(Rect::new(r.x + x, r.y + y, 8.0, 4.0), theme::INK);
@@ -93,6 +112,7 @@ pub fn paint_photo_buttons(screen: [f32; 2], font: &FontMetrics, out: &mut DrawL
 pub fn paint_pause_button(screen: [f32; 2], out: &mut DrawList) {
     let r = pause_button(screen);
     out.style_box(r, &theme::default_button_box(false, false));
+    let r = glyph_box(r);
     for b in BARS {
         out.solid(Rect::new(r.x + b[0], r.y + b[1], b[2], b[3]), theme::INK);
     }

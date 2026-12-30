@@ -59,11 +59,11 @@ impl TrapPanel {
         })
     }
 
-    fn fast_enough(&self) -> bool {
+    pub(super) fn fast_enough(&self) -> bool {
         self.beaten().unwrap_or(self.speed_mph >= self.target_mph)
     }
 
-    fn speed(&self) -> i64 {
+    pub(super) fn speed(&self) -> i64 {
         match self.passed {
             Some(Passed::At(mph)) => mph,
             Some(Passed::Skipped) => 0,
@@ -71,7 +71,7 @@ impl TrapPanel {
         }
     }
 
-    fn reading(&self) -> String {
+    pub(super) fn reading(&self) -> String {
         match self.passed {
             Some(Passed::At(mph)) => format!("{mph} mph"),
             Some(Passed::Skipped) => "-".into(),
@@ -136,6 +136,17 @@ fn paint_tabular(font: &FontMetrics, text: &str, x: f32, y: f32, size: u32, colo
     }
 }
 
+pub(super) fn paint_mark(b: Rect, mark: Mark, shown: bool, out: &mut DrawList) {
+    match mark {
+        Mark::Beaten => out.solid(b, theme::GREEN),
+        Mark::Lost => {
+            out.outline(b, theme::LINE_W, theme::RED);
+            out.hatch(b, theme::RED);
+        }
+        Mark::Ahead => out.outline(b, theme::LINE_W, if shown { theme::GOLD } else { theme::LINE }),
+    }
+}
+
 pub fn paint(screen: [f32; 2], y: f32, p: &TrapPanel, font: &FontMetrics, out: &mut DrawList) -> f32 {
     let w = W.min(screen[0] - 2.0 * PAD).floor();
     let y = chrome::below_corner_buttons(screen, y, w * 0.5).round();
@@ -172,15 +183,7 @@ pub fn paint(screen: [f32; 2], y: f32, p: &TrapPanel, font: &FontMetrics, out: &
     let n = p.marks.len().max(1) as f32;
     let step = ((right - left + BOX_GAP) / n).floor();
     for (i, mark) in p.marks.iter().enumerate() {
-        let b = Rect::new(left + i as f32 * step, y, step - BOX_GAP, BOX_H);
-        match mark {
-            Mark::Beaten => out.solid(b, theme::GREEN),
-            Mark::Lost => {
-                out.outline(b, theme::LINE_W, theme::RED);
-                out.hatch(b, theme::RED);
-            }
-            Mark::Ahead => out.outline(b, theme::LINE_W, if i == p.shown { theme::GOLD } else { theme::LINE }),
-        }
+        paint_mark(Rect::new(left + i as f32 * step, y, step - BOX_GAP, BOX_H), *mark, i == p.shown, out);
     }
     match p.verdict() {
         Some(text) => chrome::paint_top_tag(screen, r.bottom() + BOX_GAP, &text, color, font, out),

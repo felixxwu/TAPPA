@@ -118,12 +118,20 @@ gravity:
 The game plays either way up: nothing asks the player to turn the phone and nothing locks the
 orientation on the web (the Android app is still `sensorLandscape`).
 
-When the screen is taller than wide, `compute_layout` puts every button in one band along the
-bottom (steering left, Brake then Gas right, Nitrous above Gas), `dial::home_rect` centres the
-dial above it, `minimap::home_rect` / `minimap::lift` move the map to the top-left corner below
-the top labels, and `camera_at` (`crates/app/src/viewer.rs`, `upright_fov`) widens the field of
-view so more of the road shows. Menu layouts for narrow frames are in
-[ui-design-system.md](ui-design-system.md). Landscape is unchanged by all of it.
+When the screen is taller than wide, `portrait_layout` makes the foot of the screen a dashboard. Top to bottom:
+
+- **Gauge strip** (`Layout::deck`, `hud/dash.rs` `paint`, `dash::STRIP_H` tall) in place of the dial: gear, rev bar
+  over thin health and boost bars, speed, and the ABS light. See [hud.md](hud.md).
+- **Buttons**: one row of four equal columns, steering in the left two and BRAKE then GAS in the right two. Hit regions fill the
+  whole band and the faces are inset by only `PORTRAIT_INSET`. NOS is the top part (`PORTRAIT_NITROUS`) of the GAS column.
+  The slider takes the two steering columns. With auto gas, BRAKE takes GAS's column too, or NOS does if the car has it. With
+  tilt, BRAKE and GAS share the whole width. The simple scheme has no buttons, so its strip sits at the very bottom.
+
+The strip and buttons are on solid black that runs past the screen edges, and end below the car. Look checks:
+`--ui-shot=drive_buttons` / `drive_slider` / `drive_trap` / `drive_hot` / `drive_boost` / `drive_busy` with `--size=360x800`.
+`Controls::deck` is `None` when touch is not in use, so a tall desktop window keeps the dial.
+`camera_at` (`crates/app/src/viewer.rs`, `upright_fov`) widens the field of view so more of the road shows. Menu
+layouts for narrow frames are in [ui-design-system.md](ui-design-system.md). Landscape is unchanged by all of it.
 
 On iPhone/iPod Safari a tab can be neither fullscreen nor locked, so the play page is
 gated: `iphoneInstallGate` (`web/game/index.html`) covers it with an "INSTALL TO PLAY"

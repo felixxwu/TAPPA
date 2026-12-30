@@ -23,8 +23,8 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 pub const FRAME: (u32, u32) = (1280, 720);
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 91] = [
-    "main_menu", "intro_traps", "intro_versus", "over", "victory", "roam_cars", "roam_parts", "stats_full", "settings_device", "popup_conflict", "popup_delete", "popup_save_failing", "popup_wipe_failed", "popup_wheel_step", "popup_wheel_done", "popup_ffb_failed", "popup_notice", "drive_buttons", "drive_slider", "drive_busy", "drive_wrong_way",
+const PAGES: [&str; 94] = [
+    "main_menu", "intro_traps", "intro_versus", "over", "victory", "roam_cars", "roam_parts", "stats_full", "settings_device", "popup_conflict", "popup_delete", "popup_save_failing", "popup_wipe_failed", "popup_wheel_step", "popup_wheel_done", "popup_ffb_failed", "popup_notice", "drive_buttons", "drive_slider", "drive_busy", "drive_wrong_way", "drive_trap", "drive_hot", "drive_boost",
     "results_tickets", "finish_tickets", "roadmap_traps", "upgrades", "upgrades_spin", "upgrades_buy", "upgrades_broke",
     "map", "touch_buttons", "touch_slider",
     "pause_car", "tune", "loading", "finish_behind", "finish_dnf", "replay",
@@ -118,13 +118,16 @@ fn drive_state(name: &str) -> Option<(&'static str, i64)> {
     Some(match name {
         "drive_buttons" => ("hud", BUTTONS),
         "drive_slider" => ("hud_route", SLIDER),
+        "drive_trap" => ("hud_trap", BUTTONS),
+        "drive_hot" => ("hud_hot", BUTTONS),
+        "drive_boost" => ("hud_boost", SLIDER),
         "drive_busy" => ("hud_top_full", BUTTONS),
         "drive_wrong_way" => ("hud_banner", BUTTONS),
         _ => return None,
     })
 }
 
-fn paint_hud(frame: [f32; 2], redline: f32, st: &HudState, font: &ui::FontMetrics, list: &mut DrawList, lift: f32) -> f32 {
+fn paint_hud(frame: [f32; 2], redline: f32, st: &HudState, font: &ui::FontMetrics, list: &mut DrawList, lift: f32, deck: Option<ui::Rect>) {
     let mut hud = Hud::default();
     let damage = Damage { hp: st.hp, max_hp: 1.0, impact_loss_total: 0.0, thermal: st.temp.is_some(), cooling_broken: st.cooling_broken, temp_fraction: st.temp.unwrap_or(0.0), overheating: st.overheating };
     hud.update_damage(Some(damage), true, config::Config::defaults().f64("hud_low_hp_warn_frac") as f32, 0.0);
@@ -148,7 +151,8 @@ fn paint_hud(frame: [f32; 2], redline: f32, st: &HudState, font: &ui::FontMetric
         TopText::Note(t) => TopItem::Note(t),
         TopText::Warning(t) => TopItem::Warning(t),
     });
-    let items: Vec<TopItem> = st.gap.map(TopItem::Gap).into_iter().chain(st.trap.map(|t| TopItem::Trap(sample_trap(t)))).chain(labels).collect();
+    let warning = (deck.is_some() && !hud.cooling_text.is_empty()).then(|| TopItem::Warning(hud.cooling_text.clone()));
+    let items: Vec<TopItem> = st.gap.map(TopItem::Gap).into_iter().chain(st.trap.map(|t| TopItem::Trap(sample_trap(t)))).chain(labels).chain(warning).collect();
     let mirror = st.mirror.then(|| {
         let c = config::Config::defaults();
         let [x, y, w, h] = live::mirror_rect(frame, &c, c.f64("horizontal_stretch") as f32);
@@ -158,13 +162,14 @@ fn paint_hud(frame: [f32; 2], redline: f32, st: &HudState, font: &ui::FontMetric
         list.solid(m, ui::theme::MUTED);
     }
     let top = live::paint_top_labels(frame, mirror, &items, font, list);
-    let map_lift = game::hud::minimap::lift(frame, lift, top);
-    let clear = game::hud::minimap::clear_of(frame, game::hud::minimap::MinimapCfg::default().size_frac, map_lift, HUD_GAP);
+    let clear = game::hud::minimap::clear_of(frame, game::hud::minimap::MinimapCfg::default().size_frac, HUD_GAP);
     banner.paint(frame, top.max(clear), font, list);
     let mut r = dial::home_rect(frame, HUD_GAP);
     r[1] += lift;
-    hud.paint_dial(r, font, 0.0, list);
-    top
+    match deck {
+        Some(d) => game::hud::dash::paint(d, frame, &hud.dial, font, 0.0, list),
+        None => hud.paint_dial(r, font, 0.0, list),
+    }
 }
 
 fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
@@ -283,7 +288,7 @@ async fn spawn_minimap(screen: [f32; 2], levels: &str, with_route: bool, snow: b
     let left_m = route.last().map(|&end| route_left(pos, &route, end));
     let traps: &[_] = if with_route { &[([4.0, -40.0], theme::RED), ([14.0, -95.0], theme::RED), ([-3.0, 12.0], theme::GREEN)] } else { &[] };
     let opponents: &[_] = if with_route { &[([12.0, -60.0], [0.0, -1.0]), ([-5000.0, 0.0], [0.6, -0.8])] } else { &[] };
-    Ok(MinimapShot { rgba: Lens::new(&cfg, d).warp(&pic, &cfg, &frame, [0.0, -1.0], traps, opponents), side: d, left_m })
+    Ok(MinimapShot { rgba: Lens::new(&cfg, d, minimap::shape(screen)).warp(&pic, &cfg, &frame, [0.0, -1.0], traps, opponents), side: d, left_m })
 }
 
 fn paint_corner(frame: [f32; 2], lobby: Option<(&str, usize)>, font: &ui::FontMetrics, list: &mut DrawList) {
@@ -312,7 +317,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
             t
         });
         let lift = touch.as_ref().map_or(0.0, |t| game::touch::bottom_band_lift(&t.layout().button_rects(), frame, HUD_GAP));
-        let top = paint_hud(frame, spec.redline, st, &font, &mut list, lift);
+        paint_hud(frame, spec.redline, st, &font, &mut list, lift, touch.as_ref().and_then(|t| t.deck()));
         if name == "hud_yaw" {
             let y = physics::car::YawReadout { input: 0.75, asked: 6_500.0, tyres: 4_200.0, assist: -1_100.0, scale: 12_000.0 };
             chrome::paint_yaw(frame, 0.0, &y, &font, &mut list);
@@ -322,7 +327,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
         }
         let shot = spawn_minimap(frame, levels, st.route, st.snow).await?;
         chrome::paint_pause_button(frame, &mut list);
-        let map_lift = game::hud::minimap::lift(frame, lift, top);
+        let map_lift = game::hud::minimap::lift(frame, lift);
         chrome::paint_minimap_lifted(frame, map_lift, &mut list);
         if let Some(left) = shot.left_m {
             chrome::paint_minimap_readout(frame, map_lift, &chrome::distance_text(left), ui::theme::INK, &font, &mut list);

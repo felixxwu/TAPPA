@@ -78,7 +78,7 @@ impl DrawList {
         self.blocks_from(r, r.x, pitch, color);
     }
 
-    fn blocks_from(&mut self, r: Rect, start: f32, pitch: f32, color: Color) {
+    pub fn blocks_from(&mut self, r: Rect, start: f32, pitch: f32, color: Color) {
         self.push(r, [DOTTED, pitch, pitch - BLOCK_GAP, start], color);
     }
 

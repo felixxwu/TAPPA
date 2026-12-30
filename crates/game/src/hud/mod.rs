@@ -3,8 +3,10 @@
 pub mod arrival;
 pub mod banner;
 pub mod chrome;
+pub mod dash;
 pub mod dial;
 pub mod gap;
+pub mod header;
 pub mod hud;
 pub mod map;
 pub mod map_page;

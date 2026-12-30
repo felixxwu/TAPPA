@@ -67,9 +67,15 @@ with `chrome::past_edges`, which also covers the strips beside a notch or home b
 
 ## Top of the screen and the minimap
 
-On a screen taller than wide the dial is centred above the touch buttons and the minimap sits
-top-left under the top labels (`minimap::lift`), with the banner kept below it
-(`minimap::clear_of`) and wrapped if it is wider than the screen.
+On a screen taller than wide (`minimap::upright`) the top is one header row: a square minimap in the left corner
+(`minimap::Shape::Square`), the gap or speed trap in a block beside it (`hud/header.rs` `paint_gap`, `paint_trap`), and the pause
+button, with fullscreen under it, in the right corner. With the mirror on, the block goes under the mirror. Every other label, and the
+stunt text, stacks below the header (`live::paint_top_labels`), and so does the banner (`minimap::clear_of`), wrapped if it is
+wider than the screen. While touch controls show, the dial gives way to the gauge strip over the buttons (`hud/dash.rs`;
+[mobile-controls.md](mobile-controls.md)): its top edge turns red with temperature, "MPH" becomes a blinking "HOT" when overheating,
+and the cooling warning joins the top labels (`LiveHud::warning`). Without touch the dial is centred at the bottom.
+
+The rest of this section describes a wide screen.
 
 `LiveHud::paint_top` stacks everything centred at the top, one item per row (`top_items`, `paint_top_stack`),
 starting below the rear-view mirror when it is on: the spectating label, that player's gap to the ghost

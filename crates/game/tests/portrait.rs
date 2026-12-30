@@ -9,7 +9,7 @@ use game::pages::settings::{self, SettingsModel, SettingsPage, TextKey};
 use game::touch::{self, Region};
 use ui::layout::{Kind, NodeId, Rect};
 use ui::nav::{Action as Nav, Nav as N};
-use ui::{DrawList, FontMetrics, Tree};
+use ui::{theme, DrawList, FontMetrics, Tree};
 
 const PHONE: [f32; 2] = [360.0, 800.0];
 
@@ -190,24 +190,103 @@ fn portrait_touch_buttons_share_one_bottom_band() {
             assert!(rects[i + 1..].iter().all(|b| { let o = a.intersect(b); o.w <= 0.01 || o.h <= 0.01 }), "scheme {scheme}");
         }
         if let (Some(gas), Some(brake)) = (l.rect(Region::Gas), l.rect(Region::Brake)) {
-            assert!(gas.y == brake.y && brake.right() <= gas.x + 0.01, "scheme {scheme}: {brake:?} {gas:?}");
+            assert!(gas.bottom() == brake.bottom() && brake.right() <= gas.x + 0.01, "scheme {scheme}: {brake:?} {gas:?}");
         }
     }
 }
 
 #[test]
-fn a_portrait_dial_sits_over_the_controls_and_the_map_in_the_top_corner() {
-    use game::hud::{dial, minimap};
+fn portrait_buttons_fill_the_foot_of_the_screen_under_the_gauge_strip() {
     let params = touch::Params::from_config(&Config::defaults());
-    let l = touch::compute_layout(touch::SCHEME_BUTTONS_GAS_BRAKE, PHONE, true, &params);
-    let lift = touch::bottom_band_lift(&l.button_rects(), PHONE, 18.0);
+    for scheme in (0..touch::SCHEME_COUNT).filter(|s| *s != touch::SCHEME_SIMPLE_LR_AUTO) {
+        for nitrous in [false, true] {
+            let l = touch::compute_layout(scheme, PHONE, nitrous, &params);
+            let deck = l.deck.expect("a gauge strip");
+            let rects = l.button_rects();
+            let area: f32 = rects.iter().map(|r| r.w * r.h).sum();
+            assert!((area - PHONE[0] * (PHONE[1] - deck.bottom())).abs() < 1.0, "scheme {scheme}, nitrous {nitrous}: buttons leave holes");
+            assert!(rects.iter().all(|r| r.y >= deck.bottom()), "scheme {scheme}: a button is over the gauges");
+            assert_eq!(l.rect(Region::Nitrous).is_some(), nitrous);
+        }
+    }
+    let l = touch::compute_layout(touch::SCHEME_BUTTONS_GAS_BRAKE, [800.0, 360.0], true, &params);
+    assert!(l.deck.is_none(), "landscape keeps the dial");
+}
+
+#[test]
+fn the_simple_scheme_has_its_gauge_strip_at_the_very_bottom() {
+    let params = touch::Params::from_config(&Config::defaults());
+    let l = touch::compute_layout(touch::SCHEME_SIMPLE_LR_AUTO, PHONE, true, &params);
+    assert_eq!(l.deck.unwrap().bottom(), PHONE[1]);
+}
+
+#[test]
+fn the_portrait_gauges_and_their_black_ground_stay_off_the_road_view() {
+    use game::hud::{dash, dial::Dial};
+    let Some(font) = font() else { return };
+    let strip = Rect::new(0.0, 640.0, PHONE[0], dash::STRIP_H);
+    for (overheating, boost) in [(false, -1.0), (true, 0.5)] {
+        let d = Dial { rpm: 7500.0, scale_rpm: 8000.0, redline_rpm: 7000.0, gear_text: "6".into(), speed_mph: 188.0, hp: 0.5, hp_color: theme::GREEN, temp: 1.0, overheating, boost, boost_color: theme::GOLD, abs: Some(true) };
+        let mut out = DrawList::default();
+        dash::paint(strip, PHONE, &d, &font, 0.0, &mut out);
+        assert!(out.quads.iter().all(|q| q.rect[1] >= strip.y), "something is over the road");
+        let glyphs: Vec<_> = out.quads.iter().filter(|q| q.uv[0] >= 0.0).collect();
+        assert!(!glyphs.is_empty());
+        assert!(glyphs.iter().all(|q| q.rect[0] >= 0.0 && q.rect[0] + q.rect[2] <= PHONE[0] && q.rect[1] + q.rect[3] <= strip.bottom()));
+        assert!(out.quads.iter().any(|q| q.color == theme::RED), "revs past the redline are red");
+        assert!(out.quads.iter().any(|q| q.rect[1] + q.rect[3] >= PHONE[1] && q.color == theme::BLACK), "the ground reaches the bottom edge");
+    }
+}
+
+#[test]
+fn the_portrait_header_keeps_map_readout_and_buttons_apart() {
+    use game::hud::live::{paint_top_labels, TopItem};
+    use game::hud::minimap::{self, MinimapCfg};
+    use game::hud::{chrome, header};
+    let Some(font) = font() else { return };
+    let frac = MinimapCfg::default().size_frac;
+    let m = minimap::home_rect(PHONE, frac, 18.0);
+    let map = Rect::new(m[0], m[1], m[2], m[3]);
+    let (pause, full) = (chrome::pause_button(PHONE), chrome::fullscreen_button(PHONE));
+    let apart = |a: &Rect, b: &Rect| { let o = a.intersect(b); o.w <= 0.0 || o.h <= 0.0 };
+    assert!(apart(&pause, &full) && full.right() <= PHONE[0]);
+    let block = header::block(PHONE, None);
+    for delta in [-2.38, 11.47, -123.45] {
+        let mut out = DrawList::default();
+        paint_top_labels(PHONE, None, &[TopItem::Gap(delta)], &font, &mut out);
+        for q in &out.quads {
+            let r = Rect::new(q.rect[0], q.rect[1], q.rect[2], q.rect[3]);
+            assert!([map, pause, full].iter().all(|b| apart(b, &r)), "{delta}: {r:?}");
+            assert!(q.uv[0] < 0.0 || (r.x >= block.x && r.right() <= block.right()), "{delta}: {r:?} spills out");
+        }
+    }
+    let mut last = 0.0;
+    let mut items = vec![TopItem::Gap(1.47)];
+    for text in ["Time penalty: +1.20s", "Off road - reset in 6.2", "Player 2 wrecked", "A player finished, 0:42 left"] {
+        let mut before = DrawList::default();
+        paint_top_labels(PHONE, None, &items, &font, &mut before);
+        items.push(TopItem::Note(text.into()));
+        let mut out = DrawList::default();
+        let next = paint_top_labels(PHONE, None, &items, &font, &mut out);
+        for q in &out.quads[before.quads.len()..] {
+            let r = Rect::new(q.rect[0], q.rect[1], q.rect[2], q.rect[3]);
+            assert!([map, pause, full, block].iter().all(|b| apart(b, &r)) && r.y + 0.01 >= last, "{text}: {r:?}");
+        }
+        assert!(next > last);
+        last = next;
+    }
+    let mut out = DrawList::default();
+    let bottom = paint_top_labels(PHONE, None, &[TopItem::Warning("Overheating - losing health".into())], &font, &mut out);
+    assert!(out.quads.iter().filter(|q| q.uv[0] == -1.0).all(|q| q.rect[1] >= map.bottom()), "a warning covers the map");
+    assert!(bottom > map.bottom() && minimap::clear_of(PHONE, frac, 18.0) >= map.bottom(), "a banner would cover the map");
+    let mirror = Rect::new(115.0, 20.0, 130.0, 43.0);
+    assert!(header::block(PHONE, Some(mirror)).y >= mirror.bottom());
+}
+
+#[test]
+fn without_touch_a_tall_window_keeps_the_dial_centred() {
+    use game::hud::{dial, minimap};
     let d = dial::home_rect(PHONE, 18.0);
     assert!((d[0] + d[2] * 0.5 - PHONE[0] * 0.5).abs() <= 1.0, "{d:?}");
-    assert!(d[1] + lift > PHONE[1] * 0.5, "the dial is up in the road view: {}", d[1] + lift);
-    let m = minimap::home_rect(PHONE, 0.2, 18.0);
-    let at = |labels| m[1] + minimap::lift(PHONE, lift, labels);
-    assert_eq!((m[0], at(0.0)), (18.0, 18.0));
-    assert!(at(250.0) >= 250.0, "the map covers the labels");
-    assert!(minimap::clear_of(PHONE, 0.2, at(250.0), 18.0) >= 18.0 + at(250.0) + m[3], "a banner would cover the map");
-    assert_eq!(minimap::clear_of([1280.0, PHONE[1] - 80.0], 0.2, 0.0, 18.0), 0.0, "in landscape the map is out of the way");
+    assert_eq!(minimap::clear_of([1280.0, 720.0], 0.2, 18.0), 0.0, "in landscape the map is out of the way");
 }

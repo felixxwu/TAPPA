@@ -338,7 +338,7 @@ fn everything_at_the_top_of_the_screen_stacks_without_covering_anything_else() {
     let font = ui::text::test_font(8.0);
     let label = |t: &str| TopItem::Note(t.into());
     let overlap = |a: [f32; 4], b: [f32; 4]| a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
-    for screen in [[1280.0, 720.0], [640.0, 720.0], [400.0, 720.0]] {
+    for screen in [[1280.0, 720.0], [800.0, 720.0], [730.0, 720.0]] {
         for delta in [-2.38, 11.47, -123.45] {
             let mut last_bottom = TOP_LABEL_MARGIN;
             let items = [TopItem::Gap(delta), label("Time penalty: +1.20s"), label("OFF ROAD - RESET IN 6.2"), label("Player 2 wrecked"), label("A player finished, 0:42 left")];

@@ -147,7 +147,7 @@ fn ring_spans(c: [f32; 2], inner: f32, outer: f32, y: f32) -> impl Iterator<Item
     spans.into_iter().flatten()
 }
 
-fn abs_icon(out: &mut DrawList, c: [f32; 2], k: f32, color: [f32; 4]) {
+pub(super) fn abs_icon(out: &mut DrawList, c: [f32; 2], k: f32, color: [f32; 4]) {
     arc(out, c, 6.0 * k, 0.0, TAU, 2.0 * k, color);
     dot(out, c, 2.0 * k, color);
     for side in [0.0, PI] {
@@ -169,7 +169,7 @@ fn line(out: &mut DrawList, a: [f32; 2], b: [f32; 2], w: f32, color: [f32; 4]) {
     });
 }
 
-fn gear_color(rpm: f32, redline_rpm: f32, seconds: f32) -> [f32; 4] {
+pub(super) fn gear_color(rpm: f32, redline_rpm: f32, seconds: f32) -> [f32; 4] {
     if rpm < redline_rpm {
         return theme::INK;
     }
