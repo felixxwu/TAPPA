@@ -843,6 +843,7 @@ pub struct ListSpec {
     pub slots: Vec<Entry>,
     pub slots_pi: String,
     pub slots_total: String,
+    pub slots_note: Option<(String, Role)>,
     pub selected: usize,
     pub footer: Vec<Entry>,
     pub leave: Option<Entry>,
@@ -899,6 +900,10 @@ fn slots_panel(tree: &mut Tree, parent: NodeId, spec: &ListSpec) {
         tree.m(l).h_expand = true;
         points_label(tree, line, &spec.slots_pi);
         points_label(tree, line, &spec.slots_total);
+    }
+    if let Some((text, role)) = &spec.slots_note {
+        let l = tree.label(inner, text, *role);
+        wrapped(tree, l);
     }
 }
 

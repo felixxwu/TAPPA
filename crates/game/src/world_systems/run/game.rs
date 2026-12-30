@@ -1192,12 +1192,23 @@ impl Game {
         ConfirmSpec { title, body, stats, actions: vec![Action::new("Back", "run:cancel"), Action::new("Buy", "run:buy")], default_index: 1, back_index: 0 }
     }
 
+    fn rallies_note(&self, car: &str) -> Option<(String, Role)> {
+        self.perf_of_car(car)?;
+        let open: Vec<String> = self.opponents().iter().enumerate().filter(|(_, id)| self.can_enter(car, id)).map(|(n, _)| (n + 1).to_string()).collect();
+        Some(match open.as_slice() {
+            [] => ("Can't enter any rally".into(), Role::Muted),
+            [one] => (format!("Can enter rally {one}"), Role::Green),
+            many => (format!("Can enter rallies {}", many.join(", ")), Role::Green),
+        })
+    }
+
     fn parts_page(&self, page: &mut RunPage) {
         let car = &self.systems.parts_car;
         let (bought, fitted) = (self.bought_parts(car), self.fitted_parts(car));
         page.list = true;
         page.slots_pi = self.perf_text(car);
         page.slots_total = points(self.fitted_gain(car));
+        page.slots_note = self.rallies_note(car);
         page.slots = (0..self.part_slots())
             .map(|i| match fitted.get(i) {
                 Some(p) => Entry::new("", &fitting::shop_label(&self.catalogue, p).0).icon(&fitting::part_icon(&self.catalogue, p)).perf(&points(self.part_gain(car, p))),

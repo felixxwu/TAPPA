@@ -475,6 +475,33 @@ fn the_buy_confirmation_shows_how_the_part_changes_the_performance_index() {
 }
 
 #[test]
+fn the_parts_page_names_the_rallies_the_car_can_enter_as_fitted() {
+    use ui::theme::Role;
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    g.profile.cars = vec![json!(car)];
+    g.profile.money = i64::MAX / 4;
+    g.run_menu_boot();
+    g.run_key("garage");
+    g.run_key(&format!("car:{car}"));
+    let opponent = g.opponents().pop().unwrap();
+    let last = g.opponents().len();
+    assert!(g.buy_part(&car, "turbo"));
+    let fitted = g.perf_of_car(&car).unwrap();
+    only_range(&mut g, &opponent, [fitted, fitted + 100]);
+    let (text, role) = g.run_page().unwrap().slots_note.unwrap();
+    let listed = |text: &str| text.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse::<usize>().ok()).collect::<Vec<_>>();
+    let open = |g: &Game| g.opponents().iter().enumerate().filter(|(_, id)| g.can_enter(&car, id)).map(|(n, _)| n + 1).collect::<Vec<_>>();
+    assert!(listed(&text).contains(&last), "{text}");
+    assert_eq!((listed(&text), role), (open(&g), Role::Green));
+    g.toggle_part(&car, "turbo");
+    assert_eq!(listed(&g.run_page().unwrap().slots_note.unwrap().0), open(&g), "taking a part off updates the list");
+    g.config.set_num("run_entry_min", 0.0).unwrap();
+    g.config.set_num("run_entry_max", 0.0).unwrap();
+    assert_eq!(g.run_page().unwrap().slots_note.unwrap(), ("Can't enter any rally".to_string(), Role::Muted));
+}
+
+#[test]
 fn the_parts_page_shows_the_points_each_part_adds_and_the_total_over_stock() {
     let Some(mut g) = game() else { return };
     let ids = g.catalogue_ids();

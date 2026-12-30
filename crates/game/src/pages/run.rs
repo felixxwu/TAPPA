@@ -31,6 +31,7 @@ pub struct RunPage {
     pub slots: Vec<Entry>,
     pub slots_pi: String,
     pub slots_total: String,
+    pub slots_note: Option<(String, Role)>,
     pub header_roles: Vec<Role>,
     pub footer: Vec<Entry>,
     pub actions: Vec<Entry>,
@@ -113,7 +114,7 @@ pub fn build_reels(tree: &mut Tree, p: &RunPage, reels: Vec<Vec<Entry>>) -> Page
     let p = p.as_ref();
     if p.list {
         let header = p.header.iter().enumerate().map(|(i, h)| (h.clone(), p.header_roles.get(i).copied().unwrap_or(Role::Ink))).collect();
-        return list_page(tree, &ListSpec { title: p.title.clone(), header, rows: p.entries.clone(), cells: p.cells.clone(), keypad: p.keypad.clone(), slots: p.slots.clone(), slots_pi: p.slots_pi.clone(), slots_total: p.slots_total.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), strip: p.strip, gear: p.gear, ..Default::default() });
+        return list_page(tree, &ListSpec { title: p.title.clone(), header, rows: p.entries.clone(), cells: p.cells.clone(), keypad: p.keypad.clone(), slots: p.slots.clone(), slots_pi: p.slots_pi.clone(), slots_total: p.slots_total.clone(), slots_note: p.slots_note.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), strip: p.strip, gear: p.gear, ..Default::default() });
     }
     card_page(tree, &CardSpec { title: p.title.clone(), header: p.header.clone(), header_roles: p.header_roles.clone(), entries: p.entries.clone(), selected, back: p.back_key.as_ref().map(|_| "< Back".into()), back_key: p.back_key.clone(), actions: p.actions.clone(), strip: p.strip, cards_centred: p.cards_centred, gear: p.gear, next_weather: p.next_weather.clone(), left_actions: p.left_actions.clone(), under_cards: p.under_cards.clone(), reels })
 }
