@@ -79,7 +79,7 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | [spectators.md](spectators.md) | Roadside crowds (start/mid/end) — boids-style steering while upright, knocked into single-capsule ragdolls by the car; `tools/spectator_lab.html` procedural spectator generator |
 | [tire-marks.md](tire-marks.md) | Gravel ruts laid behind the wheels (`render::emitters` `Marks`, per-wheel ribbons, gated to the road, capped) |
 | [wheel-dust.md](wheel-dust.md) | Grass blades flung from the driven wheels under wheelspin off-road (`emitters::WheelDebris`) |
-| [dust-puffs.md](dust-puffs.md) | Opaque, flat-shaded low-poly dust clouds behind the wheels on road (`Dust`: gravel-coloured on gravel, near-white on tarmac) |
+| [dust-puffs.md](dust-puffs.md) | Opaque, smooth-shaded low-poly dust clouds behind the wheels on road (`Dust`: gravel-coloured on gravel, near-white on tarmac) |
 | [engine-smoke.md](engine-smoke.md) | Grey smoke puffed from the bonnet on each damage misfire (`EngineSmoke`) |
 | [exhaust-flames.md](exhaust-flames.md) | Backfire flame from each exhaust pipe on a rev-limiter bang and while nitrous delivers (`Flames`) |
 | [car-shadow.md](car-shadow.md) | The fake shadow laid on the ground under the player's car, fading with height (`Shadow::drape`) |

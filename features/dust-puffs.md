@@ -1,6 +1,6 @@
 # Dust puffs (opaque blocky dust clouds)
 
-`Dust` (`crates/render/src/emitters.rs`) leaves a trail of **opaque, flat-shaded
+`Dust` (`crates/render/src/emitters.rs`) leaves a trail of **opaque, smooth-shaded
 low-poly clouds** behind every wheel while the car drives on a road: gravel-coloured on
 gravel, near-white on tarmac, none on an ice patch (`WheelIn::ice_weight` above `ICE_WEIGHT_MAX`, set by `wheel_ice` in `crates/app/src/viewer/effects.rs`; [snow-region.md](snow-region.md)). `Effects` (`crates/render/src/effects.rs`) turns the live
 puffs into triangles each frame. The other wheel effect, [wheel debris](wheel-dust.md),
@@ -17,22 +17,22 @@ stretch of the replay, with ticks at most 8 apart: a longer jump starts the effe
 
 Big see-through puffs behind a chase camera are the classic mobile fill-rate trap: every
 layer is blended over the same pixels and the pool has to be depth-sorted. Opaque,
-depth-writing puffs are drawn once per pixel with no sorting, and the flat-shaded facets
-fit the low-poly look. The cost is that a puff cannot fade: it dissolves in a 4×4 ordered
-dither instead (`fs_dither` in `crates/render/shaders/effects.wgsl`; the vertex alpha
-carries `Dust::dissolve` and the dither starts at the shader's `DITHER_START`),
-and is gone at the end of its life.
+depth-writing puffs are drawn once per pixel with no sorting, and the faceted shape
+fits the low-poly look. Puffs fade with a 4×4 ordered dither, not alpha blending, so
+each pixel is either drawn or skipped (`fs_dither` in `crates/render/shaders/effects.wgsl`;
+the vertex alpha carries `Dust::dissolve`).
+A puff is born at `dust_puff_start_opacity` and fades linearly to nothing at the end of
+its life.
 
 At driving speed the pool (`dust_puff_max`) runs out long before `dust_puff_lifetime_s`: on
-four wheels it holds about 32 m of trail, a quarter of that for a ghost. So `Dust::dissolve` takes the
-larger of the puff's life fraction and how close its slot is to being reused, and the end
-of a full trail thins out instead of popping away puff by puff.
-
-## One mesh, everything else in the transform
+four wheels it holds about 32 m of trail, a quarter of that for a ghost. So
+`Dust::dissolve` takes the larger of the puff's fade and how close its slot is to being
+reused. The end of a full trail thins out instead of popping away puff by puff.
 
 `blob()` in `effects.rs` builds one 20-face icosahedron at start-up, its corners pushed
-in/out a little from a fixed seed so it reads as a lump rather than a die. Each puff
-draws it flat-shaded (one normal per face).
+in/out a little from a fixed seed so it reads as a lump rather than a die. Each corner
+carries its direction from the centre as its normal, and `push_dust` lights each corner
+with it, so shading blends smoothly across the faces.
 
 Variety and growth live in each puff's `shape` matrix:
 - At emit, `Dust::puff` (drawing from its own `"dust_puffs"` random stream, see
@@ -43,12 +43,12 @@ Variety and growth live in each puff's `shape` matrix:
   billows fast then hangs.
 
 `push_dust` writes every live puff's triangles into the shared opaque vertex list; all
-effects' opaque geometry goes out in one draw (`EffectsPass::draw`, the "fx solid" row in
+effects' opaque geometry goes out in one draw (`EffectsPass::draw_behind_ghosts`, the "fx solid" row in
 the P overlay). Each ghost has its own `Dust` pool (a quarter of `dust_puff_max`,
 `GHOST_DUST_SHARE`) in `Effects::ghosts`, emitted from the ghost's wheel mounts with no tyre-slip
 input. A ghost has no physics wheels, so a wheel counts as touching while its lowest point is within
 `GHOST_WHEEL_REACH_M` of the ground, and a car in a jump leaves no dust in the air. Ghosts raise gravel/snow dust by surface and
-speed, and only smoke tarmac if a slip signal exists; their puffs merge into the same
+speed, and never raise tarmac dust (their wheels report no grip usage); their puffs merge into the same
 opaque list and "ghost effects" P row (no extra draw call).
 
 The opaque vertex buffer has a fixed size, `OPAQUE_CAP` in `effects.rs`, sized from `DUST_CAP`
@@ -61,7 +61,7 @@ puffs for the player plus a quarter each for `MAX_GHOSTS` ghosts. Raise `DUST_CA
 `push_dust` lights each face on the CPU: a sky/ground blend by the face normal's height
 plus the sun by its angle, scaled by the weather's world light. Normals go through the
 inverse-transpose of `shape` because puffs are stretched unevenly. `effects.wgsl` adds
-the night headlight cone (`headlight()`, half strength) in both fragment entry points
+the night headlight cone and car glow (`headlight()` and `car_glow()`, each at half strength) in both fragment entry points
 (not to the black tyre marks, see [tire-marks.md](tire-marks.md));
 `EffectsPass::upload` passes the headlights in.
 
@@ -136,7 +136,7 @@ wheel on the road edge (road weight below 1, where the deep-snow drag bogs it,
 `dust_puff_tarmac_min_grip`, `dust_puff_color_jitter`, `dust_puff_max`,
 `dust_puff_size_m`, `dust_puff_growth`, `dust_puff_lifetime_s`, `dust_puff_spacing_m`,
 `dust_puff_min_speed_mps`, `dust_puff_inherit`, `dust_puff_slip_throw`,
-`dust_puff_rise_mps`, `dust_puff_scatter_mps`, `dust_puff_drag`,
+`dust_puff_rise_mps`, `dust_puff_scatter_mps`, `dust_puff_drag`, `dust_puff_start_opacity`,
 `dust_puff_camera_hide_m`, `dust_puff_camera_show_m`. If it costs too much on a weak
 device, the dials are `dust_puff_max`, `dust_puff_spacing_m` and `dust_puff_lifetime_s`.
 

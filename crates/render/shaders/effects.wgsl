@@ -26,13 +26,12 @@ fn lamp(v: VOut) -> vec3<f32> {
 }
 
 const BAYER = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-const DITHER_START = 0.4;
 
 @fragment
 fn fs_dither(v: VOut) -> @location(0) vec4<f32> {
     let px = vec2<u32>(v.pos.xy) % vec2<u32>(4u);
-    let fade = clamp((v.color.a - DITHER_START) / (1.0 - DITHER_START), 0.0, 1.0);
-    if ((BAYER[px.y * 4u + px.x] + 0.5) / 16.0 < fade) {
+    let dissolve = clamp(v.color.a, 0.0, 1.0);
+    if ((BAYER[px.y * 4u + px.x] + 0.5) / 16.0 < dissolve) {
         discard;
     }
     return vec4<f32>(v.color.rgb + lamp(v), 1.0);

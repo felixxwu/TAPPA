@@ -144,7 +144,7 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-type Facet = ([Vec3; 3], Vec3);
+type Facet = ([Vec3; 3], [Vec3; 3]);
 
 fn blob() -> Vec<Facet> {
     let t = (1.0 + 5.0f32.sqrt()) * 0.5;
@@ -164,9 +164,7 @@ fn blob() -> Vec<Facet> {
         .iter()
         .map(|f| {
             let tri = [corners[f[0]], corners[f[1]], corners[f[2]]];
-            let n = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero();
-            let n = if n.dot(tri[0] + tri[1] + tri[2]) < 0.0 { -n } else { n };
-            (tri, n)
+            (tri, tri.map(|c| c.normalize_or_zero()))
         })
         .collect()
 }
@@ -384,7 +382,7 @@ fn push_dust(opaque: &mut Vec<Vert>, p: &Params, dust: &Dust, blob: &[Facet], ca
     let to_sun = Vec3::from(l.dir).normalize_or_zero();
     let world = Vec3::from(l.world);
     for (slot, puff) in dust.pool.items.iter().enumerate().filter(|(_, q)| q.life > 0.0) {
-        let dissolve = dust.dissolve(slot);
+        let dissolve = dust.dissolve(slot, p);
         let stretch = BLOB_REACH * puff.shape.x_axis.length().max(puff.shape.y_axis.length()).max(puff.shape.z_axis.length());
         let room = no_dust.iter().map(|b| b.distance(puff.pos)).fold(f32::INFINITY, f32::min);
         let scale = (smoothstep(p.dust_hide_m, p.dust_show_m, puff.pos.distance(eye)) * puff_size(p, puff.age())).min(room / stretch);
@@ -393,12 +391,12 @@ fn push_dust(opaque: &mut Vec<Vert>, p: &Params, dust: &Dust, blob: &[Facet], ca
             continue;
         }
         let normal_m = puff.shape.inverse().transpose();
-        for &(tri, n) in blob {
-            let wn = (normal_m * n).normalize_or_zero();
-            let ambient = ground.lerp(sky, wn.y * 0.5 + 0.5);
-            let lit = Vec3::ONE.lerp(ambient + sun * wn.dot(to_sun).max(0.0), l.amount) * world;
-            let rgb = (puff.color * lit).min(Vec3::ONE);
-            for c in tri {
+        for &(tri, normals) in blob {
+            for (c, n) in tri.into_iter().zip(normals) {
+                let wn = (normal_m * n).normalize_or_zero();
+                let ambient = ground.lerp(sky, wn.y * 0.5 + 0.5);
+                let lit = Vec3::ONE.lerp(ambient + sun * wn.dot(to_sun).max(0.0), l.amount) * world;
+                let rgb = (puff.color * lit).min(Vec3::ONE);
                 opaque.push(Vert { pos: (puff.pos + puff.shape * (c * scale)).to_array(), color: [rgb.x, rgb.y, rgb.z, dissolve] });
             }
         }
@@ -648,6 +646,7 @@ mod tests {
     fn a_trail_longer_than_the_pool_dissolves_at_its_end_instead_of_popping() {
         let mut p = Params::defaults();
         (p.dust_max, p.dust_spacing, p.dust_lifetime, p.dust_min_speed) = (64, 0.5, 1000.0, 1.0);
+        let fresh = 1.0 - p.dust_start_opacity as f32;
         let mut fx = Effects::with(p, 0);
         let mut drive = |ticks: std::ops::Range<usize>| {
             for t in ticks {
@@ -661,11 +660,11 @@ mod tests {
             trail
         };
         let short = drive(0..20);
-        assert!(short.iter().all(|(_, gone)| *gone < 0.1), "a trail with room to grow stays solid: {short:?}");
+        assert!(short.iter().all(|(_, gone)| (gone - fresh).abs() < 0.05), "a trail with room to grow stays at its starting opacity: {short:?}");
         let full = drive(20..200);
         assert_eq!(full.len(), 64);
         assert!(full[0].1 > 0.9, "the puff about to be reused has dissolved: {:?}", full[0]);
-        assert!(full[32..].iter().all(|(_, gone)| *gone < 0.1), "the newer half stays solid: {full:?}");
+        assert!(full[32..].iter().all(|(_, gone)| (gone - fresh).abs() < 0.05), "the newer half stays at its starting opacity: {full:?}");
     }
 
     #[test]

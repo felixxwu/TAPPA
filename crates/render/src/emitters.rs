@@ -47,6 +47,7 @@ pub struct Params {
     pub dust_rise: f32,
     pub dust_scatter: f32,
     pub dust_drag: f64,
+    pub dust_start_opacity: f64,
     pub dust_jitter: f32,
     pub dust_tarmac_min_grip: f64,
     pub dust_color: [f32; 4],
@@ -136,6 +137,7 @@ impl Params {
             dust_rise: f("dust_puff_rise_mps"),
             dust_scatter: f("dust_puff_scatter_mps"),
             dust_drag: n("dust_puff_drag"),
+            dust_start_opacity: n("dust_puff_start_opacity").clamp(0.0, 1.0),
             dust_jitter: f("dust_puff_color_jitter"),
             dust_tarmac_min_grip: n("dust_puff_tarmac_min_grip"),
             dust_color: color(c, "dust_puff_color"),
@@ -336,10 +338,12 @@ impl Dust {
         self.pool.items.iter().filter(|p| p.life > 0.0).count()
     }
 
-    pub fn dissolve(&self, slot: usize) -> f32 {
+    pub fn dissolve(&self, slot: usize, p: &Params) -> f32 {
         let older_half = self.pool.items.len() as f32 * 0.5;
         let near_reuse = 1.0 - self.pool.emits_until_reused(slot) as f32 / older_half;
-        near_reuse.max(self.pool.items[slot].age() as f32)
+        let age = self.pool.items[slot].age();
+        let fade = 1.0 - p.dust_start_opacity * (1.0 - age);
+        near_reuse.max(fade as f32)
     }
 
     pub fn tick(&mut self, p: &Params, dt: f64, wheels: &[WheelIn]) -> Vec<usize> {

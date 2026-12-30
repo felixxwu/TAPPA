@@ -543,6 +543,7 @@ dust_puff_slip_throw = 1
 dust_puff_rise_mps = 0.8
 dust_puff_scatter_mps = 0.6
 dust_puff_drag = 10.0
+dust_puff_start_opacity = 0.8
 dust_puff_camera_hide_m = 1.5
 dust_puff_camera_show_m = 3.5
 engine_smoke_enabled = true

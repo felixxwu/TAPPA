@@ -36,7 +36,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/render/shaders/effects.wgsl`
 
 - `lamp`: Dust colour is already lit, so the headlights add a fixed share on top.
-- `lamp`: Dust blobs stay opaque and dissolve with age (alpha carries the life fraction), so they need no sorting.
+- `lamp`: Dust blobs stay opaque and dissolve with age (alpha carries the fade, which starts at `dust_puff_start_opacity` and reaches nothing at the end of life), so they need no sorting.
 
 ## `crates/render/shaders/gl_in.wgsl`
 
