@@ -805,8 +805,8 @@ run_trap_apart_m = 60.0
 # The share of the perfect speed a sloppy driver has to lose at a spot for a trap to stand there. Higher keeps traps nearer to corners and makes stages longer.
 run_trap_least_gap = 0.05
 # The share of a car's grip and brakes a driver has to use to beat a stage's first trap, rising evenly to its last. The car is the one you drive, upgrades and parts included.
-run_trap_skill = 0.7
-run_trap_skill_last = 0.95
+run_trap_skill = 0.65
+run_trap_skill_last = 0.9
 # How many routes of a length are tried for one that holds every trap. Then the stage gets this much longer and as many are tried again, up to the longest.
 run_trap_route_tries = 8
 run_trap_extend_m = 250.0
