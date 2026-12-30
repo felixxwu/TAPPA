@@ -120,6 +120,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `(top level)`: One quad per instance, drawn as a 4-vertex strip: the whole UI is a single draw.
 - `vs`: mode 0 glyph, 1 solid fill (uv.x == -1), 2 the image (uv.x <= -2, uv.y texels per pixel from texel uv.zw) and 4 a car preview cell (uv.x <= -4), whose texels are read at the quad's own pixels (a cell starts at uv.y, uv.w).
+- `fs`: A moving quad averages up to 16 places along its path, about one a pixel, so text smears without gaps. The colours are weighted by alpha. `EDGE_NUDGE` keeps a place that falls exactly on the quad's edge from landing on either side of it by rounding.
 - `vs`: A preview cell may be shown larger: uv.z texels per pixel (0 means 1).
 - `vs`: The image starts at texel uv.zw (zero for the minimap); a preview cell at uv.y, uv.w.
 - `vs`: Glyphs read the 18 px atlas's coverage at the nearest texel, so a scaled glyph stays a crisp pixel font.

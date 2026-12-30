@@ -5,6 +5,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/ui/src/draw.rs`
 
 - `Quad`: One screen rectangle: `rect` is x, y, w, h in logical pixels; `uv` is x, y, w, h in glyph-atlas texels, or `uv[0] < 0 (solid; <= -2 draws the image, `uv[1]` texels per pixel; <= -4 a cell of the car preview strip, whose corner in texels is `uv[1]`, `uv[3]`)` for a solid fill.
+- `Quad::blur`, `Quad::window`: The path in pixels the quad covers while the shutter is open, centred on `rect`, and the box (left, top, right, bottom) its smear may not leave. A still quad is cut to its clip here instead; a moving one stays whole so the shader can smear what is outside.
+- `DrawList::moving`: Everything painted inside moves at `speed` pixels a second; `shutter_s` 0 leaves it sharp.
 - `PREVIEW_PX`: Side in pixels of one car picture on the preview sheet, unless the page sets `preview_px`.
 - `PREVIEW_SHEET`: Size of the one texture every car picture shares, filled in rows.
 - `preview_px`: Side of this frame's pictures. A page with few cars raises it so they are rendered at the size they are shown instead of being enlarged; set it before the frame's first car, as all cells share it.

@@ -681,6 +681,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `wheel`: Scrolls the page's list by mouse wheel notches (positive is down); a touchpad sends many small fractions of one.
 - `pointer_up`: A release: ends a card drag (snapping to a card), presses the card or button that was tapped.
 - `pointer_up`: A finger has no left and right, so a second tap steps a value up.
+- `measure_speeds`: Call after layout. Only nodes known to be sliding get a speed, so a page rebuild or a cursor jump doesn't blur.
 - `glide_tick`: Card widths are only known once laid out, so a row at rest re-centres on its card every frame.
 - `update`: Once per frame: the opening cursor grabs of every page in the tree.
 

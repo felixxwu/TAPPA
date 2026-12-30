@@ -960,6 +960,34 @@ mod menus {
     }
 
     #[test]
+    fn a_card_row_has_speed_only_while_it_slides() {
+        let font = ui::text::test_font(8.0);
+        let mut m = Menus::default();
+        let cards = || ["a", "b"].map(|k| game::pages::common::Entry::new(k, k).icon("generic")).to_vec();
+        let page = || game::pages::run::RunPage { id: "Draft".into(), entries: cards(), ..Default::default() };
+        m.open_run(page());
+        laid_out(&mut m, &font);
+        let row = m.page.as_ref().unwrap().carousel.unwrap();
+        let tick = |m: &mut Menus| {
+            m.glide_tick(0.01);
+            laid_out(m, &font);
+            m.measure_speeds(0.01);
+            m.tree.n(row).speed[0]
+        };
+        assert_eq!(tick(&mut m), 0.0);
+        m.press(ui::nav::Action::Right);
+        tick(&mut m);
+        assert!(tick(&mut m) < 0.0);
+        m.open_run(page());
+        assert_eq!(tick(&mut m), 0.0, "a rebuilt page has not moved");
+        m.press(ui::nav::Action::Left);
+        tick(&mut m);
+        assert!(tick(&mut m) > 0.0);
+        let rest = (0..100).map(|_| tick(&mut m)).last();
+        assert_eq!(rest, Some(0.0));
+    }
+
+    #[test]
     fn picking_another_card_moves_and_picking_it_again_confirms() {
         let font = ui::text::test_font(8.0);
         let mut m = Menus::default();
@@ -3593,6 +3621,28 @@ mod upgrade_spin {
         m.pointer_down([5.0, 5.0]);
         m.pointer_up([5.0, 5.0]);
         assert_eq!(m.take_sounds(), [MenuSound::Reel(Cue::Clunk)]);
+    }
+
+    #[test]
+    fn a_turning_reel_blurs_its_cards_only_while_it_turns() {
+        let (mut m, font) = open(draft(1));
+        let blurred = |m: &Menus| {
+            let mut out = DrawList::default();
+            out.shutter_s = 0.01;
+            m.roots().into_iter().for_each(|r| ui::draw::paint(&m.tree, r, &font, &mut out));
+            out.quads.iter().filter(|q| q.blur[1] != 0.0).count()
+        };
+        let tick = |m: &mut Menus| {
+            m.spin_tick(0.01);
+            layout(m, &font);
+            m.measure_speeds(0.01);
+        };
+        assert_eq!(blurred(&m), 0);
+        (0..30).for_each(|_| tick(&mut m));
+        assert!(blurred(&m) > 0);
+        m.press(ui::nav::Action::Accept);
+        tick(&mut m);
+        assert_eq!(blurred(&m), 0);
     }
 
     fn run_for(m: &mut Menus, font: &FontMetrics, secs: f32) {

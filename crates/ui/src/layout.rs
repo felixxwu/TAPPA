@@ -120,6 +120,7 @@ pub struct Node {
     pub focus_style: Option<BoxStyle>,
     pub color: Color,
     pub alpha: f32,
+    pub speed: [f32; 2],
     pub bleed: bool,
     pub rect: Rect,
 }
@@ -156,6 +157,7 @@ impl Node {
             focus_style: None,
             color,
             alpha: 1.0,
+            speed: [0.0; 2],
             bleed: false,
             rect: Rect::default(),
         }

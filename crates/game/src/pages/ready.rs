@@ -125,10 +125,12 @@ impl Leaving {
     }
 
     pub fn paint(&self, out: &mut DrawList) {
-        let k = (self.t / LEAVE_S).clamp(0.0, 1.0).powi(2);
+        let t = (self.t / LEAVE_S).clamp(0.0, 1.0);
+        let (k, blur) = (t.powi(2), 2.0 * t / LEAVE_S * out.shutter_s);
         out.quads.extend(self.quads.iter().map(|q| {
-            let by = self.way_out(q).map(|d| d.signum() * (d.abs() * k / PATTERN_PERIOD).ceil() * PATTERN_PERIOD);
-            q.moved(by)
+            let way = self.way_out(q);
+            let by = way.map(|d| d.signum() * (d.abs() * k / PATTERN_PERIOD).ceil() * PATTERN_PERIOD);
+            q.moved(by).blurred(way.map(|d| d * blur))
         }));
     }
 }

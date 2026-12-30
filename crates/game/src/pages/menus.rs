@@ -126,6 +126,7 @@ pub struct Menus {
     under_popup: Option<Place>,
     view: View,
     drag: Option<Drag>,
+    in_motion: Vec<(NodeId, [f32; 2])>,
     scroll: Option<ScrollDrag>,
     slider: Option<SliderDrag>,
     pressed: Option<NodeId>,
@@ -140,7 +141,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, from_run: false, left_scroll: None, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, tune_aero: true, glide: None, account: Driver::default(), text_before: String::new(), popup: None, under_popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0, spin: None, spun: 0, sounds: vec![] };
+        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, from_run: false, left_scroll: None, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, tune_aero: true, glide: None, account: Driver::default(), text_before: String::new(), popup: None, under_popup: None, view: View::Pause, drag: None, in_motion: vec![], scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0, spin: None, spun: 0, sounds: vec![] };
         m.refresh_binds();
         m
     }
@@ -186,6 +187,7 @@ impl Menus {
         self.spin = None;
         self.stop_listening();
         self.release_pointer();
+        self.in_motion.clear();
         self.tree = Tree { narrow: self.tree.narrow, ..Tree::new() };
     }
 
@@ -208,6 +210,7 @@ impl Menus {
     }
 
     fn show(&mut self, focus: Option<&str>) {
+        self.in_motion.clear();
         self.tree = Tree { corner: self.tree.corner, narrow: self.tree.narrow, ..Tree::new() };
         self.release_pointer();
         self.offer_spin();
@@ -1427,6 +1430,27 @@ impl Menus {
         page.set_row_x(&mut self.tree, x);
         if done {
             self.glide = None;
+        }
+    }
+
+    fn moving_nodes(&self) -> Vec<NodeId> {
+        let sliding = self.glide.is_some() || self.drag.as_ref().is_some_and(|d| d.moved);
+        let row = self.page.as_ref().and_then(|p| p.carousel).filter(|_| sliding);
+        let reels = self.page.iter().filter(|_| self.spin.is_some()).flat_map(|p| self.tree.descendants(p.root)).filter(|&n| matches!(self.tree.n(n).kind, Kind::Reel { .. }));
+        let dragged = self.scroll.as_ref().filter(|d| d.moved).map(|d| d.node);
+        row.into_iter().chain(reels.chain(dragged).flat_map(|n| self.tree.n(n).children.clone())).collect()
+    }
+
+    pub fn measure_speeds(&mut self, dt: f32) {
+        let now: Vec<_> = self.moving_nodes().into_iter().map(|n| (n, [self.tree.n(n).rect.x, self.tree.n(n).rect.y])).collect();
+        let last = std::mem::replace(&mut self.in_motion, now.clone());
+        for &(n, _) in &last {
+            self.tree.m(n).speed = [0.0; 2];
+        }
+        for (n, at) in now {
+            if let Some((_, was)) = last.iter().find(|l| l.0 == n && dt > 0.0) {
+                self.tree.m(n).speed = [(at[0] - was[0]) / dt, (at[1] - was[1]) / dt];
+            }
         }
     }
 

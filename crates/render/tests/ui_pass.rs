@@ -7,8 +7,8 @@ fn solid_and_glyph_quads_land_on_the_right_pixels() {
     let target = TextureTarget::new(&gpu.device, (8, 4));
     let mut pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, 2, 1, &[255, 0]);
     let quads = [
-        Quad { rect: [0.0, 0.0, 2.0, 2.0], uv: [-1.0, 0.0, 0.0, 0.0], color: [1.0, 0.0, 0.0, 1.0] },
-        Quad { rect: [4.0, 0.0, 4.0, 2.0], uv: [0.0, 0.0, 2.0, 1.0], color: [0.0, 1.0, 0.0, 1.0] },
+        Quad::new([0.0, 0.0, 2.0, 2.0], [-1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 1.0]),
+        Quad::new([4.0, 0.0, 4.0, 2.0], [0.0, 0.0, 2.0, 1.0], [0.0, 1.0, 0.0, 1.0]),
     ];
     pass.prepare(&gpu.device, &gpu.queue, &quads, [8.0, 4.0]);
     let mut enc = gpu.device.create_command_encoder(&Default::default());
@@ -97,4 +97,38 @@ fn a_new_picture_replaces_the_old_one_at_the_same_size_and_at_another() {
         let px = pollster::block_on(target.read(&gpu.device, &gpu.queue));
         assert_eq!(px[..4], color, "{side} px");
     }
+}
+
+#[test]
+fn a_moving_box_smears_along_its_path_but_never_out_of_its_window() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let row = |speed: f32, window: Option<ui::Rect>| {
+        let target = TextureTarget::new(&gpu.device, (64, 200));
+        let mut pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, 1, 1, &[255]);
+        let mut list = ui::DrawList::default();
+        list.shutter_s = 0.01;
+        let paint = |d: &mut ui::DrawList| d.moving([speed, 0.0], |d| d.solid(ui::Rect::new(20.0, 0.0, 20.0, 4.0), [1.0, 0.0, 0.0, 1.0]));
+        match window {
+            Some(w) => list.clipped(w, paint),
+            None => paint(&mut list),
+        }
+        pass.prepare(&gpu.device, &gpu.queue, &list.quads, [64.0, 200.0]);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        {
+            let mut p = target.pass(&mut enc, Some(wgpu::Color::BLACK));
+            pass.draw(&mut p);
+        }
+        gpu.queue.submit([enc.finish()]);
+        let px = pollster::block_on(target.read(&gpu.device, &gpu.queue));
+        (0..64).map(|x| px[(2 * 64 + x) * 4]).collect::<Vec<_>>()
+    };
+    let still = row(0.0, None);
+    assert_eq!((still[19], still[20], still[39], still[40]), (0, 255, 255, 0));
+    let fast = row(1000.0, None);
+    assert!(fast[17] > 0 && fast[17] < fast[22] && fast[22] < 255, "{fast:?}");
+    assert_eq!((fast[10], fast[30], fast[50]), (0, 255, 0));
+    assert!(fast[42] > 0);
+    let held = row(1000.0, Some(ui::Rect::new(20.0, 0.0, 44.0, 4.0)));
+    assert_eq!(held[19], 0);
+    assert_eq!(held[20..], fast[20..]);
 }

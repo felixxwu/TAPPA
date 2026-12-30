@@ -14,6 +14,7 @@ const TYRE_PLOT_FULL_SCALE_N_PER_KG: f64 = 7.5;
 
 impl Shell {
     pub(super) fn paint_hud(&mut self, game: &Game, screen: [f32; 2], dt: f32, seconds: f32) {
+        let shutter_s = if self.menus.is_open() { 0.0 } else { self.list.shutter_s };
         self.hud.update_health(game, dt);
         self.hud.update_gauges(game);
         let covered = self.menus.is_open() || self.photo.is_some() || self.live.as_ref().is_some_and(|l| l.page.open);
@@ -65,7 +66,7 @@ impl Shell {
                 if ready_gone && self.list.quads.len() > from {
                     self.arrivals.labels.step(dt);
                 }
-                self.arrivals.labels.from_top(&mut self.list.quads[from..], self.inset[0][1]);
+                self.arrivals.labels.from_top(&mut self.list.quads[from..], self.inset[0][1], shutter_s);
                 live.paint_countdown(game, screen, &self.font, &mut self.list);
             }
         }
@@ -75,7 +76,7 @@ impl Shell {
         if !covered && deck.is_none() {
             self.hud.paint_dial(r, &self.font, seconds, &mut self.list);
         }
-        self.arrivals.controls.from_bottom(&mut self.list.quads[low_from..], screen[1], self.inset[1][1]);
+        self.arrivals.controls.from_bottom(&mut self.list.quads[low_from..], screen[1], self.inset[1][1], shutter_s);
         let (pan, zoom) = (self.map_touch.pan_dir(), self.map_touch.zoom_dir());
         let Some(live) = &mut self.live else { return };
         let map_open = live.page.open;
@@ -91,7 +92,7 @@ impl Shell {
                 chrome::paint_fullscreen_button(chrome::fullscreen_button(screen), &mut self.list);
             }
         }
-        self.arrivals.controls.from_top(&mut self.list.quads[buttons_from..], self.inset[0][1]);
+        self.arrivals.controls.from_top(&mut self.list.quads[buttons_from..], self.inset[0][1], shutter_s);
         let mut low_from = self.list.quads.len();
         if !self.menus.is_open() {
             live.paint(game, screen, &self.font, &mut self.list);
@@ -100,7 +101,7 @@ impl Shell {
             }
         }
         if upright && !map_open {
-            self.arrivals.controls.from_top(&mut self.list.quads[low_from..], self.inset[0][1]);
+            self.arrivals.controls.from_top(&mut self.list.quads[low_from..], self.inset[0][1], shutter_s);
             low_from = self.list.quads.len();
         }
         if let Some(d) = deck {
@@ -110,7 +111,7 @@ impl Shell {
             self.touch.paint(&self.font, &mut self.list);
         }
         if !map_open {
-            self.arrivals.controls.from_bottom(&mut self.list.quads[low_from..], screen[1], self.inset[1][1]);
+            self.arrivals.controls.from_bottom(&mut self.list.quads[low_from..], screen[1], self.inset[1][1], shutter_s);
         }
     }
 

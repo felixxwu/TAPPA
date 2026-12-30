@@ -90,7 +90,9 @@ pub fn paint(m: &Intro, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawLi
             let cards = Rect::new(area.x, area.y + big_h + PANEL_GAP, area.w, area.h - big_h - CARD_H - 2.0 * PANEL_GAP);
             let vs = wide(font, "vs", theme::TITLE);
             let k = ease(t, 0.1, 0.3);
-            let slide = ((1.0 - ease(t, 0.0, 0.35)) * 60.0).round();
+            let away = |t: f32| (1.0 - ease(t, 0.0, 0.35)) * 60.0;
+            let slide = away(t).round();
+            let speed = (away(t) - away(t + 0.01)) / 0.01;
             let stacked = area.w < ui::layout::NARROW_BELOW;
             let (yours, theirs, between) = if stacked {
                 let each = ((cards.h - big_h - 2.0 * PANEL_GAP) / 2.0).floor();
@@ -101,8 +103,8 @@ pub fn paint(m: &Intro, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawLi
                 let between = Rect::new(cards.x + each + PANEL_GAP, cards.center()[1] - big_h / 2.0, vs, cards.h);
                 (Rect::new(cards.x - slide, cards.y, each, cards.h), Rect::new(cards.right() - each + slide, cards.y, each, cards.h), between)
             };
-            paint_contender(font, you, "You", yours, theme::ACCENT, k, stacked, out);
-            paint_contender(font, boss, "Boss", theirs, theme::RED, k, stacked, out);
+            out.moving([speed, 0.0], |out| paint_contender(font, you, "You", yours, theme::ACCENT, k, stacked, out));
+            out.moving([-speed, 0.0], |out| paint_contender(font, boss, "Boss", theirs, theme::RED, k, stacked, out));
             centred(out, font, "vs", between, between.y, theme::TITLE, fade(theme::GOLD, k));
             let foot = Rect::new(area.x, area.bottom() - CARD_H, area.w, CARD_H);
             plate(out, foot);

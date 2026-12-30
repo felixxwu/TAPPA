@@ -10,12 +10,26 @@ pub struct Quad {
     pub rect: [f32; 4],
     pub uv: [f32; 4],
     pub color: Color,
+    pub blur: [f32; 2],
+    pub window: [f32; 4],
 }
 
+const NO_WINDOW: [f32; 4] = [-1e6, -1e6, 1e6, 1e6];
+
 impl Quad {
+    pub fn new(rect: [f32; 4], uv: [f32; 4], color: Color) -> Quad {
+        Quad { rect, uv, color, blur: [0.0; 2], window: NO_WINDOW }
+    }
+
+    pub fn blurred(mut self, path: [f32; 2]) -> Quad {
+        self.blur = path;
+        self
+    }
+
     pub fn moved(mut self, by: [f32; 2]) -> Quad {
         self.rect[0] += by[0];
         self.rect[1] += by[1];
+        self.window = [self.window[0] + by[0], self.window[1] + by[1], self.window[2] + by[0], self.window[3] + by[1]];
         if self.uv[0] == DOTTED || self.uv[0] == HATCH {
             self.uv[3] += by[0];
         }
@@ -41,6 +55,8 @@ pub struct DrawList {
     pub preview_px: f32,
     pub photos: Vec<bool>,
     pub time: f32,
+    pub shutter_s: f32,
+    speed: [f32; 2],
     lit: bool,
     clip: Vec<Rect>,
     alpha: f32,
@@ -48,7 +64,7 @@ pub struct DrawList {
 
 impl Default for DrawList {
     fn default() -> DrawList {
-        DrawList { quads: vec![], preview_cells: vec![], preview_ready: vec![], preview_px: PREVIEW_PX, photos: vec![], time: 0.0, lit: false, clip: vec![], alpha: 1.0 }
+        DrawList { quads: vec![], preview_cells: vec![], preview_ready: vec![], preview_px: PREVIEW_PX, photos: vec![], time: 0.0, shutter_s: 0.0, speed: [0.0; 2], lit: false, clip: vec![], alpha: 1.0 }
     }
 }
 
@@ -183,6 +199,13 @@ impl DrawList {
         self.alpha *= k;
         draw(self);
         self.alpha = outer;
+    }
+
+    pub fn moving(&mut self, speed: [f32; 2], draw: impl FnOnce(&mut DrawList)) {
+        let outer = self.speed;
+        self.speed = [outer[0] + speed[0], outer[1] + speed[1]];
+        draw(self);
+        self.speed = outer;
     }
 
     pub fn outline(&mut self, r: Rect, w: f32, color: Color) {
@@ -343,10 +366,20 @@ impl DrawList {
         if color[3] <= 0.0 || r.w <= 0.0 || r.h <= 0.0 {
             return;
         }
+        let blur = self.speed.map(|v| v * self.shutter_s);
+        let whole = Quad::new([r.x, r.y, r.w, r.h], uv, color).blurred(blur);
         let Some(c) = self.clip.last() else {
-            self.quads.push(Quad { rect: [r.x, r.y, r.w, r.h], uv, color });
+            self.quads.push(whole);
             return;
         };
+        if blur != [0.0; 2] {
+            let (x, y) = (blur[0].abs(), blur[1].abs());
+            let swept = Rect::new(r.x - x * 0.5, r.y - y * 0.5, r.w + x, r.h + y).intersect(c);
+            if swept.w > 0.0 && swept.h > 0.0 {
+                self.quads.push(Quad { window: [c.x, c.y, c.right(), c.bottom()], ..whole });
+            }
+            return;
+        }
         let k = r.intersect(c);
         if k.w <= 0.0 || k.h <= 0.0 {
             return;
@@ -359,7 +392,7 @@ impl DrawList {
         if uv[0] >= 0.0 {
             uv = [uv[0] + (k.x - r.x) / r.w * uv[2], uv[1] + (k.y - r.y) / r.h * uv[3], uv[2] * k.w / r.w, uv[3] * k.h / r.h];
         }
-        self.quads.push(Quad { rect: [k.x, k.y, k.w, k.h], uv, color });
+        self.quads.push(Quad::new([k.x, k.y, k.w, k.h], uv, color));
     }
 
     pub fn text(&mut self, font: &FontMetrics, s: &str, x: f32, y: f32, mult: u32, color: Color) {
@@ -431,7 +464,8 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
         return;
     }
     let r = n.rect;
-    let (outer_alpha, outer_lit) = (out.alpha, out.lit);
+    let (outer_alpha, outer_lit, outer_speed) = (out.alpha, out.lit, out.speed);
+    out.speed = [outer_speed[0] + n.speed[0], outer_speed[1] + n.speed[1]];
     out.alpha *= n.alpha;
     let mut clipped = false;
     match &n.kind {
@@ -546,4 +580,5 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
     }
     out.alpha = outer_alpha;
     out.lit = outer_lit;
+    out.speed = outer_speed;
 }

@@ -818,6 +818,7 @@ impl Shell {
         self.list.preview_cells.clear();
         self.list.preview_px = ui::PREVIEW_PX;
         self.list.time = seconds;
+        self.list.shutter_s = game.filter(|_| dt > 0.0).map_or(0.0, |g| g.config.f64("motion_blur_shutter_s") as f32);
         self.list.preview_ready = self.previews.as_ref().map_or_else(Vec::new, |p| p.ids());
         self.menus.tick_busy(seconds as f64);
         if let Some(p) = &mut self.photo {
@@ -846,8 +847,11 @@ impl Shell {
             let menu_from = self.list.quads.len();
             self.menus.set_width(area.w);
             self.menus.update();
-            for (layer, root) in self.menus.roots().into_iter().enumerate() {
+            for root in self.menus.roots() {
                 self.menus.tree.layout(root, area, &self.font);
+            }
+            self.menus.measure_speeds(dt);
+            for (layer, root) in self.menus.roots().into_iter().enumerate() {
                 self.menus.tree.bleed_backdrops(root, Rect::new(0.0, 0.0, screen[0], screen[1]));
                 paint(&self.menus.tree, root, &self.font, &mut self.list);
                 if let (0, Some(g), None, false, true) = (layer, game, &self.photo, self.menus.replay_up(), self.menus.is_open()) {
@@ -940,6 +944,10 @@ impl Shell {
 
     pub fn overlay(&mut self, gpu: &Gpu, renderer: &Renderer, game: &Game, size: (u32, u32)) {
         self.prepare(gpu, Some(game), size, 0.0, 0.0);
+        self.draw_prepared(gpu, renderer);
+    }
+
+    pub fn draw_prepared(&self, gpu: &Gpu, renderer: &Renderer) {
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         renderer.draw_over(&mut enc, &mut |p| self.draw(p));
         gpu.queue.submit([enc.finish()]);

@@ -205,7 +205,7 @@ mod native {
             shell.run_step(game);
             shell.prepare(gpu, Some(game), world.size, every as f32 / 60.0, (frame * every) as f32 / 60.0);
             world.settle_game(gpu, game);
-            shell.overlay(gpu, &world.renderer, game, world.size);
+            shell.draw_prepared(gpu, &world.renderer);
             let missing = shell.missing_previews();
             if !missing.is_empty() {
                 for id in missing {

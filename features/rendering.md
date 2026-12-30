@@ -79,7 +79,7 @@ The same pass blurs the scene first, so it adds no draw. Each pixel's depth give
 frame's camera gives where it was then, and six samples along that path are averaged (`scene_colour`;
 `render::motion`). The player's car stays sharp: it moves with the camera, so the camera's move says
 nothing about it. The car and the cockpit mark their pixels with alpha 0 in the scene (`Car::players`), which the pass leaves alone.
-Every other solid thing must write alpha 1. The UI and the mirror inset are drawn later, so they stay sharp too.
+Every other solid thing must write alpha 1. The mirror inset is drawn later, so it stays sharp too. The UI blurs on its own (below).
 
 - `motion_blur_shutter_s` in `config/game.toml` is how long the shutter is open; 0 turns it off. It is a time, not a share
   of the frame, so the streaks are as long at 30 fps as at 120.
@@ -92,6 +92,13 @@ Every other solid thing must write alpha 1. The UI and the mirror inset are draw
   (`frames_that_arrive_unevenly_all_blur_by_the_same_length`), `crates/render/tests/renderer.rs`
   (`scenery_smears_only_when_the_camera_moves`,
   `the_players_car_stays_sharp_but_dust_in_front_of_it_and_other_cars_blur`).
+- **UI:** parts that slide blur along their own path for the same shutter time: the card row (gliding or dragged), spinning upgrade
+  cards, a list dragged by pointer or touch, the ready screen leaving, the driving screen arriving and the versus cards. It is done
+  inside the UI's one draw (`Quad::blurred`, `ui.wgsl` `fs`), so it adds no draw or pass. A jump (a cursor move in a list, a mouse
+  wheel notch) stays sharp. A moving part's speed is `Node::speed`, measured after layout by `Menus::measure_speeds`, or
+  `DrawList::moving` for painted parts. Frames with no time passed (`dt` 0) have none. Tests: `crates/render/tests/ui_pass.rs`
+  (`a_moving_box_smears_along_its_path_but_never_out_of_its_window`), `crates/game/tests/pages.rs`
+  (`a_card_row_has_speed_only_while_it_slides`, `a_turning_reel_blurs_its_cards_only_while_it_turns`), `hud/arrival.rs`.
 - **Look check:** `viewer --game-shot=<tick> --blur` plays one more tick after settling and draws it with blur;
   without `--blur` the pictures are sharp.
 
