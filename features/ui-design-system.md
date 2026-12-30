@@ -54,8 +54,8 @@ A box is a `theme::BoxStyle`: fill, `outline`, a coloured left `edge`,
 - `mark_selected` / `mark_panel_focused`: the selected look.
 
 **Selected** is one look for buttons, rows and cards. Setting `underline` gives all of it: a green tint and a green
-underline with a light running along it (`DrawList::time`), all inside the box. The main button is already green, so its
-underline is `INK` (`main_button_box`).
+underline with a light running along it (`DrawList::time`), all inside the box. The buttons in a bottom bar all look
+the same until selected; the main one (`Entry::main`) only decides where the cursor lands.
 
 A dimmed node (`Node::alpha`, e.g. an unfocused card) fades all of its box together.
 

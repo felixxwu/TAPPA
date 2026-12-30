@@ -204,9 +204,7 @@ fn bounds(d: &DrawList) -> [f32; 4] {
 fn a_box_stays_inside_its_rect_selected_or_not() {
     for selected in [false, true] {
         for t in [0.0, 0.4, 1.7] {
-            for b in [theme::default_button_box(selected, false), theme::main_button_box(selected)] {
-                assert_eq!(bounds(&styled(b, t)), [100.0, 100.0, 300.0, 160.0]);
-            }
+            assert_eq!(bounds(&styled(theme::default_button_box(selected, false), t)), [100.0, 100.0, 300.0, 160.0]);
         }
     }
 }
@@ -215,13 +213,6 @@ fn a_box_stays_inside_its_rect_selected_or_not() {
 fn a_panel_is_plain_black_with_one_colour_of_outline() {
     let d = styled(theme::panel_box(1.0, 0), 0.0);
     assert!(d.quads.iter().all(|q| q.color == theme::BLACK || q.color == theme::LINE));
-}
-
-#[test]
-fn the_selected_main_button_has_an_underline_that_shows_on_its_green() {
-    let b = theme::main_button_box(true);
-    assert!(b.underline.is_some_and(|(_, c)| c != b.bg));
-    assert_eq!(theme::main_button_box(false).underline, None);
 }
 
 #[test]

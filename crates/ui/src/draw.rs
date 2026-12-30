@@ -511,7 +511,7 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
             let b = if focused { n.focus_style.or(n.style) } else { n.style }
                 .unwrap_or_else(|| theme::default_button_box(focused, *disabled));
             out.style_box(r, &b);
-            let color = if *disabled { theme::MUTED } else if b.bg == theme::GREEN { theme::BLACK } else { n.color };
+            let color = if *disabled { theme::MUTED } else { n.color };
             let th = font.height(*mult);
             let lines = n.button_lines(text, *mult, font);
             let top = r.y + (r.h - th * lines.len() as f32) / 2.0;

@@ -85,10 +85,6 @@ pub fn btn_box(bg: Color, selected: bool) -> BoxStyle {
     boxed(bg, selected, [px(14.0) as f32, px(4.0) as f32, px(14.0) as f32, px(4.0) as f32])
 }
 
-pub fn main_button_box(focused: bool) -> BoxStyle {
-    BoxStyle { bg: GREEN, outline: None, underline: focused.then_some((HIGHLIGHT_LINE, INK)), ..btn_box(GREEN, false) }
-}
-
 pub fn panel_box(alpha: f32, pad: i32) -> BoxStyle {
     boxed([0.0, 0.0, 0.0, alpha], false, [pad as f32; 4])
 }

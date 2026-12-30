@@ -395,7 +395,7 @@ pub(super) fn bar_button(tree: &mut Tree, page: &mut Page, row: NodeId, e: &Entr
     let b = back_button(tree, row, title);
     tree.m(b).min = [BAR_BUTTON_MIN_W, BAR_BUTTON_H];
     let sized = |s: BoxStyle| BoxStyle { margin: [BAR_BUTTON_SIDE_PAD, 6.0, BAR_BUTTON_SIDE_PAD, 6.0], ..s };
-    let face = |focused| if e.main && !e.greyed { theme::main_button_box(focused) } else { theme::default_button_box(focused, e.greyed) };
+    let face = |focused| theme::default_button_box(focused, e.greyed);
     tree.m(b).style = Some(sized(face(false)));
     tree.m(b).focus_style = Some(sized(face(true)));
     if let Kind::Button { disabled, .. } = &mut tree.m(b).kind {

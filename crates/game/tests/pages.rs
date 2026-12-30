@@ -3857,3 +3857,14 @@ fn the_buttons_under_the_cards_sit_side_by_side_at_every_size() {
         assert!([page.node("continue"), page.node("save_quit")].contains(&tree.focus), "{w}x{h}");
     }
 }
+
+#[test]
+fn bottom_bar_buttons_look_the_same_until_one_is_selected() {
+    use game::pages::common::Entry;
+    let mut tree = Tree::new();
+    let run = game::pages::run::RunPage { replay: true, entries: vec![Entry::new("go", "Go"), Entry::new("quit", "Quit")], ..Default::default() };
+    let page = game::pages::run::build(&mut tree, &run);
+    let [go, quit] = ["go", "quit"].map(|k| tree.n(page.node(k).unwrap()));
+    assert_eq!((go.style, go.focus_style), (quit.style, quit.focus_style));
+    assert_ne!(go.style, go.focus_style);
+}
