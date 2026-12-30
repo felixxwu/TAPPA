@@ -169,6 +169,14 @@ fn line(out: &mut DrawList, a: [f32; 2], b: [f32; 2], w: f32, color: [f32; 4]) {
     });
 }
 
+fn gear_color(rpm: f32, redline_rpm: f32, seconds: f32) -> [f32; 4] {
+    if rpm < redline_rpm {
+        return theme::INK;
+    }
+    let beat = 0.5 + 0.5 * (seconds * TAU).sin();
+    [theme::RED[0], theme::RED[1], theme::RED[2], 0.3 + 0.7 * beat]
+}
+
 fn centred(out: &mut DrawList, font: &FontMetrics, s: &str, c: [f32; 2], mult: u32, color: [f32; 4]) {
     let (w, h) = (font.width(s, mult) + 4.0, font.height(mult));
     out.text_in(font, s, Rect::new(c[0] - w / 2.0, c[1] - h / 2.0, w, h), mult, color);
@@ -292,7 +300,7 @@ impl Dial {
         if let Some(active) = self.abs {
             abs_icon(out, [c[0] + ABS_OFFSET[0] * k, c[1] + ABS_OFFSET[1] * k], k, if active { theme::GOLD } else { ABS_IDLE });
         }
-        centred(out, font, &self.gear_text, [c[0], c[1] + 2.0 * k], gear, theme::INK);
+        centred(out, font, &self.gear_text, [c[0], c[1] + 2.0 * k], gear, gear_color(self.rpm, self.redline_rpm, seconds));
         let speed = format!("{:.0}", self.speed_mph);
         let x = (c[0] - font.width(SPEED_SLOT, label) / 2.0).round();
         let y = (c[1] + 50.0 * k - font.height(label) / 2.0).round();
@@ -305,6 +313,14 @@ impl Dial {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_gear_turns_red_and_pulses_only_at_redline() {
+        assert_eq!(gear_color(6499.0, 6500.0, 0.0), theme::INK);
+        let (a, b) = (gear_color(6500.0, 6500.0, 0.25), gear_color(6500.0, 6500.0, 0.75));
+        assert_eq!(a[..3], theme::RED[..3]);
+        assert_ne!(a[3], b[3], "the alpha changes over time");
+    }
 
     #[test]
     fn an_arc_covers_exactly_the_pixels_in_its_band_and_angle() {

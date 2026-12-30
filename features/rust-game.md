@@ -448,7 +448,7 @@ per-worker load (`platform::worker_load`; a job still running counts in every fr
 `Renderer::frame` copies the indirect draw arguments into a staging buffer read back a few
 frames later, so it never waits on the GPU; `tally` turns them into `FrameStats`. `draws`
 and `tris` are the sums of the table's rows (cars, props and the mirror's second view included; the `HUD + menus`
-and `bloom` rows, which `Shell` adds, are not), `drew` the batch draws with visible instances, `objects` the visible
+and `bloom` rows, which `Shell` adds, are not; `top labels` is a subset of `HUD + menus`, so it is not added either), `drew` the batch draws with visible instances, `objects` the visible
 instances.
 
 A table down the right edge has one row per kind of thing drawn (`FrameStats::rows`, built

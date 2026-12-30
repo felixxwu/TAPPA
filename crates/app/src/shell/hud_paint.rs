@@ -58,6 +58,7 @@ impl Shell {
             if !self.menus.is_open() {
                 let from = self.list.quads.len();
                 top_bottom = live.paint_top(game, screen, &self.font, &mut self.list);
+                self.perf.top_quads = self.list.quads.len() - from;
                 if ready_gone && self.list.quads.len() > from {
                     self.arrivals.labels.step(dt);
                 }

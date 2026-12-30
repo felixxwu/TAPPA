@@ -96,6 +96,7 @@ pub fn paint_top_stack(screen: V, start: f32, items: &[TopItem], font: &FontMetr
 pub fn paint_top_labels(screen: V, mirror: Option<Rect>, items: &[TopItem], font: &FontMetrics, out: &mut DrawList) -> f32 {
     items.iter().fold(top_label_start(mirror.map(|m| m.bottom())), |y, item| match (item, mirror) {
         (TopItem::Gap(delta), Some(m)) if gap::paint_beside(screen, m, *delta, font, out) => y,
+        (TopItem::Trap(panel), Some(m)) if trap::paint_beside(screen, m, panel, font, out) => y,
         _ => paint_top_stack(screen, y, std::slice::from_ref(item), font, out),
     })
 }
@@ -428,6 +429,31 @@ mod tests {
         drop(hud.take_job());
         drive(&mut hud, 201.0);
         assert!(hud.take_job().is_some(), "a thrown-away job is painted again");
+    }
+
+    #[test]
+    fn the_trap_rail_sits_beside_the_mirror_and_leaves_the_top_stack_alone() {
+        let font = ui::text::test_font(8.0);
+        let screen = [1280.0, 720.0];
+        let trap = |passed| {
+            TopItem::Trap(trap::TrapPanel { shown: 0, target_mph: 57, speed_mph: 48, passed, left_m: 120.0, marks: Vec::new() })
+        };
+        let mirror = Rect::new(400.0, 20.0, 300.0, 110.0);
+        let start = top_label_start(Some(mirror.bottom()));
+        let mut out = DrawList::default();
+        let items = [trap(None)];
+        assert_eq!(paint_top_labels(screen, Some(mirror), &items, &font, &mut out), start);
+        assert!(!out.quads.is_empty() && out.quads.iter().all(|q| q.rect[0] >= mirror.right() - 0.5));
+        let mut out = DrawList::default();
+        assert!(paint_top_labels(screen, None, &items, &font, &mut out) > top_label_start(None));
+        let mut out = DrawList::default();
+        let items = [trap(Some(crate::world_systems::run::speed_traps::Passed::At(57)))];
+        assert_eq!(paint_top_labels(screen, Some(mirror), &items, &font, &mut out), start);
+        assert!(!out.quads.is_empty() && out.quads.iter().all(|q| q.rect[0] >= mirror.right() - 0.5));
+        let mut out = DrawList::default();
+        let past_the_buttons = Rect::new(1000.0, 20.0, 300.0, 110.0);
+        assert!(paint_top_labels(screen, Some(past_the_buttons), &[trap(None)], &font, &mut out) > top_label_start(Some(past_the_buttons.bottom())));
+        assert!(!out.quads.is_empty(), "a rail that does not fit falls back to the top stack");
     }
 
     #[test]

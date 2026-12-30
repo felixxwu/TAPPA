@@ -43,6 +43,10 @@ impl TrapPanel {
         Some(TrapPanel { shown, target_mph: trap.target_mph, speed_mph: mph(run.speed_mps), passed: trap.passed, left_m: left_m.max(0.0), marks })
     }
 
+    fn beside_text(&self) -> String {
+        self.verdict().unwrap_or_else(|| self.reading())
+    }
+
     pub fn beaten(&self) -> Option<bool> {
         self.passed.map(|p| matches!(p, Passed::At(mph) if mph >= self.target_mph))
     }
@@ -81,6 +85,54 @@ pub fn map_color(t: &Trap) -> Color {
         None => theme::RED,
         Some(_) if t.beaten() => theme::GREEN,
         Some(_) => theme::MUTED,
+    }
+}
+
+pub fn paint_beside(screen: [f32; 2], mirror: Rect, p: &TrapPanel, font: &FontMetrics, out: &mut DrawList) -> bool {
+    let pace = if p.fast_enough() { theme::GREEN } else { theme::RED };
+    let (speed, target) = (p.speed().to_string(), p.target_mph.to_string());
+    let dist = theme::caps(&p.beside_text());
+    let slot = 3.0 * glyph_advance(font, '0', theme::TITLE);
+    let slash = glyph_advance(font, '/', theme::TITLE);
+    let top_w = slot + slash + tabular_width(font, &target, theme::TITLE).max(slot);
+    let low_w = ["0000 M".to_string(), dist.clone(), theme::caps(&format!("{} mph too slow", p.target_mph)), theme::caps("+1 ticket"), theme::caps("Trap skipped")]
+        .iter()
+        .map(|s| tabular_width(font, s, theme::BODY))
+        .fold(0.0, f32::max);
+    let r = Rect::new(mirror.right(), mirror.y, top_w.max(low_w) + 2.0 * PAD, mirror.h);
+    let (top_h, low_h) = (font.height(theme::TITLE).ceil(), font.height(theme::BODY).ceil());
+    let content = top_h + ROW_GAP + low_h;
+    if r.right() + chrome::BUTTON_CLEAR > chrome::fullscreen_button(screen).x || content + 2.0 * PAD > r.h {
+        return false;
+    }
+    let y = (r.y + (r.h - content) * 0.5).round();
+    let x0 = r.x + PAD;
+    out.style_box(r, &theme::panel_box(1.0, 0));
+    let speed_x = x0 + slot - tabular_width(font, &speed, theme::TITLE);
+    paint_tabular(font, &speed, speed_x, y, theme::TITLE, pace, out);
+    out.text(font, "/", (x0 + slot).round(), y, theme::TITLE, theme::MUTED);
+    paint_tabular(font, &target, x0 + slot + slash, y, theme::TITLE, theme::GOLD, out);
+    let low_x = r.center()[0] - tabular_width(font, &dist, theme::BODY) * 0.5;
+    paint_tabular(font, &dist, low_x, y + top_h + ROW_GAP, theme::BODY, theme::INK, out);
+    true
+}
+
+fn glyph_advance(font: &FontMetrics, c: char, size: u32) -> f32 {
+    font.advance(if c.is_ascii_digit() { '0' } else { c }, size).ceil()
+}
+
+fn tabular_width(font: &FontMetrics, text: &str, size: u32) -> f32 {
+    text.chars().map(|c| glyph_advance(font, c, size)).sum()
+}
+
+fn paint_tabular(font: &FontMetrics, text: &str, x: f32, y: f32, size: u32, color: Color, out: &mut DrawList) {
+    let mut x = x.round();
+    for c in text.chars() {
+        let cell = glyph_advance(font, c, size);
+        let inset = ((cell - font.advance(c, size).ceil()) * 0.5).round();
+        let mut buf = [0; 4];
+        out.text(font, c.encode_utf8(&mut buf), x + inset, y, size, color);
+        x += cell;
     }
 }
 
@@ -155,6 +207,70 @@ mod tests {
         };
         assert!(!panel(None).fast_enough() && color(56).1);
         assert!(!color(57).1, "nothing is red at the target speed");
+    }
+
+    #[test]
+    fn the_rail_says_the_distance_to_the_trap_then_the_verdict() {
+        assert_eq!(panel(None).beside_text(), "120 m");
+        assert_eq!(panel(Some(Passed::At(57))).beside_text(), "+1 ticket");
+    }
+
+    #[test]
+    fn the_rail_fits_beside_the_mirror_in_every_trap_state() {
+        let font = ui::text::test_font(8.0);
+        let mirror = Rect::new(400.0, 20.0, 300.0, 110.0);
+        for passed in [None, Some(Passed::At(52)), Some(Passed::At(57)), Some(Passed::Skipped)] {
+            let mut out = DrawList::default();
+            assert!(paint_beside([1280.0, 720.0], mirror, &panel(passed), &font, &mut out));
+            assert!(!out.quads.is_empty());
+            for q in &out.quads {
+                let [x, y, w, h] = q.rect;
+                assert!(x >= mirror.right() - 0.5 && x + w <= 1280.0, "rail sits right of the mirror: {:?}", q.rect);
+                assert!(y >= mirror.y - 0.5 && y + h <= mirror.bottom() + 0.5, "rail sits within the mirror height: {:?}", q.rect);
+            }
+        }
+    }
+
+    #[test]
+    fn the_rail_falls_back_when_it_would_reach_the_fullscreen_button_or_is_taller_than_the_mirror() {
+        let font = ui::text::test_font(8.0);
+        let mut out = DrawList::default();
+        let past_the_buttons = Rect::new(1000.0, 20.0, 300.0, 110.0);
+        assert!(!paint_beside([1280.0, 720.0], past_the_buttons, &panel(None), &font, &mut out));
+        let short = Rect::new(400.0, 20.0, 300.0, 10.0);
+        assert!(!paint_beside([1280.0, 720.0], short, &panel(None), &font, &mut out));
+        assert!(out.quads.is_empty());
+    }
+
+    #[test]
+    fn the_rail_stops_exactly_at_the_fullscreen_button_clearance() {
+        let font = ui::text::test_font(8.0);
+        let screen = [1280.0, 720.0];
+        let mut probe = DrawList::default();
+        assert!(paint_beside([4000.0, 720.0], Rect::new(0.0, 20.0, 300.0, 110.0), &panel(None), &font, &mut probe));
+        let w = probe.quads[0].rect[2];
+        let limit = chrome::fullscreen_button(screen).x - chrome::BUTTON_CLEAR;
+        let mut out = DrawList::default();
+        assert!(paint_beside(screen, Rect::new(limit - w - 300.0, 20.0, 300.0, 110.0), &panel(None), &font, &mut out));
+        let mut out = DrawList::default();
+        assert!(!paint_beside(screen, Rect::new(limit - w - 300.0 + 1.0, 20.0, 300.0, 110.0), &panel(None), &font, &mut out));
+    }
+
+    #[test]
+    fn the_rail_keeps_its_width_as_the_digits_change() {
+        let font = ui::text::test_font(8.0);
+        let screen = [1280.0, 720.0];
+        let mirror = Rect::new(400.0, 20.0, 300.0, 110.0);
+        let width = |speed_mph, left_m| {
+            let mut out = DrawList::default();
+            paint_beside(screen, mirror, &TrapPanel { speed_mph, left_m, ..panel(None) }, &font, &mut out);
+            out.quads[0].rect[2]
+        };
+        assert_eq!(width(8, 120.0), width(148, 1200.0));
+        let passed = TrapPanel { passed: Some(Passed::At(52)), ..panel(None) };
+        let mut out = DrawList::default();
+        paint_beside(screen, mirror, &passed, &font, &mut out);
+        assert_eq!(out.quads[0].rect[2], width(8, 120.0), "a verdict does not widen the rail");
     }
 
     #[test]

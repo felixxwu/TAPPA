@@ -17,6 +17,7 @@ pub(super) struct Perf {
     frame: VecDeque<f32>,
     memory: VecDeque<f32>,
     pub(super) ffb: VecDeque<f32>,
+    pub(super) top_quads: usize,
     memory_s: f32,
     workers: [VecDeque<f32>; platform::worker_load::MAX],
     worker_ms: [f32; platform::worker_load::MAX],
@@ -133,7 +134,8 @@ impl Perf {
                 let quads = list.quads.len() as u64;
                 let hud = Row { name: "HUD + menus", count: quads, lods: Vec::new(), tris: quads * 2, draws: 1 };
                 let bloom = render::bloom::stats_row(render::bloom::Look::from_config(&config::Config::defaults()), soft, quads);
-                let last = [Some(hud), bloom].into_iter().flatten().collect::<Vec<_>>();
+                let top = Row { name: "top labels", count: self.top_quads as u64, lods: Vec::new(), tris: self.top_quads as u64 * 2, draws: 0 };
+                let last = [Some(hud), Some(top), bloom].into_iter().flatten().collect::<Vec<_>>();
                 let step = font.height(1);
                 let lods = g.rows.iter().map(|r| r.lods.len()).max().unwrap_or(0);
                 let name_px = g.rows.iter().chain(&last).map(|r| font.width(r.name, 1)).fold(0.0, f32::max) + 8.0;

@@ -30,7 +30,7 @@ them together with the minimap, as one band, so the two always stay level
 | Reading | Drawn as | Source (`Game::own_car`) |
 |---------|----------|--------------------|
 | `rpm`, `scale_rpm`, `redline_rpm` | 270° scale, needle, red zone | `engine.rpm()`; `dial::scale_for(redline_rpm)` (the next whole thousand at least 1000 rpm past the redline); the engine config's `redline_rpm` |
-| `gear_text` | big digit in the centre | `hud::gear_text(engine.gear)`: `R`, `N` or the number |
+| `gear_text` | big digit in the centre; at or past `redline_rpm` it turns red and pulses in alpha, otherwise ink | `hud::gear_text(engine.gear)`: `R`, `N` or the number |
 | `speed_mph` | small `N MPH` under the gear; the number is right-aligned to a fixed edge so `mph` never moves | car velocity length × 2.237 |
 | `hp`, `hp_color` | the segmented **rim**; segments go dark as HP drops | `Hud::update_health` → `Hud::update_damage`: `hp / max_hp`, hue-graded green → red via `gauge_color`, alpha-pulsed below `hud_low_hp_warn_frac`. `-1` when `hud_hp_enabled` is off |
 | `temp`, `overheating` | the **face** glows red from the rim inward above half temperature; "X1000" becomes a blinking **HOT** while overheating | `Hud::update_temp`: `Damage::temp_fraction` / `is_overheating`. `-1` when the damage model has no `thermal` |
@@ -85,7 +85,7 @@ over an "Ahead of the ghost" / "Behind the ghost" tag in the same colour. In a w
 the number, the whole bar goes under it. With the rear-view mirror on, the gap is instead a box on the mirror's right edge,
 as tall as the mirror, with the number over an "Ahead" / "Behind" tag and no bar (`gap::paint_beside`, chosen in
 `live::paint_top_labels`; look check `--ui-shot=hud_mirror`), so it takes no height below the mirror. Where that box would reach the corner
-buttons or the mirror is too short for it, the usual gap goes under the mirror. A number or label wide enough to reach the corner buttons starts below them
+buttons or the mirror is too short for it, the usual gap goes under the mirror. On a speed trap stage the trap panel takes the same edge while approaching a trap (`trap::paint_beside`, look check `--ui-shot=hud_trap_mirror`): the speed over the target on the first line (speed in red or green, target in gold), then the distance to the trap on the second, with no lap or timer. The box is the mirror's height. After the trap is passed the same box shows the speed passed at and the verdict ("+1 ticket", "n mph too slow", "Trap skipped"). The box is as wide as its widest line for this trap (the speed over target, the distance and every verdict), so passing it does not resize it. With the mirror on, the full trap panel never paints under the mirror: if the box cannot fit, the trap panel goes in the top stack below the mirror. The top labels count toward the P overlay's "top labels" row. With the mirror off, the full trap panel stays in the top stack. Boss stages are unchanged. A number or label wide enough to reach the corner buttons starts below them
 (`chrome::below_corner_buttons`). The pause and fullscreen
 buttons sit top-right (`chrome::paint_pause_button`, `fullscreen_button`).
 
@@ -146,7 +146,7 @@ Don't write `format!("£{n}")` or `{n:+}` for a player-facing number.
 
 ## Speed trap panel
 
-`hud/trap.rs` (`TrapPanel`, from `Game::trap_hud`) takes the ghost gap's place on a speed trap stage ([rally-runs.md](rally-runs.md)): the next trap's limit in large figures, green when you are fast enough and red when not, the distance to it, a bar of your speed against it, "Trap n of 10" and a box per trap (filled beaten, hatched missed). After a trap it shows the speed you passed at and "+1 ticket", "n mph too slow" or "Trap skipped" for `run_trap_result_s`. A beaten trap also whites out the screen (`Hud::camera_flash`, from `Game::trap_flash`). Look check: `--ui-shot=hud_trap`, `hud_trap_beaten`, `hud_trap_missed`.
+`hud/trap.rs` (`TrapPanel`, from `Game::trap_hud`) takes the ghost gap's place on a speed trap stage ([rally-runs.md](rally-runs.md)). With the mirror on, `trap::paint_beside` draws it as a rail on the mirror's right edge (speed over target, then the distance or the verdict, digits in fixed-width slots, box as wide as its widest line); if the rail doesn't fit it falls back to the top stack below the mirror. The full panel: the next trap's limit in large figures, green when you are fast enough and red when not, the distance to it, a bar of your speed against it, "Trap n of 10" and a box per trap (filled beaten, hatched missed). After a trap it shows the speed you passed at and "+1 ticket", "n mph too slow" or "Trap skipped" for `run_trap_result_s`. A beaten trap also whites out the screen (`Hud::camera_flash`, from `Game::trap_flash`). Look check: `--ui-shot=hud_trap`, `hud_trap_beaten`, `hud_trap_missed`, and the mirror versions `hud_trap_mirror`, `hud_trap_mirror_beaten`, `hud_trap_mirror_missed`.
 
 ## Stage start
 

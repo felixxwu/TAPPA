@@ -813,6 +813,7 @@ impl Shell {
         let [lo, hi] = ui::stretch::safe_insets([self.window.0 as i32, self.window.1 as i32], self.menu_safe_px, [screen[0] as i32, screen[1] as i32]);
         let area = Rect::new(lo[0], lo[1], (screen[0] - lo[0] - hi[0]).max(1.0), (screen[1] - lo[1] - hi[1]).max(1.0));
         self.list.quads.clear();
+        self.perf.top_quads = 0;
         self.ready_quads = None;
         self.list.preview_cells.clear();
         self.list.preview_px = ui::PREVIEW_PX;
