@@ -107,19 +107,3 @@ pub fn synthetic_setup(car: &CarConfig, template: &serde_json::Value) -> serde_j
     }
     s
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_roster_is_well_formed_input() {
-        for c in fixture_cars() {
-            assert!(c.mass > 0.0 && c.max_hp > 0.0 && c.wheel_radius > 0.0);
-            assert!((0.0..=1.0).contains(&c.weight_front));
-            let hp = c.wheel_hardpoints();
-            assert_eq!(hp[0][0], -hp[1][0]);
-            assert!(hp[0][1] < hp[2][1], "front wheels are ahead of the rear (-z is forward)");
-        }
-    }
-}

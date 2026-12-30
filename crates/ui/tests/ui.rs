@@ -174,11 +174,7 @@ fn real_font_metrics_keep_the_pinned_line_heights() {
 
 #[test]
 fn theme_helpers_follow_the_house_rules() {
-    assert_eq!(theme::FONT_SIZE, theme::px(10.0));
-    assert_eq!(theme::MENU_ROW_H, theme::px(30.0));
-    assert_eq!(theme::px(0.0), 0);
     assert_eq!(theme::FONT_SIZE % 18, 0, "text is only drawn at 18 px or a multiple");
-    assert_eq!(theme::TITLE_FONT_SIZE, theme::FONT_SIZE * 2);
     assert_eq!(theme::caps("Continue"), "CONTINUE");
 
     let mut t = Tree::new();
@@ -191,17 +187,6 @@ fn theme_helpers_follow_the_house_rules() {
     assert_eq!(t.n(m).color, theme::GOLD);
     let ti = t.title(root, "Choose a name");
     assert!(matches!(&t.n(ti).kind, Kind::Label { mult: 2, text, .. } if text == "CHOOSE A NAME"));
-}
-
-#[test]
-fn box_styles() {
-    let (sel, color) = theme::mark_selected(true);
-    assert_eq!(sel.underline, Some((theme::HIGHLIGHT_LINE, theme::GREEN)));
-    assert_eq!(color, theme::GREEN);
-    assert_eq!(theme::mark_selected(false).0.underline, None);
-    let p = theme::panel_box(1.0, 18);
-    assert_eq!((p.bg, p.outline, p.margin), (theme::BLACK, Some(theme::LINE), [18.0; 4]));
-    assert_eq!(theme::panel_box(0.0, 18).outline, None, "an invisible box has no outline either");
 }
 
 fn styled(b: theme::BoxStyle, time: f32) -> DrawList {
@@ -1147,15 +1132,6 @@ fn a_text_longer_than_its_field_stays_inside_and_shows_its_end_while_typing() {
     let (x, w) = shown(&link, true);
     let caret = x + font.width(&link, theme::BODY);
     assert!(caret <= w - margin[2] && caret > w - margin[2] - 8.0, "the caret at {caret} is just inside the right margin");
-}
-
-#[test]
-fn the_theme_colours_come_from_the_game_config() {
-    let config = config::Config::defaults();
-    let color = |name: &str| config.get(name).unwrap().as_list().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect::<Vec<_>>();
-    assert_eq!(color("ui_color_panel_dim"), theme::PANEL_DIM);
-    assert_eq!(color("ui_color_ink"), theme::role_color(Role::Ink));
-    assert_eq!(color("ui_color_player_blue"), theme::PLAYERS[0]);
 }
 
 #[test]

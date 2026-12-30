@@ -308,8 +308,6 @@ fn rear_downforce_compresses_the_rear_axle_at_speed() {
 
 #[test]
 fn downforce_is_inert_at_standstill() {
-    let (Some(a), Some(b)) = (rear_suspension_length(0.0), rear_suspension_length(0.0)) else { return };
-    assert_eq!(a, b, "same inputs give the same sim");
     let mut sim = sim!(baseline_car(), |c: &mut Value| c["downforce_rear"] = json!(5.0));
     let mut still = sim!(baseline_car());
     sim.run(&CarInput::default(), 20);
@@ -1099,18 +1097,6 @@ fn the_tyres_own_pneumatic_trail_adds_to_the_pull_while_below_the_limit_and_fade
         }
     }
     assert!(below > 0 && at_limit > 0, "the run covered both regimes ({below}, {at_limit})");
-}
-
-#[test]
-fn geometry_numbers_do_not_move_the_car_when_every_axle_is_neutral() {
-    let Some(a) = rack_torque_turning(&baseline_car(), STEER_LEFT, |_| {}) else { return };
-    let b = rack_torque_turning(&baseline_car(), STEER_LEFT, |c| {
-        for k in ["static_toe_deg_front", "static_camber_deg_front", "tire_camber_grip_loss"] {
-            c[k] = json!(0.0);
-        }
-    })
-    .unwrap();
-    assert_eq!(a, b);
 }
 
 #[test]

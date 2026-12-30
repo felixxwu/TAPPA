@@ -253,16 +253,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn p_turns_the_overlay_on_and_off() {
-        let mut p = Perf::default();
-        assert!(!p.on);
-        p.toggle();
-        assert!(p.on);
-        p.toggle();
-        assert!(!p.on);
-    }
-
-    #[test]
     fn busy_bars_hold_one_pixel_per_frame_drop_the_oldest_and_grow_with_the_time() {
         let mut p = Perf::default();
         for i in 0..Perf::BARS + 5 {

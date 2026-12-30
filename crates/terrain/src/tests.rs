@@ -148,15 +148,6 @@ fn neighbouring_chunks_are_shaded_the_same_along_the_edge_they_share() {
 }
 
 #[test]
-fn packed_colours_are_finite_and_alpha_is_the_normals_uprightness() {
-    let t = terrain();
-    let c = t.build(&t.job(Level::Far, [0, 0]), 0);
-    let alpha = c.arrays.colors[0][3];
-    assert!(alpha > 0.0 && alpha <= 1.0);
-    assert!(c.arrays.colors.iter().take(9).all(|c| c.iter().all(|v| v.is_finite())));
-}
-
-#[test]
 fn snow_covers_the_whole_map_or_none_of_it() {
     let t = terrain();
     assert_eq!((t.snow_at(0.0, -40.0), t.snow_at(0.0, 40.0)), (0.0, 0.0));

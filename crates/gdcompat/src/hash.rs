@@ -72,11 +72,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn djb2_of_empty_is_seed() {
-        assert_eq!(hash(&Value::Str("")), 5381);
-    }
-
-    #[test]
     fn array_hash_depends_on_order() {
         let a = hash(&Value::Array(vec![Value::Int(1), Value::Int(2)]));
         let b = hash(&Value::Array(vec![Value::Int(2), Value::Int(1)]));

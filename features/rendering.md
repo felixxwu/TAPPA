@@ -205,7 +205,7 @@ Both fade out as the weather's world light rises, and both work with the headlig
 ## Tests
 
 - `crates/render/src/post.rs` → `default_grade_is_the_authored_config`,
-  `grade_lands_in_the_uniform`, `stretch_narrows_the_logical_frame_by_the_factor`
+  `stretch_narrows_the_logical_frame_by_the_factor`
 - `crates/render/src/car.rs` → `default_light_is_the_authored_car_light`,
   `cone_sits_ahead_of_the_car_aimed_down_and_is_off_without_strength`
 - `crates/render/src/sky.rs` → `view_direction_is_exact_for_a_camera_far_from_the_origin`

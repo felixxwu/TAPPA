@@ -128,7 +128,7 @@ The friction term has two customers: it is both the coasting engine braking and 
 the revs back down off the limiter. Scaling it changes limiter bounce too, so a lift-off-only
 change belongs behind `is_lifting_off`, where it cannot reach the cut path. Tests:
 `limiter_releases_through_friction_under_a_sustained_cut`,
-`a_fuel_cut_at_wide_open_throttle_still_drags_the_revs_down`, `lifting_off_is_throttle_position_only`,
+`a_fuel_cut_at_wide_open_throttle_still_drags_the_revs_down`,
 `engine_braking_grows_with_rpm`.
 
 ## The engine catalogue

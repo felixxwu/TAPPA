@@ -457,8 +457,7 @@ by `Renderer::poll_stats` and each pass's `stats`, via `stats::add`; the HUD row
 a row. Under the text: two histograms of the last 240 frames (`Perf::bars`: whole frame
 time, then busy time without the waits), memory over time (`platform/src/memory.rs` `used_bytes`) and one histogram per
 worker. All of them record while the overlay is off, so opening it shows the latest
-frames. Tests: `shell/perf_overlay.rs` (`p_turns_the_overlay_on_and_off`,
-`perf_page_shows_draws_threads_and_scenery_once_the_read_back_lands`),
+frames. Tests: `shell/perf_overlay.rs` (`perf_page_shows_draws_threads_and_scenery_once_the_read_back_lands`),
 `render/src/stats.rs` (`totals_come_from_every_row_but_objects_only_from_visible_instances`).
 
 ## labs

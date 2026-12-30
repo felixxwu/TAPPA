@@ -11,7 +11,7 @@ falling animation, `Felled`, and the snowy species `SNOW_TREES`), `crates/assets
 
 **Tests:** `crates/physics/src/tree_fall.rs` unit tests, `crates/physics/tests/trees.rs`,
 `crates/game/src/trees.rs` unit tests, `crates/app/src/viewer/` unit tests
-(`star_card_is_six_quads_across_the_sheet` in `layout.rs`, the sheet padding in `tree_sheets.rs`, the draw list in `instances.rs`), `crates/render/tests/renderer.rs`
+(the sheet padding in `tree_sheets.rs`, the draw list in `instances.rs`), `crates/render/tests/renderer.rs`
 (sway, standing and felled), `crates/terrain/src/placement.rs` unit tests (bushes on slopes).
 
 How the level bakes its trees (`crates/bake`, `LevelBake::tree_xf`, the per-row visibility lists)

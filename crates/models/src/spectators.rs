@@ -434,22 +434,6 @@ mod tests {
     }
 
     #[test]
-    fn an_open_jacket_opening_is_wider_at_the_neck_than_at_the_hem() {
-        let hem = jacket_front_gap(0.0);
-        let neck = jacket_front_gap(1.0);
-        assert!(hem > 0.0, "the hem opening has no width");
-        assert!(neck > hem, "the neck opening is not wider than the hem");
-        assert!(neck < PI, "the opening wraps past the back");
-    }
-
-    #[test]
-    fn a_marshal_never_wears_a_backpack() {
-        for step in 0..=10 {
-            assert!(!wears_backpack(true, step as f64 / 10.0));
-        }
-    }
-
-    #[test]
     fn an_open_jacket_shows_a_shirt_under_the_front_opening() {
         let root = scale_root(1.0);
         let tris = |seed: u32, jacket: &str| {

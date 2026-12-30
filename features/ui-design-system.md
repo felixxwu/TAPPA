@@ -4,7 +4,7 @@
 (`Tree` and its widget builders), `crates/ui/src/draw.rs` (painting to one quad list),
 `crates/ui/src/text.rs` (font metrics and the icon atlas), `fonts/` (Jersey 10).
 
-**Tests:** `crates/ui/tests/ui.rs` (`theme_helpers_follow_the_house_rules`, `box_styles`,
+**Tests:** `crates/ui/tests/ui.rs` (`theme_helpers_follow_the_house_rules`,
 `text_quads_sit_on_whole_pixels`, …)
 
 One place that defines how every menu, panel and button looks, so the UI reads as one

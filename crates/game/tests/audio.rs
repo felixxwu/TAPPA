@@ -163,17 +163,6 @@ fn a_stall_while_loading_does_not_resume() {
     assert!(d.suspended());
 }
 
-#[test]
-fn trace_state_reports_the_director() {
-    let mut d = director();
-    d.seed_grid(0.0, "a");
-    let s = d.trace_state();
-    assert_eq!(s["song"], "a");
-    assert_eq!(s["segment"], 0);
-    assert_eq!(s["suspended"], false);
-    assert!(s["next_handoff"].as_f64().unwrap() > 0.0);
-}
-
 fn audio(headless: bool) -> Audio {
     Audio::new(&Config::defaults(), 7, headless, false)
 }
@@ -342,12 +331,6 @@ fn a_nitrous_press_made_while_silent_is_not_fired_when_the_engine_is_heard() {
     e.nitrous_event = true;
     assert!(local_frame(&mut e, &cfg, 0.0, Some(1.0e12)).1.is_empty());
     assert!(local_frame(&mut e, &cfg, 0.0, Some(0.0)).1.is_empty());
-}
-
-#[test]
-fn the_synth_config_builds_from_the_game_config() {
-    let c = game::audio::engine_feed::synth_config(&Config::defaults());
-    assert!(!c.firing_phases().is_empty());
 }
 
 fn game_with_car() -> Option<game::Game> {

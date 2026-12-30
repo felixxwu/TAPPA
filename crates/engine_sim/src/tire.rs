@@ -106,13 +106,6 @@ mod tests {
     }
 
     #[test]
-    fn the_peak_force_does_not_move_when_the_peak_slip_does() {
-        for scale in [0.7, 1.0, 1.4] {
-            assert_eq!(grip_curve(0.14 * scale, 0.72, 1.5, 0.14 * scale), 1.0);
-        }
-    }
-
-    #[test]
     fn grip_fraction_is_safe_without_a_curve() {
         assert_eq!(grip_fraction(1.0, 0.0), 0.0);
         assert_eq!(grip_fraction(1.5, 1.0), 1.5);

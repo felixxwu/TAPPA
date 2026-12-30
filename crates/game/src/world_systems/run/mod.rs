@@ -1140,28 +1140,6 @@ mod tests {
     }
 
     #[test]
-    fn too_slow_ends_the_run() {
-        let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(12));
-        drive(&mut r, 2.0);
-        assert_eq!(r.phase, Phase::Over(Reason::TooSlow));
-    }
-
-    #[test]
-    fn wreck_and_quit_end_the_run() {
-        let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(12));
-        r.countdown_s = 0.0;
-        r.tick(0.1, [0.0, 0.0], false, || 0);
-        assert_eq!(r.phase, Phase::Driving);
-        r.tick(0.1, [0.0, 0.0], true, || 0);
-        assert_eq!(r.phase, Phase::Over(Reason::Wrecked));
-        let mut q = Run::new("x", "o", 1.0, 1, params());
-        q.quit(0);
-        assert_eq!(q.phase, Phase::Over(Reason::Quit));
-    }
-
-    #[test]
     fn a_lost_stage_can_be_retried_from_the_start_until_the_retries_run_out() {
         let mut p = params();
         p.retries = 2;

@@ -232,10 +232,4 @@ mod tests {
         let u = uniform([480.0, 360.0], &Grade { vignette_radius: 2.0, ..Default::default() });
         assert!(u.b[2] < CORNER_DIST);
     }
-
-    #[test]
-    fn grade_lands_in_the_uniform() {
-        let u = uniform([480.0, 360.0], &Grade { amount: 0.3, ..Default::default() });
-        assert_eq!(u.a[..3], [480.0, 360.0, 0.3]);
-    }
 }

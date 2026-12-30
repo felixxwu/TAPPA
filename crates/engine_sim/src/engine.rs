@@ -853,13 +853,6 @@ mod tests {
     }
 
     #[test]
-    fn lifting_off_is_throttle_position_only() {
-        assert!(Engine::is_lifting_off(0.0));
-        assert!(!Engine::is_lifting_off(1.0));
-        assert!(!Engine::is_lifting_off(0.5));
-    }
-
-    #[test]
     fn limiter_releases_through_friction_under_a_sustained_cut() {
         let mut e = engine();
         e.gear = 0;

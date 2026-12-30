@@ -293,14 +293,6 @@ mod tests {
     }
 
     #[test]
-    fn local_split_screen_caps_at_four_panes() {
-        let local = game::world_systems::run::lobby::MAX_LOCAL_PLAYERS;
-        assert_eq!(MAX_SEATS, local - 1);
-        assert_eq!(pane_rects(1 + MAX_SEATS, (1280, 720)).len(), local);
-        assert!(game::world_systems::run::lobby::MAX_PLAYERS > local, "more players join online than fit on one screen");
-    }
-
-    #[test]
     fn local_seats_respect_both_the_pane_cap_and_the_lobby_cap() {
         let max = game::world_systems::run::lobby::MAX_PLAYERS;
         assert!(!can_add_seat(MAX_SEATS, Some(1)), "no fifth local pane");

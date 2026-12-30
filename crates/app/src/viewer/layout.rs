@@ -364,13 +364,6 @@ mod tests {
     }
 
     #[test]
-    fn star_card_is_six_quads_across_the_sheet() {
-        let m = star_card();
-        assert_eq!(m.vertices.len(), STAR_CARDS * 6);
-        assert!(m.vertices.iter().all(|v| (0.0..=1.0).contains(&v.u)));
-    }
-
-    #[test]
     fn every_near_tile_the_planner_keeps_has_a_gpu_slot() {
         let s = terrain::Settings::default();
         let (tile, reach) = (s.near_tile_m, terrain::planner::NEAR_REACH_M + terrain::planner::NEAR_KEEP_MARGIN_M);

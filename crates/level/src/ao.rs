@@ -123,11 +123,13 @@ mod tests {
 
     #[test]
     fn the_wider_tree_keeps_a_shared_texel() {
-        let mut ao = Ao::new(20.0, 21);
         let tree = |w: f32| [w, 0.0, 0.0, 0.1, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, w, 0.1];
-        let mut xf = tree(2.0).to_vec();
-        xf.extend(tree(8.0));
-        ao.stamp_trees(&xf, 0.3);
-        assert!(ao.trees()[(10 * 21 + 10) * 2 + 1] >= 100);
+        let radius = |widths: &[f32]| {
+            let mut ao = Ao::new(20.0, 21);
+            ao.stamp_trees(&widths.iter().flat_map(|&w| tree(w)).collect::<Vec<_>>(), 0.3);
+            ao.trees()[(10 * 21 + 10) * 2 + 1]
+        };
+        assert!(radius(&[1.0]) < radius(&[2.0]));
+        assert_eq!([radius(&[1.0, 2.0]), radius(&[2.0, 1.0])], [radius(&[2.0]); 2]);
     }
 }

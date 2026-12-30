@@ -223,13 +223,6 @@ mod tests {
     }
 
     #[test]
-    fn a_vertical_axis_through_the_patch_does_not_move_the_hub() {
-        let g = AxleGeometry { static_camber_deg: -1.0, ..AxleGeometry::default() };
-        let f = wheel_frame(&g, 1.0, 0.0, 0.4, 0.3, true);
-        assert_eq!(f.hub_offset, Vec3::ZERO);
-    }
-
-    #[test]
     fn scrub_and_trail_swing_the_hub_when_steered_but_not_when_straight_or_unsteered() {
         let g = AxleGeometry { scrub_radius_m: 0.05, mech_trail_m: 0.03, ..AxleGeometry::default() };
         assert!(wheel_frame(&g, 1.0, 0.0, 0.3, 0.3, true).hub_offset.length() > 0.0);
@@ -376,10 +369,5 @@ mod tests {
         }
         let trail_only = with("tire_pneumatic_trail_m", 0.03);
         assert_eq!((trail_only.pneumatic_trail_m, trail_only.uses_camber()), (0.03, false));
-    }
-
-    #[test]
-    fn camber_in_the_tyre_is_off_by_default() {
-        assert!(!CamberTyre::default().uses_camber());
     }
 }

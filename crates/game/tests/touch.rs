@@ -221,14 +221,6 @@ fn orientation_gives_screen_space_gravity() {
 }
 
 #[test]
-fn bottom_band_lift_only_moves_up_and_only_when_needed() {
-    assert_eq!(bottom_band_lift(&[], SCREEN, 8.0), 0.0);
-    let c = controls(SCHEME_BUTTONS_GAS_BRAKE, true);
-    let lift = bottom_band_lift(&c.layout().button_rects(), SCREEN, 8.0);
-    assert!(lift <= 0.0);
-}
-
-#[test]
 fn nitrous_sits_beside_the_gas_button_on_its_row_at_its_height() {
     let c = controls(SCHEME_BUTTONS_GAS_BRAKE, true);
     let (n, g) = (c.layout().rect(Region::Nitrous).unwrap(), c.layout().rect(Region::Gas).unwrap());

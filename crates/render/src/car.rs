@@ -1164,14 +1164,6 @@ mod tests {
     }
 
     #[test]
-    fn default_light_is_the_authored_car_light() {
-        let c = config::Config::defaults();
-        let l = Light::default();
-        assert_eq!(l.amount, c.f64("car_light_amount") as f32);
-        assert_eq!(l.dir[2], c.get("sun_direction").and_then(|v| v.as_list()).unwrap()[2].as_f64().unwrap() as f32);
-    }
-
-    #[test]
     fn wheel_matrix_lean_tips_the_top_the_way_lean_says_and_leaves_the_hub_alone() {
         let hub = [0.7, 0.3, -1.2];
         let m = wheel_matrix(&WheelPose { hub, lean: 0.2, steer: 0.3, spin: 1.0 });

@@ -47,7 +47,7 @@ fuel-cut duck, blow-off, silent nitrous,
 (`engine_is_silent_until_a_synth_and_a_live_frame_arrive`, `two_voices_render_as_the_sum_of_each_engine`,
 `a_cue_fires_on_only_its_own_voice`, `the_last_voice_slot_renders`, and the seqlock, ring and music cases); `crates/game/tests/audio.rs`
 (`engine_cues_fire_once_and_their_flags_are_consumed`, `a_nitrous_cue_fires_once_when_several_frames_are_drawn_between_ticks`,
-`a_killed_or_distant_engine_is_silent`, `the_synth_config_builds_from_the_game_config`,
+`a_killed_or_distant_engine_is_silent`,
 `a_remote_car_is_loud_near_any_screen_camera_and_silent_when_far_or_stopped`,
 `a_car_model_gives_its_catalogue_engine_for_remote_audio`); `crates/app/src/link.rs` tests
 (`every_lobby_member_can_have_an_engine_voice`,

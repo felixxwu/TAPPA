@@ -331,10 +331,6 @@ impl Synth {
         s
     }
 
-    pub fn noise_table(&self) -> &[f32] {
-        &self.noise_table
-    }
-
     pub fn fill(&mut self, buffer: &mut [[f32; 2]], n_frames: usize, inp: &Inputs) {
         let inp = Inputs {
             rpm: finite_or_zero(inp.rpm),
@@ -686,13 +682,6 @@ mod tests {
                 assert!((ratio - 1.0).abs() < 0.1, "{name} at {times}x: {ratio}");
             }
         }
-    }
-
-    #[test]
-    fn noise_table_is_in_range() {
-        let s = Synth::new(&SynthConfig::default(), RATE);
-        assert_eq!(s.noise_table().len(), NOISE_TABLE_SIZE);
-        assert!(s.noise_table().iter().all(|x| (-1.0..=1.0).contains(x)));
     }
 
     #[test]

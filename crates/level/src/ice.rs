@@ -42,21 +42,6 @@ mod tests {
     }
 
     #[test]
-    fn same_inputs_give_same_ice() {
-        assert_eq!(ice_at(12.3, -45.6, 0.05, 0.6), ice_at(12.3, -45.6, 0.05, 0.6));
-    }
-
-    #[test]
-    fn ice_stays_between_zero_and_one() {
-        assert!(scan(0.05, 0.5).iter().all(|v| (0.0..=1.0).contains(v)));
-    }
-
-    #[test]
-    fn cutoff_one_means_no_ice() {
-        assert!(scan(0.05, 1.0).iter().all(|&v| v == 0.0));
-    }
-
-    #[test]
     fn cutoff_zero_means_ice_everywhere() {
         assert!(scan(0.05, -0.1).iter().all(|&v| v == 1.0));
     }

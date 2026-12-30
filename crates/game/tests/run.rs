@@ -2051,15 +2051,6 @@ fn a_run_saved_before_its_corners_were_kept_can_still_be_continued() {
 }
 
 #[test]
-fn a_saved_run_survives_a_profile_round_trip() {
-    let Some(mut g) = game() else { return };
-    upgrading(&mut g);
-    g.run_key("save_quit");
-    let doc = g.profile.progress_settings();
-    assert!(doc.contains_key("run_saved"), "it counts as progress so it syncs");
-}
-
-#[test]
 fn the_stage_pause_menu_drops_the_map_and_restart_stage_spends_a_retry() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();

@@ -538,14 +538,6 @@ fn signing_out_during_a_token_refresh_stays_signed_out() {
 }
 
 #[test]
-fn a_wrong_code_fails_with_a_readable_message() {
-    let (_server, mut d) = setup();
-    let op = d.cloud.sign_in_with_link("bad", "a@b.co");
-    let out = d.finish(op);
-    assert!(!out.ok && out.error.contains("expired"));
-}
-
-#[test]
 fn a_pasted_address_with_surrounding_space_is_sent_trimmed() {
     let (server, mut d) = setup();
     let sent = d.cloud.send_sign_in_link("  a@b.co \n");

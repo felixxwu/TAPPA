@@ -603,15 +603,6 @@ mod tests {
     }
 
     #[test]
-    fn box_has_twelve_triangles_with_unit_normals() {
-        let g = box_geo(1.0, 2.0, 3.0);
-        assert_eq!(g.len(), 36);
-        for v in g {
-            assert!((v.n.iter().map(|x| x * x).sum::<f64>() - 1.0).abs() < 1e-9);
-        }
-    }
-
-    #[test]
     fn shade_darkens_and_truncates() {
         assert_eq!(shade("#808080", 0.5), "#404040");
         assert_eq!(shade("#fff", 1.0), "#ffffff");

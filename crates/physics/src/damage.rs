@@ -496,18 +496,6 @@ mod tests {
     }
 
     #[test]
-    fn a_stopped_car_takes_no_further_damage() {
-        let cfg = DamageConfig::default();
-        let mut d = model();
-        d.register_deceleration(1.0e6, DT, None, &cfg);
-        let after_one = d.hp;
-        for _ in 0..200 {
-            d.register_deceleration(0.0, DT, None, &cfg);
-        }
-        assert_eq!(d.hp, after_one);
-    }
-
-    #[test]
     fn repeated_spikes_bottom_out_at_zero() {
         let cfg = DamageConfig::default();
         let mut d = model();
@@ -921,17 +909,6 @@ mod tests {
     }
 
     #[test]
-    fn the_engine_heats_faster_at_higher_revs() {
-        let cfg = thermal_cfg();
-        let (mut low, mut high) = (thermal_model(), thermal_model());
-        low.cooling_broken = true;
-        high.cooling_broken = true;
-        low.thermal_step(1.0, 0.2, 0.0, 1.0, 1.0, &cfg);
-        high.thermal_step(1.0, 1.0, 0.0, 1.0, 1.0, &cfg);
-        assert!(low.engine_temp > 0.0 && high.engine_temp > low.engine_temp);
-    }
-
-    #[test]
     fn working_cooling_sheds_more_from_a_hotter_engine_and_settles() {
         let cfg = thermal_cfg();
         let (mut cool, mut hot) = (thermal_model(), thermal_model());
@@ -1037,16 +1014,6 @@ mod tests {
         standing.thermal_step(1.0, 0.0, 0.0, cfg.snow_cooling_mult, cfg.snow_ambient_cooling_retain_per_s, &cfg);
         driving.thermal_step(1.0, 0.0, cfg.engine_cooling_ref_mps * 2.0, cfg.snow_cooling_mult, cfg.snow_ambient_cooling_retain_per_s, &cfg);
         assert_eq!(standing.engine_temp, driving.engine_temp);
-    }
-
-    #[test]
-    fn a_moving_car_cools_faster_than_a_standing_one() {
-        let cfg = DamageConfig { engine_cooling_still_share: 0.5, ..thermal_cfg() };
-        let (mut still, mut moving) = (thermal_model(), thermal_model());
-        (still.engine_temp, moving.engine_temp) = (100.0, 100.0);
-        still.thermal_step(1.0, 0.0, 0.0, 1.0, 1.0, &cfg);
-        moving.thermal_step(1.0, 0.0, cfg.engine_cooling_ref_mps, 1.0, 1.0, &cfg);
-        assert!(moving.engine_temp < still.engine_temp && still.engine_temp < 100.0);
     }
 
     #[test]

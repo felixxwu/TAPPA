@@ -48,7 +48,7 @@ Toe-in of 3° is visible but subtle; bump steer turns the wheel as it moves thro
 - **Steering 25° either way, also compressed:** no visual pop or mesh flip.
 
 ### Handled in code, covered by tests
-- **Neutral geometry is bit-for-bit the old behaviour** (`a_neutral_axle_is_exactly_the_rack_angle`, `geometry_numbers_do_not_move_the_car_when_every_axle_is_neutral`).
+- **Neutral geometry is bit-for-bit the old behaviour** (`a_neutral_axle_is_exactly_the_rack_angle`).
 - **Mirrored sides:** toe and camber mirror between left and right; caster-induced camber goes opposite ways on the inside and outside wheel.
 - **Static values hold at ride height whatever the gain** (`authored_static_camber_holds_at_the_cars_own_ride_height_whatever_the_gain`).
 - **Car on its roof or side, ground normal pointing "down" in the car's frame:** the lean off the ground is bounded to ±0.6 rad (`the_lean_off_the_ground_is_bounded_…`). Without the bound, `tire_camber_grip_loss` could take all of a tyre's grip.

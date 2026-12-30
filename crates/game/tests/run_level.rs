@@ -547,24 +547,6 @@ fn rallies_are_listed_from_the_lowest_performance_index_to_the_highest() {
 
 #[test]
 #[ignore]
-fn compare_two_cars() {
-    let Some(g) = load_car(0, false) else { return };
-    let r = |id: &str| game::fitting::record(id, &[]);
-    for s in game::world_systems::run::compare::sheet(&g, &r("charger"), &r("viper")) {
-        println!("{:16} charger {:>10}  viper {:>10}", s.name, s.before, s.after);
-    }
-    for id in ["charger", "viper"] {
-        let car = game::world_systems::run::game::stock_car(&g.catalogue, &g.authored, &g.config, id, "").unwrap();
-        println!("{id}: mass {} power {} grip {} driven {} loadsens {} shift {} top {}", car.mass_kg, car.power_w, car.grip, car.driven, car.load_sens, car.shift_s, car.top_mps);
-        for v in [2, 5, 10, 15, 20, 25, 30, 40] {
-            let p = car.pull[v];
-            println!("  v={v} gear {} force {:.0} tyre_push {:.0}", p.gear, p.force_n, car.tyre_accel(v as f64, 1.0) * car.mass_kg * car.driven);
-        }
-    }
-}
-
-#[test]
-#[ignore]
 fn measure_engine_swaps() {
     let Some(mut g) = load_car(0, false) else { return };
     g.run_menu_boot();

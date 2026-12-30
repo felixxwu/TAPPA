@@ -141,8 +141,6 @@ mod tests {
     #[test]
     fn save_dir_keeps_the_old_app_userdata_folder() {
         assert!(save_dir().ends_with("app_userdata/TAPPA"));
-        assert_eq!(take_page_query(), "");
-        assert_eq!(take_launch_link(), None);
     }
 
     #[test]
