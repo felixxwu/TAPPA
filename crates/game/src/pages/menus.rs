@@ -43,6 +43,7 @@ pub enum Effect {
     WheelConfig(String),
     Fps(i64),
     Fullscreen(bool),
+    Landscape,
     RacingLine(i64),
     Mirror(bool),
     TrapFlash(bool),
@@ -1113,6 +1114,7 @@ impl Menus {
                 self.refresh(key);
                 vec![Effect::Fullscreen(self.model.fullscreen)]
             }
+            "landscape" => vec![Effect::Landscape],
             "mirror" => {
                 self.model.mirror = !self.model.mirror;
                 self.refresh(key);

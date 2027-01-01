@@ -245,6 +245,32 @@ fn fullscreen_button_shows_only_where_it_works_and_is_reachable_by_nav() {
 }
 
 #[test]
+fn the_landscape_row_shows_only_where_it_works_and_is_reachable_by_nav() {
+    let Some(font) = font() else { return };
+    let build = |can| {
+        let mut tree = Tree::new();
+        let m = game::pages::settings::SettingsModel { can_landscape: can, ..Default::default() };
+        let page = game::pages::settings::build(&mut tree, SettingsPage::Display, &m);
+        tree.layout(page.root, Rect::new(0.0, 0.0, 400.0, 720.0), &font);
+        let nav = N::of(&tree, page.root).unwrap();
+        N::update(&mut tree, nav);
+        (tree, page, nav)
+    };
+    assert!(build(false).1.node("landscape").is_none());
+    let (mut tree, page, nav) = build(true);
+    let button = page.node("landscape");
+    assert!(button.is_some());
+    for _ in 0..20 {
+        if tree.focus == button {
+            break;
+        }
+        N::handle(&mut tree, nav, Nav::Down);
+    }
+    assert_eq!(tree.focus, button);
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("landscape".into()));
+}
+
+#[test]
 fn the_display_toggles_are_reachable_by_nav() {
     let Some(font) = font() else { return };
     for key in ["frame_rate", "camera", "racing_line", "mirror", "trap_flash", "steer_assist"] {

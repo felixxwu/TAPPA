@@ -146,6 +146,14 @@ fullscreen works: `SettingsModel::can_fullscreen` comes from `platform::window::
 which on web checks `document.fullscreenEnabled` (or `webkitFullscreenEnabled`), so iPhone
 Safari hides the button; iOS and Android native builds always hide it.
 
+**Rotate to landscape.** On an upright web phone a second button sits by the fullscreen one
+(`chrome::landscape_button`: below it on the drive screen, left of it in menus), with a matching
+Display → Rotate to landscape row for keyboard and gamepad navigation. It goes fullscreen, which
+the browser requires, then calls `screen.orientation.lock('landscape')`
+(`platform::window::lock_landscape`). Leaving fullscreen releases the lock. It is offered only
+(`platform::window::can_lock_landscape`) with a coarse pointer, Fullscreen API support and
+`screen.orientation.lock`, so iPhone Safari never shows it, and it hides once the screen is wide.
+
 ## Related config
 
 `mobile_controls_force`, `mobile_pedal_band_frac`, `mobile_steer_width_frac`,

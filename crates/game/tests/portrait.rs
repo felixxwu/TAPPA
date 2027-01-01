@@ -251,6 +251,11 @@ fn the_portrait_header_keeps_map_readout_and_buttons_apart() {
     let apart = |a: &Rect, b: &Rect| { let o = a.intersect(b); o.w <= 0.0 || o.h <= 0.0 };
     assert!(apart(&pause, &full) && full.right() <= PHONE[0]);
     let block = header::block(PHONE, None);
+    let turn = chrome::landscape_button(PHONE, false);
+    assert!(apart(&turn, &full) && apart(&turn, &block) && turn.right() <= PHONE[0]);
+    assert!(header::corners_bottom(PHONE, true) >= turn.bottom());
+    let (menu_full, menu_turn) = (chrome::menu_corner(PHONE), chrome::landscape_button(PHONE, true));
+    assert!(apart(&menu_turn, &menu_full) && menu_turn.x >= 0.0);
     for delta in [-2.38, 11.47, -123.45] {
         let mut out = DrawList::default();
         paint_top_labels(PHONE, None, &[TopItem::Gap(delta)], &font, &mut out);

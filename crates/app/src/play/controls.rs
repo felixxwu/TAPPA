@@ -157,6 +157,9 @@ impl Player {
         }
         let toggle = matches!(&ev, DeviceEvent::Key { code, pressed: true } if code == "F11");
         let asked = self.first.view.as_mut().and_then(|view| view.shell.take_fullscreen_request());
+        if self.first.view.as_mut().is_some_and(|view| view.shell.take_landscape_request()) {
+            platform::window::lock_landscape();
+        }
         let on = asked.or_else(|| toggle.then(|| self.window.as_ref().is_some_and(|w| w.fullscreen().is_none())));
         if let (Some(on), Some(w)) = (on, &self.window) {
             w.set_fullscreen(on.then_some(winit::window::Fullscreen::Borderless(None)));
@@ -231,7 +234,7 @@ impl Player {
         let pos = view.shell.hud_logical(window_pos);
         let looking = self.look_touch.is_some_and(|(l, _)| l == id);
         match kind {
-            TouchKind::Down if view.shell.pause_button_hit(window_pos) || view.shell.fullscreen_button_hit(window_pos) => {}
+            TouchKind::Down if view.shell.pause_button_hit(window_pos) || view.shell.resize_button_hit(window_pos) => {}
             TouchKind::Down if view.shell.touch.owns(pos) => view.shell.touch.press(id, pos),
             TouchKind::Down if self.look_touch.is_none() => {
                 play.game.look_touch_pressed(id, false);

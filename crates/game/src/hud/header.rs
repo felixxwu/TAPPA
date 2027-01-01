@@ -19,9 +19,10 @@ pub fn block(screen: [f32; 2], mirror: Option<Rect>) -> Rect {
     Rect::new(left, top, chrome::pause_button(screen).x - UPRIGHT_MARGIN - left, BLOCK_H)
 }
 
-pub fn corners_bottom(screen: [f32; 2]) -> f32 {
+pub fn corners_bottom(screen: [f32; 2], landscape: bool) -> f32 {
     let [_, y, _, h] = minimap::home_rect(screen, MinimapCfg::default().size_frac, UPRIGHT_MARGIN);
-    (y + h).max(chrome::fullscreen_button(screen).bottom())
+    let buttons = if landscape { chrome::landscape_button(screen, false) } else { chrome::fullscreen_button(screen) };
+    (y + h).max(buttons.bottom())
 }
 
 pub fn paint_gap(r: Rect, delta_s: f64, font: &FontMetrics, out: &mut DrawList) {

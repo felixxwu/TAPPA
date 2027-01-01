@@ -77,6 +77,7 @@ pub struct Shell {
     pub wheel_off: bool,
     pub wheel_config: Option<String>,
     fullscreen_request: Option<bool>,
+    landscape_request: bool,
     safe_px: [i32; 4],
     menu_safe_px: [i32; 4],
     inset: [[f32; 2]; 2],
@@ -155,7 +156,7 @@ impl Shell {
     pub fn with_font(gpu: &Gpu, font: FontMetrics) -> Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, menu_gate: Gate::default(), shown_bindings: None, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], command: false, alt: false, banner: Banner::default(), wrong_way: None, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, painted: String::new(), painted_t: 0.0, ticked_t: 0.0, count_tick: false, ready_quads: None, leaving: None, arrivals: Arrivals::default(), map_touch: Default::default() }
+        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, landscape_request: false, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, menu_gate: Gate::default(), shown_bindings: None, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], command: false, alt: false, banner: Banner::default(), wrong_way: None, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, painted: String::new(), painted_t: 0.0, ticked_t: 0.0, count_tick: false, ready_quads: None, leaving: None, arrivals: Arrivals::default(), map_touch: Default::default() }
     }
 
     pub fn lay_out_for_window(&mut self, size: (u32, u32)) {
@@ -399,8 +400,8 @@ impl Shell {
         }
         if !self.menus.is_open() && self.live.as_ref().is_some_and(|l| l.page.open || !game.systems.wrecked()) {
             let resizing = match ev {
-                DeviceEvent::MouseButton { button: Button::Left, pressed: true } => self.fullscreen_button_hit(self.mouse),
-                DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => self.fullscreen_button_hit([*x, *y]),
+                DeviceEvent::MouseButton { button: Button::Left, pressed: true } => self.resize_button_hit(self.mouse),
+                DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => self.resize_button_hit([*x, *y]),
                 _ => false,
             };
             if let Some(m) = finger.or_else(|| crate::map_input::map_input(ev, self.hud_logical(self.mouse))).filter(|_| !resizing) {
@@ -448,6 +449,10 @@ impl Shell {
                 self.fullscreen_request = Some(!self.menus.model.fullscreen);
                 return;
             }
+            DeviceEvent::MouseButton { button: Button::Left, pressed: true } if self.landscape_button_hit(self.mouse) => {
+                self.landscape_request = true;
+                return;
+            }
             DeviceEvent::MouseButton { button: Button::Left, pressed: true } => {
                 let p = self.logical(self.mouse);
                 self.menus.pointer_down(p)
@@ -471,6 +476,10 @@ impl Shell {
             }
             DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } if self.fullscreen_button_hit([*x, *y]) => {
                 self.fullscreen_request = Some(!self.menus.model.fullscreen);
+                return;
+            }
+            DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } if self.landscape_button_hit([*x, *y]) => {
+                self.landscape_request = true;
                 return;
             }
             DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => {
@@ -753,15 +762,35 @@ impl Shell {
     }
 
     pub fn fullscreen_button_hit(&self, p: [f32; 2]) -> bool {
-        self.photo.is_none() && self.loading.is_none() && self.menus.model.can_fullscreen && !self.menus.popup_up() && fullscreen_rect(self.menus.is_open() || self.live.as_ref().is_some_and(|l| l.page.open), self.safe_size()).contains(self.hud_logical(p))
+        self.menus.model.can_fullscreen && self.corner_hit(fullscreen_rect(self.corner_in_menu(), self.safe_size()), p)
+    }
+
+    pub fn landscape_button_hit(&self, p: [f32; 2]) -> bool {
+        self.menus.model.can_landscape && self.corner_hit(chrome::landscape_button(self.safe_size(), self.corner_in_menu()), p)
+    }
+
+    pub fn resize_button_hit(&self, p: [f32; 2]) -> bool {
+        self.fullscreen_button_hit(p) || self.landscape_button_hit(p)
+    }
+
+    fn corner_in_menu(&self) -> bool {
+        self.menus.is_open() || self.live.as_ref().is_some_and(|l| l.page.open)
+    }
+
+    fn corner_hit(&self, r: Rect, p: [f32; 2]) -> bool {
+        self.photo.is_none() && self.loading.is_none() && !self.menus.popup_up() && r.contains(self.hud_logical(p))
     }
 
     pub fn pedal_click(&self, p: [f32; 2]) -> bool {
-        !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && !self.pause_button_hit(p) && !self.fullscreen_button_hit(p)
+        !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && !self.pause_button_hit(p) && !self.resize_button_hit(p)
     }
 
     pub fn take_fullscreen_request(&mut self) -> Option<bool> {
         self.fullscreen_request.take()
+    }
+
+    pub fn take_landscape_request(&mut self) -> bool {
+        std::mem::take(&mut self.landscape_request)
     }
 
     pub fn wants_keyboard(&self) -> bool {
@@ -788,6 +817,7 @@ impl Shell {
     pub fn sync_fullscreen(&mut self, on: bool) {
         self.menus.model.fullscreen = on;
         self.menus.model.can_fullscreen = platform::window::can_fullscreen();
+        self.menus.model.can_landscape = platform::window::can_lock_landscape() && game::hud::minimap::upright(self.safe_size());
     }
 
     pub fn set_window(&mut self, size: (u32, u32)) {

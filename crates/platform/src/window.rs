@@ -213,6 +213,29 @@ pub fn can_fullscreen() -> bool {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+pub fn can_lock_landscape() -> bool {
+    let probe = js_sys::Function::new_no_args("return matchMedia('(pointer: coarse)').matches && typeof screen.orientation?.lock === 'function';");
+    can_fullscreen() && probe.call0(&wasm_bindgen::JsValue::NULL).ok().and_then(|v| v.as_bool()) == Some(true)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn can_lock_landscape() -> bool {
+    false
+}
+
+pub fn lock_landscape() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let lock = js_sys::Function::new_no_args(
+            "const canvas = document.getElementById('view');\
+             const full = document.fullscreenElement ? Promise.resolve() : (canvas.requestFullscreen || canvas.webkitRequestFullscreen).call(canvas);\
+             Promise.resolve(full).then(() => screen.orientation.lock('landscape')).catch(() => {});",
+        );
+        let _ = lock.call0(&wasm_bindgen::JsValue::NULL);
+    }
+}
+
 pub fn safe_area(window: &Window) -> [i32; 4] {
     #[cfg(target_os = "android")]
     if let Some(app) = ANDROID_APP.get() {

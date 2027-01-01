@@ -1,4 +1,4 @@
-//! The fixed boxes in the top-right corner of the drive screen: the pause and fullscreen buttons and the money readout.
+//! The fixed boxes in the top-right corner of the drive screen: the pause, fullscreen and landscape buttons and the money readout.
 
 use crate::pages::common::{BOTTOM_BAR_H, TOP_BAR_H};
 use super::minimap::{upright, UPRIGHT_MARGIN};
@@ -15,6 +15,8 @@ pub fn past_edges(screen: [f32; 2]) -> Rect {
 }
 
 const BARS: [[f32; 4]; 2] = [[18.0, 13.0, 6.0, 14.0], [26.0, 13.0, 6.0, 14.0]];
+
+const LANDSCAPE_PHONE: [[f32; 4]; 5] = [[9.0, 8.0, 32.0, 4.0], [9.0, 28.0, 32.0, 4.0], [9.0, 12.0, 4.0, 16.0], [37.0, 12.0, 4.0, 16.0], [31.0, 18.0, 4.0, 4.0]];
 
 const UPRIGHT_BUTTON: f32 = 54.0;
 
@@ -42,6 +44,15 @@ pub fn fullscreen_button(screen: [f32; 2]) -> Rect {
     Rect::new(p.x - p.w - 8.0, p.y, p.w, p.h)
 }
 
+pub fn landscape_button(screen: [f32; 2], in_menu: bool) -> Rect {
+    if in_menu {
+        let f = menu_corner(screen);
+        return Rect { x: f.x - f.w - 8.0, ..f };
+    }
+    let f = fullscreen_button(screen);
+    Rect { y: f.bottom() + UPRIGHT_MARGIN, ..f }
+}
+
 pub const BUTTON_CLEAR: f32 = 8.0;
 
 pub fn below_corner_buttons(screen: [f32; 2], y: f32, half_w: f32) -> f32 {
@@ -62,6 +73,14 @@ pub fn paint_fullscreen_button(r: Rect, out: &mut DrawList) {
             out.solid(Rect::new(r.x + x, r.y + y, 8.0, 4.0), theme::INK);
             out.solid(Rect::new(r.x + ax, r.y + ay, 4.0, 8.0), theme::INK);
         }
+    }
+}
+
+pub fn paint_landscape_button(r: Rect, out: &mut DrawList) {
+    out.style_box(r, &theme::default_button_box(false, false));
+    let r = glyph_box(r);
+    for [x, y, w, h] in LANDSCAPE_PHONE {
+        out.solid(Rect::new(r.x + x, r.y + y, w, h), theme::INK);
     }
 }
 
@@ -122,8 +141,7 @@ pub fn money_text(money: i64) -> String {
     ui::number::money(money)
 }
 
-pub fn paint_money(screen: [f32; 2], money: i64, lobby: Option<(&str, usize)>, font: &FontMetrics, out: &mut DrawList) -> f32 {
-    let corner = menu_corner(screen);
+pub fn paint_money(screen: [f32; 2], corner: Rect, money: i64, lobby: Option<(&str, usize)>, font: &FontMetrics, out: &mut DrawList) -> f32 {
     let mut left = money_box(corner.x - 8.0, corner, &money_text(money), font.width("\u{a3}8.88M", theme::BODY), theme::MONEY, font, out);
     if let Some((code, n)) = lobby {
         left = money_box(left, corner, &theme::caps(&format!("Lobby {code} · {n}")), 0.0, theme::INK, font, out);

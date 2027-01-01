@@ -75,6 +75,7 @@ impl Shell {
                 }
                 Effect::Scheme(v) => save(game, game::touch::SETTING_KEY, v.into()),
                 Effect::Fullscreen(on) => self.fullscreen_request = Some(on),
+                Effect::Landscape => self.landscape_request = true,
                 Effect::RacingLine(v) => save(game, game::world_systems::run::game::RACING_LINE_KEY, v.into()),
                 Effect::Mirror(on) => save(game, game::hud::live::MIRROR_KEY, on.into()),
                 Effect::TrapFlash(on) => save(game, game::trap_scene::FLASH_KEY, on.into()),

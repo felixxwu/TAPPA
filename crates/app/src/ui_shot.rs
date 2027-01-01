@@ -293,7 +293,12 @@ async fn spawn_minimap(screen: [f32; 2], levels: &str, with_route: bool, snow: b
 
 fn paint_corner(frame: [f32; 2], lobby: Option<(&str, usize)>, font: &ui::FontMetrics, list: &mut DrawList) {
     chrome::paint_fullscreen_button(chrome::menu_corner(frame), list);
-    chrome::paint_money(frame, MONEY, lobby, font, list);
+    let mut corner = chrome::menu_corner(frame);
+    if game::hud::minimap::upright(frame) {
+        corner = chrome::landscape_button(frame, true);
+        chrome::paint_landscape_button(corner, list);
+    }
+    chrome::paint_money(frame, corner, MONEY, lobby, font, list);
 }
 
 pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (u32, u32)) -> Result<Vec<u8>, String> {
@@ -327,6 +332,10 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
         }
         let shot = spawn_minimap(frame, levels, st.route, st.snow).await?;
         chrome::paint_pause_button(frame, &mut list);
+        if game::hud::minimap::upright(frame) {
+            chrome::paint_fullscreen_button(chrome::fullscreen_button(frame), &mut list);
+            chrome::paint_landscape_button(chrome::landscape_button(frame, false), &mut list);
+        }
         let map_lift = game::hud::minimap::lift(frame, lift);
         chrome::paint_minimap_lifted(frame, map_lift, &mut list);
         if let Some(left) = shot.left_m {

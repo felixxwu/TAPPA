@@ -97,7 +97,7 @@ pub fn paint_top_stack(screen: V, start: f32, items: &[TopItem], font: &FontMetr
 
 pub fn paint_top_labels(screen: V, mirror: Option<Rect>, items: &[TopItem], font: &FontMetrics, out: &mut DrawList) -> f32 {
     if minimap::upright(screen) {
-        return paint_upright_top(screen, mirror, items, font, out);
+        return paint_upright_top(screen, mirror, header::corners_bottom(screen, false), items, font, out);
     }
     items.iter().fold(top_label_start(mirror.map(|m| m.bottom())), |y, item| match (item, mirror) {
         (TopItem::Gap(delta), Some(m)) if gap::paint_beside(screen, m, *delta, font, out) => y,
@@ -106,9 +106,9 @@ pub fn paint_top_labels(screen: V, mirror: Option<Rect>, items: &[TopItem], font
     })
 }
 
-fn paint_upright_top(screen: V, mirror: Option<Rect>, items: &[TopItem], font: &FontMetrics, out: &mut DrawList) -> f32 {
+fn paint_upright_top(screen: V, mirror: Option<Rect>, corners: f32, items: &[TopItem], font: &FontMetrics, out: &mut DrawList) -> f32 {
     let block = header::block(screen, mirror);
-    let mut below = header::corners_bottom(screen);
+    let mut below = corners;
     for item in items {
         match item {
             TopItem::Gap(delta) => header::paint_gap(block, *delta, font, out),
@@ -206,6 +206,7 @@ pub struct LiveHud {
     pub lift: f32,
     pub mirror: Option<Rect>,
     pub warning: String,
+    pub landscape_button: bool,
 }
 
 fn car_arrow_dir(fwd: V) -> V {
@@ -240,7 +241,7 @@ impl LiveHud {
     }
 
     pub fn with_data(data: MapData) -> LiveHud {
-        LiveHud { data: Arc::new(data), mini: Minimap::default(), cfg: MinimapCfg::default(), lens: None, picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, shot: None, painting: None, map_job: None, last_view: None, page: MapPage::default(), nav: Nav::default(), lift: 0.0, mirror: None, warning: String::new() }
+        LiveHud { data: Arc::new(data), mini: Minimap::default(), cfg: MinimapCfg::default(), lens: None, picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, shot: None, painting: None, map_job: None, last_view: None, page: MapPage::default(), nav: Nav::default(), lift: 0.0, mirror: None, warning: String::new(), landscape_button: false }
     }
 
     pub fn update(&mut self, game: &Game, dt: f32) {
@@ -405,6 +406,9 @@ impl LiveHud {
         if minimap::upright(screen) {
             items.extend(Some(&self.warning).filter(|w| !w.is_empty()).cloned().map(TopItem::Warning));
             items.extend(game.systems.stunts.message().map(|m| TopItem::Money(m.to_string())));
+        }
+        if minimap::upright(screen) {
+            return paint_upright_top(screen, self.mirror, header::corners_bottom(screen, self.landscape_button), &items, font, out);
         }
         paint_top_labels(screen, self.mirror, &items, font, out)
     }

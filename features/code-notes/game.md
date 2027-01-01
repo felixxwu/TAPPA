@@ -340,7 +340,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/hud/header.rs`
 
-- `corners_bottom`: The labels start below both the map and the fullscreen button's place, even where fullscreen isn't offered, so they never sit over either.
+- `corners_bottom`: The labels start below both the map and the fullscreen button's place, even where fullscreen isn't offered, so they never sit over either. With `landscape` set they clear the rotate button under it too.
 
 ## `crates/game/src/hud/chrome.rs`
 
@@ -348,6 +348,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `map_close`: The full-screen map's bottom-left `< Back` button (drawn by `paint_map_frame`); a press there closes the map.
 - `BARS`: The glyph's two bars, relative to the button's top-left.
 - `paint_fullscreen_button`: Four corner brackets.
+- `paint_landscape_button`: A phone lying on its side.
 - `photo_exit`: Photo mode's touch buttons: Exit top-left, Shoot bottom-right, both inside the safe area `screen`.
 - `paint_money`: The player's money (yellow) in a box left of the corner button, their level (light blue) left of that, and in a lobby its code and player count.
 - `money_box`: One box as tall as the corner button, ending at `right_edge`; returns the x 8 px left of it for the next box.

@@ -56,6 +56,7 @@ impl Shell {
         let mut top_bottom = 0.0;
         if let Some(live) = &mut self.live {
             live.lift = game::hud::minimap::lift(screen, lift);
+            live.landscape_button = self.menus.model.can_landscape;
             live.warning = if deck.is_some() { self.hud.cooling_text.clone() } else { String::new() };
             live.mirror = mirror;
             live.update(game, dt);
@@ -91,6 +92,9 @@ impl Shell {
             if self.menus.model.can_fullscreen && !self.menus.is_open() && !map_open {
                 chrome::paint_fullscreen_button(chrome::fullscreen_button(screen), &mut self.list);
             }
+            if self.menus.model.can_landscape && !self.menus.is_open() && !map_open {
+                chrome::paint_landscape_button(chrome::landscape_button(screen, false), &mut self.list);
+            }
         }
         self.arrivals.controls.from_top(&mut self.list.quads[buttons_from..], self.inset[0][1], shutter_s);
         let mut low_from = self.list.quads.len();
@@ -98,6 +102,9 @@ impl Shell {
             live.paint(game, screen, &self.font, &mut self.list);
             if map_open && self.menus.model.can_fullscreen {
                 chrome::paint_fullscreen_button(fullscreen_rect(true, screen), &mut self.list);
+            }
+            if map_open && self.menus.model.can_landscape {
+                chrome::paint_landscape_button(chrome::landscape_button(screen, true), &mut self.list);
             }
         }
         if upright && !map_open {
@@ -120,9 +127,14 @@ impl Shell {
         if self.menus.model.can_fullscreen && !game.systems.wrecked() {
             chrome::paint_fullscreen_button(fullscreen_rect(true, screen), &mut self.list);
         }
+        let mut corner = chrome::menu_corner(screen);
+        if self.menus.model.can_landscape && !game.systems.wrecked() {
+            corner = chrome::landscape_button(screen, true);
+            chrome::paint_landscape_button(corner, &mut self.list);
+        }
         let lobby = game.systems.lobby().map(|l| (l.code(), l.count()));
         let counting = self.menus.painted().and_then(|(p, _)| p.results.as_ref()).map(|r| r.purse_at(self.painted_t));
-        let left = chrome::paint_money(screen, counting.unwrap_or(game.profile.money), lobby, &self.font, &mut self.list);
+        let left = chrome::paint_money(screen, corner, counting.unwrap_or(game.profile.money), lobby, &self.font, &mut self.list);
         self.menus.tree.corner = [screen[0] - left, chrome::menu_corner(screen).bottom()];
         shift_quads(&mut self.list.quads[from..], start);
     }
