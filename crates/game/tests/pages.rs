@@ -3171,7 +3171,7 @@ fn the_pause_menu_and_song_title_fit_every_window_without_scrolling() {
             let mut m = game::pages::menus::Menus::default();
             m.pause_model = PauseModel { extras: extras.iter().map(|e| e.to_string()).collect(), ..Default::default() };
             m.open();
-            m.set_width(w);
+            m.set_size([w, h]);
             m.update();
             let page = m.page.as_ref().unwrap();
             let root = page.root;
@@ -3882,6 +3882,71 @@ fn the_buttons_under_the_cards_sit_side_by_side_at_every_size() {
         N::handle(&mut tree, nav, Nav::Down);
         assert!([page.node("continue"), page.node("save_quit")].contains(&tree.focus), "{w}x{h}");
     }
+}
+
+#[test]
+fn on_a_phone_on_its_side_the_upgrade_page_keeps_its_bottom_bar_on_screen() {
+    use game::pages::common::{Entry, Strip};
+    use ui::theme::Role;
+    let Some(font) = font() else { return };
+    let card = |k: &str| Entry::new(k, "Downforce").desc("+315 kg downforce at 100 km/h (+34 PI)").sub("Turbo, gearbox too").perf("Level 0 -> 1").value("5 tickets", Role::Gold);
+    let run = game::pages::run::RunPage {
+        title: "Upgrades".into(),
+        tickets: Some("4 tickets".into()),
+        strip: Some(Strip { stages: 5, done: 1, current: None }),
+        gear: true,
+        entries: ["a", "b", "c"].map(card).to_vec(),
+        under_cards: vec![Entry::new("reroll", "Reroll").icon("dice").value("12 tickets", Role::Gold), Entry::new("repair", "Repair 100%").icon("repair").value("Not needed", Role::Gold)],
+        actions: vec![Entry::new("continue", "Continue").main()],
+        left_actions: vec![Entry::new("save_quit", "Save & quit")],
+        ..Default::default()
+    };
+    for (w, h) in [(1200.0, 540.0), (1091.0, 540.0), (960.0, 540.0)] {
+        let mut m = game::pages::menus::Menus::default();
+        m.tree.corner = [150.0, game::hud::chrome::menu_corner([w, h]).bottom()];
+        m.open_run(run.clone());
+        m.set_size([w, h]);
+        let root = m.page.as_ref().unwrap().root;
+        for _ in 0..4 {
+            m.tree.layout(root, Rect::new(0.0, 0.0, w, h), &font);
+        }
+        let page = m.page.as_ref().unwrap();
+        let bar = ["save_quit", "reroll", "repair", "continue"].map(|k| m.tree.n(page.node(k).unwrap()).rect);
+        assert!(bar.iter().all(|r| r.y == bar[0].y && r.bottom() <= h - 8.0), "{w}x{h}: {bar:?}");
+        assert!(bar.windows(2).all(|p| p[0].right() < p[1].x) && bar[3].right() <= w, "{w}x{h}: {bar:?}");
+        let strip = m.tree.descendants(root).into_iter().find(|&i| matches!(m.tree.n(i).kind, ui::layout::Kind::Strip { .. })).map(|i| m.tree.n(i).rect).unwrap();
+        let cards = m.tree.n(page.carousel.unwrap()).children.iter().map(|&c| m.tree.n(c).rect).collect::<Vec<_>>();
+        assert!(cards.iter().all(|c| c.y >= strip.bottom() && c.bottom() <= bar[0].y), "{w}x{h}: {strip:?} {cards:?} {bar:?}");
+        let nav = N::of(&m.tree, root).unwrap();
+        N::update(&mut m.tree, nav);
+        let keys = ["save_quit", "reroll", "repair", "continue"].map(|k| m.page.as_ref().unwrap().node(k));
+        N::handle(&mut m.tree, nav, Nav::Down);
+        assert!(keys.contains(&m.tree.focus), "{w}x{h}");
+        for _ in 0..3 {
+            N::handle(&mut m.tree, nav, Nav::Left);
+        }
+        for next in &keys[1..] {
+            N::handle(&mut m.tree, nav, Nav::Right);
+            assert_eq!(m.tree.focus, *next, "{w}x{h}");
+        }
+        N::handle(&mut m.tree, nav, Nav::Up);
+        assert!(!keys.contains(&m.tree.focus), "{w}x{h}: up goes back to the cards");
+    }
+}
+
+#[test]
+fn the_tickets_to_spend_are_written_as_large_as_the_title() {
+    let (tree, page) = {
+        let mut tree = Tree::new();
+        let page = game::pages::run::build(&mut tree, &game::pages::run::RunPage { title: "Upgrades".into(), tickets: Some("4 tickets".into()), entries: vec![game::pages::common::Entry::new("a", "A")], ..Default::default() });
+        (tree, page)
+    };
+    let size = |said: &str| tree.descendants(page.root).into_iter().find_map(|i| match &tree.n(i).kind {
+        ui::layout::Kind::Label { text, mult, .. } if text == said => Some(*mult),
+        _ => None,
+    });
+    assert_eq!(size("4 TICKETS"), size("UPGRADES"));
+    assert!(size("4 TICKETS").is_some());
 }
 
 #[test]

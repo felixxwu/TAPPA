@@ -875,7 +875,7 @@ impl Shell {
                 l.paint(&mut self.list);
             }
             let menu_from = self.list.quads.len();
-            self.menus.set_width(area.w);
+            self.menus.set_size([area.w, area.h]);
             self.menus.update();
             for root in self.menus.roots() {
                 self.menus.tree.layout(root, area, &self.font);

@@ -147,9 +147,9 @@ fn turning_the_phone_rebuilds_the_open_page() {
     let mut m = Menus::default();
     m.open();
     assert!(!m.tree.narrow);
-    m.set_width(PHONE[0]);
+    m.set_size(PHONE);
     assert!(m.tree.narrow);
-    m.set_width(1280.0);
+    m.set_size([1280.0, 720.0]);
     assert!(!m.tree.narrow);
 }
 

@@ -61,7 +61,7 @@ After every stage but the last, `run_cards` (3) upgrade cards are dealt at rando
 - **Reroll** deals new cards, none of them the ones showing while there are others. It costs `run_reroll_tickets`, and `run_reroll_tickets_step` more each further time on the same visit.
 - **Repair n%** shows the car's health and mends it fully at once for `run_ticket_repair` tickets, or all you have if that is less (free with none), so a repair is always within reach. The price is set when the page opens (`Run::repair_price`, kept in the save), so spending tickets first never makes it cheaper.
 
-The top bar has the tickets in hand, your PI, the boss's PI at the next lap race and the next stage's weather. Solo runs also have **Save & quit**. UI shots: `upgrades`, `upgrades_spin`, `upgrades_buy`, `upgrades_broke`.
+The top bar has the tickets in hand in large black letters on a gold plate beside the title (`RunPage::tickets`, `Frame::tickets`), your PI with the rallies it can enter, the boss's PI at the next lap race and the next stage's weather. Solo runs also have **Save & quit**. UI shots: `upgrades`, `upgrades_spin`, `upgrades_buy`, `upgrades_broke`.
 
 **Which cards come up** depends only on the rally's seed, the stage and how many times you have rerolled (`Run::deal_rng`), so everyone in a lobby is offered the same three, except where a car can't take one.
 

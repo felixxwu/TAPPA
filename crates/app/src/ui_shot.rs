@@ -306,7 +306,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
     let font = crate::shell::load_font(assets).await?;
     let mut list = DrawList::default();
     list.time = 1.2;
-    let mut tree = Tree { narrow: frame[0] < ui::layout::NARROW_BELOW, ..Tree::new() };
+    let mut tree = Tree { narrow: frame[0] < ui::layout::NARROW_BELOW, short: ui::layout::is_short(frame), ..Tree::new() };
     tree.corner = [150.0, chrome::menu_corner(frame).bottom()];
     let mut minimap = None;
     let mut preview_strip: Option<render::CarPreview> = None;

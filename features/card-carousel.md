@@ -75,6 +75,9 @@ car was highlighted.
 `CardSpec::under_cards` is a row of buttons centred right under the cards (`under_cards_button`): the
 upgrade cards' **Reroll** and **Repair** (`RunPage::under_cards`), each with an icon, a name and a price. They
 always sit side by side; where one gets too narrow for a single line the price goes under the name.
+On a wide, short frame (`Tree::short`, `ui::layout::is_short`: a phone on its side) there is no room for that row, so
+they go in the bottom bar between the leaving buttons and Continue, and the bar has no gap for the song title. Test:
+`on_a_phone_on_its_side_the_upgrade_page_keeps_its_bottom_bar_on_screen`; look check `viewer --ui-shot=upgrades --size=1200x540`.
 
 ## Upgrade card spin
 

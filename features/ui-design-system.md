@@ -81,7 +81,7 @@ instead of its minimum, `Node::max_w` caps a stretched column and centres it, an
 `wrap`. An upright screen is never narrower than 360 UI pixels (`pixel_frame` drops a device
 scale step if it has to).
 
-Under `ui::layout::NARROW_BELOW` wide, `Menus::set_width` sets `Tree::narrow`, which builders
+Under `ui::layout::NARROW_BELOW` wide, `Menus::set_size` sets `Tree::narrow`, which builders
 read to lay the page out differently (wide layouts are untouched by it):
 
 | Piece | Narrow layout |

@@ -143,8 +143,9 @@ impl Game {
         page.next_weather = run.params.weather_for(run.k + 1).into();
         let pi = |pi: Option<i64>| pi.map_or("-".into(), |pi| pi.to_string());
         let own_pi = self.perf_of(&self.profile.owned);
-        page.header = vec![format!("{} to spend", tickets_text(run.tickets)), format!("Your PI {}\n{}", pi(own_pi), self.rallies_text(own_pi)), format!("Boss PI {}", pi(self.boss_pi(run).map(perf::shown)))];
-        page.header_roles = vec![Role::Gold, Role::Accent, Role::Red];
+        page.tickets = Some(tickets_text(run.tickets));
+        page.header = vec![format!("Your PI {}\n{}", pi(own_pi), self.rallies_text(own_pi)), format!("Boss PI {}", pi(self.boss_pi(run).map(perf::shown)))];
+        page.header_roles = vec![Role::Accent, Role::Red];
         page.entries = run.cards.iter().map(|c| self.priced_card(run, c)).collect();
         page.selected = 1;
         page.deal = self.systems.run_deal;

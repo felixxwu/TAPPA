@@ -88,6 +88,12 @@ pub enum Kind {
 }
 
 pub const NARROW_BELOW: f32 = 480.0;
+const SHORT_BELOW: f32 = 600.0;
+const SHORT_MIN_W: f32 = 900.0;
+
+pub fn is_short(frame: Vec2) -> bool {
+    frame[1] < SHORT_BELOW && frame[0] >= SHORT_MIN_W
+}
 
 pub fn side_margin(w: f32) -> f32 {
     (w * 0.0375).round().clamp(16.0, 48.0)
@@ -225,6 +231,7 @@ pub struct Tree {
     pub reveal_due: bool,
     pub corner: Vec2,
     pub narrow: bool,
+    pub short: bool,
 }
 
 impl Tree {

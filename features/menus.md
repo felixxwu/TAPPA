@@ -62,7 +62,7 @@ opens it over a darkened backdrop as a list titled **Paused**, with "Stage n of 
 (`PauseModel::note`). The list holds **Restart stage** (while this stage's retry is left, with "n left" from `PauseModel::retries`; it asks first with `confirm::restart_stage`, Cancel as default and Back), **Reset to road**, **Map**,
 **Car  >** and **Photo Mode**. The bottom bar holds the way out of the run on the left (`pause::leave_entry`) and
 **Settings** and the green **Resume** on the right. Below `pause::NARROW_BELOW` wide, Settings is the last row of the
-list instead (`Menus::set_width`). Down from the list lands on Resume, not on leaving (`nav::Opts::landing`).
+list instead (`Menus::set_size`). Down from the list lands on Resume, not on leaving (`nav::Opts::landing`).
 The extras come from `Game::pause_model`: **Quit run** during a run, and Change car / Upgrades
 / Leave free roam in free roam ([rally-runs.md](rally-runs.md)). The **Car** submenu
 (`View::PauseCar`, `pause::build_car`) holds **Tune car**, **Change car** and **Upgrades**

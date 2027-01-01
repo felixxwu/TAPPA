@@ -189,7 +189,7 @@ impl Menus {
         self.stop_listening();
         self.release_pointer();
         self.in_motion.clear();
-        self.tree = Tree { narrow: self.tree.narrow, ..Tree::new() };
+        self.tree = Tree { narrow: self.tree.narrow, short: self.tree.short, ..Tree::new() };
     }
 
     fn stop_listening(&mut self) {
@@ -212,7 +212,7 @@ impl Menus {
 
     fn show(&mut self, focus: Option<&str>) {
         self.in_motion.clear();
-        self.tree = Tree { corner: self.tree.corner, narrow: self.tree.narrow, ..Tree::new() };
+        self.tree = Tree { corner: self.tree.corner, narrow: self.tree.narrow, short: self.tree.short, ..Tree::new() };
         self.release_pointer();
         self.offer_spin();
         let page = match self.view {
@@ -873,12 +873,14 @@ impl Menus {
         vec![]
     }
 
-    pub fn set_width(&mut self, w: f32) {
+    pub fn set_size(&mut self, [w, h]: [f32; 2]) {
         let narrow = w < pause::NARROW_BELOW;
         let tall = w < ui::layout::NARROW_BELOW;
         let turned = std::mem::replace(&mut self.tree.narrow, tall) != tall;
+        let short = ui::layout::is_short([w, h]);
+        let shortened = std::mem::replace(&mut self.tree.short, short) != short;
         let resized = std::mem::replace(&mut self.pause_model.narrow, narrow) != narrow && self.view == View::Pause;
-        if (turned || resized) && self.is_open() {
+        if (turned || shortened || resized) && self.is_open() {
             self.rebuild_in_place();
         }
     }

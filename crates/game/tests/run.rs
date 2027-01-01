@@ -927,12 +927,12 @@ fn the_upgrade_page_lists_under_the_pi_the_rallies_the_car_could_enter_with_it()
     let _ = g.config.set("run_entry_any_car", config::Value::Bool(true));
     let rallies = under_pi(&mut g, Screen::Opponents).entries.len();
     let all = (1..=rallies).map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
-    let line = under_pi(&mut g, Screen::Upgrades).header[1].clone();
+    let line = under_pi(&mut g, Screen::Upgrades).header[0].clone();
     assert!(line.starts_with("Your PI ") && line.ends_with(&format!("\nRallies {all}")), "{line:?}");
     let _ = g.config.set("run_entry_any_car", config::Value::Bool(false));
     let _ = g.config.set("run_entry_min", config::Value::Float(0.0));
     let _ = g.config.set("run_entry_max", config::Value::Float(0.0));
-    let line = under_pi(&mut g, Screen::Upgrades).header[1].clone();
+    let line = under_pi(&mut g, Screen::Upgrades).header[0].clone();
     assert!(line.ends_with("\nNo rallies"), "{line:?}");
 }
 

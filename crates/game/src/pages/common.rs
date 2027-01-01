@@ -197,12 +197,14 @@ fn carousel_x(tree: &Tree, row: NodeId, i: usize) -> f32 {
 pub const TOP_BAR_H: f32 = 80.0;
 pub const BOTTOM_BAR_H: f32 = 86.0;
 pub const STRIP_H: f32 = 36.0;
+const TICKETS_PAD: [f32; 4] = [14.0, 2.0, 14.0, 2.0];
 const GEAR_W: f32 = 56.0;
 const BAR_ICON: f32 = 40.0;
 const BAR_BUTTON_MIN_W: f32 = 150.0;
 const BAR_BUTTON_H: f32 = 48.0;
 const BAR_BUTTON_SIDE_PAD: f32 = 28.0;
 const CONTENT_GAP: f32 = 20.0;
+const SHORT_STRIP_GAP: f32 = 8.0;
 pub const PANEL_GAP: f32 = 16.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -285,7 +287,8 @@ pub fn frame(tree: &mut Tree, title: &str, notes: &[(String, Role)], strip: Opti
         rule(tree, col);
     }
     if let Some(s) = strip {
-        let sides = tree.add(Some(col), Kind::Sides { top: CONTENT_GAP, bottom: 0.0 });
+        let top = if tree.short { SHORT_STRIP_GAP } else { CONTENT_GAP };
+        let sides = tree.add(Some(col), Kind::Sides { top, bottom: 0.0 });
         let n = tree.add(Some(sides), Kind::Strip { stages: s.stages, done: s.done, current: s.current });
         tree.m(n).min[1] = STRIP_H;
     }
@@ -316,6 +319,17 @@ impl Frame {
         b
     }
 
+    fn tickets(&self, tree: &mut Tree, text: &str) {
+        let Some(top) = self.top else { return };
+        let plate = tree.add(Some(top.line), Kind::Panel);
+        tree.m(plate).style = Some(BoxStyle { bg: theme::GOLD, margin: TICKETS_PAD, ..BoxStyle::EMPTY });
+        let l = tree.title(plate, text);
+        tree.m(l).color = theme::BLACK;
+        let line = &mut tree.m(top.line).children;
+        line.pop();
+        line.insert(1, plate);
+    }
+
     pub fn next_weather(&self, tree: &mut Tree, id: &str) {
         let Some(top) = self.top.filter(|_| !id.is_empty()) else { return };
         let pair = tree.add(Some(top.line), Kind::HBox { sep: 10.0 });
@@ -337,7 +351,11 @@ impl Frame {
     }
 
     pub fn actions(&self, tree: &mut Tree, page: &mut Page, left: &[Entry], right: &[Entry], solid: bool) -> Vec<NodeId> {
-        if left.is_empty() && right.is_empty() {
+        self.actions_round(tree, page, left, &[], right, solid)
+    }
+
+    fn actions_round(&self, tree: &mut Tree, page: &mut Page, left: &[Entry], middle: &[Entry], right: &[Entry], solid: bool) -> Vec<NodeId> {
+        if left.is_empty() && middle.is_empty() && right.is_empty() {
             return vec![];
         }
         let holder = self.footer(tree, BOTTOM_BAR_H, solid);
@@ -347,6 +365,14 @@ impl Frame {
         let row = tree.add(Some(sides), Kind::HBox { sep: theme::GAP as f32 });
         let shared = tree.narrow && left.len() + right.len() > 1;
         let mut out: Vec<NodeId> = left.iter().map(|e| bar_button(tree, page, row, e)).collect();
+        if !middle.is_empty() {
+            out.extend(middle.iter().map(|e| under_cards_button(tree, page, row, e)));
+            for &b in &out[left.len()..] {
+                tree.m(b).max_w = f32::INFINITY;
+            }
+            out.extend(right.iter().map(|e| bar_button(tree, page, row, e)));
+            return out;
+        }
         let spacer = tree.add(Some(row), Kind::Control);
         tree.m(spacer).h_expand = !shared;
         page.bar_gap = Some(spacer);
@@ -531,6 +557,7 @@ impl Entry {
 #[derive(Clone, Debug, Default)]
 pub struct CardSpec {
     pub title: String,
+    pub tickets: Option<String>,
     pub header: Vec<String>,
     pub header_roles: Vec<Role>,
     pub entries: Vec<Entry>,
@@ -643,6 +670,9 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     let notes: Vec<(String, Role)> = spec.header.iter().enumerate().map(|(i, h)| (h.clone(), spec.header_roles.get(i).copied().unwrap_or(Role::Ink))).collect();
     let f = frame(tree, &spec.title, &notes, spec.strip, true);
     let mut page = Page::new(f.root);
+    if let Some(text) = &spec.tickets {
+        f.tickets(tree, text);
+    }
     let gear = spec.gear.then(|| f.gear(tree, &mut page));
     f.next_weather(tree, &spec.next_weather);
     let body = f.wide_content(tree);
@@ -688,7 +718,8 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     if !buttons.is_empty() {
         order.push(buttons.clone());
     }
-    if !spec.under_cards.is_empty() {
+    let in_bar: &[Entry] = if tree.short { &spec.under_cards } else { &[] };
+    if !spec.under_cards.is_empty() && in_bar.is_empty() {
         let held = tree.add(Some(stack), Kind::Margin([UNDER_CARDS_GAP, 0.0, UNDER_CARDS_GAP, 0.0]));
         let line = tree.add(Some(held), Kind::HBox { sep: UNDER_CARDS_GAP });
         tree.m(line).max_w = 2.0 * UNDER_CARDS_W + UNDER_CARDS_GAP;
@@ -696,7 +727,7 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     }
     let mut first = buttons.get(spec.selected.min(buttons.len().saturating_sub(1))).copied();
     let back: Vec<Entry> = spec.back.iter().map(|label| Entry::new("back", label)).chain(spec.left_actions.iter().cloned()).collect();
-    let bottom = f.actions(tree, &mut page, &back, &spec.actions, true);
+    let bottom = f.actions_round(tree, &mut page, &back, in_bar, &spec.actions, true);
     first = first.or(bottom.first().copied());
     if !bottom.is_empty() {
         order.push(bottom);
