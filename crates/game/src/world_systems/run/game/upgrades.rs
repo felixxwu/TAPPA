@@ -6,7 +6,7 @@ use crate::pages::common::Strip;
 use crate::pages::confirm::{Action, ConfirmSpec};
 use crate::pages::ready::Upgrade;
 use crate::world_systems::run::cards::{self, Card};
-use crate::world_systems::run::{compare, perf, Phase, Run};
+use crate::world_systems::run::{compare, Phase, Run};
 use crate::Game;
 use ui::theme::Role;
 
@@ -131,21 +131,11 @@ impl Game {
         }
     }
 
-    fn rallies_text(&self, pi: Option<i64>) -> String {
-        let open = |id: &str| pi.and_then(|pi| self.pi_off_range(pi, id)) == Some(0);
-        let numbers: Vec<String> = self.ranked_opponents().iter().enumerate().filter(|(_, (_, id))| open(id)).map(|(n, _)| (n + 1).to_string()).collect();
-        if numbers.is_empty() { "No rallies".into() } else { format!("Rallies {}", numbers.join(", ")) }
-    }
-
     pub(super) fn upgrades_page(&self, run: &Run, page: &mut RunPage) {
         page.title = "Upgrades".into();
         page.strip = Some(Strip { stages: run.params.stages, done: run.k + 1, current: None });
         page.next_weather = run.params.weather_for(run.k + 1).into();
-        let pi = |pi: Option<i64>| pi.map_or("-".into(), |pi| pi.to_string());
-        let own_pi = self.perf_of(&self.profile.owned);
         page.tickets = Some(tickets_text(run.tickets));
-        page.header = vec![format!("Your PI {}\n{}", pi(own_pi), self.rallies_text(own_pi)), format!("Boss PI {}", pi(self.boss_pi(run).map(perf::shown)))];
-        page.header_roles = vec![Role::Accent, Role::Red];
         page.entries = run.cards.iter().map(|c| self.priced_card(run, c)).collect();
         page.selected = 1;
         page.deal = self.systems.run_deal;

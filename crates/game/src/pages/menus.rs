@@ -831,6 +831,10 @@ impl Menus {
         self.run_up() && self.run_page.as_ref().is_some_and(|p| p.ready.is_some() || p.flying())
     }
 
+    pub fn shows_money(&self) -> bool {
+        !(self.run_up() && self.run_page.as_ref().is_some_and(|p| p.tickets.is_some()))
+    }
+
     pub fn popup_up(&self) -> bool {
         self.popup.is_some()
     }

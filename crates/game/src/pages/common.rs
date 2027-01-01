@@ -218,6 +218,7 @@ pub struct Frame {
     pub root: NodeId,
     col: NodeId,
     top: Option<TopBar>,
+    strip: Option<NodeId>,
 }
 
 #[derive(Clone, Copy)]
@@ -286,13 +287,14 @@ pub fn frame(tree: &mut Tree, title: &str, notes: &[(String, Role)], strip: Opti
         }
         rule(tree, col);
     }
-    if let Some(s) = strip {
+    let strip = strip.map(|s| {
         let top = if tree.short { SHORT_STRIP_GAP } else { CONTENT_GAP };
         let sides = tree.add(Some(col), Kind::Sides { top, bottom: 0.0 });
-        let n = tree.add(Some(sides), Kind::Strip { stages: s.stages, done: s.done, current: s.current });
+        let n = tree.add(Some(sides), Kind::Strip { stages: s.stages, done: s.done, current: s.current, next_icon: String::new() });
         tree.m(n).min[1] = STRIP_H;
-    }
-    Frame { root, col, top }
+        n
+    });
+    Frame { root, col, top, strip }
 }
 
 impl Frame {
@@ -330,12 +332,11 @@ impl Frame {
         line.insert(1, plate);
     }
 
-    pub fn next_weather(&self, tree: &mut Tree, id: &str) {
-        let Some(top) = self.top.filter(|_| !id.is_empty()) else { return };
-        let pair = tree.add(Some(top.line), Kind::HBox { sep: 10.0 });
-        bar_icon(tree, pair, &weather_icon(id));
-        let l = tree.label(pair, &format!("Next stage: {id}"), Role::Ink);
-        tree.m(l).v_align = Align::Center;
+    fn next_weather(&self, tree: &mut Tree, id: &str) {
+        let Some(strip) = self.strip.filter(|_| !id.is_empty()) else { return };
+        if let Kind::Strip { next_icon, .. } = &mut tree.m(strip).kind {
+            *next_icon = weather_icon(id);
+        }
     }
 
     pub fn content(&self, tree: &mut Tree) -> NodeId {

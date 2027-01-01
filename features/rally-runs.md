@@ -61,7 +61,7 @@ After every stage but the last, `run_cards` (3) upgrade cards are dealt at rando
 - **Reroll** deals new cards, none of them the ones showing while there are others. It costs `run_reroll_tickets`, and `run_reroll_tickets_step` more each further time on the same visit.
 - **Repair n%** shows the car's health and mends it fully at once for `run_ticket_repair` tickets, or all you have if that is less (free with none), so a repair is always within reach. The price is set when the page opens (`Run::repair_price`, kept in the save), so spending tickets first never makes it cheaper.
 
-The top bar has the tickets in hand in large black letters on a gold plate beside the title (`RunPage::tickets`, `Frame::tickets`), your PI with the rallies it can enter, the boss's PI at the next lap race and the next stage's weather. Solo runs also have **Save & quit**. UI shots: `upgrades`, `upgrades_spin`, `upgrades_buy`, `upgrades_broke`.
+The top bar has the tickets in hand in large black letters on a gold plate beside the title (`RunPage::tickets`, `Frame::tickets`) and nothing else: the money is hidden while tickets are what is spent (`Menus::shows_money`), and the next stage's weather is on the strip. Solo runs also have **Save & quit**. UI shots: `upgrades`, `upgrades_spin`, `upgrades_buy`, `upgrades_broke`.
 
 **Which cards come up** depends only on the rally's seed, the stage and how many times you have rerolled (`Run::deal_rng`), so everyone in a lobby is offered the same three, except where a car can't take one.
 
@@ -126,7 +126,7 @@ The stage-cleared screen (`pages/results.rs`) is painted in the shared frame. On
 
 **Finish screen and replay** (`Screen::Finish`, `pages/finish.rs`). Over the clear world, with no bottom bar: a timing board at the bottom left with the opponent and the player in finishing order, the gap between them and a red line for a time penalty, and Continue at the bottom right (after a wreck on a trap stage, **Repair & continue**, and **Restart stage** while there is one). A player who did not finish a lap race gets DNF and the reason in red. A trap stage's board has one row, "Speeding tickets n of 10". UI shots: `finish`, `finish_behind`, `finish_dnf`, `finish_tickets`, `replay`.
 
-**Next stage's weather.** The upgrade page shows the next stage's weather in the top bar, icon and name (`RunPage::next_weather`, `Frame::next_weather`, icons `icons/cards/weather_<id>.png`), so it can be weighed before buying. Tests: `the_upgrade_page_names_the_next_stages_weather_and_every_run_page_has_the_settings_gear`, `every_weather_a_stage_can_have_has_an_icon`.
+**Next stage's weather.** The upgrade page shows the next stage's weather as an icon on that stage's block of the strip (`RunPage::next_weather`, `Frame::next_weather`, `Kind::Strip`'s `next_icon`, icons `icons/cards/weather_<id>.png`), so it can be weighed before buying. Tests: `the_upgrade_page_names_the_next_stages_weather_and_every_run_page_has_the_settings_gear`, `the_next_stages_block_carries_its_weather`, `every_weather_a_stage_can_have_has_an_icon`.
 
 **Coin pickups show their value** in the stunt message spot ("Coin +£n", or "Coins xN +£n" for several in one tick): `tick_run` calls `stunts.say` with `Run::coin_value` (`run_coin_pay` × the pay multiplier). The money itself is still paid with the stage at the finish. Test: `a_coin_picked_up_shows_what_it_pays`.
 

@@ -291,14 +291,14 @@ async fn spawn_minimap(screen: [f32; 2], levels: &str, with_route: bool, snow: b
     Ok(MinimapShot { rgba: Lens::new(&cfg, d, minimap::shape(screen)).warp(&pic, &cfg, &frame, [0.0, -1.0], traps, opponents), side: d, left_m })
 }
 
-fn paint_corner(frame: [f32; 2], lobby: Option<(&str, usize)>, font: &ui::FontMetrics, list: &mut DrawList) {
+fn paint_corner(frame: [f32; 2], money: bool, lobby: Option<(&str, usize)>, font: &ui::FontMetrics, list: &mut DrawList) {
     chrome::paint_fullscreen_button(chrome::menu_corner(frame), list);
     let mut corner = chrome::menu_corner(frame);
     if game::hud::minimap::upright(frame) {
         corner = chrome::landscape_button(frame, true);
         chrome::paint_landscape_button(corner, list);
     }
-    chrome::paint_money(frame, corner, MONEY, lobby, font, list);
+    chrome::paint_money(corner, money.then_some(MONEY), lobby, font, list);
 }
 
 pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (u32, u32)) -> Result<Vec<u8>, String> {
@@ -410,11 +410,11 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
             tree.layout(c.root, Rect::new(0.0, 0.0, frame[0], frame[1]), &font);
             list.quads.clear();
             paint(&tree, page.root, &font, &mut list);
-            paint_corner(frame, None, &font, &mut list);
+            paint_corner(frame, !name.starts_with("upgrades"), None, &font, &mut list);
             paint(&tree, c.root, &font, &mut list);
         }
         if has_money(name) && popup.is_none() {
-            paint_corner(frame, (name == "main_in_lobby" || name.starts_with("lobby")).then_some(LOBBY), &font, &mut list);
+            paint_corner(frame, !name.starts_with("upgrades"), (name == "main_in_lobby" || name.starts_with("lobby")).then_some(LOBBY), &font, &mut list);
         }
         if let Some(strip) = preview_strip.as_mut() {
             let c = config::Config::defaults();

@@ -134,7 +134,7 @@ impl Shell {
         }
         let lobby = game.systems.lobby().map(|l| (l.code(), l.count()));
         let counting = self.menus.painted().and_then(|(p, _)| p.results.as_ref()).map(|r| r.purse_at(self.painted_t));
-        let left = chrome::paint_money(screen, corner, counting.unwrap_or(game.profile.money), lobby, &self.font, &mut self.list);
+        let left = chrome::paint_money(corner, self.menus.shows_money().then(|| counting.unwrap_or(game.profile.money)), lobby, &self.font, &mut self.list);
         self.menus.tree.corner = [screen[0] - left, chrome::menu_corner(screen).bottom()];
         shift_quads(&mut self.list.quads[from..], start);
     }

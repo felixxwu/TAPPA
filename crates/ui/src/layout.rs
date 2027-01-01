@@ -82,7 +82,7 @@ pub enum Kind {
     Split { sep: f32, stack_below: f32 },
     Tag { text: String },
     Chevron,
-    Strip { stages: usize, done: usize, current: Option<usize> },
+    Strip { stages: usize, done: usize, current: Option<usize>, next_icon: String },
     Slot { icon: String },
     Reel { left: f32, over: f32, bleed: f32, fade: f32 },
 }

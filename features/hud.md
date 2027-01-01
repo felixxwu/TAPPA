@@ -117,7 +117,7 @@ every road.
 
 ## Money (menus only)
 
-While a menu is open, `paint_menu_corner` draws the money (`chrome::paint_money`), the run
+While a menu is open, `paint_menu_corner` draws the money (`chrome::paint_money`; not on the upgrade page), the run
 level and, in a lobby, the room code and player count as boxes left of the fullscreen button, centred in the menu's top bar
 (`chrome::menu_corner`).
 

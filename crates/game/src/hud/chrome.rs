@@ -141,8 +141,11 @@ pub fn money_text(money: i64) -> String {
     ui::number::money(money)
 }
 
-pub fn paint_money(screen: [f32; 2], corner: Rect, money: i64, lobby: Option<(&str, usize)>, font: &FontMetrics, out: &mut DrawList) -> f32 {
-    let mut left = money_box(corner.x - 8.0, corner, &money_text(money), font.width("\u{a3}8.88M", theme::BODY), theme::MONEY, font, out);
+pub fn paint_money(corner: Rect, money: Option<i64>, lobby: Option<(&str, usize)>, font: &FontMetrics, out: &mut DrawList) -> f32 {
+    let mut left = corner.x - 8.0;
+    if let Some(money) = money {
+        left = money_box(left, corner, &money_text(money), font.width("\u{a3}8.88M", theme::BODY), theme::MONEY, font, out);
+    }
     if let Some((code, n)) = lobby {
         left = money_box(left, corner, &theme::caps(&format!("Lobby {code} · {n}")), 0.0, theme::INK, font, out);
     }

@@ -128,7 +128,6 @@ fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
         page.back_key = p.back_key.clone();
     }
     let gear = p.gear.then(|| f.gear(tree, &mut page));
-    f.next_weather(tree, &p.next_weather);
     let content = f.content(tree);
     let field = tree.add(Some(content), Kind::Control);
     tree.m(field).v_expand = true;

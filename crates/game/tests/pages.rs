@@ -3935,6 +3935,38 @@ fn on_a_phone_on_its_side_the_upgrade_page_keeps_its_bottom_bar_on_screen() {
 }
 
 #[test]
+fn the_money_is_left_out_only_where_tickets_are_spent() {
+    use game::pages::{common::Entry, run::RunPage};
+    for tickets in [None, Some("4 tickets".to_string())] {
+        let mut m = game::pages::menus::Menus::default();
+        m.open_run(RunPage { title: "Cards".into(), tickets: tickets.clone(), entries: vec![Entry::new("a", "A")], ..Default::default() });
+        assert_eq!(m.shows_money(), tickets.is_none());
+    }
+}
+
+#[test]
+fn the_next_stages_block_carries_its_weather() {
+    use game::pages::{common::{Entry, Strip}, run::RunPage};
+    let Some(mut font) = font() else { return };
+    font.add_icon("weather_fog", 20, 20, &[255; 400]);
+    for w in [360.0, 1200.0] {
+        let icons = |weather: &str| {
+            let (tree, page) = laid(&RunPage { title: "Cards".into(), strip: Some(Strip { stages: 5, done: 2, current: None }), next_weather: weather.into(), entries: vec![Entry::new("a", "A").icon("race")], ..Default::default() }, w, 800.0, &font);
+            let strip = tree.descendants(page.root).into_iter().find(|&i| matches!(tree.n(i).kind, ui::layout::Kind::Strip { .. })).map(|i| tree.n(i).rect).unwrap();
+            let mut out = ui::DrawList::default();
+            ui::draw::paint(&tree, page.root, &font, &mut out);
+            let uv = font.icon("weather_fog").unwrap();
+            (strip, out.quads.iter().filter(|q| q.uv == uv).map(|q| Rect::new(q.rect[0], q.rect[1], q.rect[2], q.rect[3])).collect::<Vec<_>>())
+        };
+        assert!(icons("").1.is_empty());
+        let (strip, found) = icons("fog");
+        let block = strip.w / 5.0;
+        assert_eq!(found.len(), 1);
+        assert!(found[0].x > strip.x + 2.0 * block && found[0].right() < strip.x + 3.0 * block && found[0].y >= strip.y && found[0].bottom() <= strip.bottom(), "{w}: {found:?} in {strip:?}");
+    }
+}
+
+#[test]
 fn the_tickets_to_spend_are_written_as_large_as_the_title() {
     let (tree, page) = {
         let mut tree = Tree::new();

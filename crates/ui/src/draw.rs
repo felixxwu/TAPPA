@@ -78,6 +78,8 @@ const EDGE_W: f32 = 6.0;
 const EDGE_FADE_W: f32 = 176.0;
 const GLINT_W: f32 = 80.0;
 const STRIP_GAP: f32 = 12.0;
+const STRIP_ICON: f32 = 20.0;
+const STRIP_ICON_GAP: f32 = 8.0;
 const SWEEP_W: f32 = 56.0;
 const TAG_PAD: [f32; 2] = [6.0, 5.0];
 
@@ -114,6 +116,11 @@ impl DrawList {
     }
 
     pub fn strip_with_races(&mut self, font: &FontMetrics, r: Rect, filled: impl Fn(usize) -> f32, stages: usize, current: Option<usize>, races: &[usize]) {
+        self.strip_with(font, r, filled, stages, current, races, None);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn strip_with(&mut self, font: &FontMetrics, r: Rect, filled: impl Fn(usize) -> f32, stages: usize, current: Option<usize>, races: &[usize], marked: Option<(usize, &str)>) {
         let step = (r.w + STRIP_GAP) / stages.max(1) as f32;
         for i in 0..stages {
             let x = (r.x + i as f32 * step).round();
@@ -147,7 +154,14 @@ impl DrawList {
             let ink = if fill > 0.5 { theme::GREEN } else if now { theme::INK } else { theme::MUTED };
             let named = format!("{} RACE", i + 1);
             let label = if race && fill <= 0.0 && font.width(&named, theme::BODY) + 8.0 <= b.w { named } else { (i + 1).to_string() };
-            self.text_in(font, &label, b, theme::BODY, ink);
+            match marked.filter(|(at, _)| *at == i) {
+                Some((_, icon)) => {
+                    let x = (b.x + (b.w - STRIP_ICON - STRIP_ICON_GAP - font.width(&label, theme::BODY)) * 0.5).round();
+                    self.icon(font, icon, Rect::new(x, b.y, STRIP_ICON, b.h), theme::INK);
+                    self.text(font, &label, x + STRIP_ICON + STRIP_ICON_GAP, font.centred_y(b, theme::BODY), theme::BODY, theme::INK);
+                }
+                None => self.text_in(font, &label, b, theme::BODY, ink),
+            }
         }
     }
 
@@ -541,7 +555,7 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
                 out.chevrons(r.right() - 10.0, y, 1, false, n.color);
             }
         }
-        Kind::Strip { stages, done, current } => out.strip(font, r, |i| if i < *done { 1.0 } else { 0.0 }, *stages, *current),
+        Kind::Strip { stages, done, current, next_icon } => out.strip_with(font, r, |i| if i < *done { 1.0 } else { 0.0 }, *stages, *current, &[], Some((*done, next_icon.as_str())).filter(|(_, icon)| !icon.is_empty())),
         Kind::Slot { icon } => out.slot(font, r, icon, n.color),
         Kind::Flow { dots: true, .. } => {
             if let Some(last) = n.children.last().map(|&k| tree.n(k).rect) {

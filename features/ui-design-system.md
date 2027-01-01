@@ -130,6 +130,7 @@ only the darkening. The cost on a phone has not been measured.
   middle fills outwards from it in whole blocks (`DrawList::slider`).
 - **Strip** (`Kind::Strip`, `STRIP_H`): the run's stages as numbered blocks, on the screens between stages.
   Lap races can be outlined in red and labelled "RACE" (`DrawList::strip_with_races`). The current stage's moving sweep shows behind its number; only filled blocks put a black plate there.
+  `next_icon` marks the first unfilled block (the upgrade page's next weather).
 - **Content** in tagged panels (`tagged_panel`) or rows (`Rows`, `scroll_list`).
 - **Bottom bar** (`BOTTOM_BAR_H`): `< Back` and anything else that leaves on the left, the way on at the far right.
   A greyed button is skipped by navigation.

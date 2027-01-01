@@ -905,6 +905,8 @@ fn the_upgrade_page_names_the_next_stages_weather_and_every_run_page_has_the_set
     for screen in [Screen::Upgrades] {
         assert_eq!(page(screen).next_weather, "snow", "{screen:?}");
     }
+    let upgrades = page(Screen::Upgrades);
+    assert!(upgrades.header.is_empty() && upgrades.tickets.is_some(), "only the tickets sit beside the title");
     assert_eq!(page(Screen::Ready).next_weather, "");
     for screen in [Screen::Roadmap, Screen::Ready, Screen::Finish, Screen::Replay, Screen::Cleared, Screen::Upgrades, Screen::Failed, Screen::Over, Screen::Victory] {
         assert!(page(screen).gear, "{screen:?}");
@@ -912,28 +914,6 @@ fn the_upgrade_page_names_the_next_stages_weather_and_every_run_page_has_the_set
     for screen in [Screen::Main, Screen::Garage, Screen::Cars, Screen::Opponents] {
         assert!(!page(screen).gear, "{screen:?}");
     }
-}
-
-#[test]
-fn the_upgrade_page_lists_under_the_pi_the_rallies_the_car_could_enter_with_it() {
-    let Some(mut g) = game() else { return };
-    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
-    g.profile.owned = game::fitting::record(&car, &[]);
-    g.systems.start_run(Run::new(&car, &car, 1.0, 3, Params::from_config(&g.config)));
-    let under_pi = |g: &mut Game, screen| {
-        g.systems.run_screen = screen;
-        g.run_page().unwrap()
-    };
-    let _ = g.config.set("run_entry_any_car", config::Value::Bool(true));
-    let rallies = under_pi(&mut g, Screen::Opponents).entries.len();
-    let all = (1..=rallies).map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
-    let line = under_pi(&mut g, Screen::Upgrades).header[0].clone();
-    assert!(line.starts_with("Your PI ") && line.ends_with(&format!("\nRallies {all}")), "{line:?}");
-    let _ = g.config.set("run_entry_any_car", config::Value::Bool(false));
-    let _ = g.config.set("run_entry_min", config::Value::Float(0.0));
-    let _ = g.config.set("run_entry_max", config::Value::Float(0.0));
-    let line = under_pi(&mut g, Screen::Upgrades).header[0].clone();
-    assert!(line.ends_with("\nNo rallies"), "{line:?}");
 }
 
 #[test]
